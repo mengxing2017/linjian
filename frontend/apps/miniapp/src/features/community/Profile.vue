@@ -78,9 +78,9 @@ defineExpose({
       <MenuItem title="我的关注" icon="attention" @activate="navigate('/pages/user/attentions')" />
       <MenuItem title="校园信息" icon="services" @activate="navigate('/pages/index/category')" />
       <MenuItem title="投诉反馈" icon="posts" @activate="navigate('/pages/user/feedback')" />
+      <LegalLinks ref="policies" inline />
       <MenuItem title="退出登录" :arrow="false" danger centered :disabled="signingOut" @activate="signout" />
     </view>
-    <LegalLinks ref="policies" />
   </view>
 </template>
 <style scoped>
