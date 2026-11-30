@@ -14,14 +14,15 @@ const personalViews = [
 ] as const
 
 function setup(schoolContext = reactive({ id: 'school', generation: 0, school: { id: 'school', name: '学校' } as { id: string; name: string } | undefined, loaded: true }), props: Record<string, unknown> = { homePage: true }) {
+  const auxiliaryShow = vi.fn()
   const blank = defineComponent({ setup: (_, { expose }) => {
-    expose({ show: vi.fn(), hide: vi.fn(), refresh: vi.fn() })
+    expose({ show: auxiliaryShow, hide: vi.fn(), refresh: vi.fn() })
     return () => h('view')
   } })
   const card = defineComponent({ props: ['post', 'mine'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine }, props.post.content) })
   const requireSchool = vi.fn().mockResolvedValue(true)
   const posts = vi.fn(async (_school: string, query: { page: number }) => ({
-    items: [{ id: `page-${query.page}`, title: '标题', content: '长正文'.repeat(1000), images: [] }],
+    items: [{ id: `page-${query.page}`, title: '标题', excerpt: '长'.repeat(240) + '…', cover: null }],
     page: { has_more: true },
   }))
   const homeMenu = vi.fn().mockResolvedValue({ tags: [], settings: { latest_visible: true, latest_label: '最新' } })
@@ -37,11 +38,11 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     '../operations/HomeShortcuts.vue': { default: blank },
     './HotPosts.vue': { default: blank },
     './use-hot-posts': { isHotPostsHome: () => true },
-    './api': { communityApi: { posts, interactionState }, homeMenuApi: { public: homeMenu } },
+    './api': { communityApi: { postSummaries: posts, interactionState }, homeMenuApi: { public: homeMenu } },
     '../school-context/context': { requireSchool, schoolContext, scopeKey: () => 'scope' },
     './post-invalidations': invalidations,
     '../identity/session': { session: { user: { id: 'user', bound_school_id: 'school' } } },
-    '../../shared/use-page': { navigate: vi.fn(), usePage: () => ({ busy: ref(false), error: ref(''), run: async (action: (current: () => boolean) => Promise<void>) => action(() => true) }) },
+    '../../shared/use-page': { navigate: vi.fn(), handlePageError: (cause: unknown) => String(cause), usePage: () => ({ busy: ref(false), error: ref(''), run: async (action: (current: () => boolean) => Promise<void>) => action(() => true) }) },
     '../../shared/PageStatus.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
     './PostFeedCard.vue': { default: card },
@@ -49,8 +50,22 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   })
   invalidations.clearPostInvalidations()
   const mounted = mount(screen, props)
-  return { mounted, requireSchool, posts, homeMenu, interactionState }
+  return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow }
 }
+
+it('defers auxiliary requests until the main list is ready and ignores hidden-page completion', async () => {
+  const { mounted, posts, auxiliaryShow } = setup()
+  let finish!: (value: Awaited<ReturnType<typeof posts>>) => void
+  posts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const showing = mounted.exposed.value.show()
+  await vi.waitFor(() => expect(posts).toHaveBeenCalledOnce())
+  expect(auxiliaryShow).not.toHaveBeenCalled()
+  mounted.exposed.value.hide()
+  finish({ items: [], page: { has_more: false } })
+  await showing
+  expect(auxiliaryShow).not.toHaveBeenCalled()
+  mounted.unmount()
+})
 
 it('limits feed models and mounted cards, and avoids a duplicate school read during initial show', async () => {
   const { mounted, requireSchool, posts } = setup()
@@ -64,6 +79,30 @@ it('limits feed models and mounted cards, and avoids a duplicate school read dur
   await mounted.exposed.value.loadMore(); await nextTick()
   expect(cards()).toHaveLength(1)
   expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ page: 4 }))
+  mounted.unmount()
+})
+
+it('renders summaries without waiting for the menu and starts the list first', async () => {
+  const { mounted, posts, homeMenu } = setup()
+  let finish!: (value: unknown) => void
+  homeMenu.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(posts.mock.invocationCallOrder[0]).toBeLessThan(homeMenu.mock.invocationCallOrder[0])
+  expect(posts).toHaveBeenCalledWith('school', expect.objectContaining({ pageSize: 10 }))
+  expect(findAll(mounted.root, target => target.props.class === 'test-card')).toHaveLength(1)
+  finish({ tags: [], settings: { latest_visible: true, latest_label: '最新' } })
+  await nextTick()
+  mounted.unmount()
+})
+
+it('keeps the default feed readable when the menu fails', async () => {
+  const { mounted, homeMenu } = setup()
+  homeMenu.mockRejectedValueOnce(new Error('分类不可用'))
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(findAll(mounted.root, target => target.props.class === 'test-card')).toHaveLength(1)
+  expect(text(mounted.root)).toContain('分类暂未更新，不影响浏览帖子')
   mounted.unmount()
 })
 

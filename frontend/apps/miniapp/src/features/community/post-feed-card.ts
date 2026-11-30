@@ -1,4 +1,4 @@
-import type { CommunityPost } from './api'
+import type { CommunityPost, PostSummary } from './api'
 import { postVisibilityLabel } from './post-status'
 
 export const FEED_SUMMARY_LENGTH = 240
@@ -12,6 +12,11 @@ export function feedExcerpt(value: string, limit = FEED_SUMMARY_LENGTH) {
     count++
   }
   return excerpt
+}
+
+export function feedSummary(summary: PostSummary): CommunityPost {
+  const { excerpt, cover, ...fields } = summary
+  return { ...fields, content: excerpt, images: cover ? [cover] : [] }
 }
 
 export function feedPost(post: CommunityPost): CommunityPost {

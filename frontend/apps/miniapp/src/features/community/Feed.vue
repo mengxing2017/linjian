@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { mergePageWindow } from '../../shared/page-window'
 import PageWindow from '../../shared/PageWindow.vue'
-import { feedPost } from './post-feed-card'
+import { feedSummary } from './post-feed-card'
 import { mapConcurrent } from '../../shared/concurrency'
 import { recordPage } from '../statistics/activity'
 import HomeOperations from '../operations/HomeOperations.vue'
@@ -13,12 +13,12 @@ const pageVisible = ref(false)
 let pageTurn = 0
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const operations = shallowRef<InstanceType<typeof HomeOperations>>()
-import { shallowRef, ref, computed, watch, onUnmounted } from 'vue'
+import { shallowRef, ref, computed, watch, onUnmounted, nextTick } from 'vue'
 import { communityApi, homeMenuApi, type HomeMenu, type CommunityPost, type FeedFilter, type PostInteractionState } from './api'
 import { requireSchool, schoolContext, scopeKey } from '../school-context/context'
 import { invalidatedPosts, acknowledgePost, clearPostInvalidations } from './post-invalidations'
 import { session } from '../identity/session'
-import { usePage, navigate } from '../../shared/use-page'
+import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostFeedCard from './PostFeedCard.vue'
@@ -37,6 +37,9 @@ const mode = ref(props.initial ?? 'feed'),
   more = ref(false),
   menu = shallowRef<HomeMenu>(),
   selectedTag = ref('')
+const menuError = ref('')
+const mediaReady = ref(false)
+let menuTurn = 0
 watch(
   () => props.initial,
   (value) => {
@@ -54,9 +57,30 @@ const { busy, error, run } = usePage(() => {
   more.value = false
   menu.value = undefined
   selectedTag.value = ''
+  menuTurn++
+  menuError.value = ''
+  mediaReady.value = false
 })
+async function loadMenu(validateSelection = false) {
+  const turn = ++menuTurn, scope = scopeKey(), school = schoolContext.id
+  menuError.value = ''
+  try {
+    const loaded = await homeMenuApi.public(school)
+    if (turn !== menuTurn || scope !== scopeKey()) return
+    menu.value = loaded
+    if (validateSelection && selectedTag.value && !loaded.tags.some(tag => tag.name === selectedTag.value)) selectedTag.value = ''
+  } catch (cause) {
+    if (turn === menuTurn && scope === scopeKey()) menuError.value = handlePageError(cause)
+  }
+}
+async function retryMenu() {
+  const previousTag = selectedTag.value, turn = pageTurn, scope = scopeKey()
+  await loadMenu(true)
+  if (turn === pageTurn && scope === scopeKey() && previousTag !== selectedTag.value && !busy.value) void load()
+}
 function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, schoolReady = false): Promise<void> {
   return run(async (current) => {
+    const visibilityTurn = pageTurn
     if (!schoolReady && !(await requireSchool())) return
     if (!current()) {
       if (retryAfterScopeRefresh) void load(true, false)
@@ -67,33 +91,36 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       user = session.user?.id
     const scope = `${scopeKey()}:${user ?? ''}`
     const dirty = invalidatedPosts(scope, id)
-    if (reset && !personalPostsPage.value) {
-      const loaded = await homeMenuApi.public(id)
-      if (!current() || generation !== schoolContext.generation || id !== schoolContext.id || user !== session.user?.id) return
-      menu.value = loaded
-      if (selectedTag.value && !loaded.tags.some(tag => tag.name === selectedTag.value)) selectedTag.value = ''
-    }
+    const refreshMenu = reset && !personalPostsPage.value
+    const validateTag = refreshMenu && !!selectedTag.value
+    if (validateTag) await loadMenu(true)
+    if (!current() || visibilityTurn !== pageTurn || generation !== schoolContext.generation || id !== schoolContext.id || user !== session.user?.id) return
     const next = targetPage ?? (reset ? 1 : page.value + 1)
     const kind: FeedFilter['kind'] =
       personalPostsPage.value
         ? (ownPostsPage.value ? undefined : 'collect')
         : (mode.value === 'collect' || mode.value === 'following' ? mode.value : undefined)
-    const response = await communityApi.posts(id, {
+    const pending = communityApi.postSummaries(id, {
       page: next,
+      pageSize: 10,
       search: personalPostsPage.value ? submittedSearch.value : search.value,
       mine: personalPostsPage.value ? !!ownPostsPage.value : mode.value === 'mine',
       kind,
       tag: personalPostsPage.value ? '' : selectedTag.value,
     })
+    if (refreshMenu && !validateTag) void loadMenu()
+    const response = await pending
     if (
       current() &&
+      visibilityTurn === pageTurn &&
       generation === schoolContext.generation &&
       id === schoolContext.id &&
       user === session.user?.id
     ) {
-      posts.value = mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(feedPost), next)
+      posts.value = mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(feedSummary), next)
       page.value = next
       more.value = !!response.page?.has_more
+      mediaReady.value = true
       if (reset) dirty.forEach(item => acknowledgePost(scope, id, item.id, item.version))
     }
   })
@@ -149,17 +176,13 @@ async function syncInvalidated(current: () => boolean) {
 function detail(post: CommunityPost) {
   navigate(`/pages/index/detail?school=${schoolContext.id}&id=${post.id}`)
 }
-onUnmounted(() => { pageTurn++; pageVisible.value = false; hotPosts.value?.hide() })
+onUnmounted(() => { pageTurn++; menuTurn++; pageVisible.value = false; hotPosts.value?.hide() })
 defineExpose({
-  hide: () => { pageTurn++; pageVisible.value = false; hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
+  hide: () => { pageTurn++; menuTurn++; pageVisible.value = false; hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
   show: async () => {
     const turn = ++pageTurn
     if (!(await requireSchool())) return
     if (turn !== pageTurn) return
-    pageVisible.value = true
-    void hotPosts.value?.show()
-    void operations.value?.show()
-    void shortcuts.value?.show()
     const activeSchool = schoolContext.id
     const scope = `${scopeKey()}:${session.user?.id ?? ''}`
     const dirty = invalidatedPosts(scope, activeSchool)
@@ -168,9 +191,24 @@ defineExpose({
     await (posts.value.length && !queryChanged
       ? run(syncInvalidated)
       : load(true, true, undefined, true))
+    if (turn !== pageTurn || activeSchool !== schoolContext.id || error.value) return
+    await nextTick()
+    if (turn !== pageTurn || activeSchool !== schoolContext.id) return
+    pageVisible.value = true
+    void hotPosts.value?.show()
+    void operations.value?.show()
+    void shortcuts.value?.show()
     if (!error.value && activeSchool === schoolContext.id) recordPage('feed_open', activeSchool)
   },
-  refresh: async () => { await Promise.all([load(), hotPosts.value?.refresh(), operations.value?.refresh(), shortcuts.value?.refresh()]) },
+  refresh: async () => {
+    const turn = ++pageTurn
+    if (!(await requireSchool(undefined, true)) || turn !== pageTurn) return
+    await load(true, true, undefined, true)
+    if (turn !== pageTurn || error.value) return
+    await nextTick()
+    if (turn !== pageTurn) return
+    await Promise.all([hotPosts.value?.refresh(), operations.value?.refresh(), shortcuts.value?.refresh()])
+  },
   loadMore: () => {
     if (more.value) return load(false)
   },
@@ -178,7 +216,7 @@ defineExpose({
 </script>
 <template>
   <view class="page compact-page feed-page">
-    <SchoolHeader v-if="homePage" :school="school" compact searchable @search="navigate('/pages/index/search')" />
+    <SchoolHeader v-if="homePage" :school="school" :media-enabled="mediaReady" compact searchable @search="navigate('/pages/index/search')" />
     <HomeOperations v-if="homePage && !searchPage" ref="operations" />
     <HomeShortcuts v-if="homePage && !searchPage" ref="shortcuts" />
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
@@ -188,6 +226,7 @@ defineExpose({
       <text class="heading">{{ school?.name || '校园社区' }}</text>
     </view>
     <HotPosts v-if="homePage" ref="hotPosts" :active="hotPostsActive" />
+    <view v-if="menuError" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
     <text v-if="lockedMode" class="heading">{{ personalPostsPage ? (ownPostsPage ? '我的发布' : '我的收藏') : '关注动态' }}</text>
     <scroll-view v-if="!lockedMode" scroll-x class="feed-filters" :show-scrollbar="false">
     <view class="filter-strip tabs">

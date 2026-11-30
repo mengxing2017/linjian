@@ -5,7 +5,7 @@ import type { SchoolDisplay } from './api'
 import BrandImage from './BrandImage.vue'
 import { defaultTheme, themeColor } from './branding'
 import { formatRegion } from '@linjian/china-regions'
-const props = defineProps<{ school?: SchoolDisplay; searchable?: boolean; compact?: boolean }>()
+const props = withDefaults(defineProps<{ school?: SchoolDisplay; searchable?: boolean; compact?: boolean; mediaEnabled?: boolean }>(), { mediaEnabled: true })
 const emit = defineEmits<{ search: [] }>()
 const regionLabel = computed(() =>
   props.school
@@ -36,7 +36,7 @@ const style = computed(() => {
       :school="school.id"
       purpose="header"
       :revision="school.revision"
-      :enabled="!!school.header_bg_image_url"
+      :enabled="mediaEnabled && !!school.header_bg_image_url"
     />
     <view class="school-brand-content">
       <BrandImage
@@ -45,7 +45,7 @@ const style = computed(() => {
         purpose="logo"
         :compact="compact"
         :revision="school.revision"
-        :enabled="!!school.logo_url"
+        :enabled="mediaEnabled && !!school.logo_url"
       />
       <view class="school-brand-copy">
         <view class="school-brand-title-row">

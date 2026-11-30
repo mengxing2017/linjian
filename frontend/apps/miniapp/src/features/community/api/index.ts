@@ -1,6 +1,7 @@
 export type {
   Post,
   CommunityPost,
+  PostSummary,
   PostInteractionState,
   CreatePostInput,
   UpdatePostInput,
