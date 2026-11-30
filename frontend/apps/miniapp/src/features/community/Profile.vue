@@ -8,6 +8,7 @@ import { miniappUserApi, type MiniappUser } from '../miniapp-users/api'
 import { session, restoreSession, logout } from '../identity/session'
 import { schoolContext, loadSchool, scopeKey, onScopeChange } from '../school-context/context'
 import { credentials } from '../../app/credentials'
+import { redirectToLogin } from '../../app/auth-navigation'
 import { usePage, navigate, confirm, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import { createContactsPage } from './use-contacts-page'
@@ -35,12 +36,14 @@ onUnmounted(() => { stop(); page.dispose() })
 function signout() {
   void run(async () => {
     if (!(await confirm('确认退出登录？'))) return
+    const operation = logout()
+    const revision = credentials.revision
     try {
-      await logout()
+      await operation
     } catch {
       uni.showToast({ title: '本机已退出，服务端注销未确认', icon: 'none' })
     }
-    uni.reLaunch({ url: '/pages/user/login' })
+    if (revision === credentials.revision && !credentials.token) await redirectToLogin()
   })
 }
 defineExpose({

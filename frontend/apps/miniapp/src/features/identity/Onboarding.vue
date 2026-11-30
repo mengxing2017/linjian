@@ -3,6 +3,7 @@ import LoginShell from './LoginShell.vue'
 import SiteBrand from '../site/SiteBrand.vue'
 import { onUnmounted, ref, watch } from 'vue'
 import { session } from './session'
+import { redirectToLogin } from '../../app/auth-navigation'
 import { legalTitles } from '../legal-documents/api'
 import { form } from './onboarding-form'
 import SchoolRecommendations from '../school-context/SchoolRecommendations.vue'
@@ -13,6 +14,10 @@ const recommendations = ref<InstanceType<typeof SchoolRecommendations>>()
 const recommendedName = ref('')
 let visible = true, lifetime = 0
 function hide() { visible = false; lifetime++; recommendations.value?.clear() }
+async function goLogin() {
+  try { await redirectToLogin() }
+  catch { error.value = '登录页未能打开，请重试' }
+}
 watch(query, () => recommendations.value?.clear())
 async function recommend(coordinates: Coordinates, signal: Cancellation) {
   const turn = lifetime
@@ -20,30 +25,44 @@ async function recommend(coordinates: Coordinates, signal: Cancellation) {
   if (!visible || turn !== lifetime || signal.aborted) throw new Error('推荐已取消')
   try { return (await schoolsApi.onboardingRecommendations({ ...coordinates, ticket }, signal)).items }
   catch (failure) {
-    if (visible && turn === lifetime && !signal.aborted && failure && typeof failure === 'object' && 'status' in failure && failure.status === 401) form.dispose()
+    if (visible && turn === lifetime && !signal.aborted && failure && typeof failure === 'object' && 'status' in failure && failure.status === 401) {
+      form.dispose()
+      await goLogin()
+    }
     throw failure
   }
 }
 function chooseRecommendation(school: SchoolRecommendation) { recommendedName.value = school.name; form.choose(school.id) }
 function choose(id: string) { recommendations.value?.clear(); recommendedName.value = ''; form.choose(id) }
 function find(reset = true) { recommendations.value?.clear(); return form.find(reset) }
-async function submit() { recommendations.value?.clear(); return form.submit() }
+async function submit() {
+  recommendations.value?.clear()
+  const turn = lifetime
+  await form.submit()
+  if (visible && turn === lifetime && !progress.value && !session.user?.bound_school_id) await goLogin()
+}
 function open(kind: string) { uni.navigateTo({ url: `/pages/user/policy?kind=${kind}` }) }
 function toggle(event: { detail: { value: string[] } }) { form.toggle(event.detail.value) }
 async function cancel() {
   recommendations.value?.clear()
   recommendedName.value = ''
   await form.cancel()
-  await uni.redirectTo({ url: '/pages/user/login' })
+  await goLogin()
+}
+async function show() {
+  visible = true
+  const turn = lifetime
+  if (session.user?.bound_school_id) {
+    try { await uni.reLaunch({ url: '/pages/index/index' }) }
+    catch { error.value = '校园首页未能打开，请重试' }
+    return
+  }
+  if (!progress.value || bound.value) { await goLogin(); return }
+  await form.show()
+  if (visible && turn === lifetime && !progress.value && !session.user?.bound_school_id) await goLogin()
 }
 defineExpose({
-  show: async () => {
-    visible = true
-    if (session.user?.bound_school_id) { await uni.reLaunch({ url: '/pages/index/index' }); return }
-    if (!progress.value) { await uni.redirectTo({ url: '/pages/user/login' }); return }
-    if (bound.value) { await uni.redirectTo({ url: '/pages/user/login' }); return }
-    return form.show()
-  },
+  show,
   hide,
 })
 onUnmounted(hide)
@@ -75,7 +94,7 @@ onUnmounted(hide)
       </checkbox-group>
     </view>
     <text v-if="error" class="error">{{ error }}</text>
-    <button v-if="error" :disabled="busy" @tap="form.show">重新读取并核对状态</button>
+    <button v-if="error" :disabled="busy" @tap="show">重新读取并核对状态</button>
     <button class="primary" :loading="busy" :disabled="busy" @tap="submit">{{ bound ? '登录并进入' : '完成入驻并进入' }}</button>
     <button :disabled="busy" @tap="cancel">暂不登录</button>
     <text class="muted">{{ bound ? '登录后进入校园社区。' : '未完成协议确认与学校准入时不能进入功能页面。暂不登录会回到登录页。' }}</text>

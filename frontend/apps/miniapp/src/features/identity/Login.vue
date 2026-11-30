@@ -5,11 +5,36 @@ import { ref } from 'vue'
 import { restoreSession, session } from './session'
 import { credentials } from '../../app/credentials'
 import { form } from './onboarding-form'
+import { resumeReturnTarget } from './resume-target'
+import { loadSchool } from '../school-context/context'
 const { progress, bound, busy, error } = form
 let entry = 0
 let checkingSession: Promise<void> | undefined
 const checking = ref(!!credentials.token)
-function goHome() { return uni.reLaunch({ url: '/pages/index/index' }) }
+const entryError = ref('')
+let entering: Promise<void> | undefined
+function goHome() {
+  if (entering) return entering
+  const turn = entry
+  const revision = credentials.revision
+  entering = (async () => {
+    checking.value = true
+    entryError.value = ''
+    try {
+      if (!(await loadSchool())) throw new Error('学校暂不可用，请重试')
+      if (turn !== entry || revision !== credentials.revision) return
+      if (!(await resumeReturnTarget()) && turn === entry && revision === credentials.revision)
+        await uni.reLaunch({ url: '/pages/index/index' })
+    } catch (failure) {
+      if (turn === entry && revision === credentials.revision)
+        entryError.value = failure instanceof Error ? failure.message : '进入校园社区失败，请重试'
+    } finally {
+      if (turn === entry) checking.value = false
+      entering = undefined
+    }
+  })()
+  return entering
+}
 function withTimeout(operation: Promise<void>, milliseconds: number) {
   return new Promise<void>((resolve, reject) => {
     const timer = globalThis.setTimeout(() => reject(new Error('登录状态检查超时')), milliseconds)
@@ -24,7 +49,9 @@ function checkSession() {
     checkingSession = (async () => {
       if (!credentials.token) { checking.value = false; return }
       checking.value = true
-      try { await withTimeout(restoreSession(), 15000) } catch { /* 失效或超时会话继续走登录/入驻流程 */ }
+      entryError.value = ''
+      try { await withTimeout(restoreSession(), 15000) }
+      catch (failure) { entryError.value = failure instanceof Error ? failure.message : '登录状态检查失败，请重试' }
       finally { checking.value = false }
     })().finally(() => { checkingSession = undefined })
   return checkingSession
@@ -51,6 +78,7 @@ defineExpose({
     }
     if (progress.value && !bound.value) await uni.redirectTo({ url: '/pages/user/onboarding' })
   },
+  hide: () => { entry++ },
 })
 </script>
 <template>
@@ -59,17 +87,17 @@ defineExpose({
     <template v-if="checking || (session.ready && session.user?.bound_school_id)">
       <SiteBrand />
       <text class="heading">{{ checking ? '正在检查登录状态' : '正在进入' }}</text>
-      <text class="muted">{{ checking ? '请稍候…' : '正在返回首页…' }}</text>
-      <button v-if="!checking" class="primary" @tap="goHome">返回首页</button>
+      <text class="muted">{{ checking ? '请稍候…' : '正在进入校园社区…' }}</text>
+      <text v-if="entryError || error" class="error">{{ entryError || error }}</text>
+      <button v-if="!checking" class="primary" @tap="goHome">重试进入</button>
     </template>
     <template v-else>
       <SiteBrand />
       <text class="heading">欢迎来到校园社区</text>
       <text class="muted">使用微信身份登录，已入驻用户直接进入校园社区。</text>
-      <text v-if="error || session.error" class="error">{{ error || session.error }}</text>
+      <text v-if="entryError || error || session.error" class="error">{{ entryError || error || session.error }}</text>
       <button class="primary" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : '微信登录并进入' }}</button>
       <text class="muted">仅首次入驻需要在下一页选择学校并确认协议。</text>
-      <button class="skip" :disabled="busy" @tap="goHome">暂不登录</button>
     </template>
   </view>
   </LoginShell>
