@@ -115,6 +115,18 @@ impl<R: Store> Service<R> {
 }
 
 impl<R: Store> Service<R> {
+    pub async fn post_summaries(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        page: Page,
+    ) -> Result<Vec<Value>> {
+        self.posts(actor, school, page)
+            .await?
+            .into_iter()
+            .map(crate::community::domain::public_post::summary)
+            .collect()
+    }
     pub async fn posts(
         &self,
         a: &Actor,

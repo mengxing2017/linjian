@@ -64,6 +64,21 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     .unwrap();
     assert_eq!(snapshot["title"], "");
     assert_eq!(snapshot["content"], "正文第一行\n👩‍💻第二行");
+    let summaries = app
+        .community
+        .post_summaries(
+            &actor,
+            school,
+            linjian_api::business::Page {
+                page_size: Some(10),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(summaries[0]["excerpt"], "正文第一行\n👩‍💻第二行");
+    assert!(summaries[0].get("content").is_none());
+    assert!(summaries[0].get("images").is_none());
     assert!(snapshot.get("display_label").is_none());
     let operations = linjian_api::operations::north::local::Service(
         linjian_api::operations::south::adapter::postgres::Repository(

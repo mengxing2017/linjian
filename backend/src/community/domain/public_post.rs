@@ -2,6 +2,25 @@ use crate::business::{Error, Result};
 use chrono::{DateTime, FixedOffset};
 use serde_json::Value;
 
+pub fn summary(mut value: Value) -> Result<Value> {
+    let content = value["content"].as_str().ok_or(Error::Unavailable)?;
+    let mut excerpt: String = content.chars().take(240).collect();
+    if content.chars().count() > 240 {
+        excerpt.push('…');
+    }
+    let cover = value["images"]
+        .as_array()
+        .and_then(|images| images.first())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let fields = value.as_object_mut().ok_or(Error::Unavailable)?;
+    fields.remove("content");
+    fields.remove("images");
+    fields.insert("excerpt".into(), excerpt.into());
+    fields.insert("cover".into(), cover);
+    Ok(value)
+}
+
 pub fn project(value: Value) -> Result<Value> {
     let value = super::post_text::project(value);
     let published_at = value["display_published_at"]

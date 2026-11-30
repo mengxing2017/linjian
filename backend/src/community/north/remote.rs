@@ -50,6 +50,31 @@ async fn review(
     );
     Ok(response)
 }
+async fn post_summaries(
+    State(app): State<Application>,
+    actor: Actor,
+    Path(school): Path<Uuid>,
+    Query(page): Query<Page>,
+) -> Result<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let started = std::time::Instant::now();
+    let result = app
+        .community
+        .post_summaries(&actor, school, page.clone())
+        .await;
+    tracing::info!(
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        row_count = result.as_ref().map(|rows| rows.len()).unwrap_or(0),
+        succeeded = result.is_ok(),
+        "school post summaries read"
+    );
+    let mut response = collection("post-summaries", result?, &page).into_response();
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("private, no-store"),
+    );
+    Ok(response)
+}
 async fn posts(
     State(a): State<Application>,
     actor: Actor,
@@ -343,6 +368,10 @@ pub fn router() -> Router<Application> {
         .merge(post_management::router())
         .route("/api/v1/schools/{school}/post-reviews", get(reviews))
         .route("/api/v1/schools/{school}/posts/{id}/review", get(review))
+        .route(
+            "/api/v1/schools/{school}/post-summaries",
+            get(post_summaries),
+        )
         .route("/api/v1/schools/{school}/posts", get(posts).post(create))
         .route(
             "/api/v1/schools/{school}/posts/{id}",
