@@ -29,7 +29,7 @@ async function settle() {
 }
 
 it('keeps detail widthFix by default, uses a bounded feed variant and stops preview taps from opening a post', async () => {
-  const { image, previewImage } = setup()
+  const { image, previewImage, imagePath } = setup()
   const open = vi.fn()
   const mounted = mount({
     render: () =>
@@ -41,7 +41,10 @@ it('keeps detail widthFix by default, uses a bounded feed variant and stops prev
   const rendered = findAll(mounted.root, (target) => target.type === 'image')[0]
   expect(rendered.props.mode).toBe('aspectFill')
   expect(rendered.props.class).toContain('feed-image')
+  expect(imagePath).toHaveBeenCalledWith('school', 'portrait', expect.any(Object), 'feed')
   tap(rendered)
+  await settle()
+  expect(imagePath).toHaveBeenLastCalledWith('school', 'portrait', expect.any(Object))
   expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/image'] })
   expect(open).not.toHaveBeenCalled()
   mounted.unmount()

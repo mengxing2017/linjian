@@ -30,7 +30,7 @@ async function load() {
   local.value = ''
   error.value = false
   try {
-    const path = await imagePath(props.school, props.source, owner)
+    const path = await imagePath(props.school, props.source, owner, props.variant === 'feed' ? 'feed' : undefined)
     if (turn === generation) local.value = path
   } catch (failure) {
     if (turn === generation) {
@@ -63,8 +63,16 @@ watch(
   schedule,
   { immediate: true },
 )
-function preview() {
-  if (local.value) uni.previewImage({ urls: [local.value] })
+async function preview() {
+  if (!local.value) return
+  const turn = generation
+  try {
+    const path = props.variant === 'feed' ? await imagePath(props.school, props.source, owner) : local.value
+    if (turn === generation) uni.previewImage({ urls: [path] })
+  } catch (cause) {
+    if (turn === generation && cause && typeof cause === 'object' && 'status' in cause && cause.status === 403) clearScope()
+    if (turn === generation) uni.showToast({ title: '原图加载失败，请重试', icon: 'none' })
+  }
 }
 </script>
 <template>

@@ -1,0 +1,36 @@
+import { afterEach, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  download: vi.fn().mockResolvedValue(new ArrayBuffer(100)),
+  scope: 'first',
+  clear: () => {},
+}))
+vi.mock('../src/features/media/api', () => ({ mediaApi: { download: mocks.download } }))
+vi.mock('../src/features/school-context/context', () => ({
+  scopeKey: () => mocks.scope,
+  onScopeChange: (callback: () => void) => { mocks.clear = callback },
+}))
+import { imagePath } from '../src/features/media/files'
+
+afterEach(() => { mocks.clear(); vi.unstubAllGlobals() })
+it('deduplicates variants independently and invalidates both on scope changes', async () => {
+  const files = { writeFile: vi.fn(options => options.success()), unlink: vi.fn() }
+  vi.stubGlobal('uni', { env: { USER_DATA_PATH: '/user' }, getFileSystemManager: () => files })
+  const owner = {}
+  const source = '/api/v1/schools/school/media/image'
+  const [thumbnail, repeated] = await Promise.all([
+    imagePath('school', source, owner, 'feed'), imagePath('school', source, owner, 'feed'),
+  ])
+  expect(thumbnail).toBe(repeated)
+  expect(mocks.download).toHaveBeenCalledOnce()
+  expect(mocks.download).toHaveBeenLastCalledWith('school', source, undefined, 'feed')
+  const original = await imagePath('school', source, owner)
+  expect(original).not.toBe(thumbnail)
+  expect(mocks.download).toHaveBeenCalledTimes(2)
+  mocks.scope = 'second'
+  mocks.clear()
+  expect(files.unlink).toHaveBeenCalledTimes(2)
+  const next = await imagePath('school', source, owner, 'feed')
+  expect(next).not.toBe(thumbnail)
+  expect(mocks.download).toHaveBeenCalledTimes(3)
+})
