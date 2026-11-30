@@ -209,7 +209,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
 
     let own = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO posts(id,school_id,author_id,title,content) VALUES($1,$2,$3,'待审','正文')",
+        "INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,'待审','正文')",
     )
     .bind(own)
     .bind(school)

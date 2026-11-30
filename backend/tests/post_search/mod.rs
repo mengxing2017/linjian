@@ -116,7 +116,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
     let third = create_post(&app, &pool, &actor, school, "scope 普通", "普通帖子", true).await;
     let pending = create_post(&app, &pool, &actor, school, "scope 待审", "课本", false).await;
     let own = Uuid::new_v4();
-    sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content) VALUES($1,$2,$3,'scope 自己待审','课本')")
+    sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,'scope 自己待审','课本')")
         .bind(own)
         .bind(school)
         .bind(reader)

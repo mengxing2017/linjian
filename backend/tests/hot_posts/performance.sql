@@ -9,8 +9,8 @@ SELECT gen_random_uuid() AS id, sequence FROM generate_series(1, 10) AS sequence
 INSERT INTO accounts(id, username, display_name)
 SELECT id, 'hot-reader-' || sequence, '合成测试读者' FROM hot_readers;
 
-INSERT INTO posts(id, school_id, author_id, title, content, display_published_at)
-SELECT id, CASE WHEN sequence <= 25000 THEN '{school}'::uuid ELSE '{other}'::uuid END,
+INSERT INTO posts(created_via, id, school_id, author_id, title, content, display_published_at)
+SELECT 'web', id, CASE WHEN sequence <= 25000 THEN '{school}'::uuid ELSE '{other}'::uuid END,
        '{author}'::uuid, '合成性能测试帖', '合成性能测试正文',
        CASE WHEN sequence BETWEEN 10001 AND 20000
             THEN '{time}'::timestamptz - interval '30 days'

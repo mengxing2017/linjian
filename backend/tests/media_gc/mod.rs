@@ -280,23 +280,21 @@ async fn deletion_sharing_grace_and_no_preview_resurrection() {
     let hidden = f
         .app
         .community
-        .visibility(
+        .management_status(
             &f.actor,
             f.school,
             pid,
-            json!({"revision":post["revision"],"visibility":"hidden","top_sort":0}),
+            serde_json::from_value(
+                json!({"revision":post["revision"],"visibility":"hidden","reason":""}),
+            )
+            .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(f.refs(status_id).await, 1);
     f.app
         .community
-        .visibility(
-            &f.actor,
-            f.school,
-            pid,
-            json!({"revision":hidden["revision"],"visibility":"deleted","top_sort":0}),
-        )
+        .management_delete(&f.actor, f.school, pid, hidden.post.revision)
         .await
         .unwrap();
     assert_eq!(f.refs(status_id).await, 0);
@@ -355,36 +353,7 @@ async fn draft_expiry_and_immutable_history_protect_files() {
         post["id"].as_str().unwrap().parse().unwrap(),
     )
     .await;
-    let signed = f
-        .app
-        .legacy
-        .signed_media(f.school, &url, "http://localhost:8091")
-        .await
-        .unwrap();
-    let token = signed.rsplit('/').next().unwrap();
-    assert!(
-        f.app
-            .legacy
-            .media(token, f.app.media.0.1.clone())
-            .await
-            .is_ok()
-    );
     f.delete(&approved).await;
-    assert!(
-        f.app
-            .legacy
-            .media(token, f.app.media.0.1.clone())
-            .await
-            .is_err()
-    );
-    assert!(
-        f.app
-            .legacy
-            .signed_media(f.school, &url, "http://localhost:8091")
-            .await
-            .is_err()
-    );
-    assert!(sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM media_access_tokens WHERE asset_id=$1 AND expires_at>now())").bind(historic).fetch_one(&f.pool).await.unwrap(),"token still protects storage even though reading is denied");
     assert_eq!(
         f.refs(historic).await,
         1,
@@ -398,13 +367,20 @@ async fn draft_expiry_and_immutable_history_protect_files() {
         f.app.media.get(&f.actor, f.school, historic).await.is_err(),
         "snapshot protection grants no read access"
     );
-    let snapshot = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
-    assert_eq!(snapshot.schema_version, 7);
+    let mut snapshot = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
+    assert_eq!(snapshot.schema_version, 8);
     let target_name = format!("forum_gc_restore_{}", Uuid::new_v4().simple());
     let target = isolated(&f.admin, &target_name).await;
     database::migrate(&target).await.unwrap();
     let target_root = f.root.join("restored");
     let target_files = Files::open(Config::local(target_root)).unwrap();
+    snapshot.schema_version = 7;
+    assert!(
+        migration::import(&target, &snapshot, false, &target_files)
+            .await
+            .is_err()
+    );
+    snapshot.schema_version = 8;
     migration::import(&target, &snapshot, false, &target_files)
         .await
         .unwrap();

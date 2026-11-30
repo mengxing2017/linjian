@@ -390,7 +390,7 @@ async fn persistent_session_migration_removes_old_sessions_and_rejects_unlinked_
         migrations: std::borrow::Cow::Owned(
             database::MIGRATOR
                 .iter()
-                .filter(|migration| migration.version < 18 && migration.version != 14)
+                .filter(|migration| migration.version < 18)
                 .cloned()
                 .collect(),
         ),

@@ -94,7 +94,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     }
     let hidden_post = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO posts(id,school_id,author_id,title,content) VALUES($1,$2,$3,'隐藏','正文')",
+        "INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,'隐藏','正文')",
     )
     .bind(hidden_post)
     .bind(school)

@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower::ServiceExt;
 use uuid::Uuid;
+#[path = "compatibility_removal/mod.rs"]
+mod compatibility_removal_tests;
 #[path = "hot_posts/mod.rs"]
 mod hot_posts_tests;
 #[path = "legal_onboarding/mod.rs"]
@@ -81,13 +83,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(
-        applied as usize,
-        database::MIGRATOR
-            .iter()
-            .filter(|migration| migration.version != 14)
-            .count()
-    );
+    assert_eq!(applied as usize, database::MIGRATOR.iter().count());
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
         .execute(&admin)
@@ -400,7 +396,7 @@ async fn forum_migration_auth_and_outbox() {
     );
     let post = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO posts(id,school_id,author_id,title,content) VALUES($1,$2,$3,'标题','正文')",
+        "INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,'标题','正文')",
     )
     .bind(post)
     .bind(school)
@@ -1472,7 +1468,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         ("删除", "approved", "deleted"),
     ] {
         let post = Uuid::new_v4();
-        sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content,audit_status,visibility) VALUES($1,$2,$3,$4,'统计正文',$5,'visible')").bind(post).bind(school).bind(id).bind(title).bind(if status=="approved" {"pending"} else {status}).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content,audit_status,visibility) VALUES('web',$1,$2,$3,$4,'统计正文',$5,'visible')").bind(post).bind(school).bind(id).bind(title).bind(if status=="approved" {"pending"} else {status}).execute(&pool).await.unwrap();
         if status == "approved" {
             approve_post(&pool, &actor, post).await;
         }
@@ -1554,7 +1550,8 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         .case(
             &mini,
             school,
-            json!({"kind":"report","post_id":visible,"content":"举报回归"}),
+            serde_json::from_value(json!({"kind":"report","post_id":visible,"content":"举报回归"}))
+                .unwrap(),
         )
         .await
         .unwrap();
@@ -1812,7 +1809,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
     let id = school.id;
     assert_eq!(school.theme_primary, "#AABBCC");
     assert_eq!(school.status, "normal");
-    assert_eq!(school.latitude, Some(0.0));
+    assert_eq!(school.latitude, 0.0);
     let other = repo
         .save_school(
             &actor,
@@ -1997,7 +1994,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
         .unwrap();
     let post = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO posts(id,school_id,author_id,title,content) VALUES($1,$2,$3,'标题','正文')",
+        "INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,'标题','正文')",
     )
     .bind(post)
     .bind(id)
@@ -2695,16 +2692,20 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     assert!(sqlx::query("INSERT INTO moderation_events(id,school_id,object_id,object_kind,decision,reason,decision_source,content_revision,policy_revision,policy_mode,review_digest) VALUES($1,$2,$3,'post','approved','','automatic',1,1,'auto','x')").bind(Uuid::now_v7()).bind(school).bind(post).execute(&pool).await.is_err());
     assert!(sqlx::query("INSERT INTO moderation_events(id,school_id,actor_id,object_id,object_kind,decision,reason,decision_source,content_revision,review_digest) VALUES($1,$2,$3,$4,'post','approved','','human',1,'x')").bind(Uuid::now_v7()).bind(school).bind(viewer_id).bind(post).execute(&pool).await.is_err());
     // Hidden status survives approval and cannot be used to change audit policy.
-    let hidden = app
+    let hidden_view = app
         .community
-        .visibility(
+        .management_status(
             &actor,
             school,
             post,
-            json!({"revision":human["revision"],"visibility":"hidden","top_sort":0}),
+            serde_json::from_value(
+                json!({"revision":human["revision"],"visibility":"hidden","reason":""}),
+            )
+            .unwrap(),
         )
         .await
         .unwrap();
+    let hidden = serde_json::to_value(hidden_view.post).unwrap();
     let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
     app.schools
         .update(
@@ -2899,7 +2900,7 @@ async fn case_management_projection_and_handling() {
         .parse()
         .unwrap();
     let resolved = Uuid::now_v7();
-    sqlx::query("INSERT INTO cases(id,school_id,account_id,kind,content,state,resolution) VALUES($1,$2,$3,'feedback','已处理反馈','resolved','已完成')").bind(resolved).bind(school).bind(root).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO cases(id,school_id,account_id,kind,content,state,resolution,feedback_type,handled_at,handled_by) VALUES($1,$2,$3,'feedback','已处理反馈','resolved','已完成','other',now(),$3)").bind(resolved).bind(school).bind(root).execute(&pool).await.unwrap();
     let (_, actor) = app
         .identity
         .0
@@ -2916,13 +2917,16 @@ async fn case_management_projection_and_handling() {
         .await
         .unwrap();
     let post = Uuid::now_v7();
-    sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content) VALUES($1,$2,$3,'搜索帖子标题','原始正文')").bind(post).bind(school).bind(root).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,'搜索帖子标题','原始正文')").bind(post).bind(school).bind(root).execute(&pool).await.unwrap();
     let case = app
         .community
         .case(
             &actor,
             school,
-            json!({"kind":"report","post_id":post,"content":"举报原因","images":[]}),
+            serde_json::from_value(
+                json!({"kind":"report","post_id":post,"content":"举报原因","images":[]}),
+            )
+            .unwrap(),
         )
         .await
         .unwrap();
@@ -2998,7 +3002,7 @@ async fn case_management_projection_and_handling() {
         )
         .await
         .unwrap();
-    sqlx::query("INSERT INTO cases(id,school_id,account_id,kind,content) VALUES($1,$2,$3,'feedback','其他人的反馈')").bind(Uuid::now_v7()).bind(school).bind(other_account).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO cases(id,school_id,account_id,kind,content,feedback_type) VALUES($1,$2,$3,'feedback','其他人的反馈','other')").bind(Uuid::now_v7()).bind(school).bind(other_account).execute(&pool).await.unwrap();
     assert_eq!(
         app.community
             .cases(&member, school, Page::default())
@@ -3283,7 +3287,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     assert_eq!(list.items[0].post.id, ids[3]);
     assert_eq!(list.items[0].post.author_nickname, "管理昵称");
     assert!(list.items[0].cover_image.is_none());
-    assert!(!list.items[0].is_top);
+    assert!(!list.items[0].post.is_top);
     let before: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT browse FROM posts WHERE id=$1),(SELECT count(*) FROM forum_outbox),(SELECT count(*) FROM forum_publication_snapshots)").bind(ids[3]).fetch_one(&pool).await.unwrap();
     let read = app
         .community
@@ -3384,7 +3388,7 @@ async fn post_management_order_status_import_and_live_permissions() {
         )
         .await
         .unwrap();
-    assert!(pin.is_top);
+    assert!(pin.post.is_top);
     assert_eq!(pin.post.content_revision, post.content_revision);
     assert_eq!(pin.post.audit_status, post.audit_status);
     let same_pin = app
@@ -3436,7 +3440,7 @@ async fn post_management_order_status_import_and_live_permissions() {
         .await
         .unwrap();
     assert_eq!(offline.post.visibility, "offline");
-    assert!(offline.is_top);
+    assert!(offline.post.is_top);
     let filtered = app
         .community
         .management_list(
@@ -3461,37 +3465,22 @@ async fn post_management_order_status_import_and_live_permissions() {
     );
     let approved=app.community.moderate(&actor,school,post.id,serde_json::from_value(json!({"revision":offline.post.revision,"decision":"approved","review_digest":offline.post.review_digest})).unwrap(),false).await.unwrap();
     assert_eq!(approved["visibility"], "offline");
-    let legacy = app
+    let hidden = app
         .community
-        .visibility(
+        .management_status(
             &actor,
             school,
             post.id,
-            json!({"revision":approved["revision"],"visibility":"hidden"}),
+            serde_json::from_value(
+                json!({"revision":approved["revision"],"visibility":"hidden","reason":""}),
+            )
+            .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(legacy["is_top"], true);
-    for bad in [json!(-1), json!(1.5), json!(2147483648_i64), json!("10")] {
-        assert!(
-            app.community
-                .visibility(
-                    &actor,
-                    school,
-                    post.id,
-                    json!({"revision":legacy["revision"],"visibility":"visible","top_sort":bad})
-                )
-                .await
-                .is_err()
-        );
-    }
+    assert!(hidden.post.is_top);
     app.community
-        .management_delete(
-            &actor,
-            school,
-            post.id,
-            legacy["revision"].as_i64().unwrap(),
-        )
+        .management_delete(&actor, school, post.id, hidden.post.revision)
         .await
         .unwrap();
     assert!(
@@ -3500,7 +3489,12 @@ async fn post_management_order_status_import_and_live_permissions() {
             .await
             .is_err()
     );
-    assert!(app.community.visibility(&actor,school,post.id,json!({"revision":legacy["revision"].as_i64().unwrap()+1,"visibility":"visible","top_sort":0})).await.is_err());
+    assert!(
+        app.community
+            .delete_post(&actor, school, post.id, hidden.post.revision + 1)
+            .await
+            .is_err()
+    );
     let deleted_pin: bool = sqlx::query_scalar("SELECT is_top FROM posts WHERE id=$1")
         .bind(post.id)
         .fetch_one(&pool)
@@ -3816,7 +3810,7 @@ async fn post_management_concurrent_reorders_preserve_source_intents() {
         (0, "visible"),
         (0, "deleted"),
     ] {
-        sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content,top_sort,visibility,created_at) VALUES($1,$2,$3,'排序标题','排序正文',$4,$5,'2026-11-01T00:00:00Z')").bind(Uuid::new_v4()).bind(school).bind(account).bind(top).bind(status).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content,is_top,visibility,created_at) VALUES('web',$1,$2,$3,'排序标题','排序正文',$4,$5,'2026-11-01T00:00:00Z')").bind(Uuid::new_v4()).bind(school).bind(account).bind(top > 0).bind(status).execute(&pool).await.unwrap();
     }
     let counters: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT sum(revision)::bigint FROM posts),(SELECT count(*) FROM forum_outbox)",

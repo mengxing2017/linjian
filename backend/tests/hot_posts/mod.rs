@@ -6,7 +6,7 @@ use linjian_api::{
 };
 
 async fn post_at(pool: &PgPool, actor: &Actor, school: Uuid, id: Uuid, time: DateTime<Utc>) {
-    sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content,display_published_at) VALUES($1,$2,$3,$4,'正文',$5)")
+    sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content,display_published_at) VALUES('web',$1,$2,$3,$4,'正文',$5)")
         .bind(id).bind(school).bind(actor.id).bind(format!("热榜帖子 {id}")).bind(time)
         .execute(pool).await.unwrap();
     approve_post(pool, actor, id).await;

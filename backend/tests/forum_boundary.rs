@@ -4,6 +4,38 @@ use axum::{
 };
 use linjian_api::{bootstrap, http};
 use tower::ServiceExt;
+#[test]
+fn removed_inputs_and_missing_publication_context_are_rejected() {
+    use linjian_api::{
+        community::domain::{case::ReportInput, moderation::DecisionSource},
+        content_publication::domain::preview,
+    };
+    use serde_json::json;
+    assert!(serde_json::from_value::<DecisionSource>(json!("legacy")).is_err());
+    for input in [
+        json!({"kind":"feedback","content":"旧反馈"}),
+        json!({"kind":"report","content":"无帖子"}),
+        json!({"kind":"report","post_id":uuid::Uuid::nil(),"content":"举报","feedback_type":"other"}),
+    ] {
+        assert!(serde_json::from_value::<ReportInput>(input).is_err());
+    }
+    let current = json!({"id":uuid::Uuid::now_v7(),"school_id":uuid::Uuid::now_v7(),"title":"","content":"正文","images":[],"tags":[],"revision":1,"content_revision":1,"source_projection":"message_v1"});
+    assert!(preview(&current).is_ok());
+    for key in [
+        "school_id",
+        "title",
+        "content",
+        "images",
+        "tags",
+        "revision",
+        "content_revision",
+        "source_projection",
+    ] {
+        let mut incomplete = current.clone();
+        incomplete.as_object_mut().unwrap().remove(key);
+        assert!(preview(&incomplete).is_err(), "{key}");
+    }
+}
 #[tokio::test]
 async fn miniapp_reauthentication_validates_requests_without_a_feature_switch() {
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -276,7 +308,6 @@ async fn post_review_jsonapi_matches_shared_fixture() {
     for raw in [
         include_str!("../../api-contract/fixtures/post-review-human.json"),
         include_str!("../../api-contract/fixtures/post-review-automatic.json"),
-        include_str!("../../api-contract/fixtures/post-review-legacy.json"),
     ] {
         let fixture: serde_json::Value = serde_json::from_str(raw).unwrap();
         let mut attributes = fixture["data"]["attributes"].clone();
@@ -378,24 +409,19 @@ async fn school_profile_fixture_matches_rust_and_excludes_active() {
         .unwrap();
 }
 
-#[tokio::test]
-async fn historical_school_profile_preserves_null_coordinates() {
-    use axum::response::IntoResponse;
+#[test]
+fn school_profiles_reject_null_coordinates() {
     use linjian_api::schools::domain::profile::SchoolView;
-    let expected: serde_json::Value = serde_json::from_str(include_str!(
-        "../../api-contract/fixtures/school-profile-legacy.json"
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../api-contract/fixtures/school-profile.json"
     ))
     .unwrap();
-    let mut attributes = expected["data"]["attributes"].clone();
-    attributes["id"] = expected["data"]["id"].clone();
-    let school: SchoolView = serde_json::from_value(attributes).unwrap();
-    assert!(school.directory()["latitude"].is_null());
-    assert!(school.directory()["longitude"].is_null());
-    assert!(school.input().validate().is_err());
-    let response = linjian_api::http::jsonapi::resource("schools", school).into_response();
-    let actual: serde_json::Value =
-        serde_json::from_slice(&to_bytes(response.into_body(), 16384).await.unwrap()).unwrap();
-    assert_eq!(actual, expected);
+    for key in ["latitude", "longitude"] {
+        let mut attributes = fixture["data"]["attributes"].clone();
+        attributes["id"] = fixture["data"]["id"].clone();
+        attributes[key] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<SchoolView>(attributes).is_err());
+    }
 }
 
 #[tokio::test]
@@ -408,7 +434,6 @@ async fn case_jsonapi_matches_shared_fixtures_and_rejects_spoofed_handling() {
         include_str!("../../api-contract/fixtures/case-resolved.json"),
         include_str!("../../api-contract/fixtures/case-dismissed.json"),
         include_str!("../../api-contract/fixtures/case-feedback.json"),
-        include_str!("../../api-contract/fixtures/case-legacy.json"),
     ] {
         let fixture: serde_json::Value = serde_json::from_str(raw).unwrap();
         let mut attributes = fixture["data"]["attributes"].clone();
@@ -459,13 +484,6 @@ async fn post_management_and_import_shared_fixtures() {
     ] {
         let fixture: serde_json::Value = serde_json::from_str(raw).unwrap();
         let mut attrs = fixture["data"]["attributes"].clone();
-        let is_top = attrs
-            .as_object_mut()
-            .unwrap()
-            .remove("is_top")
-            .unwrap()
-            .as_bool()
-            .unwrap();
         let cover = attrs
             .as_object_mut()
             .unwrap()
@@ -519,7 +537,6 @@ async fn post_management_and_import_shared_fixtures() {
                 created_by,
                 display_published_at,
                 post,
-                is_top,
                 cover_image,
                 source_summary: None,
             },
