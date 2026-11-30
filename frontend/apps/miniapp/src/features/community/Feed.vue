@@ -22,7 +22,6 @@ import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostFeedCard from './PostFeedCard.vue'
-import SchoolHeader from '../school-context/SchoolHeader.vue'
 const props = defineProps<{
   initial?: 'feed' | 'following' | 'mine' | 'collect'
   searchPage?: boolean
@@ -39,7 +38,6 @@ const mode = ref(props.initial ?? 'feed'),
   selectedTag = ref('')
 const menuError = ref('')
 const qrcodeAvailable = ref(false)
-const mediaReady = ref(false)
 let menuTurn = 0
 watch(
   () => props.initial,
@@ -60,7 +58,6 @@ const { busy, error, run } = usePage(() => {
   selectedTag.value = ''
   menuTurn++
   menuError.value = ''
-  mediaReady.value = false
 })
 async function loadMenu(validateSelection = false) {
   const turn = ++menuTurn, scope = scopeKey(), school = schoolContext.id
@@ -121,7 +118,6 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       posts.value = mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(feedSummary), next)
       page.value = next
       more.value = !!response.page?.has_more
-      mediaReady.value = true
       if (reset) dirty.forEach(item => acknowledgePost(scope, id, item.id, item.version))
     }
   })
@@ -217,9 +213,6 @@ defineExpose({
 </script>
 <template>
   <view class="page compact-page feed-page">
-    <SchoolHeader v-if="homePage" :school="school" :media-enabled="mediaReady" compact searchable @search="navigate('/pages/index/search')">
-      <template #actions><button v-if="!searchPage && qrcodeAvailable" class="school-group" aria-label="查看本校群二维码" hover-class="school-group-pressed" @tap.stop="operations?.manual()">本校群</button></template>
-    </SchoolHeader>
     <HomeOperations v-if="homePage && !searchPage" ref="operations" @qrcode-available="qrcodeAvailable = $event" />
     <HomeShortcuts v-if="homePage && !searchPage" ref="shortcuts" />
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
@@ -233,6 +226,7 @@ defineExpose({
     <text v-if="lockedMode" class="heading">{{ personalPostsPage ? (ownPostsPage ? '我的发布' : '我的收藏') : '关注动态' }}</text>
     <scroll-view v-if="!lockedMode" scroll-x class="feed-filters" :show-scrollbar="false">
     <view class="filter-strip tabs">
+      <button v-if="homePage && !searchPage && qrcodeAvailable" class="school-group" aria-label="查看本校群二维码" hover-class="school-group-pressed" @tap.stop="operations?.manual()">本校群</button>
       <button
         size="mini"
         :disabled="busy"
