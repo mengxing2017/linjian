@@ -17,7 +17,7 @@ export function createMediaClient(client: Client) {
         'PUT',
         { asset_ids },
       ),
-    download(school: string, path: string, signal?: Cancellation) {
+    download(school: string, path: string, signal?: Cancellation, variant?: 'feed') {
       const pathname = path.split('?')[0]
       const prefix =
         ['media', 'resource-media', 'resource-artwork', 'customer-images']
@@ -39,7 +39,9 @@ export function createMediaClient(client: Client) {
         )
       )
         throw new Error('图片必须属于当前学校')
-      return client.requestBinary(path, signal)
+      const downloadPath = variant && pathname.startsWith(`${schoolPath(school)}/media/`)
+        ? `${pathname}?variant=${variant}` : path
+      return client.requestBinary(downloadPath, signal)
     },
   }
 }
