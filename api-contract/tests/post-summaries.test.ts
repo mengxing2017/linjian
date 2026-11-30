@@ -1,0 +1,39 @@
+import { readFileSync } from 'node:fs'
+import { expect, it, vi } from 'vitest'
+import { createClient } from '../src/http/client'
+import { createCommunityClient } from '../src/modules/community'
+
+const fixture = JSON.parse(readFileSync(new URL('../fixtures/post-summaries.json', import.meta.url), 'utf8'))
+const school = fixture.data[0].attributes.school_id
+
+function setup(body: unknown = fixture) {
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
+  const client = createClient(transport)
+  return { transport, api: createCommunityClient(client) }
+}
+
+it('uses a separate summary resource and stable ten-item pages with cancellation', async () => {
+  const { api, transport } = setup()
+  const signal = new AbortController().signal
+  expect((await api.postSummaries(school, { page: 2 }, signal)).items[0].excerpt).toBe('讨论正文')
+  expect(transport).toHaveBeenCalledWith(expect.objectContaining({
+    path: `/api/v1/schools/${school}/post-summaries?page[number]=2&page[size]=10&search=&mine=false&tag=`, signal,
+  }))
+  await api.postSummaries(school, { page: 3, pageSize: 10 })
+  expect(transport.mock.calls[1][0].path).toContain('page[number]=3&page[size]=10')
+})
+
+it('rejects wrong scopes, full-post masquerades and malformed summaries', async () => {
+  for (const patch of [
+    { school_id: 'other' }, { excerpt: '🌟'.repeat(242) }, { excerpt: null },
+    { content: '全文' }, { images: [] }, { cover: 1 }, { like_count: -1 }, { tags: [1] },
+  ]) {
+    const body = { ...fixture, data: [{ ...fixture.data[0], attributes: { ...fixture.data[0].attributes, ...patch } }] }
+    await expect(setup(body).api.postSummaries(school)).rejects.toMatchObject({ code: 'invalid_document' })
+  }
+  for (const pageSize of [0, 101, NaN, 1.5]) {
+    const { api, transport } = setup()
+    await expect(api.postSummaries(school, { pageSize })).rejects.toThrow()
+    expect(transport).not.toHaveBeenCalled()
+  }
+})

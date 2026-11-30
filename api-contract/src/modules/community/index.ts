@@ -5,6 +5,7 @@ export { pageQuery } from './query'
 export type {
   Comment,
   CommunityPost,
+  PostSummary,
   FeedFilter,
   Follow,
   Notification,

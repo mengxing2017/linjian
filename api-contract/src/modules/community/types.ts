@@ -5,6 +5,13 @@ export interface CommunityPost extends Post {
   comment_count: number
   author_name: string
 }
+export interface PostSummary extends Pick<CommunityPost,
+  'id' | 'school_id' | 'author_id' | 'author_name' | 'title' | 'display_label' |
+  'tags' | 'audit_status' | 'visibility' | 'revision' | 'display_published_at' |
+  'published_at_text' | 'like_count' | 'comment_count'> {
+  excerpt: string
+  cover: string | null
+}
 export interface PostInteractionState {
   id: string
   school_id: string
@@ -53,6 +60,7 @@ export interface Notification extends Row {
 }
 export interface FeedFilter {
   page?: number
+  pageSize?: number
   search?: string
   mine?: boolean
   kind?: 'collect' | 'following'

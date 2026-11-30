@@ -1,0 +1,24 @@
+{
+  "data": [{
+    "type": "post-summaries",
+    "id": "40000000-0000-0000-0000-000000000002",
+    "attributes": {
+      "school_id": "40000000-0000-0000-0000-000000000001",
+      "author_id": "40000000-0000-0000-0000-000000000003",
+      "author_name": "校园成员",
+      "title": "校园讨论",
+      "display_label": "校园讨论",
+      "excerpt": "讨论正文",
+      "cover": null,
+      "tags": [],
+      "audit_status": "approved",
+      "visibility": "visible",
+      "revision": 1,
+      "display_published_at": "2026-11-21T00:00:00Z",
+      "published_at_text": "2026-11-21 08:00",
+      "like_count": 0,
+      "comment_count": 0
+    }
+  }],
+  "meta": { "page": { "number": 1, "size": 10, "has_more": false } }
+}

@@ -244,6 +244,7 @@
       "NotificationSummary",
       "Post",
       "PostInteractionState",
+      "PostSummary",
       "Reaction",
       "Row",
       "SchoolResource",

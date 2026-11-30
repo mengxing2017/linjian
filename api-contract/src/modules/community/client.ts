@@ -17,7 +17,7 @@ import type {
   Row,
   SchoolResource,
 } from './types'
-import { readInteractionState, readPost } from './validation'
+import { readInteractionState, readPost, readPostSummary } from './validation'
 import { normalizePostContent } from './post-content'
 import { normalizePostSearch } from './post-search'
 import { readNotificationSummary } from './notification-summary'
@@ -25,6 +25,12 @@ export function createCommunityClient(client: Client) {
   const scope = (s: string, p: string) => `${schoolPath(s)}/${p}`
   const part = encodeURIComponent
   return {
+    async postSummaries(school: string, filter: FeedFilter = {}, signal?: Cancellation) {
+      const query = `${pageQuery(filter.page, filter.pageSize ?? 10)}&search=${part(normalizePostSearch(filter.search))}&mine=${!!filter.mine}${filter.kind ? `&kind=${filter.kind}` : ''}&tag=${part(filter.tag ?? '')}`
+      const doc = await client.requestDocument(`${scope(school, 'post-summaries')}?${query}`, 'GET', undefined, signal)
+      if (!Array.isArray(doc.data)) return invalidDocument()
+      return { items: doc.data.map(resource => readPostSummary(resource, school)), page: doc.meta?.page }
+    },
     async hotPosts(school: string, query: HotPostsQuery = {}, signal?: Cancellation) {
       const limit = hotPostsLimit(query)
       const document = await client.requestDocument(
@@ -36,7 +42,7 @@ export function createCommunityClient(client: Client) {
       return readHotPosts(document, school, limit)
     },
     async posts(s: string, filter: FeedFilter = {}, signal?: Cancellation) {
-      const query = `${pageQuery(filter.page)}&search=${part(normalizePostSearch(filter.search))}&mine=${!!filter.mine}${filter.kind ? `&kind=${filter.kind}` : ''}&tag=${part(filter.tag ?? '')}`
+      const query = `${pageQuery(filter.page, filter.pageSize)}&search=${part(normalizePostSearch(filter.search))}&mine=${!!filter.mine}${filter.kind ? `&kind=${filter.kind}` : ''}&tag=${part(filter.tag ?? '')}`
       const doc = await client.requestDocument(
         scope(s, 'posts') + '?' + query,
         'GET',
