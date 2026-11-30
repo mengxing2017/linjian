@@ -38,6 +38,7 @@ const mode = ref(props.initial ?? 'feed'),
   menu = shallowRef<HomeMenu>(),
   selectedTag = ref('')
 const menuError = ref('')
+const qrcodeAvailable = ref(false)
 const mediaReady = ref(false)
 let menuTurn = 0
 watch(
@@ -216,8 +217,10 @@ defineExpose({
 </script>
 <template>
   <view class="page compact-page feed-page">
-    <SchoolHeader v-if="homePage" :school="school" :media-enabled="mediaReady" compact searchable @search="navigate('/pages/index/search')" />
-    <HomeOperations v-if="homePage && !searchPage" ref="operations" />
+    <SchoolHeader v-if="homePage" :school="school" :media-enabled="mediaReady" compact searchable @search="navigate('/pages/index/search')">
+      <template #actions><button v-if="!searchPage && qrcodeAvailable" class="school-group" aria-label="查看本校群二维码" hover-class="school-group-pressed" @tap.stop="operations?.manual()">本校群</button></template>
+    </SchoolHeader>
+    <HomeOperations v-if="homePage && !searchPage" ref="operations" @qrcode-available="qrcodeAvailable = $event" />
     <HomeShortcuts v-if="homePage && !searchPage" ref="shortcuts" />
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
       学校暂不可用，请联系管理员
@@ -291,6 +294,9 @@ defineExpose({
   </view>
 </template>
 <style scoped>
+.school-group { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; margin: 0; padding: 0 8rpx; font-size: var(--linjian-font-meta); font-weight: 400; line-height: 1.4; color: inherit; background: transparent; border: 0; border-radius: 12rpx; white-space: nowrap; }
+.school-group::after { border: 0; }
+.school-group-pressed { opacity: .65; }
 .feed-list { display: flex; flex-direction: column; gap: var(--linjian-space-list); margin-top: 12rpx; }
 .feed-filters { width: 100%; }
 .filter-strip { display: flex; flex-wrap: nowrap; align-items: center; gap: 8rpx; }

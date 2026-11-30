@@ -52,15 +52,18 @@ const style = computed(() => {
           <text class="school-brand-title">
             {{ school?.short_name || school?.name || '校园社区' }}
           </text>
-          <button
-            v-if="searchable"
-            class="school-search"
-            aria-label="搜索帖子"
-            @tap.stop="emit('search')"
-          >
-            <AppIcon name="search" :size="32" />
-            <text v-if="!compact">搜索</text>
-          </button>
+          <view v-if="$slots.actions || searchable" class="school-brand-actions">
+            <slot name="actions" />
+            <button
+              v-if="searchable"
+              class="school-search"
+              aria-label="搜索帖子"
+              @tap.stop="emit('search')"
+            >
+              <AppIcon name="search" :size="32" />
+              <text v-if="!compact">搜索</text>
+            </button>
+          </view>
         </view>
         <text v-if="regionLabel" class="school-region">{{ regionLabel }}</text>
       </view>
@@ -100,6 +103,12 @@ const style = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
+}
+.school-brand-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4rpx;
 }
 .school-search {
   display: flex;
