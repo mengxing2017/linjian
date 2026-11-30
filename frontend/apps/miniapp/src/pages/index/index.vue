@@ -7,7 +7,8 @@ import HomeTopbar from '../../features/school-context/HomeTopbar.vue'
 import { homeTopbarLayout } from '../../shared/home-topbar-layout'
 import { navigate } from '../../shared/use-page'
 import { useProtectedScreen } from '../../app/page-lifecycle'
-const { screen, allowed } = useProtectedScreen()
+import PageStatus from '../../shared/PageStatus.vue'
+const { screen, allowed, checking, error, retry } = useProtectedScreen()
 import Screen from '../../features/community/Feed.vue'
 const layout = ref(homeTopbarLayout())
 let visible = true
@@ -34,6 +35,7 @@ onUnmounted(() => { visible = false; uni.offWindowResize?.(measureTopbar) })
   <view class="root-page" :style="schoolTheme">
     <HomeTopbar :school="allowed ? schoolContext.school : undefined" :layout="layout" @search="search" />
     <view class="home-topbar-spacer" :style="{ height: `${layout.totalHeight}px` }" aria-hidden="true" />
+    <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
     <Screen v-if="allowed" ref="screen" home-page />
   </view>
 </template>

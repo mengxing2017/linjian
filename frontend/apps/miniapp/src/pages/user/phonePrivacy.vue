@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { onShow } from '@dcloudio/uni-app'
-import { restoreSession, requireLogin } from '../../features/identity/session'
-onShow(async () => { await restoreSession(); requireLogin() })
+import { useProtectedScreen } from '../../app/page-lifecycle'
+import PageStatus from '../../shared/PageStatus.vue'
+const { allowed, checking, error, retry } = useProtectedScreen()
 </script>
 <template>
   <view class="page">
+    <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
+    <template v-if="allowed">
     <text class="heading">手机号实名认证与隐私规则</text>
     <view class="card">
       <text class="body">规则版本：linjian-phone-v1
@@ -19,5 +21,6 @@ onShow(async () => { await restoreSession(); requireLogin() })
 
 如需查阅、更正、删除其他资料或提出异议，可通过平台现有反馈入口联系管理员。依法需要保留的信息将限制处理，不另作营销用途。微信同时依据其自身隐私规则处理你在微信端选择或验证号码的过程。</text>
     </view>
+    </template>
   </view>
 </template>

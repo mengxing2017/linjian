@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { schoolTheme } from '../../features/school-context/theme'
 import { useProtectedScreen } from '../../app/page-lifecycle'
-const { screen, allowed } = useProtectedScreen()
+import PageStatus from '../../shared/PageStatus.vue'
+const { screen, allowed, checking, error, retry } = useProtectedScreen()
 import Feed from '../../features/community/Feed.vue'
 import Search from '../../features/community/Search.vue'
 import { postSearchRoute } from '../../features/community/search-route'
@@ -16,6 +17,7 @@ onLoad((query) => {
 </script>
 <template>
   <view :style="schoolTheme">
+    <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
     <Search v-if="allowed && view === 'search'" ref="screen" />
     <Feed
       v-else-if="allowed && view !== 'search'"

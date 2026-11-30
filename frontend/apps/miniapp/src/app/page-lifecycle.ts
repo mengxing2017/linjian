@@ -1,6 +1,7 @@
 import { shallowRef, ref, nextTick, onUnmounted } from 'vue'
 import { restoreSession, session } from '../features/identity/session'
 import { credentials } from './credentials'
+import { redirectToLogin } from './auth-navigation'
 import { saveReturnTarget, validPostTarget } from '../features/identity/return-target'
 import {
   onReady,
@@ -21,6 +22,8 @@ interface Screen {
 export function useProtectedScreen(share = false) {
   const screen = shallowRef<Screen>()
   const allowed = ref(false)
+  const checking = ref(false)
+  const error = ref('')
   let generation = 0, visible = true, dispatched = false
   let entering: Promise<void> | undefined
   const stop = credentials.subscribe(() => {
@@ -30,44 +33,69 @@ export function useProtectedScreen(share = false) {
     dispatched = false
     if (visible) void enter()
   })
-  onUnmounted(() => { generation++; stop() })
+  onUnmounted(() => { visible = false; generation++; stop() })
   onLoad(query => {
     if (share && validPostTarget(String(query?.school ?? ''), String(query?.id ?? ''))) saveReturnTarget(String(query?.school), String(query?.id))
   })
   function enter() {
     if (entering) return entering
     const turn = ++generation
+    const current = () => turn === generation && visible
+    const goLogin = async () => {
+      try { await redirectToLogin() }
+      catch { if (current()) error.value = '登录页未能打开，请重试' }
+    }
+    checking.value = true
+    error.value = ''
     const operation = (async () => {
       try {
-        await restoreSession()
-        if (turn !== generation || !visible) return
-        if (!session.user?.bound_school_id) {
+        await Promise.resolve()
+        if (!current()) return
+        if (credentials.token) await restoreSession()
+        if (!current()) return
+        if (!credentials.token || !session.user?.bound_school_id) {
           allowed.value = false
-          await uni.reLaunch({ url: '/pages/user/login' })
+          if (credentials.token) { credentials.clear(); return }
+          await goLogin()
           return
         }
         allowed.value = true
         await nextTick()
-        if (turn === generation && visible && screen.value) { dispatched = true; await screen.value.show?.() }
-      } catch (failure) {
-        allowed.value = false
-        if (turn === generation && visible) {
-          if (credentials.token) uni.showToast({ title: failure instanceof Error ? failure.message : '恢复登录失败，请重试', icon: 'none' })
-          else await uni.reLaunch({ url: '/pages/user/login' })
+        if (current() && screen.value) {
+          dispatched = true
+          try { await screen.value.show?.() }
+          catch (failure) { if (current()) reportFailure(failure) }
         }
+      } catch (failure) {
+        if (!current()) return
+        allowed.value = false
+        if (credentials.token) {
+          error.value = failure instanceof Error ? failure.message : '登录状态检查失败，请检查网络后重试'
+        } else {
+          await goLogin()
+        }
+      } finally {
+        if (current()) checking.value = false
       }
     })()
     entering = operation
-    void operation.finally(() => { if (entering === operation) entering = undefined })
+    const finish = () => { if (entering === operation) entering = undefined }
+    void operation.then(finish, finish)
     return entering
   }
   onReady(() => { if (!dispatched) void enter() })
   onShow(() => { visible = true; void enter() })
-  onHide(() => { visible = false; generation++; entering = undefined; dispatched = false; screen.value?.hide?.() })
-  onPullDownRefresh(() => { Promise.resolve(allowed.value ? screen.value?.refresh?.() : enter()).finally(() => uni.stopPullDownRefresh()) })
-  onReachBottom(() => { if (allowed.value) void screen.value?.loadMore?.() })
+  onHide(() => { visible = false; generation++; checking.value = false; entering = undefined; dispatched = false; screen.value?.hide?.() })
+  function reportFailure(failure: unknown) {
+    if (visible && allowed.value) uni.showToast({ title: failure instanceof Error ? failure.message : '页面加载失败，请重试', icon: 'none' })
+  }
+  onPullDownRefresh(() => {
+    void Promise.resolve().then(() => allowed.value ? screen.value?.refresh?.() : enter())
+      .catch(reportFailure).finally(() => uni.stopPullDownRefresh())
+  })
+  onReachBottom(() => { if (allowed.value) void Promise.resolve().then(() => screen.value?.loadMore?.()).catch(reportFailure) })
   if (share) onShareAppMessage(() => allowed.value ? screen.value?.share?.() ?? { title: '校园社区', path: '/pages/user/login' } : { title: '校园社区', path: '/pages/user/login' })
-  return { screen, allowed }
+  return { screen, allowed, checking, error, retry: enter }
 }
 /** Uni page hooks belong to registered page wrappers, not child components. */
 export function useScreen(share = false) {
