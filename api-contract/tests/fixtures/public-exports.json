@@ -1,4 +1,8 @@
 {
+  "./site-settings": {
+    "types": ["PublicSiteSettings"],
+    "values": ["createSiteSettingsClient"]
+  },
   "./message-advertisements": {
     "types": ["AdvertisementDecision", "AdvertisementFilters", "AdvertisementRevision", "AdvertisementStatus", "AdvertisementUsage", "AdvertisementUsageResult", "MessageAdvertisement"],
     "values": ["advertisementContentError", "advertisementStatusLabels", "createMessageAdvertisementsClient", "normalizeAdvertisement"]
