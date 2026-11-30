@@ -98,7 +98,7 @@ export function createSessionCoordinator(operations: Operations) {
       if (!safe) return response
       const retry = await send(request)
       if (epoch !== credentials.revision) throw new ApiError(0, 'cancelled', '登录状态已改变')
-      if (['session_revoked', 'refresh_reused', 'miniapp_user_banned'].includes(codeOf(retry.body)))
+      if (retry.status === 401 || ['session_revoked', 'refresh_reused', 'miniapp_user_banned'].includes(codeOf(retry.body)))
         credentials.clear()
       return retry
     }

@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { clearReturnTarget } from './return-target'
 import { credentials, validCredentials } from '../../app/credentials'
+import { redirectToLogin } from '../../app/auth-navigation'
 import { identityApi, type User, type OnboardingResult, type OnboardingReady } from './api'
 type SessionState =
   | 'guest'
@@ -30,6 +31,7 @@ credentials.subscribeRenewed((value) => {
   session.state = 'authenticated'
 })
 export async function restoreSession(force = false) {
+  if (restoring && restoreEpoch === credentials.revision) return restoring
   if (session.ready && !force && !credentials.needsRefresh()) return
   if (!restoring || restoreEpoch !== credentials.revision) {
     restoreEpoch = credentials.revision
@@ -44,6 +46,10 @@ export async function restoreSession(force = false) {
       try {
         const value = await identityApi.session()
         if (revision === credentials.revision) {
+          if (!value.user.bound_school_id) {
+            credentials.clear()
+            throw new Error('请重新登录并完成入驻')
+          }
           session.user = value.user
           session.state = 'authenticated'
           session.error = ''
@@ -101,9 +107,10 @@ export function acceptLogin(value: OnboardingReady) {
   session.user = value.user
   session.ready = true
   session.state = 'authenticated'
+  session.error = ''
 }
 export async function login() {
-  await uni.navigateTo({ url: '/pages/user/login' })
+  await redirectToLogin()
 }
 export async function refreshUser(current: () => boolean = () => true) {
   const revision = credentials.revision
@@ -143,14 +150,18 @@ export async function logout() {
   }
 }
 export function requireLogin() {
-  if (!session.ready || restoring) {
+  if (!credentials.token) {
+    void redirectToLogin().catch(() => uni.showToast({ title: '登录页未能打开，请重试', icon: 'none' }))
+    return false
+  }
+  if (!session.ready || (restoring && restoreEpoch === credentials.revision) || credentials.needsRefresh()) {
     void restoreSession()
       .then(() => requireLogin())
       .catch(() => {})
     return false
   }
-  if (!session.user) {
-    uni.navigateTo({ url: '/pages/user/login' })
+  if (!session.user?.bound_school_id) {
+    void redirectToLogin().catch(() => uni.showToast({ title: '登录页未能打开，请重试', icon: 'none' }))
     return false
   }
   return true
