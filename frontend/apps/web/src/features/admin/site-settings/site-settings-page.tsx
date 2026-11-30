@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { validateLogoFile } from './logo-policy'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -145,22 +146,46 @@ function clearedGroups(loaded: FormValues, current: SiteSettingsInput): string[]
 
 function LogoPicker({
   label = '平台 Logo',
+  purpose = 'logo',
   value,
   onChange,
   onBusyChange,
 }: {
+  purpose?: 'logo' | 'background'
   label?: string
   value?: string | null
   onChange?: (id: string | null) => void
   onBusyChange?: (busy: boolean) => void
 }) {
+  const logo = purpose === 'logo'
+  const [prepared, setPrepared] = useState<{ asset: string; text: string }>()
+  const [preparing, setPreparing] = useState(false)
+  const [preparationError, setPreparationError] = useState('')
+  const cache = useQueryClient()
+  async function prepareLogo(id: string) {
+    const result = await siteSettings.prepareLogo(id)
+    setPrepared({ asset: id, text: result.variants.map(variant => `${variant.width}×${variant.height}：${Math.ceil(variant.size_bytes / 1024)} KiB`).join('；') })
+    void cache.invalidateQueries({ queryKey: ['site-settings', 'public'] })
+  }
   return (
+    <>
     <MediaPicker
       value={value ?? null}
       label={label}
       onChange={(id) => onChange?.(id)}
       onBusyChange={onBusyChange}
+      accept={logo ? 'image/png,image/jpeg,image/webp' : undefined}
+      hint={logo ? '静态 PNG/JPEG/WebP，最大 2 MiB；宽高 128–2048 px，长宽比 0.8–1.25。自动生成小程序 128 与 Web 256/512 规格。' : undefined}
+      validateFile={logo ? validateLogoFile : undefined}
+      prepare={logo ? prepareLogo : undefined}
     />
+    {logo && prepared && prepared.asset === value && <p className="field-caption">已生成：{prepared.text}；未绑定的图片保存后生效。</p>}
+    {logo && value && <Button loading={preparing} disabled={preparing} onClick={() => {
+      setPreparing(true); setPreparationError(''); onBusyChange?.(true)
+      void prepareLogo(value).catch(failure => setPreparationError(failure instanceof Error ? failure.message : 'Logo 准备失败')).finally(() => { setPreparing(false); onBusyChange?.(false) })
+    }}>校验并生成已有 Logo</Button>}
+    {preparationError && <Alert type="error" title={preparationError} />}
+    </>
   )
 }
 
@@ -337,10 +362,10 @@ export function SiteSettings() {
             <Input maxLength={30} placeholder="留空则不展示品牌文字" />
           </Form.Item>
           <p className="field-caption">
-            网站名称为空时，后台页头、登录页和社区入口不显示品牌文字及容器。
+            网站名称为空时不显示品牌文字，Logo 仍使用已配置图片或默认图标。
           </p>
           <Form.Item name="miniapp_login_background_asset_id" label="小程序登录背景图">
-            <LogoPicker label="小程序登录背景图" onBusyChange={setBusy} />
+            <LogoPicker purpose="background" label="小程序登录背景图" onBusyChange={setBusy} />
           </Form.Item>
           <p className="field-caption">
             用于小程序登录与入驻页面，建议上传竖版图片；清空后恢复内置背景图。
@@ -356,8 +381,7 @@ export function SiteSettings() {
             <LogoPicker onBusyChange={setBusy} />
           </Form.Item>
           <p className="field-caption">
-            建议使用正方形 PNG/WebP。未配置 Logo 时不显示图标，也不以固定字母代替；名称与 Logo
-            分别按是否配置决定展示。
+            未配置、清空或图片加载失败时，Web 与小程序均使用各自的默认 Logo。名称与图标独立展示。
           </p>
           <Form.Item
             name="title_subtitle"
@@ -531,9 +555,8 @@ export function SiteSettings() {
           <strong>变更摘要：</strong>
           {changed.length ? changed.join('、') : '尚未修改'}
         </p>
-        {emptyPreview ? (
-          <p>当前没有可展示的站点信息，页头、登录页和页脚将保持隐藏。</p>
-        ) : (
+        {emptyPreview && <p>当前未配置站点文字信息，使用默认 Logo；空页脚保持隐藏。</p>}
+        {
           <div className="site-settings-preview">
             <p>
               <strong>登录页标题：</strong>
@@ -553,7 +576,7 @@ export function SiteSettings() {
             </div>
             <SiteFooter value={preview} />
           </div>
-        )}
+        }
       </Card>
 
       <Card title="变更记录">

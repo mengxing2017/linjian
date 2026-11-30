@@ -65,11 +65,11 @@ it('shows only the applicable controls when more pages exist', async () => {
   expect(screen.queryByRole('button', { name: /下一页/ })).toBeNull()
 })
 
-function uploadPicker(upload = vi.fn().mockResolvedValue({ id: 'uploaded' }), load = vi.fn().mockResolvedValue({ items: [] })) {
+function uploadPicker(upload = vi.fn().mockResolvedValue({ id: 'uploaded' }), load = vi.fn().mockResolvedValue({ items: [] }), policy: { validateFile?: (file: File) => Promise<void>; prepare?: (id: string) => Promise<void> } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const onChange = vi.fn(), onBusyChange = vi.fn()
   const view = (scope: string) => <QueryClientProvider client={client}>
-    <ImagePicker scope={scope} label="二维码" value={null} onChange={onChange} onBusyChange={onBusyChange} load={load} upload={upload} source={id => `/assets/${id}`} />
+    <ImagePicker scope={scope} label="二维码" value={null} onChange={onChange} onBusyChange={onBusyChange} load={load} upload={upload} source={id => `/assets/${id}`} {...policy} />
   </QueryClientProvider>
   const result = render(view('school'))
   return { ...result, view, upload, onChange, onBusyChange }
@@ -77,6 +77,25 @@ function uploadPicker(upload = vi.fn().mockResolvedValue({ id: 'uploaded' }), lo
 function choosePicture() {
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['image'], 'qr.png', { type: 'image/png' })] } })
 }
+
+it('does not upload a file that fails its optional policy', async () => {
+  const validateFile = vi.fn().mockRejectedValue(new Error('Logo 尺寸不合格'))
+  const { upload, onChange } = uploadPicker(undefined, undefined, { validateFile })
+  choosePicture()
+  await screen.findByText('Logo 尺寸不合格')
+  expect(upload).not.toHaveBeenCalled()
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+it('does not bind or announce uploads until the optional preparation succeeds', async () => {
+  const prepare = vi.fn().mockRejectedValue(new Error('Logo 小图过大'))
+  const { onChange } = uploadPicker(undefined, undefined, { prepare })
+  choosePicture()
+  await screen.findByText('Logo 小图过大')
+  expect(prepare).toHaveBeenCalledWith('uploaded')
+  expect(onChange).not.toHaveBeenCalled()
+  expect(screen.queryByText('二维码已上传，保存表单后生效')).toBeNull()
+})
 
 it('confirms accepted uploads through the real notification bridge without saving the form', async () => {
   const { upload, onChange } = uploadPicker()

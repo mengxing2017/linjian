@@ -5,6 +5,7 @@ import { notifySuccess } from './notify'
 import { useOperationScope } from './use-operation-scope'
 export interface Picture { id: string; url?: string; width?: number; height?: number; size_bytes?: number }
 interface ImagePickerProps {
+  accept?: string; hint?: string; validateFile?: (file: File) => Promise<void>; prepare?: (id: string) => Promise<void>
   scope: string; label: string; value: string | null; onChange: (id: string | null) => void
   onBusyChange?: (busy: boolean) => void
   load: (page: number) => Promise<{ items: Picture[]; page?: { has_more: boolean } }>
@@ -13,7 +14,7 @@ interface ImagePickerProps {
 export function ImagePicker(props: ImagePickerProps) {
   return <ScopedImagePicker key={props.scope} {...props} />
 }
-function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, upload, source }: ImagePickerProps) {
+function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, upload, source, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
   const [page, setPage] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [retry, setRetry] = useState<File>(), pending = useRef(false)
   const busyCallback = useRef(onBusyChange)
@@ -35,7 +36,9 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
     const active = capture()
     pending.current = true; setBusy(true); onBusyChange?.(true); setError('')
     try {
+      await validateFile?.(file)
       const picture = await upload(file)
+      await prepare?.(picture.id)
       if (!active()) return
       onChange(picture.id); setRetry(undefined)
       notifySuccess(`${label}已上传，保存表单后生效`)
@@ -47,11 +50,25 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
     } catch (e) { if (active()) { setRetry(file); setError(e instanceof Error ? e.message : '上传失败') } }
     finally { if (active()) { pending.current = false; setBusy(false); onBusyChange?.(false) } }
   }
+  async function choose(id: string | null) {
+    if (pending.current) return
+    if (!id || !prepare) { onChange(id); return }
+    const active = capture()
+    pending.current = true; setBusy(true); onBusyChange?.(true); setError('')
+    try {
+      await prepare(id)
+      if (active()) onChange(id)
+    } catch (failure) {
+      if (active()) setError(failure instanceof Error ? failure.message : '图片准备失败')
+    } finally {
+      if (active()) { pending.current = false; setBusy(false); onBusyChange?.(false) }
+    }
+  }
   return <Space orientation="vertical" className="full-width">
     <Select aria-label={label} allowClear value={value ?? undefined} disabled={busy} placeholder="选择图片或上传本地文件"
       style={{ width: '100%' }} popupMatchSelectWidth={false} styles={{ popup: { root: { minWidth: 280 } } }}
       options={q.data?.items.map(v => ({ value: v.id, label: <Space><img src={v.url ?? source(v.id)} alt="素材缩略图" width={36} height={28} /><span>{v.id.slice(0, 8)} · {v.width}×{v.height}{v.size_bytes ? ` · ${Math.ceil(v.size_bytes / 1024)} KiB` : ''}</span></Space> }))}
-      onChange={id => onChange(id ?? null)} />
+      onChange={id => void choose(id ?? null)} />
     {hasPages && (
       <Space wrap>
         {hasPrev && (
@@ -75,8 +92,8 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
         )}
       </Space>
     )}
-    <Upload accept="image/png,image/jpeg,image/gif,image/webp" showUploadList={false} disabled={busy} beforeUpload={file => { void send(file); return false }}><Button loading={busy}>上传{label}</Button></Upload>
-    <span>PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。</span>
+    <Upload accept={accept} showUploadList={false} disabled={busy} beforeUpload={file => { void send(file); return false }}><Button loading={busy}>上传{label}</Button></Upload>
+    <span>{hint}</span>
     {retry && <Button disabled={busy} onClick={() => void send(retry)}>重试上传</Button>}
     {error.includes('素材列表刷新失败') && <Button disabled={q.isFetching} onClick={() => { setError(''); void q.refetch() }}>重新加载素材列表</Button>}
     {value && <img alt={label} src={source(value)} style={{ maxWidth: 220, maxHeight: 180 }} />}

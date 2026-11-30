@@ -8,7 +8,7 @@ vi.mock('../../site', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../site')>()
   return {
     ...actual,
-    siteSettings: { read: vi.fn(), update: vi.fn() },
+    siteSettings: { read: vi.fn(), update: vi.fn(), prepareLogo: vi.fn() },
   }
 })
 vi.mock('../operations/media-picker', () => ({
@@ -57,6 +57,17 @@ function mount() {
     </QueryClientProvider>,
   )
 }
+
+it('prepares a previously bound logo without submitting or replacing the settings', async () => {
+  const asset = '22222222-2222-4222-8222-222222222222'
+  vi.mocked(siteSettings.read).mockResolvedValue({ ...empty, logo_asset_id: asset })
+  vi.mocked(siteSettings.prepareLogo).mockResolvedValue({ asset_id: asset, variants: [{ variant: 'miniapp', width: 128, height: 128, size_bytes: 22980 }] })
+  mount()
+  fireEvent.click(await screen.findByRole('button', { name: '校验并生成已有 Logo' }))
+  await screen.findByText(/已生成：128×128：23 KiB/)
+  expect(siteSettings.prepareLogo).toHaveBeenCalledWith(asset)
+  expect(siteSettings.update).not.toHaveBeenCalled()
+})
 
 it('saves every field with the loaded revision', async () => {
   vi.mocked(siteSettings.read).mockResolvedValue(empty)
