@@ -39,10 +39,15 @@ function readCached(): PublicSiteSettings | undefined {
       value &&
       typeof value === 'object' &&
       'revision' in value &&
-      typeof value.revision === 'number' &&
+      typeof value.revision === 'number' && Number.isSafeInteger(value.revision) &&
       value.revision >= 0
     )
-      return value as PublicSiteSettings
+      {
+        const record = value as Record<string, unknown>
+        const fields = Object.keys(EMPTY_SITE_SETTINGS).filter(field => field !== 'revision')
+        if (!fields.every(field => record[field] === undefined || record[field] === null || typeof record[field] === 'string')) return undefined
+        return { ...EMPTY_SITE_SETTINGS, ...value } as PublicSiteSettings
+      }
   } catch {
     return undefined
   }
@@ -61,11 +66,12 @@ function writeCached(value: PublicSiteSettings) {
 export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const cache = useQueryClient()
   const [cached, setCached] = useState<PublicSiteSettings | undefined>(readCached)
+  const [refreshInterval] = useState(() => 60_000 + Math.floor(Math.random() * 10_000))
   const query = useQuery({
     queryKey: QUERY_KEY,
     queryFn: ({ signal }) => api.public(signal),
     staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: refreshInterval,
     refetchOnWindowFocus: true,
     retry: 1,
   })
@@ -78,9 +84,12 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   }, [cached, query.data])
   const apply = useCallback(
     (value: PublicSiteSettings) => {
-      setCached(value)
-      writeCached(value)
-      cache.setQueryData(QUERY_KEY, value)
+      setCached(previous => {
+        if (previous && previous.revision > value.revision) return previous
+        writeCached(value)
+        return value
+      })
+      cache.setQueryData<PublicSiteSettings>(QUERY_KEY, previous => previous && previous.revision > value.revision ? previous : value)
     },
     [cache],
   )

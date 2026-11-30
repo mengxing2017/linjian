@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { siteSettings, type PublicSiteSettings } from './api'
 import { SiteBrand } from './brand'
@@ -59,11 +59,25 @@ it('renders copyright, ICP query and police link with safe attributes', () => {
   expect(police.getAttribute('rel')).toBe('noopener noreferrer')
 })
 
-it('renders no brand container when the site name is empty', () => {
+it('renders the default logo independently of an empty site name', () => {
   const view = render(<SiteBrand value={EMPTY_SITE_SETTINGS} />)
   expect(view.container.textContent).toBe('')
+  expect(screen.getByRole('img', { name: '站点标志' }).getAttribute('src')).toContain('logo-256.png')
   view.rerender(<SiteBrand value={{ ...full, site_name: '  ' }} />)
   expect(view.container.textContent).toBe('')
+})
+
+it('falls back from failed custom logos and recovers when the URL changes or is cleared', () => {
+  const view = render(<SiteBrand value={{ ...full, web_logo_url: '/first.png' }} />)
+  fireEvent.error(screen.getByRole('img'))
+  expect(screen.getByRole('img').getAttribute('src')).toContain('logo-256.png')
+  expect(screen.getByText('示例校园')).toBeTruthy()
+  view.rerender(<SiteBrand value={{ ...full, web_logo_url: '/second.png' }} />)
+  expect(screen.getByRole('img').getAttribute('src')).toBe('/second.png')
+  view.rerender(<SiteBrand value={{ ...full, web_logo_url: '/first.png' }} />)
+  expect(screen.getByRole('img').getAttribute('src')).toBe('/first.png')
+  view.rerender(<SiteBrand value={EMPTY_SITE_SETTINGS} />)
+  expect(screen.getByRole('img').getAttribute('src')).toContain('logo-256.png')
 })
 
 it('renders a configured logo without a fixed letter fallback', () => {
