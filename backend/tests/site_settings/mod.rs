@@ -9,6 +9,7 @@ fn input(
         "revision": revision,
         "site_name": site_name,
         "logo_asset_id": logo_asset_id,
+        "miniapp_login_background_asset_id": null,
         "title_subtitle": null,
         "login_intro": null,
         "icp_number": null,
@@ -192,6 +193,38 @@ async fn site_settings_are_public_atomic_and_platform_only() {
         0,
         "site settings must never create source events"
     );
+
+    let mut background_input = input(3, None, Some(logo));
+    background_input.miniapp_login_background_asset_id = Some(logo);
+    let configured = app.site.update(&actor, background_input).await.unwrap();
+    assert_eq!(configured.revision, 4);
+    assert_eq!(
+        app.site
+            .public()
+            .await
+            .unwrap()
+            .miniapp_login_background_url
+            .as_deref(),
+        Some("/api/v1/site-branding/miniapp-login-background?v=4")
+    );
+    let (mime, cover) = app.site.miniapp_login_background().await.unwrap();
+    assert_eq!(mime, "image/png");
+    assert_eq!(cover, bytes);
+    let mut background_only = input(4, None, None);
+    background_only.miniapp_login_background_asset_id = Some(logo);
+    app.site.update(&actor, background_only).await.unwrap();
+    let references: i64 = sqlx::query_scalar("SELECT count(*) FROM file_asset_references WHERE asset_id=$1 AND object_type='site_settings'")
+        .bind(logo).fetch_one(&pool).await.unwrap();
+    assert_eq!(
+        references, 1,
+        "clearing the logo must retain the background reference"
+    );
+    assert!(app.site.miniapp_login_background().await.is_ok());
+    app.site.update(&actor, input(5, None, None)).await.unwrap();
+    assert!(app.site.miniapp_login_background().await.is_err());
+    let references: i64 = sqlx::query_scalar("SELECT count(*) FROM file_asset_references WHERE asset_id=$1 AND object_type='site_settings'")
+        .bind(logo).fetch_one(&pool).await.unwrap();
+    assert_eq!(references, 0);
 
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))

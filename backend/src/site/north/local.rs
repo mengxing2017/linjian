@@ -11,6 +11,10 @@ impl<R: Store> Service<R> {
         self.0.public().await
     }
 
+    pub async fn miniapp_login_background(&self) -> Result<(String, Vec<u8>)> {
+        self.0.miniapp_login_background().await
+    }
+
     pub async fn logo(&self) -> Result<(String, Vec<u8>)> {
         self.0.logo().await
     }

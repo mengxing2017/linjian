@@ -20,6 +20,7 @@ SQLx 按文件编号顺序执行，所有 SQL 文件保持在本目录，不移�
 | `0012_school_message_advertisements.sql` | 学校消息尾部广告配置、封存修订、平台审核证据、冻结采用快照、管理员专属权限和新版消息拼接校验；离线快照格式升级至 7 |
 | `0015_school_permission_catalog_descriptions.sql` | 同步帖子推荐、学校统计查看与导出三项权限的说明文案，保持 SQL 与应用权限目录一致；不改变授权规则 |
 | `0016_school_coordinates_legacy_compatible.sql` | 允许历史学校保留空坐标，使用 NOT VALID 检查约束保证新增和更新后的学校坐标完整，不扫描或阻断历史数据 |
+| `0017_miniapp_login_background.sql` | 小程序登录背景素材配置，扩展站点图片引用校验与回收保护，支持与平台 Logo 共用素材 |
 
 `0001` 至 `0010` 保持独立空库基线；新增功能通过后续 forward-only migration 演进，不改写已执行的基线文件。
 

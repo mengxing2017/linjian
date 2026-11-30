@@ -16,6 +16,7 @@ pub enum CopyrightEndMode {
 pub struct SiteConfig {
     pub site_name: Option<String>,
     pub logo_asset_id: Option<Uuid>,
+    pub miniapp_login_background_asset_id: Option<Uuid>,
     pub title_subtitle: Option<String>,
     pub login_intro: Option<String>,
     pub icp_number: Option<String>,
@@ -34,6 +35,7 @@ pub struct SiteSettingsInput {
     pub revision: i64,
     pub site_name: Option<String>,
     pub logo_asset_id: Option<Uuid>,
+    pub miniapp_login_background_asset_id: Option<Uuid>,
     pub title_subtitle: Option<String>,
     pub login_intro: Option<String>,
     pub icp_number: Option<String>,
@@ -50,6 +52,7 @@ const FIELDS: &[&str] = &[
     "revision",
     "site_name",
     "logo_asset_id",
+    "miniapp_login_background_asset_id",
     "title_subtitle",
     "login_intro",
     "icp_number",
@@ -140,6 +143,7 @@ impl SiteSettingsInput {
         Ok(SiteConfig {
             site_name,
             logo_asset_id: self.logo_asset_id,
+            miniapp_login_background_asset_id: self.miniapp_login_background_asset_id,
             title_subtitle,
             login_intro,
             icp_number,
@@ -259,6 +263,9 @@ impl SiteConfig {
             logo_url: self
                 .logo_asset_id
                 .map(|_| format!("/api/v1/site-branding/logo?v={revision}")),
+            miniapp_login_background_url: self
+                .miniapp_login_background_asset_id
+                .map(|_| format!("/api/v1/site-branding/miniapp-login-background?v={revision}")),
             title_subtitle: self.title_subtitle.clone(),
             login_intro: self.login_intro.clone(),
             icp_number: self.icp_number.clone(),
@@ -282,9 +289,13 @@ impl SiteConfig {
             revision,
             site_name: self.site_name.clone(),
             logo_asset_id: self.logo_asset_id,
+            miniapp_login_background_asset_id: self.miniapp_login_background_asset_id,
             logo_url: self
                 .logo_asset_id
                 .map(|_| format!("/api/v1/site-branding/logo?v={revision}")),
+            miniapp_login_background_url: self
+                .miniapp_login_background_asset_id
+                .map(|_| format!("/api/v1/site-branding/miniapp-login-background?v={revision}")),
             title_subtitle: self.title_subtitle.clone(),
             login_intro: self.login_intro.clone(),
             icp_number: self.icp_number.clone(),
@@ -309,6 +320,7 @@ pub struct PublicSiteSettings {
     pub revision: i64,
     pub site_name: Option<String>,
     pub logo_url: Option<String>,
+    pub miniapp_login_background_url: Option<String>,
     pub title_subtitle: Option<String>,
     pub login_intro: Option<String>,
     pub icp_number: Option<String>,
@@ -338,7 +350,9 @@ pub struct AdminSiteSettings {
     pub revision: i64,
     pub site_name: Option<String>,
     pub logo_asset_id: Option<Uuid>,
+    pub miniapp_login_background_asset_id: Option<Uuid>,
     pub logo_url: Option<String>,
+    pub miniapp_login_background_url: Option<String>,
     pub title_subtitle: Option<String>,
     pub login_intro: Option<String>,
     pub icp_number: Option<String>,
@@ -418,12 +432,12 @@ mod tests {
     #[test]
     fn all_fields_are_required_and_empty_values_normalize_to_null() {
         assert!(
-            SiteSettingsInput::parse(json!({"revision":0,"logo_asset_id":null,"site_name":null}))
+            SiteSettingsInput::parse(json!({"revision":0,"logo_asset_id":null,"miniapp_login_background_asset_id":null,"site_name":null}))
                 .is_err(),
             "an absent field must not be treated as a clear operation"
         );
         let value = input(json!({
-            "revision":0,"logo_asset_id":null,"site_name":"  示例校园  ","title_subtitle":"  ","login_intro":null,
+            "revision":0,"logo_asset_id":null,"miniapp_login_background_asset_id":null,"site_name":"  示例校园  ","title_subtitle":"  ","login_intro":null,
             "icp_number":null,"police_number":null,"police_url":null,"copyright_owner":null,
             "copyright_start_year":null,"copyright_end_mode":null,"copyright_end_year":null,
             "copyright_notice":null
@@ -436,7 +450,7 @@ mod tests {
     #[test]
     fn text_and_police_link_are_explicit() {
         let base = json!({
-            "revision":0,"logo_asset_id":null,"site_name":"<b>x</b>","title_subtitle":null,"login_intro":null,
+            "revision":0,"logo_asset_id":null,"miniapp_login_background_asset_id":null,"site_name":"<b>x</b>","title_subtitle":null,"login_intro":null,
             "icp_number":null,"police_number":null,"police_url":null,"copyright_owner":null,
             "copyright_start_year":null,"copyright_end_mode":null,"copyright_end_year":null,
             "copyright_notice":null
@@ -451,7 +465,7 @@ mod tests {
             "https://beian.mps.gov.cn:8443/x",
         ] {
             let mut value = json!({
-                "revision":0,"logo_asset_id":null,"site_name":null,"title_subtitle":null,"login_intro":null,
+                "revision":0,"logo_asset_id":null,"miniapp_login_background_asset_id":null,"site_name":null,"title_subtitle":null,"login_intro":null,
                 "icp_number":null,"police_number":"京公网安备 11000000000000号","police_url":url,
                 "copyright_owner":null,"copyright_start_year":null,"copyright_end_mode":null,
                 "copyright_end_year":null,"copyright_notice":null
@@ -461,7 +475,7 @@ mod tests {
         }
 
         let value = input(json!({
-            "revision":0,"logo_asset_id":null,"site_name":"示例校园","title_subtitle":null,"login_intro":null,
+            "revision":0,"logo_asset_id":null,"miniapp_login_background_asset_id":null,"site_name":"示例校园","title_subtitle":null,"login_intro":null,
             "icp_number":"京ICP备00000000号-1","police_number":"京公网安备 11000000000000号",
             "police_url":"https://beian.mps.gov.cn/#/query/webSearch?code=1",
             "copyright_owner":null,"copyright_start_year":null,"copyright_end_mode":null,
@@ -477,7 +491,7 @@ mod tests {
     #[test]
     fn copyright_group_and_years_are_consistent() {
         let value = input(json!({
-            "revision":0,"logo_asset_id":null,"site_name":null,"title_subtitle":null,"login_intro":null,
+            "revision":0,"logo_asset_id":null,"miniapp_login_background_asset_id":null,"site_name":null,"title_subtitle":null,"login_intro":null,
             "icp_number":null,"police_number":null,"police_url":null,
             "copyright_owner":"示例运营主体","copyright_start_year":2024,
             "copyright_end_mode":"auto","copyright_end_year":null,"copyright_notice":"保留权利"
@@ -496,7 +510,7 @@ mod tests {
             json!({"copyright_owner":"主体","copyright_start_year":2027,"copyright_end_mode":"auto","copyright_end_year":null,"copyright_notice":null}),
         ] {
             let mut base = json!({
-                "revision":0,"logo_asset_id":null,"site_name":null,"title_subtitle":null,"login_intro":null,
+                "revision":0,"logo_asset_id":null,"miniapp_login_background_asset_id":null,"site_name":null,"title_subtitle":null,"login_intro":null,
                 "icp_number":null,"police_number":null,"police_url":null,
                 "copyright_owner":null,"copyright_start_year":null,"copyright_end_mode":null,
                 "copyright_end_year":null,"copyright_notice":null
@@ -506,6 +520,30 @@ mod tests {
             }
             assert!(input(base).normalize(2026).is_err());
         }
+    }
+
+    #[test]
+    fn miniapp_background_is_public_versioned_and_audited() {
+        let config = SiteConfig {
+            miniapp_login_background_asset_id: Some(Uuid::new_v4()),
+            ..Default::default()
+        };
+        assert_eq!(
+            config
+                .public(8, 2026)
+                .miniapp_login_background_url
+                .as_deref(),
+            Some("/api/v1/site-branding/miniapp-login-background?v=8")
+        );
+        let (changed, cleared) = diff(&config, &SiteConfig::default());
+        assert_eq!(changed, vec!["miniapp_login_background_asset_id"]);
+        assert_eq!(cleared, changed);
+        assert!(
+            SiteConfig::default()
+                .public(9, 2026)
+                .miniapp_login_background_url
+                .is_none()
+        );
     }
 
     #[test]
