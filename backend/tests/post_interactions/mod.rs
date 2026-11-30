@@ -51,7 +51,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         .bootstrap("reader", "成员", "test-password-at-least-12", false)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'评论用户')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'评论用户') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(user)
         .execute(&pool)
         .await

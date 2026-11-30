@@ -1001,7 +1001,7 @@ async fn account_closure_revokes_material_access_before_physical_cleanup() {
 async fn self_review_and_cross_account_documents_are_forbidden() {
     let fixture = Fixture::new().await;
     let document = fixture.document().await;
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'测试审核员学生身份')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'测试审核员学生身份') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(fixture.reviewer.id)
         .execute(&fixture.pool)
         .await

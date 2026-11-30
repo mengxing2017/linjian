@@ -51,7 +51,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .bootstrap("reader", "成员", "test-password-at-least-12", false)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'通知成员')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'通知成员') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(user)
         .execute(&pool)
         .await

@@ -337,8 +337,12 @@ async fn school_coordinates_upgrade_preserves_legacy_rows_and_checks_edits() {
                 .execute(&pool)
                 .await
                 .unwrap();
-            sqlx::query("INSERT INTO schools(id,name,active) VALUES(gen_random_uuid(),'隐藏旧学校',false)")
-                .execute(&pool).await.unwrap();
+            sqlx::query(
+                "INSERT INTO schools(id,name,active) VALUES(gen_random_uuid(),'隐藏旧学校',false)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
             assert!(
                 sqlx::raw_sql(include_str!(
                     "../../migrations/0014_school_coordinates_required.sql"

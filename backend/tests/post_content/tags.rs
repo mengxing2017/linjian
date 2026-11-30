@@ -58,7 +58,7 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         .grant(&actor, school, root, "member")
         .await
         .unwrap();
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'标签测试成员')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'标签测试成员') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(root)
         .execute(&pool)
         .await

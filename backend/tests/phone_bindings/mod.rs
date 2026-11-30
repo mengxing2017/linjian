@@ -357,10 +357,22 @@ async fn reservations_are_rate_limited_and_revocation_or_logout_fences_late_resu
     )
     .await
     .unwrap();
-    let (_, mini) = app
+    let mut transaction = pool.begin().await.unwrap();
+    let refresh =
+        linjian_api::identity::south::adapter::postgres::Repository::miniapp_credentials_in(
+            &mut transaction,
+            account,
+            "phone-test-app",
+        )
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+    let mini = app
         .identity
-        .0
-        .session(account, SessionKind::Miniapp, None)
+        .authenticate(
+            refresh["access_token"].as_str().unwrap(),
+            SessionKind::Miniapp,
+        )
         .await
         .unwrap();
     let mut requests = Vec::new();
@@ -396,7 +408,13 @@ async fn reservations_are_rate_limited_and_revocation_or_logout_fences_late_resu
         Err(Error::Phone("phone_binding_conflict"))
     ));
     assert_eq!(store.phone_binding(&mini).await.unwrap().status, "revoked");
-    app.identity.logout(&mini).await.unwrap();
+    app.identity
+        .logout_miniapp(linjian_api::identity::domain::miniapp::Logout {
+            refresh_token: refresh["refresh_token"].as_str().unwrap().into(),
+        })
+        .await
+        .unwrap();
+
     assert!(matches!(
         store
             .finish_phone(&mini, &requests[1], &phone, &[1; 39], "test-v1")

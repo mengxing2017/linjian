@@ -20,6 +20,8 @@ mod message_advertisements_tests;
 mod notification_summary_tests;
 #[path = "operation_services/mod.rs"]
 mod operation_services_tests;
+#[path = "persistent_sessions/mod.rs"]
+mod persistent_sessions_tests;
 #[path = "phone_bindings/mod.rs"]
 mod phone_bindings_tests;
 #[path = "post_content/mod.rs"]
@@ -171,7 +173,7 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
     assert_eq!(review.school_name, "全文审核校");
     assert_eq!(review.author_nickname, "后台显示名");
     assert_eq!(review.review_digest, digest(&post).unwrap());
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'微信注册昵称')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'微信注册昵称') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(root)
         .execute(&pool)
         .await
@@ -378,7 +380,7 @@ async fn forum_migration_auth_and_outbox() {
         .grant(&actor, school, user, "member")
         .await
         .unwrap();
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'测试小程序成员')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'测试小程序成员') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(user)
         .execute(&source)
         .await
@@ -858,7 +860,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         .unwrap()
         .parse()
         .unwrap();
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'测试小程序成员')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'测试小程序成员') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(root)
         .execute(&pool)
         .await
@@ -1685,7 +1687,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
             .is_ok()
     );
     // A dual identity retains browser privileges while miniapp never inherits them.
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'管理员的小程序身份')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'管理员的小程序身份') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(root)
         .execute(&pool)
         .await
@@ -2199,7 +2201,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap()
         .parse()
         .unwrap();
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'作者')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'作者') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(root)
         .execute(&pool)
         .await

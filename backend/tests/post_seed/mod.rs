@@ -35,7 +35,7 @@ async fn ordinary_own_posts_expose_only_server_formatted_publication_time() {
         .grant(&actor, school, member_id, "member")
         .await
         .unwrap();
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'普通用户')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'普通用户') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(member_id)
         .execute(&pool)
         .await

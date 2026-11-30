@@ -78,7 +78,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .bootstrap("reader", "读者", "test-password-at-least-12", false)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'搜索读者')")
+    sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'搜索读者') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(reader)
         .execute(&pool)
         .await

@@ -300,12 +300,15 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
             .unwrap();
     assert!(
         !ciphertext
-            .windows(ready["token"].as_str().unwrap().len())
-            .any(|window| window == ready["token"].as_str().unwrap().as_bytes())
+            .windows(ready["access_token"].as_str().unwrap().len())
+            .any(|window| window == ready["access_token"].as_str().unwrap().as_bytes())
     );
     let auth = app
         .identity
-        .authenticate(ready["token"].as_str().unwrap(), SessionKind::Miniapp)
+        .authenticate(
+            ready["access_token"].as_str().unwrap(),
+            SessionKind::Miniapp,
+        )
         .await
         .unwrap();
     assert!(auth.can(school, "member"));
