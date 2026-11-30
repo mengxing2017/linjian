@@ -39,6 +39,12 @@ Web 默认 `http://localhost:5173`，通过 Vite 代理请求 `LINJIAN_DEV_API_U
 
 默认开启小程序域名检查，关闭 uniStatistics。生产发布与微信审核单独进行，不加入 Compose；Web Dockerfile 安装/构建 contract + web，；使用帮助由 Web public/docs 静态文件随 Web dist 交付。
 
+### 小程序登录门禁
+
+业务页面统一通过 `apps/miniapp/src/app/page-lifecycle.ts` 的 `useProtectedScreen` 验证登录态，认证通过后才挂载业务内容。无凭据、退出或会话续期后仍确认失效时，通过 `app/auth-navigation.ts` 合并跳转并清空页面栈，返回 `/pages/user/login`。登录页不提供游客入口；断网、超时和服务端临时错误保留凭据，在页面内显示错误并允许重试，不误判为登出。
+
+公开例外仅为登录页、受入驻 ticket 约束的 onboarding 页及 `/pages/user/policy` 协议页。`/pages/plugin/gate`、`/pages/user/bind` 保留为正式登录页的兼容入口；`phonePrivacy` 与 `legal` 仍是受保护页面。新增业务页必须接入守卫与认证状态视图，`tests/page-auth-policy.test.ts` 对照 `pages.json` 验证全部页面的未登录拦截和网络失败重试。登录成功仅恢复经过校验的帖子详情或同账号发布目标，仍执行学校访问校验。
+
 ## 接口与边界
 
 帖子详情互动使用只读 `GET /api/v1/schools/{school}/posts/{id}/interaction-state` 同步计数和本人状态，点赞、收藏、关注与评论刷新不重新请求带浏览计数的详情。社区读取的点赞数、评论数为必填字段，缺失按协议错误处理，不兼容旧响应。评论包含回复，公开计数仅包含已通过、可见、未删除记录，待审提交不直接加数。
