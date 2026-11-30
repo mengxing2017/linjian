@@ -17,12 +17,15 @@ function setup(initial = pending) {
   const navigation = { redirectTo: vi.fn(), reLaunch: vi.fn() }
   vi.stubGlobal('uni', navigation)
   const dependencies = { './LoginShell.vue': { default: defineComponent({ setup: (_, { slots }) => () => h('view', slots.default?.()) }) }, './session': { session: { user: null }, restoreSession: vi.fn() }, './onboarding-form': { form } }
+  const brand = { default: defineComponent({ setup: () => () => h('view') }) }
   const login = () => mount(component(new URL('../src/features/identity/Login.vue', import.meta.url), {
     ...dependencies,
+    '../site/SiteBrand.vue': brand,
     '../../app/credentials': { credentials: { token: '' } },
   }))
   const onboarding = () => mount(component(new URL('../src/features/identity/Onboarding.vue', import.meta.url), {
     ...dependencies,
+    '../site/SiteBrand.vue': brand,
     '../legal-documents/api': { legalTitles: { privacy_policy: '隐私政策' } },
     '../school-context/api': { schoolsApi: {} },
     '../school-context/SchoolRecommendations.vue': { default: defineComponent({ setup: () => () => h('view') }) },

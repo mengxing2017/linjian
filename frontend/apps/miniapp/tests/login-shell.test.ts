@@ -1,12 +1,12 @@
-import { expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { expect, it } from 'vitest'
+import { nextTick, shallowRef } from 'vue'
 import { component, findAll, mount } from './support/vue-component'
 
 const fallback = '/static/images/login-cover.jpg'
 async function setup(value: unknown, failure = false) {
-  const read = failure ? vi.fn().mockRejectedValue(new Error('offline')) : vi.fn().mockResolvedValue(value)
   const mounted = mount(component(new URL('../src/features/identity/LoginShell.vue', import.meta.url), {
-    '../site/api': { siteSettingsApi: { public: read }, brandingImageUrl: (path: string) => 'https://api.linjian.test' + path },
+    '../site/api': { brandingImageUrl: (path: string) => 'https://api.linjian.test' + path },
+    '../site/state': { siteState: { settings: shallowRef(failure ? undefined : value) } },
   }))
   await Promise.resolve()
   await nextTick()
