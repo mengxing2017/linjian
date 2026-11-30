@@ -1,7 +1,10 @@
 import { ApiError, type Transport, type TransportRequest } from '../features/identity/api/contract'
 import { credentials } from './credentials'
+import { createDownloadQueue } from '../shared/download-queue'
 const active = new Set<{ abort(): void }>()
+const downloads = createDownloadQueue()
 export function cancelRequests() {
+  downloads.clear()
   for (const task of active) task.abort()
   active.clear()
 }
@@ -24,7 +27,7 @@ export function trustedOrigin(value: string) {
 }
 export function createUniTransport(base: string): Transport {
   // Validate only when used, so an unconfigured build can show a useful error.
-  return (request: TransportRequest) =>
+  const send: Transport = (request: TransportRequest) =>
     new Promise((resolve, reject) => {
       const origin = trustedOrigin(base)
       const revision = credentials.revision
@@ -32,9 +35,14 @@ export function createUniTransport(base: string): Transport {
         reject(new Error('请求已取消'))
         return
       }
-      const abort = () => task.abort()
+      const abort = () => {
+        task.abort()
+        cleanup()
+        reject(new Error(revision !== credentials.revision ? '会话已更新' : '请求已取消'))
+      }
+      const cancellation = { abort }
       const cleanup = () => {
-        active.delete(task)
+        active.delete(cancellation)
         request.signal?.removeEventListener('abort', abort)
       }
       const task = uni.request({
@@ -105,7 +113,8 @@ export function createUniTransport(base: string): Transport {
         },
         complete: cleanup,
       })
-      active.add(task)
+      active.add(cancellation)
       request.signal?.addEventListener('abort', abort, { once: true })
     })
+  return request => request.binary ? downloads.run(() => send(request), request.signal) : send(request)
 }

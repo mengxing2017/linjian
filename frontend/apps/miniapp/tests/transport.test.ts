@@ -14,6 +14,39 @@ beforeEach(() => {
   uniMock.request.mockReset()
 })
 afterEach(() => vi.unstubAllGlobals())
+it('budgets binary requests across transport instances without blocking JSON', async () => {
+  uniMock.request.mockImplementation(() => ({ abort: vi.fn() }))
+  const firstTransport = createUniTransport('https://api.example.com')
+  const secondTransport = createUniTransport('https://api.example.com')
+  const request = { path: '/api/v1/schools/s/media/id', method: 'GET', headers: {}, binary: true }
+  const pending = [firstTransport(request), secondTransport(request), firstTransport(request)]
+  const json = secondTransport({ ...request, binary: false })
+  expect(uniMock.request).toHaveBeenCalledTimes(3)
+  uniMock.request.mock.calls[2][0].success({ statusCode: 200, header: {}, data: '{}' })
+  uniMock.request.mock.calls[2][0].complete()
+  await json
+  uniMock.request.mock.calls[0][0].success({ statusCode: 200, header: {}, data: new ArrayBuffer(1) })
+  uniMock.request.mock.calls[0][0].complete()
+  await pending[0]
+  expect(uniMock.request).toHaveBeenCalledTimes(4)
+  for (const index of [1, 3]) {
+    uniMock.request.mock.calls[index][0].success({ statusCode: 200, header: {}, data: new ArrayBuffer(1) })
+    uniMock.request.mock.calls[index][0].complete()
+  }
+  await Promise.all(pending)
+})
+it('rejects active and queued downloads immediately when credentials change', async () => {
+  const abort = vi.fn()
+  uniMock.request.mockImplementation(() => ({ abort }))
+  credentials.set('old')
+  const transport = createUniTransport('https://api.example.com')
+  const request = { path: '/api/v1/schools/s/media/id', method: 'GET', headers: {}, binary: true }
+  const completed = Promise.allSettled([transport(request), transport(request), transport(request)])
+  credentials.set('new')
+  expect((await completed).every(result => result.status === 'rejected')).toBe(true)
+  expect(uniMock.request).toHaveBeenCalledTimes(2)
+  expect(abort).toHaveBeenCalledTimes(2)
+})
 it('only allows a configured HTTPS origin', () => {
   for (const value of [
     'http://example.com',
