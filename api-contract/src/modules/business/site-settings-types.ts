@@ -1,6 +1,9 @@
 export type CopyrightEndMode = "auto" | "fixed";
 
 export interface PublicSiteSettings {
+  miniapp_logo_url?: string | null;
+  web_logo_url?: string | null;
+  web_logo_large_url?: string | null;
   revision: number;
   site_name: string | null;
   logo_url: string | null;
@@ -13,6 +16,11 @@ export interface PublicSiteSettings {
   copyright_owner: string | null;
   copyright_years: string | null;
   copyright_notice: string | null;
+}
+
+export interface SiteLogoPreparation {
+  asset_id: string;
+  variants: { variant: 'miniapp' | 'web' | 'web-large'; width: number; height: number; size_bytes: number }[];
 }
 
 export interface SiteSettingsHistory {
@@ -53,4 +61,3 @@ export interface SiteSettingsInput {
   copyright_end_year: number | null;
   copyright_notice: string | null;
 }
-

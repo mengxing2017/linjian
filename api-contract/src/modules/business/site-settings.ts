@@ -1,9 +1,12 @@
 import { requestResource } from "../../http/browser-client";
 
-import type { PublicSiteSettings, AdminSiteSettings, SiteSettingsInput } from './site-settings-types';
+import type { PublicSiteSettings, AdminSiteSettings, SiteSettingsInput, SiteLogoPreparation } from './site-settings-types';
 export type { PublicSiteSettings, AdminSiteSettings, SiteSettingsInput, SiteSettingsHistory, CopyrightEndMode } from './site-settings-types';
 
 export const siteSettings = {
+  prepareLogo: (logo_asset_id: string) => requestResource<SiteLogoPreparation>(
+    '/api/v1/platform/site-logo-preparations', 'POST', { logo_asset_id },
+  ),
   public: (signal?: AbortSignal) =>
     requestResource<PublicSiteSettings>(
       "/api/v1/site-settings",

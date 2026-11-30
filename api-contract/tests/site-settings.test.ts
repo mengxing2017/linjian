@@ -57,6 +57,19 @@ it("sends every admin field explicitly and uses the site-settings resource type"
   expect(resourceType("/api/v1/platform/site-settings")).toBe("site-settings");
 });
 
+it('prepares logo variants with the protected JSON:API resource type', async () => {
+  const asset = '22222222-2222-4222-8222-222222222222'
+  const fetch = vi.fn().mockResolvedValue(Response.json(fixture('site-logo-preparation'), { headers: { 'content-type': 'application/vnd.api+json' } }))
+  vi.stubGlobal('fetch', fetch)
+  setCsrf('csrf-logo')
+  const result = await siteSettings.prepareLogo(asset)
+  expect(result.variants[0].size_bytes).toBe(22980)
+  const [url, options] = fetch.mock.calls[0]
+  expect(url).toBe('/api/v1/platform/site-logo-preparations')
+  expect(options.headers['X-CSRF-Token']).toBe('csrf-logo')
+  expect(JSON.parse(options.body)).toEqual({ data: { type: 'site-logo-preparations', attributes: { logo_asset_id: asset } } })
+})
+
 it("keeps public and admin fixtures on the same public fields", () => {
   const publicFixture = fixture("site-settings-public");
   const adminFixture = fixture("site-settings-admin");

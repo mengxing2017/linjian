@@ -1,0 +1,14 @@
+{
+  "data": {
+    "type": "site-logo-preparations",
+    "id": "22222222-2222-4222-8222-222222222222",
+    "attributes": {
+      "asset_id": "22222222-2222-4222-8222-222222222222",
+      "variants": [
+        { "variant": "miniapp", "width": 128, "height": 128, "size_bytes": 22980 },
+        { "variant": "web", "width": 256, "height": 256, "size_bytes": 81184 },
+        { "variant": "web-large", "width": 512, "height": 512, "size_bytes": 301933 }
+      ]
+    }
+  }
+}

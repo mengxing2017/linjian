@@ -4,6 +4,9 @@
     "id": "current",
     "attributes": {
       "revision": 3,
+      "miniapp_logo_url": null,
+      "web_logo_url": null,
+      "web_logo_large_url": null,
       "site_name": "示例校园",
       "logo_url": "/api/v1/site-branding/logo?v=3",
       "miniapp_login_background_url": "/api/v1/site-branding/miniapp-login-background?v=3",

@@ -4,6 +4,9 @@
     "id": "current",
     "attributes": {
       "revision": 0,
+      "miniapp_logo_url": null,
+      "web_logo_url": null,
+      "web_logo_large_url": null,
       "site_name": null,
       "logo_url": null,
       "miniapp_login_background_url": null,
