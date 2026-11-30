@@ -1,35 +1,73 @@
 import { reactive } from 'vue'
 import { clearReturnTarget } from './return-target'
-import { credentials } from '../../app/credentials'
+import { credentials, validCredentials } from '../../app/credentials'
 import { identityApi, type User, type OnboardingResult, type OnboardingReady } from './api'
-export const session = reactive({ user: null as User | null, ready: false, busy: false, error: '' })
+type SessionState =
+  | 'guest'
+  | 'restoring'
+  | 'authenticated'
+  | 'refreshing'
+  | 'offline-recoverable'
+  | 'interaction-required'
+  | 'blocked'
+export const session = reactive({
+  user: null as User | null,
+  ready: false,
+  busy: false,
+  error: '',
+  state: 'guest' as SessionState,
+})
 let restoring: Promise<void> | undefined
+let restoreEpoch = -1
 let loggingIn: Promise<OnboardingResult> | undefined
 credentials.subscribe(() => {
   session.user = null
   session.ready = false
+  session.state = credentials.token ? 'restoring' : 'guest'
 })
-export async function restoreSession() {
-  if (session.ready) return
-  if (!restoring)
-    restoring = (async () => {
+credentials.subscribeRenewed((value) => {
+  session.user = value.user
+  session.state = 'authenticated'
+})
+export async function restoreSession(force = false) {
+  if (session.ready && !force && !credentials.needsRefresh()) return
+  if (!restoring || restoreEpoch !== credentials.revision) {
+    restoreEpoch = credentials.revision
+    const operation = (async () => {
       if (!credentials.token) {
         session.ready = true
+        session.state = 'guest'
         return
       }
       const revision = credentials.revision
+      session.state = credentials.needsRefresh() ? 'refreshing' : 'restoring'
       try {
         const value = await identityApi.session()
-        if (revision === credentials.revision) session.user = value.user
+        if (revision === credentials.revision) {
+          session.user = value.user
+          session.state = 'authenticated'
+          session.error = ''
+        }
       } catch (error) {
-        session.error = error instanceof Error ? error.message : '恢复登录失败'
+        if (revision === credentials.revision || !credentials.token) {
+          session.error = error instanceof Error ? error.message : '恢复登录失败'
+          const code = error && typeof error === 'object' && 'code' in error ? error.code : ''
+          session.state = credentials.token
+            ? 'offline-recoverable'
+            : ['session_revoked', 'refresh_reused', 'miniapp_user_banned'].includes(String(code))
+              ? 'blocked'
+              : 'interaction-required'
+        }
         throw error
       } finally {
-        session.ready = !!session.user || !credentials.token
+        if (revision === credentials.revision || !credentials.token)
+          session.ready = session.state === 'authenticated' || !credentials.token
       }
     })().finally(() => {
-      restoring = undefined
+      if (restoring === operation) restoring = undefined
     })
+    restoring = operation
+  }
   return restoring
 }
 export function startLogin() {
@@ -57,10 +95,12 @@ export function startLogin() {
   return loggingIn
 }
 export function acceptLogin(value: OnboardingReady) {
-  if (value.state !== 'ready' || !value.token || !value.user.bound_school_id) throw new Error('入驻尚未完成')
-  credentials.set(value.token)
+  if (value.state !== 'ready' || !value.user.bound_school_id) throw new Error('入驻尚未完成')
+  if (!validCredentials(value)) throw new Error('登录凭据格式不合法')
+  credentials.accept(value)
   session.user = value.user
   session.ready = true
+  session.state = 'authenticated'
 }
 export async function login() {
   await uni.navigateTo({ url: '/pages/user/login' })
@@ -71,20 +111,44 @@ export async function refreshUser(current: () => boolean = () => true) {
   if (revision === credentials.revision && current()) session.user = value.user
 }
 export async function logout() {
-  clearReturnTarget()
-
+  const user = session.user?.id ?? ''
+  const refresh = credentials.refreshToken
+  let storageError: unknown
   try {
-    await identityApi.logout()
+    clearReturnTarget()
+  } catch (error) {
+    storageError = error
+  }
+  try {
+    credentials.clear()
+  } catch (error) {
+    storageError = error
+  }
+  const epoch = credentials.revision
+  try {
+    if (refresh) await identityApi.logoutMiniapp(refresh)
+    if (storageError) throw storageError
   } finally {
-    try {
-      const prefix = `linjian:miniapp:group-qrcode:${session.user?.id ?? ''}:`
-      for (const key of uni.getStorageInfoSync().keys) if (key.startsWith(prefix)) uni.removeStorageSync(key)
-    } catch { /* Storage cleanup must not prevent local logout. */ }
-    credentials.set('')
-    session.ready = true
+    if (epoch === credentials.revision) {
+      try {
+        const prefix = `linjian:miniapp:group-qrcode:${user}:`
+        for (const key of uni.getStorageInfoSync().keys)
+          if (key.startsWith(prefix)) uni.removeStorageSync(key)
+      } catch {
+        session.error = '本地缓存清理失败'
+      }
+      session.ready = true
+      session.state = 'guest'
+    }
   }
 }
 export function requireLogin() {
+  if (!session.ready || restoring) {
+    void restoreSession()
+      .then(() => requireLogin())
+      .catch(() => {})
+    return false
+  }
   if (!session.user) {
     uni.navigateTo({ url: '/pages/user/login' })
     return false

@@ -50,7 +50,13 @@ export function createUniTransport(base: string): Transport {
         method: request.method as UniApp.RequestOptions['method'],
         header: {
           ...request.headers,
-          ...(credentials.token ? { Authorization: `Bearer ${credentials.token}` } : {}),
+          ...(![
+            '/api/v1/auth/miniapp/refresh',
+            '/api/v1/auth/miniapp/logout',
+            '/api/v1/auth/miniapp/reauthenticate',
+          ].includes(request.path) && credentials.token
+            ? { Authorization: `Bearer ${credentials.token}` }
+            : {}),
         },
         data: request.body,
         responseType: request.binary ? 'arraybuffer' : 'text',
@@ -83,19 +89,6 @@ export function createUniTransport(base: string): Transport {
               }
             }
           }
-          const banned =
-            !!body &&
-            typeof body === 'object' &&
-            'errors' in body &&
-            Array.isArray(body.errors) &&
-            body.errors.some(
-              (e: unknown) =>
-                !!e && typeof e === 'object' && 'code' in e && e.code === 'miniapp_user_banned',
-            )
-          if ((response.statusCode === 401 || banned) && credentials.token) {
-            cleanup()
-            credentials.set('')
-          }
           resolve({
             status: response.statusCode,
             headers: response.header as Record<string, string>,
@@ -116,5 +109,6 @@ export function createUniTransport(base: string): Transport {
       active.add(cancellation)
       request.signal?.addEventListener('abort', abort, { once: true })
     })
-  return request => request.binary ? downloads.run(() => send(request), request.signal) : send(request)
+  return (request) =>
+    request.binary ? downloads.run(() => send(request), request.signal) : send(request)
 }
