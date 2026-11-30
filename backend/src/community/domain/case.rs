@@ -65,3 +65,27 @@ impl ResolveCaseInput {
         Ok(())
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportKind {
+    Report,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReportInput {
+    pub kind: ReportKind,
+    pub post_id: Uuid,
+    pub content: String,
+    #[serde(default)]
+    pub contact: String,
+    #[serde(default)]
+    pub images: Vec<String>,
+}
+impl ReportInput {
+    pub fn validate(&mut self) -> Result<()> {
+        self.content = text(&self.content, 1, 500)?;
+        self.contact = text(&self.contact, 0, 200)?;
+        require(self.images.len() <= 9, "最多9张图片")
+    }
+}

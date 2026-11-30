@@ -4,14 +4,13 @@ use crate::{
     bootstrap::Application,
     business::{Actor, Decision, Page, Result, Revision},
     community::domain::{CommentInput, CreatePostInput, UpdatePostInput},
-    http::jsonapi::{ApiResponse, Input, collection, completed, resource},
+    http::jsonapi::{ApiResponse, ExpectedRevision, Input, collection, completed, resource},
 };
 use axum::{
     Router,
     extract::{Path, Query, State},
     routing::{get, post, put},
 };
-use serde_json::Value;
 use uuid::Uuid;
 async fn reviews(
     State(a): State<Application>,
@@ -149,19 +148,17 @@ async fn update(
         )?,
     ))
 }
-async fn visibility(
-    State(a): State<Application>,
+async fn delete_post(
+    State(application): State<Application>,
     actor: Actor,
-    Path((s, id)): Path<(Uuid, Uuid)>,
-    input_document: Input,
+    Path((school, post)): Path<(Uuid, Uuid)>,
+    ExpectedRevision(revision): ExpectedRevision,
 ) -> Result<ApiResponse> {
-    let v = input_document.decode::<Value>("posts")?;
-    Ok(resource(
-        "posts",
-        crate::community::domain::public_post::project(
-            a.community.visibility(&actor, s, id, v).await?,
-        )?,
-    ))
+    application
+        .community
+        .delete_post(&actor, school, post, revision)
+        .await?;
+    Ok(completed())
 }
 async fn moderate(
     State(a): State<Application>,
@@ -343,7 +340,7 @@ async fn case(
     Path(s): Path<Uuid>,
     input_document: Input,
 ) -> Result<ApiResponse> {
-    let v = input_document.decode::<Value>("cases")?;
+    let v = input_document.decode::<crate::community::domain::case::ReportInput>("cases")?;
     Ok(resource("cases", a.community.case(&actor, s, v).await?))
 }
 async fn resolve(
@@ -375,11 +372,7 @@ pub fn router() -> Router<Application> {
         .route("/api/v1/schools/{school}/posts", get(posts).post(create))
         .route(
             "/api/v1/schools/{school}/posts/{id}",
-            get(detail).put(update),
-        )
-        .route(
-            "/api/v1/schools/{school}/posts/{id}/visibility",
-            put(visibility),
+            get(detail).put(update).delete(delete_post),
         )
         .route(
             "/api/v1/schools/{school}/posts/{id}/moderation-decisions",

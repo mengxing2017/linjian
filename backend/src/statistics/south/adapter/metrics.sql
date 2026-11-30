@@ -16,7 +16,7 @@ SELECT jsonb_build_object('key',w.key,
  'active_users',CASE WHEN w.activity THEN a.n END,'registered_participants',CASE WHEN w.activity AND w.detail THEN a.participants END))
 FROM windows w
 CROSS JOIN LATERAL (
- SELECT count(*) n,count(*) FILTER(WHERE created_via='miniapp') miniapp,count(*) FILTER(WHERE created_via='web') web,count(*) FILTER(WHERE created_via='seed') seed,count(*) FILTER(WHERE created_via='legacy') unknown,count(DISTINCT author_id) FILTER(WHERE w.detail AND EXISTS(SELECT 1 FROM accounts WHERE id=posts.author_id AND account_kind='ordinary')) authors FROM posts
+ SELECT count(*) n,count(*) FILTER(WHERE created_via='miniapp') miniapp,count(*) FILTER(WHERE created_via='web') web,count(*) FILTER(WHERE created_via='seed') seed,0::bigint unknown,count(DISTINCT author_id) FILTER(WHERE w.detail AND EXISTS(SELECT 1 FROM accounts WHERE id=posts.author_id AND account_kind='ordinary')) authors FROM posts
  WHERE w.content AND created_at>=w.start_at AND created_at<w.actual_end_at AND school_id=ANY(w.school_ids)
 ) p
 CROSS JOIN LATERAL (

@@ -49,3 +49,11 @@ devbox run -- cargo test --locked --manifest-path backend/Cargo.toml --test hot_
 该命令只接受 `LINJIAN_TEST_DATABASE_URL`；在合成数据写入后执行 `VACUUM ANALYZE`，测量稳定态而非受控冷缓存。拟定 p95 预算为 500ms，须结合测试硬件解释；失败时保留带 `forum_hot_capacity_` 前缀的隔离 schema 便于诊断。容量测试和发布验收不进入业务启动或写入门禁。
 
 热榜通过候选 ID 数组分别聚合点赞、评论，完整计算后才取 Top N。新增公开帖子时间窗口覆盖索引、有效评论部分索引及点赞部分索引；点赞索引只含学校/帖子 ID，避免计数时读取包含账号和 kind 的完整主键。索引仅优化读取，不改变互动写入和审核资格。
+
+## 当前写入协议
+
+作者删除使用 `DELETE /api/v1/schools/{school}/posts/{id}`，必须提供双引号包围的正整数 `If-Match` 版本；仅作者本人可操作，返回 JSON:API `data: null`。后台删除、展示状态及置顶分别使用 `post-management` 命令，不再支持旧 `visibility + top_sort` 写入。
+
+审核及管理响应使用 `is_top`，排序使用 `sort_order`。审核来源仅为 `human/automatic`，待审来源可为空。来源版本、内容版本及发布证据必须完整，不支持缺失证据回退。
+
+`POST /cases` 仅接受类型化举报；反馈统一使用 `/feedback` 并显式指定类型。旧 ID 映射、旧媒体令牌和旧反馈写入不再存在。数据库结构通过 `0020_remove_compatibility.sql` 收敛，离线快照仅接受格式 8。

@@ -20,14 +20,12 @@ impl AuditMode {
 pub enum DecisionSource {
     Human,
     Automatic,
-    Legacy,
 }
 impl DecisionSource {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Human => "human",
             Self::Automatic => "automatic",
-            Self::Legacy => "legacy",
         }
     }
 }

@@ -4,12 +4,14 @@ use crate::{
     community::domain::{
         CreatePostInput, UpdatePostInput, post_import::CommitPostImport, post_management::*,
     },
-    http::jsonapi::{ApiResponse, Input, collection, completed, resource, singleton},
+    http::jsonapi::{
+        ApiResponse, ExpectedRevision, Input, collection, completed, resource, singleton,
+    },
 };
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
-    http::{HeaderMap, header},
+    http::header,
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
@@ -133,22 +135,8 @@ async fn delete(
     State(app): State<Application>,
     a: Actor,
     Path((s, id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
+    ExpectedRevision(revision): ExpectedRevision,
 ) -> Result<Response> {
-    let Some(revision) = headers
-        .get(header::IF_MATCH)
-        .and_then(|h| h.to_str().ok())
-        .and_then(|v| v.strip_prefix('"'))
-        .and_then(|v| v.strip_suffix('"'))
-        .and_then(|v| v.parse::<i64>().ok())
-        .filter(|v| *v > 0)
-    else {
-        return Ok(crate::http::error::response(
-            axum::http::StatusCode::BAD_REQUEST,
-            "invalid_request",
-            "删除需要 If-Match 版本号",
-        ));
-    };
     app.community.management_delete(&a, s, id, revision).await?;
     Ok(completed().into_response())
 }

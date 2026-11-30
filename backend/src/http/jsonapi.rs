@@ -149,3 +149,31 @@ impl Input {
             .map_err(|_| Error::Invalid("请求字段类型错误或缺少必填字段".into()))
     }
 }
+
+pub struct ExpectedRevision(pub i64);
+
+impl<State: Send + Sync> axum::extract::FromRequestParts<State> for ExpectedRevision {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &State,
+    ) -> std::result::Result<Self, Self::Rejection> {
+        parts
+            .headers
+            .get(header::IF_MATCH)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix('"'))
+            .and_then(|value| value.strip_suffix('"'))
+            .and_then(|value| value.parse::<i64>().ok())
+            .filter(|revision| *revision > 0)
+            .map(Self)
+            .ok_or_else(|| {
+                crate::http::error::response(
+                    axum::http::StatusCode::BAD_REQUEST,
+                    "invalid_request",
+                    "删除需要 If-Match 版本号",
+                )
+            })
+    }
+}

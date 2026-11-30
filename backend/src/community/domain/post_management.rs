@@ -6,7 +6,6 @@ use uuid::Uuid;
 pub struct PostManagementView {
     #[serde(flatten)]
     pub post: PostReview,
-    pub is_top: bool,
     pub cover_image: Option<String>,
     pub source_summary: Option<serde_json::Value>,
     pub created_via: String,
@@ -48,7 +47,7 @@ impl PostManagementFilters {
         require(
             self.created_via
                 .as_deref()
-                .is_none_or(|value| matches!(value, "" | "web" | "miniapp" | "seed" | "legacy")),
+                .is_none_or(|value| matches!(value, "" | "web" | "miniapp" | "seed")),
             "投稿来源无效",
         )?;
         require(

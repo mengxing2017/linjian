@@ -1,4 +1,4 @@
-use crate::community::domain::case::{CaseManagementView, ResolveCaseInput};
+use crate::community::domain::case::{CaseManagementView, ReportInput, ResolveCaseInput};
 use crate::community::domain::{post_import::*, post_management::*};
 mod cases;
 mod decisions;
@@ -104,8 +104,31 @@ impl Repository {
         tx.commit().await?;
         Ok(item)
     }
-    pub async fn visibility(&self, a: &Actor, s: Uuid, id: Uuid, v: Value) -> Result<Value> {
-        post_management::legacy_visibility(self, a, s, id, v).await
+    pub async fn delete_post(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        post: Uuid,
+        revision: i64,
+    ) -> Result<()> {
+        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, actor, school).await?;
+        let current = post_management::locked(&mut tx, school, post, revision).await?;
+        if crate::business::uuid(&current, "author_id")? != actor.id {
+            return Err(Error::Forbidden);
+        }
+        post_management::change(
+            &mut tx,
+            actor,
+            (school, post),
+            revision,
+            Some("deleted"),
+            Some(false),
+            "",
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
     pub async fn moderate(
         &self,
@@ -136,8 +159,7 @@ impl Repository {
         if current["revision"].as_i64() != Some(v.revision) {
             return Err(Error::Conflict);
         }
-        let managed = !comment && current["source_projection"] == "message_v1";
-        if managed && !a.is_admin_browser() {
+        if !comment && !a.is_admin_browser() {
             return Err(Error::Forbidden);
         }
         sqlx::query("SELECT id FROM schools WHERE id=$1 FOR UPDATE")
@@ -150,9 +172,7 @@ impl Repository {
             if v.review_digest.as_deref() != Some(expected.as_str()) {
                 return Err(Error::Conflict);
             }
-            if managed
-                && current["audit_status"] == "approved"
-                && current["approved_snapshot_id"].is_string()
+            if current["audit_status"] == "approved" && current["approved_snapshot_id"].is_string()
             {
                 tx.commit().await?;
                 return Ok(current);
@@ -173,7 +193,7 @@ impl Repository {
         )
         .await?;
         let snapshot = if !comment && v.decision == "approved" {
-            decisions::snapshot(&mut tx, &current, review, Some(a.id), None).await?
+            Some(decisions::snapshot(&mut tx, &current, review, Some(a.id), None).await?)
         } else {
             None
         };
@@ -445,15 +465,13 @@ impl Repository {
         tx.commit().await?;
         Ok(())
     }
-    pub async fn case(&self, a: &Actor, s: Uuid, v: Value) -> Result<Value> {
+    pub async fn case(&self, a: &Actor, s: Uuid, v: ReportInput) -> Result<Value> {
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
         crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
-        let post = v["post_id"].as_str().and_then(|x| x.parse::<Uuid>().ok());
-        if let Some(id) = post {
-            sqlx::query("SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (audit_status='approved' AND visibility='visible'))")
-                .bind(s).bind(id).bind(a.id).bind(a.has_permission(s,"content.post.read")).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
-        }
-        let item=sqlx::query_scalar("INSERT INTO cases(id,school_id,account_id,kind,post_id,content,contact,images) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING to_jsonb(cases)-'handled_at'-'handled_by'-'submitted_ip'-'deleted_by'-'submission_key'").bind(Uuid::now_v7()).bind(s).bind(a.id).bind(v["kind"].as_str()).bind(post).bind(v["content"].as_str()).bind(v["contact"].as_str().unwrap_or("")).bind(v.get("images").cloned().unwrap_or(json!([]))).fetch_one(&mut *tx).await?;
+        let post = v.post_id;
+        sqlx::query("SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (audit_status='approved' AND visibility='visible'))")
+            .bind(s).bind(post).bind(a.id).bind(a.has_permission(s,"content.post.read")).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        let item=sqlx::query_scalar("INSERT INTO cases(id,school_id,account_id,kind,post_id,content,contact,images) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING to_jsonb(cases)-'handled_at'-'handled_by'-'submitted_ip'-'deleted_by'-'submission_key'").bind(Uuid::now_v7()).bind(s).bind(a.id).bind("report").bind(post).bind(&v.content).bind(&v.contact).bind(json!(v.images)).fetch_one(&mut *tx).await?;
         tx.commit().await?;
         Ok(item)
     }
@@ -605,8 +623,14 @@ impl crate::community::south::port::Store for Repository {
     async fn update(&self, a: &Actor, s: Uuid, id: Uuid, v: PostInput) -> Result<Value> {
         Repository::update(self, a, s, id, v).await
     }
-    async fn visibility(&self, a: &Actor, s: Uuid, id: Uuid, v: Value) -> Result<Value> {
-        Repository::visibility(self, a, s, id, v).await
+    async fn delete_post(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        post: Uuid,
+        revision: i64,
+    ) -> Result<()> {
+        Repository::delete_post(self, actor, school, post, revision).await
     }
     async fn moderate(
         &self,
@@ -670,7 +694,7 @@ impl crate::community::south::port::Store for Repository {
     async fn cases(&self, a: &Actor, s: Uuid, page: Page) -> Result<Vec<Value>> {
         Repository::cases(self, a, s, page).await
     }
-    async fn case(&self, a: &Actor, s: Uuid, v: Value) -> Result<Value> {
+    async fn case(&self, a: &Actor, s: Uuid, v: ReportInput) -> Result<Value> {
         Repository::case(self, a, s, v).await
     }
     async fn resolve(

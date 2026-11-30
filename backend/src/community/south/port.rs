@@ -1,6 +1,6 @@
 pub mod post_seed;
 use crate::business::{Actor, Decision, Page, Result};
-use crate::community::domain::case::{CaseManagementView, ResolveCaseInput};
+use crate::community::domain::case::{CaseManagementView, ReportInput, ResolveCaseInput};
 use crate::community::domain::{CommentInput, PostInput};
 use crate::community::domain::{post_import::*, post_management::*};
 use serde_json::Value;
@@ -169,13 +169,13 @@ pub trait Store: Clone + Send + Sync + 'static {
         id: Uuid,
         v: PostInput,
     ) -> impl std::future::Future<Output = Result<Value>> + Send;
-    fn visibility(
+    fn delete_post(
         &self,
-        a: &Actor,
-        s: Uuid,
-        id: Uuid,
-        v: Value,
-    ) -> impl std::future::Future<Output = Result<Value>> + Send;
+        actor: &Actor,
+        school: Uuid,
+        post: Uuid,
+        revision: i64,
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
     fn moderate(
         &self,
         a: &Actor,
@@ -267,7 +267,7 @@ pub trait Store: Clone + Send + Sync + 'static {
         &self,
         a: &Actor,
         s: Uuid,
-        v: Value,
+        input: ReportInput,
     ) -> impl std::future::Future<Output = Result<Value>> + Send;
     fn resolve(
         &self,

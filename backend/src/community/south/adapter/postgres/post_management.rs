@@ -28,7 +28,7 @@ pub(super) async fn guard(
     }
     crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, s).await
 }
-const VIEW: &str = "jsonb_build_object('id',p.id,'school_id',p.school_id,'school_name',s.name,'author_id',p.author_id,'author_nickname',coalesce(nullif(btrim(u.nickname),''),nullif(btrim(a.display_name),''),'未知用户'),'title',p.title,'content',p.content,'images',p.images,'tags',p.tags,'created_at',p.created_at,'audit_status',p.audit_status,'visibility',p.visibility,'top_sort',p.top_sort,'revision',p.revision,'content_revision',p.content_revision,'is_top',p.is_top,'cover_image',p.images->>0,'created_via',p.created_via,'author_kind',a.account_kind,'seed_batch_id',p.seed_batch_id,'created_by',(SELECT created_by FROM post_seed_batches WHERE id=p.seed_batch_id),'display_published_at',p.display_published_at,'source_summary',(SELECT jsonb_build_object('id',o.id,'state',CASE WHEN o.delivery_state='accepted' THEN 'accepted' WHEN o.delivery_state='cancelled' THEN 'cancelled' WHEN o.delivery_state IN ('blocked','waiting_binding','waiting_configuration','paused') OR prep.state='blocked' THEN 'blocked' WHEN o.request_body IS NULL THEN 'preparing' ELSE 'processing' END,'created_at',o.created_at) FROM forum_outbox o LEFT JOIN forum_publication_preparations prep ON prep.event_id=o.id WHERE o.school_id=p.school_id AND o.post_id=p.id ORDER BY o.created_at DESC,o.id DESC LIMIT 1))||forum_decision_details(p.school_id,p.id,'post',p.content_revision,p.audit_status)";
+const VIEW: &str = "jsonb_build_object('id',p.id,'school_id',p.school_id,'school_name',s.name,'author_id',p.author_id,'author_nickname',coalesce(nullif(btrim(u.nickname),''),nullif(btrim(a.display_name),''),'未知用户'),'title',p.title,'content',p.content,'images',p.images,'tags',p.tags,'created_at',p.created_at,'audit_status',p.audit_status,'visibility',p.visibility,'revision',p.revision,'content_revision',p.content_revision,'is_top',p.is_top,'cover_image',p.images->>0,'created_via',p.created_via,'author_kind',a.account_kind,'seed_batch_id',p.seed_batch_id,'created_by',(SELECT created_by FROM post_seed_batches WHERE id=p.seed_batch_id),'display_published_at',p.display_published_at,'source_summary',(SELECT jsonb_build_object('id',o.id,'state',CASE WHEN o.delivery_state='accepted' THEN 'accepted' WHEN o.delivery_state='cancelled' THEN 'cancelled' WHEN o.delivery_state IN ('blocked','waiting_binding','waiting_configuration','paused') OR prep.state='blocked' THEN 'blocked' WHEN o.request_body IS NULL THEN 'preparing' ELSE 'processing' END,'created_at',o.created_at) FROM forum_outbox o LEFT JOIN forum_publication_preparations prep ON prep.event_id=o.id WHERE o.school_id=p.school_id AND o.post_id=p.id ORDER BY o.created_at DESC,o.id DESC LIMIT 1))||forum_decision_details(p.school_id,p.id,'post',p.content_revision,p.audit_status)";
 const JOIN: &str = " FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN accounts a ON a.id=p.author_id LEFT JOIN miniapp_users u ON u.account_id=p.author_id ";
 fn decode(row: Value) -> Result<PostManagementView> {
     let mut row = crate::community::domain::post_text::project(row);
@@ -37,11 +37,7 @@ fn decode(row: Value) -> Result<PostManagementView> {
     row.as_object_mut()
         .ok_or(Error::Unavailable)?
         .remove("source_summary");
-    let is_top = row["is_top"].as_bool().ok_or(Error::Unavailable)?;
     let cover_image = row["cover_image"].as_str().map(str::to_owned);
-    row.as_object_mut()
-        .ok_or(Error::Unavailable)?
-        .remove("is_top");
     row.as_object_mut().unwrap().remove("cover_image");
     let created_via = row.as_object_mut().unwrap().remove("created_via").unwrap();
     let author_kind = row.as_object_mut().unwrap().remove("author_kind").unwrap();
@@ -64,7 +60,6 @@ fn decode(row: Value) -> Result<PostManagementView> {
         display_published_at: serde_json::from_value(display_time)
             .map_err(|_| Error::Unavailable)?,
         post: serde_json::from_value(row).map_err(|_| Error::Unavailable)?,
-        is_top,
         cover_image,
         source_summary,
     })
@@ -118,7 +113,7 @@ pub(super) async fn change(
     if previous["visibility"] == status && previous["is_top"] == pin {
         return Ok(previous);
     }
-    let current:Value=sqlx::query_scalar("UPDATE posts SET visibility=$3,is_top=$4,top_sort=CASE WHEN $4 THEN greatest(top_sort,1) ELSE 0 END,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING to_jsonb(posts)")
+    let current:Value=sqlx::query_scalar("UPDATE posts SET visibility=$3,is_top=$4,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING to_jsonb(posts)")
  .bind(s).bind(id).bind(status).bind(pin).fetch_one(&mut **tx).await?;
     let action = if status == "deleted" {
         "post.delete"
@@ -306,100 +301,4 @@ impl Repository {
         tx.commit().await?;
         Ok(())
     }
-}
-pub(super) async fn legacy_visibility(
-    repo: &Repository,
-    a: &Actor,
-    s: Uuid,
-    id: Uuid,
-    v: Value,
-) -> Result<Value> {
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Input {
-        revision: i64,
-        visibility: String,
-        top_sort: Option<i32>,
-        #[serde(default)]
-        reason: String,
-    }
-    let input: Input =
-        serde_json::from_value(v).map_err(|_| Error::Invalid("可见性参数无效".into()))?;
-    require(
-        matches!(
-            input.visibility.as_str(),
-            "visible" | "hidden" | "offline" | "deleted"
-        ) && input.top_sort.is_none_or(|v| v >= 0),
-        "可见状态或置顶参数无效",
-    )?;
-    let manager = a.is_admin_browser();
-    let mut tx = crate::media::south::adapter::lifecycle::begin(&repo.0).await?;
-    if manager {
-        guard(&mut tx, a, s, false).await?;
-        let previous = locked(&mut tx, s, id, input.revision).await?;
-        if input.visibility == "deleted" {
-            crate::schools::south::adapter::postgres::permissions::authorize(
-                &mut tx,
-                a,
-                s,
-                "content.post.delete",
-            )
-            .await?;
-        } else {
-            if previous["visibility"] != input.visibility {
-                crate::schools::south::adapter::postgres::permissions::authorize(
-                    &mut tx,
-                    a,
-                    s,
-                    "content.post.visibility",
-                )
-                .await?;
-            }
-            if input
-                .top_sort
-                .is_some_and(|weight| previous["is_top"].as_bool() != Some(weight > 0))
-            {
-                crate::schools::south::adapter::postgres::permissions::authorize(
-                    &mut tx,
-                    a,
-                    s,
-                    "content.post.pin",
-                )
-                .await?;
-            }
-        }
-    } else {
-        crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
-        if input.visibility != "deleted" || input.top_sort != Some(0) {
-            return Err(Error::Forbidden);
-        }
-        let own: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM posts WHERE school_id=$1 AND id=$2 AND author_id=$3)",
-        )
-        .bind(s)
-        .bind(id)
-        .bind(a.id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if !own {
-            return Err(Error::Forbidden);
-        }
-    }
-    let reason = text(
-        &input.reason,
-        if input.visibility == "offline" { 1 } else { 0 },
-        2000,
-    )?;
-    let item = change(
-        &mut tx,
-        a,
-        (s, id),
-        input.revision,
-        Some(&input.visibility),
-        input.top_sort.map(|v| v > 0),
-        &reason,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(item)
 }

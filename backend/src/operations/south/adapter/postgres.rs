@@ -99,7 +99,7 @@ async fn check_action(
     }
     Ok(())
 }
-/// Shared selection for both legacy resources and operations display. GET never counts views.
+/// Shared resource selection. GET never counts views.
 pub async fn effective_resources(pool: &PgPool, s: Uuid) -> Result<Vec<Value>> {
     effective_resources_with(pool, s).await
 }
@@ -335,7 +335,7 @@ impl Store for Repository {
                 auth(&mut tx, a, s, "operation.feedback.read").await?;
                 let s = school(s)?;
                 let (limit, offset) = q.page().fetch_bounds()?;
-                let ids:Vec<Uuid>=sqlx::query_scalar("SELECT c.id FROM cases c LEFT JOIN accounts a ON a.id=c.account_id LEFT JOIN miniapp_users u ON u.account_id=c.account_id WHERE c.school_id=$1 AND c.kind='feedback' AND c.deleted_at IS NULL AND c.content ILIKE '%'||$2||'%' AND c.contact ILIKE '%'||$3||'%' AND ($4='' OR c.feedback_type=$4 OR ($4='legacy' AND c.feedback_type IS NULL)) AND ($5='' OR c.state=$5) AND (coalesce(u.nickname,a.display_name,'') ILIKE '%'||$6||'%' OR c.account_id::text=$6) AND ($7::timestamptz IS NULL OR c.created_at>=$7) AND ($8::timestamptz IS NULL OR c.created_at<$8) ORDER BY c.created_at DESC,c.id DESC LIMIT $9 OFFSET $10").bind(s).bind(needle(q.search.as_deref())).bind(needle(q.contact.as_deref())).bind(q.feedback_type.unwrap_or_default()).bind(q.status.unwrap_or_default()).bind(needle(q.user.as_deref())).bind(q.starts_at).bind(q.ends_at).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
+                let ids:Vec<Uuid>=sqlx::query_scalar("SELECT c.id FROM cases c LEFT JOIN accounts a ON a.id=c.account_id LEFT JOIN miniapp_users u ON u.account_id=c.account_id WHERE c.school_id=$1 AND c.kind='feedback' AND c.deleted_at IS NULL AND c.content ILIKE '%'||$2||'%' AND c.contact ILIKE '%'||$3||'%' AND ($4='' OR c.feedback_type=$4) AND ($5='' OR c.state=$5) AND (coalesce(u.nickname,a.display_name,'') ILIKE '%'||$6||'%' OR c.account_id::text=$6) AND ($7::timestamptz IS NULL OR c.created_at>=$7) AND ($8::timestamptz IS NULL OR c.created_at<$8) ORDER BY c.created_at DESC,c.id DESC LIMIT $9 OFFSET $10").bind(s).bind(needle(q.search.as_deref())).bind(needle(q.contact.as_deref())).bind(q.feedback_type.unwrap_or_default()).bind(q.status.unwrap_or_default()).bind(needle(q.user.as_deref())).bind(q.starts_at).bind(q.ends_at).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
                 let mut rows = Vec::new();
                 for id in ids {
                     rows.push(feedback_get(&mut tx, s, id).await?);

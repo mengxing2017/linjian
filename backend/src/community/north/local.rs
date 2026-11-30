@@ -56,14 +56,16 @@ impl<R: Store> Service<R> {
             self.0.create(a, s, v).await
         }
     }
-    pub async fn visibility(&self, a: &Actor, s: Uuid, id: Uuid, v: Value) -> Result<Value> {
-        a.authorize(s, "member")?;
-        require(
-            ["visible", "hidden", "offline", "deleted"]
-                .contains(&v["visibility"].as_str().unwrap_or("")),
-            "可见状态无效",
-        )?;
-        self.0.visibility(a, s, id, v).await
+    pub async fn delete_post(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        post: Uuid,
+        revision: i64,
+    ) -> Result<()> {
+        actor.authorize(school, "member")?;
+        require(revision > 0, "版本号无效")?;
+        self.0.delete_post(actor, school, post, revision).await
     }
     pub async fn moderate(
         &self,
@@ -94,23 +96,16 @@ impl<R: Store> Service<R> {
         self.0.check_words(s, &v.content).await?;
         self.0.comment(a, s, id, v).await
     }
-    pub async fn case(&self, a: &Actor, s: Uuid, v: Value) -> Result<Value> {
+    pub async fn case(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        mut input: crate::community::domain::case::ReportInput,
+    ) -> Result<Value> {
         a.authorize(s, "member")?;
-        let kind = v["kind"].as_str().unwrap_or("");
-        require(["report", "feedback"].contains(&kind), "类型无效")?;
-        text(v["content"].as_str().unwrap_or(""), 1, 500)?;
-        if kind == "report" {
-            crate::business::uuid(&v, "post_id")?;
-        } else {
-            text(v["contact"].as_str().unwrap_or(""), 0, 200)?;
-        }
-        if let Some(images) = v.get("images") {
-            let paths: Vec<String> = serde_json::from_value(images.clone())
-                .map_err(|_| crate::business::Error::Invalid("图片格式错误".into()))?;
-            require(paths.len() <= 9, "最多9张图片")?;
-            self.0.validate_media(s, &paths).await?;
-        }
-        self.0.case(a, s, v).await
+        input.validate()?;
+        self.0.validate_media(s, &input.images).await?;
+        self.0.case(a, s, input).await
     }
 }
 

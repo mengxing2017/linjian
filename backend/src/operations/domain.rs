@@ -60,7 +60,7 @@ impl Query {
         require(
             self.feedback_type
                 .as_deref()
-                .is_none_or(|s| s.is_empty() || feedback_type(s) || s == "legacy"),
+                .is_none_or(|s| s.is_empty() || feedback_type(s)),
             "反馈类型无效",
         )?;
         require(

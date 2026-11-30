@@ -178,24 +178,40 @@ pub struct Preview {
     pub preview_digest: String,
     pub source_projection: String,
 }
+#[derive(Deserialize)]
+struct PreviewPost {
+    id: Uuid,
+    school_id: Uuid,
+    title: String,
+    content: String,
+    images: Vec<String>,
+    tags: Vec<String>,
+    revision: i64,
+    content_revision: i64,
+    source_projection: String,
+}
 pub fn preview(post: &Value) -> Result<Preview> {
-    let id = crate::business::uuid(post, "id")?;
-    let title = post["title"].as_str().unwrap_or("");
-    let content = post["content"].as_str().unwrap_or("");
-    let summary = summary(content, title);
-    let projection = post["source_projection"].as_str().unwrap_or("message_v1");
-    let revision = post["revision"].as_i64().ok_or(Error::Conflict)?;
-    let content_revision = post["content_revision"].as_i64().unwrap_or(1);
+    let post: PreviewPost = serde_json::from_value(post.clone()).map_err(|_| Error::Conflict)?;
+    require(post.source_projection == "message_v1", "发布协议无效")?;
+    require(
+        post.revision > 0 && post.content_revision > 0,
+        "发布版本无效",
+    )?;
+    let id = post.id;
+    let summary = summary(&post.content, &post.title);
+    let projection = post.source_projection;
+    let revision = post.revision;
+    let content_revision = post.content_revision;
     let digest = hash(
         &json!([
-            post["school_id"],
+            post.school_id,
             id,
             revision,
             content_revision,
-            title,
-            content,
-            post["images"],
-            post["tags"],
+            post.title,
+            post.content,
+            post.images,
+            post.tags,
             ALGORITHM,
             summary,
             projection
@@ -209,7 +225,7 @@ pub fn preview(post: &Value) -> Result<Preview> {
         summary,
         summary_algorithm: ALGORITHM.into(),
         preview_digest: digest,
-        source_projection: projection.into(),
+        source_projection: projection,
     })
 }
 #[derive(Clone)]

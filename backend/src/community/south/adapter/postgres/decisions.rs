@@ -77,10 +77,7 @@ pub(super) async fn snapshot(
     event: Uuid,
     actor: Option<Uuid>,
     policy_revision: Option<i64>,
-) -> Result<Option<Uuid>> {
-    if current["source_projection"] != "message_v1" {
-        return Ok(None);
-    }
+) -> Result<Uuid> {
     let preview = domain::preview(current)?;
     let link_policy = Policy::from_env()?;
     let id = Uuid::now_v7();
@@ -102,7 +99,7 @@ pub(super) async fn snapshot(
         .bind(domain::ALGORITHM).bind(preview.preview_digest).bind(serde_json::to_value(link_policy).map_err(|_|Error::Unavailable)?)
         .bind(if actor.is_some() {"human"} else {"automatic"}).bind(policy_revision)
         .execute(&mut **tx).await?;
-    Ok(Some(id))
+    Ok(id)
 }
 
 pub(super) async fn automatically_approve(

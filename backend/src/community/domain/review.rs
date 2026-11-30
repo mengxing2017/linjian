@@ -19,7 +19,7 @@ pub struct PostReview {
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub audit_status: String,
     pub visibility: String,
-    pub top_sort: i32,
+    pub is_top: bool,
     pub revision: i64,
     pub content_revision: i64,
     pub review_digest: String,
