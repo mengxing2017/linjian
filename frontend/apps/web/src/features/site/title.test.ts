@@ -7,6 +7,7 @@ const full: PublicSiteSettings = {
   revision: 3,
   site_name: '示例校园',
   logo_url: null,
+  miniapp_login_background_url: null,
   title_subtitle: '校园内容运营',
   login_intro: null,
   icp_number: null,

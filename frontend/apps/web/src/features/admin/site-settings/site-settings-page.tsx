@@ -37,6 +37,7 @@ type FormValues = Omit<SiteSettingsInput, 'revision'>
 const EMPTY_FORM: FormValues = {
   site_name: null,
   logo_asset_id: null,
+  miniapp_login_background_asset_id: null,
   title_subtitle: null,
   login_intro: null,
   icp_number: null,
@@ -52,6 +53,7 @@ const EMPTY_FORM: FormValues = {
 const fieldLabels: Record<string, string> = {
   site_name: '网站名称',
   logo_asset_id: '平台 Logo',
+  miniapp_login_background_asset_id: '小程序登录背景图',
   title_subtitle: '浏览器标题副标题',
   login_intro: '登录页简介',
   icp_number: 'ICP备案号',
@@ -73,6 +75,7 @@ function toForm(settings: AdminSiteSettings): FormValues {
   return {
     site_name: settings.site_name,
     logo_asset_id: settings.logo_asset_id,
+    miniapp_login_background_asset_id: settings.miniapp_login_background_asset_id,
     title_subtitle: settings.title_subtitle,
     login_intro: settings.login_intro,
     icp_number: settings.icp_number,
@@ -92,6 +95,8 @@ function toInput(values: FormValues, revision: number): SiteSettingsInput {
     revision,
     site_name: clean(values.site_name),
     logo_asset_id: values.logo_asset_id ?? null,
+    miniapp_login_background_asset_id:
+      values.miniapp_login_background_asset_id ?? null,
     title_subtitle: clean(values.title_subtitle),
     login_intro: clean(values.login_intro),
     icp_number: clean(values.icp_number),
@@ -121,6 +126,11 @@ function changedFields(loaded: FormValues, current: SiteSettingsInput): string[]
 function clearedGroups(loaded: FormValues, current: SiteSettingsInput): string[] {
   const cleared: string[] = []
   if (loaded.site_name && !current.site_name) cleared.push('网站名称')
+  if (
+    loaded.miniapp_login_background_asset_id &&
+    !current.miniapp_login_background_asset_id
+  )
+    cleared.push('小程序登录背景图')
   if (loaded.logo_asset_id && !current.logo_asset_id) cleared.push('平台 Logo')
   if (loaded.icp_number && !current.icp_number) cleared.push('ICP备案号')
   if (
@@ -134,10 +144,12 @@ function clearedGroups(loaded: FormValues, current: SiteSettingsInput): string[]
 }
 
 function LogoPicker({
+  label = '平台 Logo',
   value,
   onChange,
   onBusyChange,
 }: {
+  label?: string
   value?: string | null
   onChange?: (id: string | null) => void
   onBusyChange?: (busy: boolean) => void
@@ -145,7 +157,7 @@ function LogoPicker({
   return (
     <MediaPicker
       value={value ?? null}
-      label="平台 Logo"
+      label={label}
       onChange={(id) => onChange?.(id)}
       onBusyChange={onBusyChange}
     />
@@ -327,6 +339,19 @@ export function SiteSettings() {
           <p className="field-caption">
             网站名称为空时，后台页头、登录页和社区入口不显示品牌文字及容器。
           </p>
+          <Form.Item name="miniapp_login_background_asset_id" label="小程序登录背景图">
+            <LogoPicker label="小程序登录背景图" onBusyChange={setBusy} />
+          </Form.Item>
+          <p className="field-caption">
+            用于小程序登录与入驻页面，建议上传竖版图片；清空后恢复内置背景图。
+          </p>
+          {preview.miniapp_login_background_url && (
+            <img
+              src={preview.miniapp_login_background_url}
+              alt="小程序登录背景预览"
+              style={{ width: 180, height: 300, objectFit: 'cover', borderRadius: 12 }}
+            />
+          )}
           <Form.Item name="logo_asset_id" label="平台 Logo">
             <LogoPicker onBusyChange={setBusy} />
           </Form.Item>

@@ -12,14 +12,20 @@ vi.mock('../../site', async (importOriginal) => {
   }
 })
 vi.mock('../operations/media-picker', () => ({
-  MediaPicker: () => <span>平台 Logo 选择器</span>,
+  MediaPicker: ({ label, onChange }: { label: string; onChange: (id: string | null) => void }) => (
+    <button type="button" onClick={() => onChange('22222222-2222-4222-8222-222222222222')}>
+      选择{label}
+    </button>
+  ),
 }))
 
 const empty: AdminSiteSettings = {
   revision: 0,
   site_name: null,
   logo_asset_id: null,
+  miniapp_login_background_asset_id: null,
   logo_url: null,
+  miniapp_login_background_url: null,
   title_subtitle: null,
   login_intro: null,
   icp_number: null,
@@ -69,6 +75,7 @@ it('saves every field with the loaded revision', async () => {
     revision: 0,
     site_name: '示例校园',
     logo_asset_id: null,
+    miniapp_login_background_asset_id: null,
     title_subtitle: null,
     icp_number: null,
     police_number: null,
@@ -92,4 +99,29 @@ it('keeps local input when another administrator already saved', async () => {
   await screen.findByText(/配置已被其他管理员更新/)
   expect(input.value).toBe('校园新名称')
   expect(screen.getByRole('button', { name: '重新加载' })).toBeTruthy()
+})
+
+it('previews and saves the selected miniapp login background', async () => {
+  vi.mocked(siteSettings.read).mockResolvedValue(empty)
+  vi.mocked(siteSettings.update).mockResolvedValue({
+    ...empty,
+    revision: 1,
+    miniapp_login_background_asset_id: '22222222-2222-4222-8222-222222222222',
+  })
+  mount()
+  const name = await screen.findByLabelText('网站名称')
+  await waitFor(() => expect((name as HTMLInputElement).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: '选择小程序登录背景图' }))
+  expect((await screen.findByAltText('小程序登录背景预览')).getAttribute('src')).toBe(
+    '/api/v1/platform/resource-artwork/22222222-2222-4222-8222-222222222222',
+  )
+  fireEvent.click(screen.getByRole('button', { name: '保存并生效' }))
+  await waitFor(() =>
+    expect(siteSettings.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        miniapp_login_background_asset_id: '22222222-2222-4222-8222-222222222222',
+        revision: 0,
+      }),
+    ),
+  )
 })

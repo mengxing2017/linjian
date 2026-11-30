@@ -9,6 +9,7 @@ export const EMPTY_SITE_SETTINGS: PublicSiteSettings = {
   revision: 0,
   site_name: null,
   logo_url: null,
+  miniapp_login_background_url: null,
   title_subtitle: null,
   login_intro: null,
   icp_number: null,
@@ -48,6 +49,9 @@ export function publicFromInput(
     revision: input.revision,
     site_name: input.site_name,
     logo_url: logoUrl,
+    miniapp_login_background_url: input.miniapp_login_background_asset_id
+      ? `/api/v1/platform/resource-artwork/${input.miniapp_login_background_asset_id}`
+      : null,
     title_subtitle: input.title_subtitle,
     login_intro: input.login_intro,
     icp_number: input.icp_number,
@@ -68,6 +72,7 @@ export function publicFromAdmin(settings: AdminSiteSettings): PublicSiteSettings
     revision: settings.revision,
     site_name: settings.site_name,
     logo_url: settings.logo_url,
+    miniapp_login_background_url: settings.miniapp_login_background_url,
     title_subtitle: settings.title_subtitle,
     login_intro: settings.login_intro,
     icp_number: settings.icp_number,
