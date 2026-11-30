@@ -7,6 +7,10 @@
   Content-Security-Policy "default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: https: blob:; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
   -Server
  }
+ @publicBrand path /api/v1/site-settings /api/v1/site-branding/logo /api/v1/site-branding/miniapp-login-background /api/v1/site-branding/logos/*
+ handle @publicBrand {
+  reverse_proxy {$LINJIAN_API_UPSTREAM:api:8080}
+ }
  @api path /api /api/* /healthz /readyz
  handle @api {
   header Cache-Control no-store
