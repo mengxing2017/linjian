@@ -52,11 +52,11 @@ it('keeps start and end display times in one field pair for QR codes', async () 
   expect(start).toBeTruthy()
   expect(start?.textContent).toContain('结束展示时间')
 })
-it('keeps feedback status read only and allows operators to inspect historic fields', async () => {
-  const f = { id: 'f', school_id: 'school', account_id: 'u', school_name: '本校', reporter_name: '用户', feedback_type: null, content: '历史问题', contact: '', images: [], state: 'dismissed', submitted_ip: null, revision: 1, created_at: '2026-11-10T00:00:00Z', updated_at: '2026-11-10T00:00:00Z' } as const
+it('keeps feedback status read only and shows its explicit type', async () => {
+  const f = { id: 'f', school_id: 'school', account_id: 'u', school_name: '本校', reporter_name: '用户', feedback_type: 'bug_report', content: '问题反馈', contact: '', images: [], state: 'dismissed', submitted_ip: null, revision: 1, created_at: '2026-11-10T00:00:00Z', updated_at: '2026-11-10T00:00:00Z' } as const
   vi.mocked(api.feedback).mockResolvedValue({ items: [{ ...f, images: [] }] })
   show(<OperationFeedback school="school" canDelete={false} />)
-  expect(await screen.findByText('历史反馈')).toBeTruthy()
+  expect(await screen.findByText('bug反馈')).toBeTruthy()
   expect(screen.getByText('未记录')).toBeTruthy()
   expect(screen.getByText('已驳回')).toBeTruthy()
   expect(screen.queryByRole('button', { name: /删\s*除/ })).toBeNull()

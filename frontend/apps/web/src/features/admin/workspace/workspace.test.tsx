@@ -54,7 +54,7 @@ function showManagement(view: string, platformAdmin = true, role: 'member' | 'op
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/admin?school=school&view=${view}`]}><Workspace/><LocationProbe/></MemoryRouter></QueryClientProvider>)
 }
 
-it.each(['comments', 'posts&subview=comments'])('opens comment reviews within content moderation from %s', async view => {
+it.each(['posts&subview=comments'])('opens comment reviews within content moderation from %s', async view => {
   showManagement(view, false, 'operator')
   vi.mocked(workspace.list).mockResolvedValue({items:[{id:'comment-1',post_display_label:'评论所属帖子',content:'评论正文',author_name:'评论用户昵称',audit_status:'pending',revision:1}]})
   expect(await screen.findByRole('tab', { name: '评论管理', selected: true })).toBeTruthy()
@@ -90,9 +90,9 @@ it('preserves comment and post tab URLs through browser history', async () => {
   expect(await screen.findByRole('tab', { name: '评论管理', selected: true })).toBeTruthy()
 })
 
-it('keeps the legacy comment review URL subject to school management permission', async () => {
+it('does not redirect the removed comment review URL', async () => {
   showManagement('comments', false, 'member')
-  expect(await screen.findByText('当前账号没有此功能的访问权限')).toBeTruthy()
+  expect(await screen.findByText('页面不存在')).toBeTruthy()
   expect(screen.queryByRole('tab', { name: '评论管理' })).toBeNull()
   expect(workspace.list).not.toHaveBeenCalled()
 })

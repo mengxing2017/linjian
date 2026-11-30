@@ -20,7 +20,7 @@ const post: PostReview = {
   tags: [],
   audit_status: 'pending',
   visibility: 'visible',
-  top_sort: 0,
+  is_top: false,
   revision: 3,
   content_revision: 2,
   review_digest: 'full-review-digest',

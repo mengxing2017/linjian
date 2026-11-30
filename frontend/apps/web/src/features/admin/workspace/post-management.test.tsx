@@ -51,7 +51,6 @@ const post: PostManagementView = {
   created_at: '2026-11-10T00:00:00Z',
   audit_status: 'approved',
   visibility: 'hidden',
-  top_sort: 0,
   is_top: false,
   cover_image: null,
   source_summary: null,
