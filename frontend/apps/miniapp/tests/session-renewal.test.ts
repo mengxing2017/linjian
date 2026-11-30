@@ -260,3 +260,14 @@ it('rejects a mismatched identity returned during reauthentication', async () =>
   await expect(coordinator.ensure()).rejects.toThrow('续期身份不匹配')
   expect(credentials.token).toBe('a'.repeat(64))
 })
+
+it('clears credentials if a safe request is still unauthorized after renewal', async () => {
+  credentials.accept(bundle('a', 'b', 7200_000))
+  const refresh = vi.fn().mockResolvedValue(bundle('c', 'd', 7200_000))
+  const coordinator = createSessionCoordinator({ reauthenticate: vi.fn(), refresh })
+  const send = vi.fn<Transport>().mockResolvedValue(unauthorized)
+  await expect(coordinator.transport(send)(request)).resolves.toEqual(unauthorized)
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(credentials.token).toBe('')
+})

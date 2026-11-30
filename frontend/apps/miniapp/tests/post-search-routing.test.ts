@@ -23,6 +23,7 @@ it.each([
     setup: props => () => h('view', { class: 'personal-feed', mode: props.initial, locked: props.lockedMode }),
   })
   const page = component(new URL('../src/pages/index/search.vue', import.meta.url), {
+    '../../shared/PageStatus.vue': { default: defineComponent({ setup: () => () => h('view') }) },
     '../../features/school-context/theme': { schoolTheme: '' },
     '../../app/page-lifecycle': { useProtectedScreen: () => ({ screen: ref(), allowed: ref(true) }) },
     '../../features/community/Feed.vue': { default: feed },

@@ -22,6 +22,7 @@ function setup() {
   })
   const page = { busy: ref(false), error: ref('学校资料加载失败'), show: vi.fn().mockResolvedValue(undefined), hide: vi.fn(), dispose: vi.fn(), resetProfile: vi.fn(), reloadProfile: vi.fn() }
   const screen = component(new URL('../src/features/community/Profile.vue', import.meta.url), {
+    '../../app/auth-navigation': { redirectToLogin: vi.fn() },
     '../operations/CustomerContacts.vue': { default: blank },
     '../legal-documents/LegalLinks.vue': { default: links },
     '../../shared/MenuItem.vue': { default: menu },

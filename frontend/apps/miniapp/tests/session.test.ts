@@ -14,6 +14,7 @@ import {
   restoreSession,
   logout,
   refreshUser,
+  requireLogin,
 } from '../src/features/identity/session'
 import { credentials } from '../src/app/credentials'
 const user = {
@@ -161,4 +162,38 @@ it('does not overwrite a new login with a late restoration failure', async () =>
   expect(session.state).toBe('authenticated')
   expect(session.ready).toBe(true)
   expect(session.error).toBe('')
+})
+
+it('does not reuse an earlier restoration across credential revisions', async () => {
+  credentials.accept(sessionCredentials())
+  let finish!: (value: { user: typeof user }) => void
+  api.session.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const old = restoreSession()
+  credentials.accept(sessionCredentials('c'))
+  api.session.mockResolvedValueOnce({ user: { ...user, display_name: '新会话' } })
+  await restoreSession()
+  finish({ user: { ...user, display_name: '旧会话' } })
+  await old
+  expect(api.session).toHaveBeenCalledTimes(2)
+  expect(session.user?.display_name).toBe('新会话')
+})
+
+it('rejects an authenticated session without school binding', async () => {
+  credentials.accept(sessionCredentials())
+  api.session.mockResolvedValueOnce({ user: { ...user, bound_school_id: null } })
+  await expect(restoreSession()).rejects.toThrow('请重新登录并完成入驻')
+  expect(credentials.token).toBe('')
+  expect(session.user).toBeNull()
+})
+
+it('does not wait for an obsolete restore when an interactive login is already ready', async () => {
+  credentials.accept(sessionCredentials())
+  let finish!: (value: { user: typeof user }) => void
+  api.session.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const pending = restoreSession()
+  acceptLogin({ ...sessionCredentials('c'), state: 'ready', user })
+  expect(requireLogin()).toBe(true)
+  finish({ user: { ...user, display_name: '旧会话' } })
+  await pending
+  expect(session.user?.display_name).toBe(user.display_name)
 })

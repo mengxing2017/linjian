@@ -1,9 +1,9 @@
 import { sessionCredentials } from './session-credentials'
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick, reactive } from 'vue'
 import { createOnboarding } from '../src/features/identity/use-onboarding'
 import type { OnboardingProgress, OnboardingReady } from '../src/features/identity/api'
-import { component, findAll, mount, text } from './support/vue-component'
+import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,22 +15,31 @@ function setup(initial = pending) {
   const identity = { onboarding: vi.fn().mockResolvedValue(ready), onboardingSchools: vi.fn().mockResolvedValue([]), cancelOnboarding: vi.fn() }
   const form = createOnboarding({ identity, documents: { list: vi.fn().mockResolvedValue(documents) }, start: vi.fn().mockResolvedValue(initial), ready: vi.fn(), requestKey: () => 'request-key' })
   const navigation = { redirectTo: vi.fn(), reLaunch: vi.fn() }
+  const session = reactive({ user: null as null | typeof ready.user, ready: false, error: '' })
+  const credentials = { token: '', revision: 1 }
+  const restoreSession = vi.fn()
+  const resumeReturnTarget = vi.fn().mockResolvedValue(false)
+  const loadSchool = vi.fn().mockResolvedValue(true)
+  const redirectToLogin = vi.fn(() => navigation.reLaunch({ url: '/pages/user/login' }))
   vi.stubGlobal('uni', navigation)
-  const dependencies = { './LoginShell.vue': { default: defineComponent({ setup: (_, { slots }) => () => h('view', slots.default?.()) }) }, './session': { session: { user: null }, restoreSession: vi.fn() }, './onboarding-form': { form } }
+  const dependencies = { './LoginShell.vue': { default: defineComponent({ setup: (_, { slots }) => () => h('view', slots.default?.()) }) }, './session': { session, restoreSession }, './onboarding-form': { form } }
   const brand = { default: defineComponent({ setup: () => () => h('view') }) }
   const login = () => mount(component(new URL('../src/features/identity/Login.vue', import.meta.url), {
     ...dependencies,
     '../site/SiteBrand.vue': brand,
-    '../../app/credentials': { credentials: { token: '' } },
+    '../../app/credentials': { credentials },
+    './resume-target': { resumeReturnTarget },
+    '../school-context/context': { loadSchool },
   }))
   const onboarding = () => mount(component(new URL('../src/features/identity/Onboarding.vue', import.meta.url), {
     ...dependencies,
     '../site/SiteBrand.vue': brand,
+    '../../app/auth-navigation': { redirectToLogin },
     '../legal-documents/api': { legalTitles: { privacy_policy: '隐私政策' } },
     '../school-context/api': { schoolsApi: {} },
     '../school-context/SchoolRecommendations.vue': { default: defineComponent({ setup: () => () => h('view') }) },
   }))
-  return { form, navigation, login, onboarding }
+  return { form, navigation, login, onboarding, session, credentials, restoreSession, resumeReturnTarget, loadSchool, identity }
 }
 
 it('keeps returning users on the login route and completes login without school or consent controls', async () => {
@@ -78,9 +87,85 @@ it('redirects bound users away from onboarding without showing school selection 
   await form.begin()
   const mounted = onboarding()
   await mounted.exposed.value.show()
-  expect(navigation.redirectTo).toHaveBeenCalledWith({ url: '/pages/user/login' })
+  expect(navigation.reLaunch).toHaveBeenCalledWith({ url: '/pages/user/login' })
   expect(text(mounted.root)).not.toContain('选择学校')
   expect(text(mounted.root)).not.toContain('协议与政策')
   expect(findAll(mounted.root, target => ['input', 'checkbox', 'checkbox-group'].includes(target.type))).toHaveLength(0)
+  mounted.unmount()
+})
+
+it('does not offer a guest entry from the login page', () => {
+  const { login } = setup()
+  const mounted = login()
+  expect(text(mounted.root)).not.toContain('暂不登录')
+  mounted.unmount()
+})
+
+it('resumes a valid target before falling back to home for an authenticated user', async () => {
+  const state = setup()
+  state.credentials.token = 'valid'
+  state.session.user = ready.user
+  state.session.ready = true
+  state.resumeReturnTarget.mockResolvedValue(true)
+  const mounted = state.login()
+  await mounted.exposed.value.show()
+  expect(state.loadSchool).toHaveBeenCalledOnce()
+  expect(state.resumeReturnTarget).toHaveBeenCalledOnce()
+  expect(state.navigation.reLaunch).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('keeps an authenticated user on a retryable screen if school loading fails', async () => {
+  const state = setup()
+  state.credentials.token = 'valid'
+  state.session.user = ready.user
+  state.session.ready = true
+  state.loadSchool.mockRejectedValueOnce(new Error('学校加载失败'))
+  const mounted = state.login()
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(text(mounted.root)).toContain('学校加载失败')
+  expect(state.navigation.reLaunch).not.toHaveBeenCalled()
+  tap(findAll(mounted.root, target => target.type === 'button')[0])
+  await vi.waitFor(() => expect(state.navigation.reLaunch).toHaveBeenCalledWith({ url: '/pages/index/index' }))
+  expect(state.credentials.token).toBe('valid')
+  mounted.unmount()
+})
+
+it('returns a missing onboarding progress to the canonical login route', async () => {
+  const state = setup()
+  const mounted = state.onboarding()
+  await mounted.exposed.value.show()
+  expect(state.navigation.reLaunch).toHaveBeenCalledWith({ url: '/pages/user/login' })
+  mounted.unmount()
+})
+
+it('returns an expired onboarding ticket to login without requesting a business session', async () => {
+  const state = setup({ ...pending, first_login: true, school_id: null })
+  await state.form.begin()
+  state.identity.onboarding.mockRejectedValueOnce({ status: 401, message: 'ticket expired' })
+  const mounted = state.onboarding()
+  await mounted.exposed.value.show()
+  expect(state.form.progress.value).toBeUndefined()
+  expect(state.navigation.reLaunch).toHaveBeenCalledWith({ url: '/pages/user/login' })
+  expect(state.restoreSession).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('does not navigate after the login page was hidden during school loading', async () => {
+  const state = setup()
+  state.credentials.token = 'valid'
+  state.session.user = ready.user
+  state.session.ready = true
+  let finish!: (value: boolean) => void
+  state.loadSchool.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const mounted = state.login()
+  const pendingShow = mounted.exposed.value.show()
+  await vi.waitFor(() => expect(state.loadSchool).toHaveBeenCalledOnce())
+  mounted.exposed.value.hide()
+  finish(true)
+  await pendingShow
+  expect(state.resumeReturnTarget).not.toHaveBeenCalled()
+  expect(state.navigation.reLaunch).not.toHaveBeenCalled()
   mounted.unmount()
 })

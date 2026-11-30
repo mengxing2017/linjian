@@ -75,6 +75,7 @@ function pageSetup() {
   const offResize = vi.fn()
   vi.stubGlobal('uni', { getWindowInfo: info, getSystemInfoSync: system, getMenuButtonBoundingClientRect: capsule, onWindowResize: onResize, offWindowResize: offResize })
   const page = component(new URL('../src/pages/index/index.vue', import.meta.url), {
+    '../../shared/PageStatus.vue': { default: defineComponent({ setup: () => () => h('view') }) },
     '@dcloudio/uni-app': { onShow: (callback: () => void) => show.push(callback), onHide: (callback: () => void) => hide.push(callback), onReady: (callback: () => void) => ready.push(callback) },
     '../../features/school-context/theme': { schoolTheme: '' },
     '../../features/school-context/context': { schoolContext },
