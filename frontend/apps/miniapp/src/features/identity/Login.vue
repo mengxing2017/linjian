@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoginShell from './LoginShell.vue'
 import { ref } from 'vue'
 import { restoreSession, session } from './session'
 import { credentials } from '../../app/credentials'
@@ -47,7 +48,8 @@ defineExpose({
 })
 </script>
 <template>
-  <view class="page login">
+  <LoginShell>
+  <view class="login">
     <template v-if="checking || session.user?.bound_school_id">
       <text class="brand">Linjian</text>
       <text class="heading">{{ checking ? '正在检查登录状态' : '正在进入' }}</text>
@@ -61,6 +63,9 @@ defineExpose({
       <text v-if="error" class="error">{{ error }}</text>
       <button class="primary" :loading="busy" :disabled="busy" @tap="submit">微信登录并进入</button>
       <text class="muted">仅首次入驻需要在下一页选择学校并确认协议。</text>
+      <button class="skip" :disabled="busy" @tap="goHome">暂不登录</button>
     </template>
   </view>
+  </LoginShell>
 </template>
+<style scoped src="./login-form.css"></style>

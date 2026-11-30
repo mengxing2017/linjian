@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoginShell from './LoginShell.vue'
 import { onUnmounted, ref, watch } from 'vue'
 import { session } from './session'
 import { legalTitles } from '../legal-documents/api'
@@ -47,7 +48,8 @@ defineExpose({
 onUnmounted(hide)
 </script>
 <template>
-  <view class="page login">
+  <LoginShell>
+  <view class="login">
     <text class="brand">Linjian</text>
     <text class="heading">{{ bound ? '登录校园社区' : '完善入驻信息' }}</text>
     <text class="muted">{{ bound ? '使用微信身份继续登录。' : '选择你的学校，确认协议后完成入驻。' }}</text>
@@ -77,4 +79,6 @@ onUnmounted(hide)
     <button :disabled="busy" @tap="cancel">暂不登录</button>
     <text class="muted">{{ bound ? '登录后进入校园社区。' : '未完成协议确认与学校准入时不能进入功能页面。暂不登录会回到登录页。' }}</text>
   </view>
+  </LoginShell>
 </template>
+<style scoped src="./login-form.css"></style>

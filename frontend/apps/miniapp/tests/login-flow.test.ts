@@ -15,7 +15,7 @@ function setup(initial = pending) {
   const form = createOnboarding({ identity, documents: { list: vi.fn().mockResolvedValue(documents) }, start: vi.fn().mockResolvedValue(initial), ready: vi.fn(), requestKey: () => 'request-key' })
   const navigation = { redirectTo: vi.fn(), reLaunch: vi.fn() }
   vi.stubGlobal('uni', navigation)
-  const dependencies = { './session': { session: { user: null }, restoreSession: vi.fn() }, './onboarding-form': { form } }
+  const dependencies = { './LoginShell.vue': { default: defineComponent({ setup: (_, { slots }) => () => h('view', slots.default?.()) }) }, './session': { session: { user: null }, restoreSession: vi.fn() }, './onboarding-form': { form } }
   const login = () => mount(component(new URL('../src/features/identity/Login.vue', import.meta.url), {
     ...dependencies,
     '../../app/credentials': { credentials: { token: '' } },
