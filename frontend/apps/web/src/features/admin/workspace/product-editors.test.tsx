@@ -3,7 +3,7 @@ import {cleanup,configure,fireEvent,render,screen} from '@testing-library/react'
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query'
 import {MemoryRouter} from 'react-router-dom'
 import {ResourceEditor} from './resource-editor'
-import {product,workspace} from './api'
+import {product,workspace,type ResourceAction} from './api'
 vi.mock('./api',()=>({workspace:{list:vi.fn()},product:{templates:{preview:vi.fn(),confirm:vi.fn()},resources:{artwork:vi.fn(),preview:vi.fn(),confirm:vi.fn(),upload:vi.fn()}}}))
 class Resize {observe(){}unobserve(){}disconnect(){}}
 vi.stubGlobal('ResizeObserver',Resize)
@@ -11,7 +11,7 @@ Object.defineProperty(window,'matchMedia',{writable:true,value:()=>({matches:fal
 configure({asyncUtilTimeout:5000})
 afterEach(()=>{cleanup();vi.clearAllMocks()})
 function show(element:React.ReactNode){vi.mocked(workspace.list).mockResolvedValue({items:[]});vi.mocked(product.resources.artwork).mockResolvedValue({items:[]});return render(<MemoryRouter><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{element}</QueryClientProvider></MemoryRouter>)}
-it.each([
+it.each<ResourceAction|undefined>([
  undefined,
  {kind:'none'},
  {kind:'external_link',url:'https://example.com'},
