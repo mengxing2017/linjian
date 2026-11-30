@@ -4,7 +4,7 @@ import * as pageWindow from '../src/shared/page-window'
 import * as concurrency from '../src/shared/concurrency'
 import * as feedCopy from '../src/features/community/post-feed-card'
 import * as invalidations from '../src/features/community/post-invalidations'
-import { component, findAll, mount, text } from './support/vue-component'
+import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -19,6 +19,17 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     expose({ show: auxiliaryShow, hide: vi.fn(), refresh: vi.fn() })
     return () => h('view')
   } })
+  const manual = vi.fn()
+  let announceQrcode = (_available: boolean) => {}
+  const operations = defineComponent({
+    emits: ['qrcodeAvailable'],
+    setup: (_, { emit, expose }) => {
+      announceQrcode = available => emit('qrcodeAvailable', available)
+      expose({ show: auxiliaryShow, hide: () => announceQrcode(false), refresh: vi.fn(), manual })
+      return () => h('view')
+    },
+  })
+  const header = defineComponent({ setup: (_, { slots }) => () => h('view', { class: 'test-header' }, slots.actions?.()) })
   const card = defineComponent({ props: ['post', 'mine'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine }, props.post.content) })
   const requireSchool = vi.fn().mockResolvedValue(true)
   const posts = vi.fn(async (_school: string, query: { page: number }) => ({
@@ -34,7 +45,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     './post-feed-card': feedCopy,
     '../../shared/concurrency': concurrency,
     '../statistics/activity': { recordPage: vi.fn() },
-    '../operations/HomeOperations.vue': { default: blank },
+    '../operations/HomeOperations.vue': { default: operations },
     '../operations/HomeShortcuts.vue': { default: blank },
     './HotPosts.vue': { default: blank },
     './use-hot-posts': { isHotPostsHome: () => true },
@@ -46,12 +57,27 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     '../../shared/PageStatus.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
     './PostFeedCard.vue': { default: card },
-    '../school-context/SchoolHeader.vue': { default: blank },
+    '../school-context/SchoolHeader.vue': { default: header },
   })
   invalidations.clearPostInvalidations()
   const mounted = mount(screen, props)
-  return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow }
+  return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow, manual, announceQrcode }
 }
+
+it('assembles the school group entry in the header and delegates opening to operations', async () => {
+  const { mounted, announceQrcode, manual } = setup()
+  const entry = () => findAll(mounted.root, target => target.props['aria-label'] === '查看本校群二维码')
+  expect(entry()).toHaveLength(0)
+  announceQrcode(true); await nextTick()
+  expect(entry()).toHaveLength(1)
+  expect(entry()[0].parent?.props.class).toBe('test-header')
+  expect(text(entry()[0])).toBe('本校群')
+  tap(entry()[0])
+  expect(manual).toHaveBeenCalledOnce()
+  mounted.exposed.value.hide(); await nextTick()
+  expect(entry()).toHaveLength(0)
+  mounted.unmount()
+})
 
 it('defers auxiliary requests until the main list is ready and ignores hidden-page completion', async () => {
   const { mounted, posts, auxiliaryShow } = setup()

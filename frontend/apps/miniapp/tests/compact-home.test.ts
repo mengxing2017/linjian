@@ -52,8 +52,23 @@ it('puts search in the compact header without offering school switching', () => 
   expect(search).toHaveBeenCalledOnce()
   expect(text(mounted.root)).toContain(school.name)
   mounted.unmount()
+  const group = vi.fn()
+  const withActions = mount(defineComponent({
+    setup: () => () => h(header, { school, compact: true, searchable: true, onSearch: search }, {
+      actions: () => h('button', { 'aria-label': '查看本校群二维码', onTap: group }, '本校群'),
+    }),
+  }))
+  const actions = findAll(withActions.root, target => target.props.class === 'school-brand-actions')[0]
+  const buttons = findAll(actions, target => target.type === 'button')
+  expect(buttons.map(button => button.props['aria-label'])).toEqual(['查看本校群二维码', '搜索帖子'])
+  tap(buttons[0]); tap(buttons[1])
+  expect(group).toHaveBeenCalledOnce()
+  expect(search).toHaveBeenCalledTimes(2)
+  expect(text(withActions.root)).toContain(school.name)
+  withActions.unmount()
   const regular = mount(header, { school })
   expect(findAll(regular.root, (target) => target.type === 'button')).toHaveLength(0)
+  expect(findAll(regular.root, target => target.props.class === 'school-brand-actions')).toHaveLength(0)
   expect(
     findAll(regular.root, (target) => String(target.props.class).includes('school-brand-compact')),
   ).toHaveLength(0)
