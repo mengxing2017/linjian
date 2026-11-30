@@ -44,7 +44,7 @@ Web 默认 `http://localhost:5173`；API 默认 `127.0.0.1:8080`。嵌入式开�
 
 也可使用自己的独立数据库，设置 `LINJIAN_DATABASE_URL`、`LINJIAN_ADMIN_WEB_ORIGIN`、`LINJIAN_BROWSER_ORIGINS`（JSON 数组），本地 HTTP 还需 `LINJIAN_INSECURE_LOCAL_AUTH=true` 后运行 `devbox run -- make api-dev`。管理员创建使用 `cargo run --manifest-path backend/Cargo.toml --bin linjian-api -- --create-admin <username>`，密码从 stdin 读取。生产不启用开发账号引导。
 
-浏览器 Cookie 名为 `linjian_session`，小程序存储键为 `linjian:miniapp:session`，独立数据库保存新会话；旧项目 Cookie 和会话不会迁入。
+浏览器 Cookie 名为 `linjian_session`，小程序长期会话使用 `linjian:miniapp:session:v2`，独立数据库保存会话及轮换刷新凭据；旧项目 Cookie 和会话不会迁入。有效期、撤销及内置静默再认证规则见[小程序用户管理与登录](docs/guide/miniapp-users.md)。
 
 ## 验证
 
