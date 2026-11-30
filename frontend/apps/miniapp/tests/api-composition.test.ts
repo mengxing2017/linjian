@@ -10,8 +10,11 @@ import { mediaApi } from '../src/features/media/api'
 import { miniappUserApi } from '../src/features/miniapp-users/api'
 import { statisticsApi } from '../src/features/statistics/api'
 import { feedbackApi } from '../src/features/feedback/api'
+import { credentials } from '../src/app/credentials'
+import { sessionCredentials } from './session-credentials'
 
 const composition = vi.hoisted(() => ({ count: 0 }))
+const send = vi.hoisted(() => vi.fn())
 vi.mock('../src/features/identity/api/contract', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/features/identity/api/contract')>()
   return {
@@ -23,7 +26,7 @@ vi.mock('../src/features/identity/api/contract', async (importOriginal) => {
   }
 })
 vi.mock('../src/app/transport', () => ({
-  createUniTransport: vi.fn(() => vi.fn()),
+  createUniTransport: vi.fn(() => send),
 }))
 
 afterEach(() => vi.restoreAllMocks())
@@ -37,11 +40,13 @@ it('creates one application client and preserves the identity alias', () => {
 it('does not expose school lists or direct school binding to the miniapp', () => {
   expect(schoolsApi).not.toHaveProperty('list')
   expect(schoolsApi).not.toHaveProperty('bind')
+  expect(identityApi).not.toHaveProperty('logout')
+  expect(identityApi).not.toHaveProperty('profile')
 })
 
 it('all feature APIs delegate to the same application client', async () => {
   const request = vi.spyOn(client, 'requestResource').mockResolvedValue(null)
-  await identityApi.logout()
+  await identityApi.logoutMiniapp('refresh-token')
   await communityApi.react('school', 'post', 'like', true)
   await schoolsApi.detail('school')
   await operationsApi.event('school', {
@@ -67,7 +72,7 @@ it('all feature APIs delegate to the same application client', async () => {
   await resourcesHomeMenuApi.public('school')
   expect(request).toHaveBeenCalledTimes(12)
   expect(request.mock.calls.map((call) => call[0])).toEqual([
-    '/api/v1/auth/session',
+    '/api/v1/auth/miniapp/logout',
     '/api/v1/schools/school/posts/post/reactions/like',
     '/api/v1/schools/school',
     '/api/v1/schools/school/operation-events',
@@ -80,4 +85,56 @@ it('all feature APIs delegate to the same application client', async () => {
     '/api/v1/schools/school/operation-service-target-options',
     '/api/v1/schools/school/home-menu',
   ])
+})
+
+it('automatically uses fresh WeChat identity on natural expiry without feature configuration', async () => {
+  vi.stubGlobal('uni', {
+    setStorageSync: vi.fn(),
+    removeStorageSync: vi.fn(),
+    login: vi.fn().mockResolvedValue({ code: 'fresh-code' }),
+  })
+  const initial = sessionCredentials()
+  const next = {
+    ...sessionCredentials('c'),
+    refresh_token: 'd'.repeat(64),
+    family_id: 'next-family',
+  }
+  const { id, ...attributes } = next
+  const headers = { 'content-type': 'application/vnd.api+json' }
+  credentials.accept({ ...initial, access_expires_at: new Date(0).toISOString() })
+  send
+    .mockResolvedValueOnce({
+      status: 401,
+      headers,
+      body: { errors: [{ code: 'refresh_expired', detail: 'expired' }] },
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      headers,
+      body: { data: { type: 'sessions', id, attributes } },
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      headers,
+      body: { data: { type: 'sessions', id, attributes: { user: next.user, csrf: '' } } },
+    })
+  try {
+    expect((await identityApi.session()).user).toEqual(next.user)
+    expect(uni.login).toHaveBeenCalledExactlyOnceWith({ provider: 'weixin' })
+    expect(send.mock.calls.map(([request]) => request.path)).toEqual([
+      '/api/v1/auth/miniapp/refresh',
+      '/api/v1/auth/miniapp/reauthenticate',
+      '/api/v1/auth/session',
+    ])
+    expect(JSON.parse(send.mock.calls[1][0].body).data.attributes).toEqual({
+      refresh_token: initial.refresh_token,
+      request_key: JSON.parse(send.mock.calls[0][0].body).data.attributes.request_key,
+      code: 'fresh-code',
+    })
+    expect(credentials.bundle?.family_id).toBe('next-family')
+  } finally {
+    credentials.clear()
+    send.mockReset()
+    vi.unstubAllGlobals()
+  }
 })

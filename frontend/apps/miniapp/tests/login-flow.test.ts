@@ -1,3 +1,4 @@
+import { sessionCredentials } from './session-credentials'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createOnboarding } from '../src/features/identity/use-onboarding'
@@ -8,7 +9,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const documents = [{ id: 'privacy_policy' as const, kind: 'privacy_policy' as const, revision: 1, updated_at: '2026-11-24T00:00:00Z' }]
 const pending: OnboardingProgress = { id: 'current', state: 'school_required', ticket: 'ticket', expires_at: '2026-11-24T00:10:00Z', first_login: false, school_id: 'school', documents, accepted: [] }
-const ready: OnboardingReady = { id: 'current', state: 'ready', token: 'token', user: { id: 'user', username: 'user', display_name: '成员', platform_admin: false, bound_school_id: 'school', grants: [] } }
+const ready: OnboardingReady = { ...sessionCredentials(), state: 'ready', user: { id: 'user', username: 'user', display_name: '成员', platform_admin: false, bound_school_id: 'school', grants: [] } }
 
 function setup(initial = pending) {
   const identity = { onboarding: vi.fn().mockResolvedValue(ready), onboardingSchools: vi.fn().mockResolvedValue([]), cancelOnboarding: vi.fn() }

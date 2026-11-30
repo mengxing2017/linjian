@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 const hooks = vi.hoisted(() => ({ onReady: vi.fn(), onShow: vi.fn(), onHide: vi.fn(), onPullDownRefresh: vi.fn(), onReachBottom: vi.fn(), onShareAppMessage: vi.fn(), onLoad: vi.fn() }))
-const state = vi.hoisted(() => ({ user: null as null | { bound_school_id: string }, restore: vi.fn(), subscribe: vi.fn().mockReturnValue(() => {}) }))
+const state = vi.hoisted(() => ({ token: '', user: null as null | { bound_school_id: string }, restore: vi.fn(), subscribe: vi.fn().mockReturnValue(() => {}) }))
 vi.mock('@dcloudio/uni-app', () => hooks)
 vi.mock('vue', async original => ({ ...await original<typeof import('vue')>(), onUnmounted: vi.fn() }))
 vi.mock('../src/features/identity/session', () => ({ session: state, restoreSession: state.restore }))
-vi.mock('../src/app/credentials', () => ({ credentials: { subscribe: state.subscribe } }))
+vi.mock('../src/app/credentials', () => ({ credentials: { get token() { return state.token }, subscribe: state.subscribe } }))
 import { useProtectedScreen } from '../src/app/page-lifecycle'
-afterEach(() => { state.user = null; vi.clearAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { state.user = null; state.token = ''; vi.clearAllMocks(); vi.unstubAllGlobals() })
 it('does not mount or load protected content for a visitor and keeps public pages outside the guard', async () => {
   const launch = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('uni', { reLaunch: launch })
@@ -57,4 +57,18 @@ it('does not redirect from a cached hidden root when credentials change', async 
   state.subscribe.mock.calls[0][0]()
   await nextTick()
   expect(launch).not.toHaveBeenCalled()
+})
+
+it('does not turn a transient restoration failure into a forced login', async () => {
+  const launch = vi.fn()
+  const toast = vi.fn()
+  vi.stubGlobal('uni', { reLaunch: launch, showToast: toast })
+  state.token = 'recoverable'
+  state.restore.mockRejectedValue(new Error('网络暂不可用'))
+  const { allowed } = useProtectedScreen()
+  hooks.onShow.mock.calls[0][0]()
+  await nextTick(); await nextTick()
+  expect(allowed.value).toBe(false)
+  expect(launch).not.toHaveBeenCalled()
+  expect(toast).toHaveBeenCalledWith({ title: '网络暂不可用', icon: 'none' })
 })

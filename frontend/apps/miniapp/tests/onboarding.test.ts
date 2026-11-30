@@ -1,9 +1,10 @@
+import { sessionCredentials } from './session-credentials'
 import { expect, it, vi } from 'vitest'
 import { createOnboarding } from '../src/features/identity/use-onboarding'
 import type { OnboardingProgress, OnboardingReady, OnboardingResult } from '../src/features/identity/api'
 const documents = [{ id: 'user_agreement' as const, kind: 'user_agreement' as const, revision: 1, updated_at: '2026-11-24T00:00:00Z' }, { id: 'privacy_policy' as const, kind: 'privacy_policy' as const, revision: 2, updated_at: '2026-11-24T00:00:00Z' }]
 const pending: OnboardingProgress = { id: 'current', state: 'consent_required', ticket: 'ticket', expires_at: '2026-11-24T00:10:00Z', first_login: true, documents, accepted: [], school_id: null }
-const ready: OnboardingReady = { id: 'current', state: 'ready', token: 'formal-token', user: { id: 'user', username: 'user', display_name: '成员', platform_admin: false, bound_school_id: 'school', grants: [] } }
+const ready: OnboardingReady = { ...sessionCredentials(), state: 'ready', user: { id: 'user', username: 'user', display_name: '成员', platform_admin: false, bound_school_id: 'school', grants: [] } }
 function setup(initial: OnboardingProgress = pending) {
   const identity = { onboarding: vi.fn<(action: 'status' | 'confirm' | 'complete', input: unknown) => Promise<OnboardingResult>>(), onboardingSchools: vi.fn().mockResolvedValue([{ id: 'school', name: '学校', short_name: '', province: '', city: '' }]), cancelOnboarding: vi.fn().mockResolvedValue({ state: 'cancelled' as const }) }
   const dependencies = { identity, documents: { list: vi.fn().mockResolvedValue(initial.documents) }, start: vi.fn().mockResolvedValue(initial), ready: vi.fn().mockResolvedValue(undefined), requestKey: vi.fn().mockReturnValue('request-key') }

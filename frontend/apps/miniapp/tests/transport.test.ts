@@ -1,3 +1,4 @@
+import { sessionCredentials } from './session-credentials'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createUniTransport, trustedOrigin } from '../src/app/transport'
 import { ApiError } from '../src/features/identity/api/contract'
@@ -10,7 +11,7 @@ const uniMock = {
 }
 beforeEach(() => {
   vi.stubGlobal('uni', uniMock)
-  credentials.set('')
+  credentials.clear()
   uniMock.request.mockReset()
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -25,12 +26,20 @@ it('budgets binary requests across transport instances without blocking JSON', a
   uniMock.request.mock.calls[2][0].success({ statusCode: 200, header: {}, data: '{}' })
   uniMock.request.mock.calls[2][0].complete()
   await json
-  uniMock.request.mock.calls[0][0].success({ statusCode: 200, header: {}, data: new ArrayBuffer(1) })
+  uniMock.request.mock.calls[0][0].success({
+    statusCode: 200,
+    header: {},
+    data: new ArrayBuffer(1),
+  })
   uniMock.request.mock.calls[0][0].complete()
   await pending[0]
   expect(uniMock.request).toHaveBeenCalledTimes(4)
   for (const index of [1, 3]) {
-    uniMock.request.mock.calls[index][0].success({ statusCode: 200, header: {}, data: new ArrayBuffer(1) })
+    uniMock.request.mock.calls[index][0].success({
+      statusCode: 200,
+      header: {},
+      data: new ArrayBuffer(1),
+    })
     uniMock.request.mock.calls[index][0].complete()
   }
   await Promise.all(pending)
@@ -38,12 +47,12 @@ it('budgets binary requests across transport instances without blocking JSON', a
 it('rejects active and queued downloads immediately when credentials change', async () => {
   const abort = vi.fn()
   uniMock.request.mockImplementation(() => ({ abort }))
-  credentials.set('old')
+  credentials.accept(sessionCredentials())
   const transport = createUniTransport('https://api.example.com')
   const request = { path: '/api/v1/schools/s/media/id', method: 'GET', headers: {}, binary: true }
   const completed = Promise.allSettled([transport(request), transport(request), transport(request)])
-  credentials.set('new')
-  expect((await completed).every(result => result.status === 'rejected')).toBe(true)
+  credentials.accept(sessionCredentials('c'))
+  expect((await completed).every((result) => result.status === 'rejected')).toBe(true)
   expect(uniMock.request).toHaveBeenCalledTimes(2)
   expect(abort).toHaveBeenCalledTimes(2)
 })
@@ -91,7 +100,7 @@ it('surfaces the platform request failure reason', async () => {
   ).rejects.toThrow('url not in domain list')
 })
 it('adds only miniapp credentials and preserves raw bytes and HTTP failure status', async () => {
-  credentials.set('token-a')
+  credentials.accept(sessionCredentials())
   const bytes = new Uint8Array([0, 255, 137, 80]).buffer
   uniMock.request.mockImplementation((options) => {
     queueMicrotask(() => {
@@ -112,7 +121,7 @@ it('adds only miniapp credentials and preserves raw bytes and HTTP failure statu
   })
   const call = uniMock.request.mock.calls[0][0]
   expect(call.url).toBe('https://api.example.com/api/v1/schools/s/media')
-  expect(call.header).toMatchObject({ Authorization: 'Bearer token-a' })
+  expect(call.header).toMatchObject({ Authorization: `Bearer ${'a'.repeat(64)}` })
   expect(call.header).not.toHaveProperty('Cookie')
   expect(call.header).not.toHaveProperty('X-CSRF-Token')
   expect(call.data).toBe(bytes)
@@ -125,20 +134,20 @@ it('cancels pending requests and rejects late responses after credentials change
     options = value
     return { abort }
   })
-  credentials.set('old')
+  credentials.accept(sessionCredentials())
   const pending = createUniTransport('https://api.example.com')({
     path: '/api/v1/auth/session',
     method: 'GET',
     headers: {},
   })
-  credentials.set('new')
+  credentials.accept(sessionCredentials('c'))
   expect(abort).toHaveBeenCalledOnce()
   options.success({ statusCode: 200, header: {}, data: '{}' })
   await expect(pending).rejects.toThrow('会话已更新')
   options.complete()
 })
-it('invalidates token on 401 but not 403, preserving the response for error decoding', async () => {
-  credentials.set('expired')
+it('leaves authentication decisions to the session coordinator on 401', async () => {
+  credentials.accept(sessionCredentials())
   uniMock.request.mockImplementation((options) => {
     queueMicrotask(() => {
       options.success({ statusCode: 401, header: {}, data: '{"errors":[{"code":"unauthorized"}]}' })
@@ -155,12 +164,11 @@ it('invalidates token on 401 but not 403, preserving the response for error deco
       })
     ).status,
   ).toBe(401)
-  expect(credentials.token).toBe('')
-  expect(uniMock.removeStorageSync).toHaveBeenCalled()
+  expect(credentials.token).toBe('a'.repeat(64))
 })
 
 it('decodes structured errors returned by binary media requests', async () => {
-  credentials.set('valid')
+  credentials.accept(sessionCredentials())
   uniMock.request.mockImplementation((options) => {
     queueMicrotask(() => {
       options.success({
@@ -181,12 +189,28 @@ it('decodes structured errors returned by binary media requests', async () => {
     binary: true,
   })
   expect(result.body).toEqual({ errors: [{ code: 'forbidden', detail: '学校权限已撤销' }] })
-  expect(credentials.token).toBe('valid')
+  expect(credentials.token).toBe('a'.repeat(64))
 })
-it('clears a banned miniapp session and preserves the controlled ban reason',async()=>{
- credentials.set('banned-token')
- uniMock.request.mockImplementation(options=>{queueMicrotask(()=>{options.success({statusCode:403,header:{},data:'{"errors":[{"code":"miniapp_user_banned","detail":"账号已封禁，请联系学校管理员"}]}'});options.complete()});return{abort:vi.fn()}})
- const result=await createUniTransport('https://api.example.com')({path:'/api/v1/auth/session',method:'GET',headers:{}})
- expect(credentials.token).toBe('')
- expect(result.body).toEqual({errors:[{code:'miniapp_user_banned',detail:'账号已封禁，请联系学校管理员'}]})
+it('preserves a controlled ban reason for the session coordinator', async () => {
+  credentials.accept(sessionCredentials())
+  uniMock.request.mockImplementation((options) => {
+    queueMicrotask(() => {
+      options.success({
+        statusCode: 403,
+        header: {},
+        data: '{"errors":[{"code":"miniapp_user_banned","detail":"账号已封禁，请联系学校管理员"}]}',
+      })
+      options.complete()
+    })
+    return { abort: vi.fn() }
+  })
+  const result = await createUniTransport('https://api.example.com')({
+    path: '/api/v1/auth/session',
+    method: 'GET',
+    headers: {},
+  })
+  expect(credentials.token).toBe('a'.repeat(64))
+  expect(result.body).toEqual({
+    errors: [{ code: 'miniapp_user_banned', detail: '账号已封禁，请联系学校管理员' }],
+  })
 })
