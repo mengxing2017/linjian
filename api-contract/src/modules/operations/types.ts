@@ -51,7 +51,7 @@ export interface Feedback {
   account_id: string
   reporter_name: string
   school_name: string
-  feedback_type: FeedbackType | null
+  feedback_type: FeedbackType
   content: string
   contact: string
   images: string[]

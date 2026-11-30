@@ -22,12 +22,12 @@ export interface Session {
     csrf: string;
 }
 export type AuditMode = 'manual' | 'auto';
-export type DecisionSource = 'human' | 'automatic' | 'legacy';
+export type DecisionSource = 'human' | 'automatic';
 export interface School extends Row {
     name: string;
     status: 'normal' | 'hidden';
     short_name: string; province: string; city: string; area: string;
-    latitude: number | null; longitude: number | null;
+    latitude: number; longitude: number;
     logo_asset_id: string | null; header_bg_asset_id: string | null;
     logo_url: string | null; header_bg_image_url: string | null;
     theme_primary: string; theme_secondary: string; theme_text_color: string;
@@ -61,7 +61,7 @@ export interface PostReview extends Row {
   school_id: string; school_name: string; author_id: string; author_nickname: string;
   title: string; display_label: string; content: string; images: string[]; tags: string[]; created_at: string;
   audit_status: 'pending' | 'approved' | 'rejected'; visibility: 'visible' | 'hidden' | 'offline' | 'deleted';
-  top_sort: number; revision: number; content_revision: number; review_digest: string;
+  is_top: boolean; revision: number; content_revision: number; review_digest: string;
   decision_source: DecisionSource | null; decided_at: string | null; moderator_id: string | null;
 }
 

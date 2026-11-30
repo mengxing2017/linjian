@@ -8,7 +8,7 @@
         "account_id": "55555555-5555-4555-8555-555555555555",
         "school_name": "示例学校",
         "reporter_name": "示例用户",
-        "feedback_type": null,
+        "feedback_type": "bug_report",
         "content": "历史建议",
         "contact": "",
         "images": [],

@@ -88,10 +88,8 @@ export function createCommunityClient(client: Client) {
         { ...input, ...normalizePostContent(input) },
       ),
     remove: (s: string, post: Pick<Post, 'id' | 'revision'>) =>
-      client.requestResource<Post>(scope(s, `posts/${part(post.id)}/visibility`), 'PUT', {
-        revision: post.revision,
-        visibility: 'deleted',
-        top_sort: 0,
+      client.requestResource<null>(scope(s, `posts/${part(post.id)}`), 'DELETE', undefined, undefined, {
+        'If-Match': `"${post.revision}"`,
       }),
     comments: (s: string, id: string, page = 1) =>
       client.requestCollection<Comment>(
@@ -133,13 +131,6 @@ export function createCommunityClient(client: Client) {
         kind: 'report',
         post_id,
         content,
-      }),
-    feedback: (s: string, content: string, contact: string, images: string[] = []) =>
-      client.requestResource<Row>(scope(s, 'cases'), 'POST', {
-        kind: 'feedback',
-        content,
-        contact,
-        images,
       }),
   }
 }

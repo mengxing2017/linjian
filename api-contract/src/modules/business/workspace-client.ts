@@ -19,6 +19,10 @@ import type {
 const schoolClient = createSchoolsClient({ requestResource, requestCollection, requestBinary })
 export const workspace = {
   postManagement,
+  deletePost: (school: string, post: Pick<Post, 'id' | 'revision'>) =>
+    requestResource<null>(scope(school, `posts/${part(post.id)}`), 'DELETE', undefined, undefined, {
+      'If-Match': `"${post.revision}"`,
+    }),
   siteSettings,
   terminateSource: (school: string, event: string, reason: string) =>
     requestResource<null>(scope(school, `source-outbox/${part(event)}/terminations`), 'POST', {
@@ -28,7 +32,6 @@ export const workspace = {
   schools: () => requestResource<School[]>('/api/v1/schools'),
   directory: schoolClient.directory,
   schoolProfiles: schoolClient,
-  createSchool: (name: string) => requestResource<School>('/api/v1/schools', 'POST', { name }),
   updateSchool: (s: string, body: unknown) =>
     requestResource<School>(`/api/v1/schools/${part(s)}`, 'PUT', body),
   bind: (s: string) => requestResource(scope(s, 'bind'), 'POST'),

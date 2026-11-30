@@ -4,7 +4,7 @@ import { decodeResource, invalidDocument, type PageMeta } from "../../http/proto
 import type { PostReview, Row } from "./types";
 export type PostVisibility = "visible" | "hidden" | "offline";
 export interface PostManagementView extends PostReview {
-  created_via: "miniapp" | "web" | "seed" | "legacy";
+  created_via: "miniapp" | "web" | "seed";
   author_kind: "ordinary" | "simulated";
   seed_batch_id: string | null;
   created_by: string | null;
