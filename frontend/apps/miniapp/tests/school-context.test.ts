@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   restore: vi.fn(),
   detail: vi.fn(),
   list: vi.fn(),
-  session: { user: { bound_school_id: 'school' } as { bound_school_id: string | null } | null },
+  session: { ready: true, user: { bound_school_id: 'school' } as { bound_school_id: string | null } | null },
 }))
 vi.mock('../src/app/credentials', () => ({ credentials: {
   get revision() { return mocks.revision },
@@ -31,6 +31,23 @@ beforeEach(() => {
   mocks.restore.mockResolvedValue(undefined)
   mocks.detail.mockResolvedValue(school)
   mocks.changed()
+})
+
+it('reuses verified school context briefly but forces refresh and expires it', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+  try {
+    await requireSchool()
+    await requireSchool()
+    expect(mocks.detail).toHaveBeenCalledOnce()
+    await requireSchool(undefined, true)
+    expect(mocks.detail).toHaveBeenCalledTimes(2)
+    clock.mockReturnValue(31_001)
+    await requireSchool()
+    expect(mocks.detail).toHaveBeenCalledTimes(3)
+    invalidateSchool()
+    await requireSchool()
+    expect(mocks.detail).toHaveBeenCalledTimes(4)
+  } finally { clock.mockRestore() }
 })
 
 it('loads only the bound school after session restoration without fetching any school list', async () => {

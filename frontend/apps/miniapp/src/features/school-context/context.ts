@@ -5,6 +5,7 @@ import { restoreSession, session } from '../identity/session'
 import { schoolsApi, type School } from './api'
 export const schoolContext = shallowReactive({ school: undefined as School | undefined, id: '', generation: 0, loaded: false })
 let epoch = 0
+let validatedAt: number | undefined
 let loading: { revision: number; school: string; promise: Promise<boolean> } | undefined
 const listeners = new Set<() => void>()
 export function onScopeChange(fn: () => void) {
@@ -12,6 +13,7 @@ export function onScopeChange(fn: () => void) {
   return () => listeners.delete(fn)
 }
 export function clearScope() {
+  validatedAt = undefined
   cancelRequests()
   schoolContext.generation++
   listeners.forEach((fn) => fn())
@@ -41,12 +43,17 @@ export async function loadSchool(expected?: string) {
     schoolContext.school = next
     schoolContext.id = next?.id ?? ''
     schoolContext.loaded = true
+    validatedAt = next ? Date.now() : undefined
     return !!next
   })().finally(() => { if (loading?.promise === promise) loading = undefined })
   loading = { revision, school: id, promise }
   return promise
 }
-export async function requireSchool(expected?: string) {
+export async function requireSchool(expected?: string, force = false) {
+  if (!force && schoolContext.school && schoolContext.loaded &&
+      schoolContext.id === session.user?.bound_school_id && session.ready &&
+      (!expected || expected === schoolContext.id) && validatedAt !== undefined &&
+      Date.now() - validatedAt < 30_000) return true
   const revision = credentials.revision, turn = epoch
   if (!(await loadSchool(expected))) {
     if (revision !== credentials.revision || turn !== epoch) return false
