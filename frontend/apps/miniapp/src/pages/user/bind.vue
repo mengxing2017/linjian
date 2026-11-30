@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { schoolTheme } from '../../features/school-context/theme'
-import { useProtectedScreen } from '../../app/page-lifecycle'
-const { screen, allowed } = useProtectedScreen()
-import Screen from '../../features/identity/Login.vue'
+import { useLoginRedirect } from '../../app/use-login-redirect'
+import PageStatus from '../../shared/PageStatus.vue'
+const { checking, error, retry } = useLoginRedirect()
 </script>
 <template>
-  <view :style="schoolTheme"><Screen v-if="allowed" ref="screen" /></view>
+  <PageStatus :busy="checking" :error="error" @retry="retry" />
 </template>
