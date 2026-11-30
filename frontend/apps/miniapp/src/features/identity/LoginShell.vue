@@ -1,21 +1,21 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { siteSettingsApi, brandingImageUrl } from '../site/api'
+import { ref, watch } from 'vue'
+import { brandingImageUrl } from '../site/api'
+import { siteState } from '../site/state'
 const fallback = '/static/images/login-cover.jpg'
 const background = ref(fallback)
 function resetBackground() {
   background.value = fallback
 }
-onMounted(async () => {
+watch(() => siteState.settings.value?.miniapp_login_background_url, path => {
+  resetBackground()
   try {
-    const settings = await siteSettingsApi.public()
-    const path = settings.miniapp_login_background_url
     if (path && /^\/api\/v1\/site-branding\/miniapp-login-background\?v=\d+$/.test(path))
       background.value = brandingImageUrl(path)
   } catch {
     resetBackground()
   }
-})
+}, { immediate: true })
 </script>
 <template>
   <view class="login-shell">

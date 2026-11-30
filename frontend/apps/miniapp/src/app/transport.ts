@@ -51,6 +51,7 @@ export function createUniTransport(base: string): Transport {
         header: {
           ...request.headers,
           ...(![
+            '/api/v1/site-settings',
             '/api/v1/auth/miniapp/refresh',
             '/api/v1/auth/miniapp/logout',
             '/api/v1/auth/miniapp/reauthenticate',

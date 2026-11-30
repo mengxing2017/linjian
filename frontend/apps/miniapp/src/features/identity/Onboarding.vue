@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LoginShell from './LoginShell.vue'
+import SiteBrand from '../site/SiteBrand.vue'
 import { onUnmounted, ref, watch } from 'vue'
 import { session } from './session'
 import { legalTitles } from '../legal-documents/api'
@@ -50,7 +51,7 @@ onUnmounted(hide)
 <template>
   <LoginShell>
   <view class="login">
-    <text class="brand">Linjian</text>
+    <SiteBrand />
     <text class="heading">{{ bound ? '登录校园社区' : '完善入驻信息' }}</text>
     <text class="muted">{{ bound ? '使用微信身份继续登录。' : '选择你的学校，确认协议后完成入驻。' }}</text>
     <view v-if="progress && !bound" class="card">

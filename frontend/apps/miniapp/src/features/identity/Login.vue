@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LoginShell from './LoginShell.vue'
+import SiteBrand from '../site/SiteBrand.vue'
 import { ref } from 'vue'
 import { restoreSession, session } from './session'
 import { credentials } from '../../app/credentials'
@@ -56,13 +57,13 @@ defineExpose({
   <LoginShell>
   <view class="login">
     <template v-if="checking || (session.ready && session.user?.bound_school_id)">
-      <text class="brand">Linjian</text>
+      <SiteBrand />
       <text class="heading">{{ checking ? '正在检查登录状态' : '正在进入' }}</text>
       <text class="muted">{{ checking ? '请稍候…' : '正在返回首页…' }}</text>
       <button v-if="!checking" class="primary" @tap="goHome">返回首页</button>
     </template>
     <template v-else>
-      <text class="brand">Linjian</text>
+      <SiteBrand />
       <text class="heading">欢迎来到校园社区</text>
       <text class="muted">使用微信身份登录，已入驻用户直接进入校园社区。</text>
       <text v-if="error || session.error" class="error">{{ error || session.error }}</text>

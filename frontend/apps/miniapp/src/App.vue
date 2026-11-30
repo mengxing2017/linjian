@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onLaunch, onShow } from '@dcloudio/uni-app'
+import { onHide, onLaunch, onShow } from '@dcloudio/uni-app'
+import { watch } from 'vue'
+import { siteState, showSiteSettings, hideSiteSettings } from './features/site/state'
 import { credentials } from './app/credentials'
 import { installTabbar } from './app/tabbar'
 import { notificationSummary } from './features/community/notification-state'
@@ -20,13 +22,22 @@ function ensureTabbar() {
 onLaunch(() => {
   ensureTabbar()
   credentials.restore()
+  siteState.restore()
 })
 onShow(() => {
+  showSiteSettings()
   ensureTabbar()
   if (Date.now() - lastRestore >= 30_000) {
     lastRestore = Date.now()
     void restoreSession(true).then(() => notificationSummary.refresh()).catch(() => {})
   }
+})
+onHide(hideSiteSettings)
+watch(() => siteState.settings.value?.site_name, () => {
+  const pages = getCurrentPages()
+  const page = pages[pages.length - 1]
+  if (page?.route === 'pages/user/login')
+    void uni.setNavigationBarTitle({ title: siteState.settings.value?.site_name?.trim() || '登录' })
 })
 </script>
 <style>
