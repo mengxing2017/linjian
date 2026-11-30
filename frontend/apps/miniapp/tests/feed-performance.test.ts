@@ -29,7 +29,6 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
       return () => h('view')
     },
   })
-  const header = defineComponent({ setup: (_, { slots }) => () => h('view', { class: 'test-header' }, slots.actions?.()) })
   const card = defineComponent({ props: ['post', 'mine'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine }, props.post.content) })
   const requireSchool = vi.fn().mockResolvedValue(true)
   const posts = vi.fn(async (_school: string, query: { page: number }) => ({
@@ -57,20 +56,19 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     '../../shared/PageStatus.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
     './PostFeedCard.vue': { default: card },
-    '../school-context/SchoolHeader.vue': { default: header },
   })
   invalidations.clearPostInvalidations()
   const mounted = mount(screen, props)
   return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow, manual, announceQrcode }
 }
 
-it('assembles the school group entry in the header and delegates opening to operations', async () => {
+it('keeps the school group entry in the filter strip without a duplicate school header', async () => {
   const { mounted, announceQrcode, manual } = setup()
   const entry = () => findAll(mounted.root, target => target.props['aria-label'] === '查看本校群二维码')
   expect(entry()).toHaveLength(0)
   announceQrcode(true); await nextTick()
   expect(entry()).toHaveLength(1)
-  expect(entry()[0].parent?.props.class).toBe('test-header')
+  expect(entry()[0].parent?.props.class).toBe('filter-strip tabs')
   expect(text(entry()[0])).toBe('本校群')
   tap(entry()[0])
   expect(manual).toHaveBeenCalledOnce()
