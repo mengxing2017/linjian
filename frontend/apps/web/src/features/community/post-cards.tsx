@@ -110,12 +110,7 @@ export function PostCards({
                   onClick={async () => {
                     if (await dialogs.confirm('确认删除这条内容？'))
                       void run(() =>
-                        workspace.mutate(
-                          s,
-                          `posts/${p.id}/visibility`,
-                          { revision: p.revision, visibility: 'deleted', top_sort: 0 },
-                          'PUT',
-                        ),
+                        workspace.deletePost(s, p),
                       )
                   }}
                 >

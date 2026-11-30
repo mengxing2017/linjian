@@ -93,13 +93,13 @@ export function ReviewDetail({
       setError('')
     }
   }
-  async function visibility(value: 'visible' | 'hidden' | 'deleted', topSort?: number) {
+  async function visibility(value: 'visible' | 'hidden' | 'deleted', isTop?: boolean) {
     if (!post || disabled) return
     setBusy(true)
     setError('')
     try {
       if (value === 'deleted') await workspace.postManagement.delete(school,id,post.revision)
-      else if (topSort !== undefined) await workspace.postManagement.pin(school,id,post.revision,topSort > 0)
+      else if (isTop !== undefined) await workspace.postManagement.pin(school,id,post.revision,isTop)
       else await workspace.postManagement.status(school,id,post.revision,value)
       notifySuccess('展示状态已更新')
       await saved()
@@ -132,7 +132,7 @@ export function ReviewDetail({
               { key: 'school', label: '学校', children: post.school_name },
               { key: 'author', label: '用户昵称', children: post.author_nickname },
               { key: 'created', label: '创建时间', children: formatDate(post.created_at) },
-              { key: 'source', label: '审核来源', children: post.decision_source === 'automatic' ? '自动审核（自动通过）' : post.decision_source === 'human' ? '人工审核' : post.decision_source === 'legacy' ? '历史记录' : '待审核' },
+              { key: 'source', label: '审核来源', children: post.decision_source === 'automatic' ? '自动审核（自动通过）' : post.decision_source === 'human' ? '人工审核' : '待审核' },
               { key: 'decided', label: '决定时间', children: formatDate(post.decided_at) },
               {
                 key: 'status',
@@ -189,9 +189,9 @@ export function ReviewDetail({
             </Button>
             <Button
               disabled={disabled || !can('content.post.pin')}
-              onClick={() => void visibility('visible', post.top_sort ? 0 : 100)}
+              onClick={() => void visibility('visible', !post.is_top)}
             >
-              {post.top_sort ? '取消置顶' : '置顶'}
+              {post.is_top ? '取消置顶' : '置顶'}
             </Button>
           </Space>}
         </>
