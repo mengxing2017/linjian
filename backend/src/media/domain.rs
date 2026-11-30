@@ -95,3 +95,60 @@ mod tests {
         assert_eq!(validate(b.get_ref()).unwrap(), ("image/png".into(), 3, 2));
     }
 }
+pub fn feed_thumbnail(bytes: &[u8]) -> Result<Vec<u8>> {
+    let image = image::load_from_memory(bytes).map_err(|_| Error::Invalid("图片无效".into()))?;
+    let encode = |edge, quality| -> Result<Vec<u8>> {
+        let resized = image.thumbnail(edge, edge).to_rgba8();
+        let opaque = image::RgbImage::from_fn(resized.width(), resized.height(), |column, row| {
+            let pixel = resized.get_pixel(column, row);
+            let alpha = u32::from(pixel[3]);
+            image::Rgb([0, 1, 2].map(|channel| {
+                ((u32::from(pixel[channel]) * alpha + 255 * (255 - alpha)) / 255) as u8
+            }))
+        });
+        let mut output = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, quality)
+            .encode_image(&opaque)
+            .map_err(|_| Error::Unavailable)?;
+        Ok(output)
+    };
+    let output = encode(320, 72)?;
+    if output.len() > 25 * 1024 {
+        encode(240, 60)
+    } else {
+        Ok(output)
+    }
+}
+
+#[cfg(test)]
+mod thumbnail_tests {
+    use super::*;
+    #[test]
+    fn thumbnail_is_bounded_decodable_and_keeps_original_bytes_intact() {
+        let original =
+            image::DynamicImage::ImageRgba8(image::RgbaImage::from_fn(1200, 900, |column, row| {
+                image::Rgba([
+                    (column % 256) as u8,
+                    (row % 256) as u8,
+                    ((column * row) % 256) as u8,
+                    160,
+                ])
+            }));
+        let mut buffer = Cursor::new(Vec::new());
+        original
+            .write_to(&mut buffer, image::ImageFormat::Png)
+            .unwrap();
+        let bytes = buffer.into_inner();
+        let before = bytes.clone();
+        let thumbnail = feed_thumbnail(&bytes).unwrap();
+        let decoded = image::load_from_memory(&thumbnail).unwrap();
+        assert!(decoded.width() <= 320 && decoded.height() <= 320);
+        assert_eq!(
+            image::guess_format(&thumbnail).unwrap(),
+            image::ImageFormat::Jpeg
+        );
+        assert!(thumbnail.len() < bytes.len());
+        assert_eq!(bytes, before);
+        assert!(feed_thumbnail(b"invalid image").is_err());
+    }
+}

@@ -6,6 +6,15 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct Repository(pub PgPool, pub Files);
 impl Repository {
+    pub async fn feed_thumbnail(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+    ) -> Result<(String, Vec<u8>)> {
+        let (_, bytes) = self.get(actor, school, id).await?;
+        Ok(("image/jpeg".into(), self.1.feed_thumbnail(bytes).await?))
+    }
     pub async fn upload(
         &self,
         a: &Actor,

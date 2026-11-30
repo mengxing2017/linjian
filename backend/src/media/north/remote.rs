@@ -18,6 +18,19 @@ struct Upload {
     purpose: String,
     key: Uuid,
 }
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+enum ImageVariant {
+    #[default]
+    Original,
+    Feed,
+}
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct Download {
+    #[serde(default)]
+    variant: ImageVariant,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Lease {
@@ -45,8 +58,12 @@ async fn download(
     State(a): State<Application>,
     actor: Actor,
     Path((s, id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<Download>,
 ) -> Result<Response> {
-    let (mime, b) = a.media.get(&actor, s, id).await?;
+    let (mime, b) = match query.variant {
+        ImageVariant::Original => a.media.get(&actor, s, id).await?,
+        ImageVariant::Feed => a.media.feed_thumbnail(&actor, s, id).await?,
+    };
     Ok((
         [
             (header::CONTENT_TYPE, mime),
@@ -83,6 +100,19 @@ pub fn router() -> Router<Application> {
 #[cfg(test)]
 mod query_tests {
     use super::*;
+    #[test]
+    fn download_variants_are_explicit_and_bounded() {
+        for uri in ["/", "/?variant=original", "/?variant=feed"] {
+            assert!(Query::<Download>::try_from_uri(&uri.parse().unwrap()).is_ok());
+        }
+        for uri in [
+            "/?variant=huge",
+            "/?width=8192",
+            "/?variant=feed&quality=100",
+        ] {
+            assert!(Query::<Download>::try_from_uri(&uri.parse().unwrap()).is_err());
+        }
+    }
 
     #[test]
     fn media_upload_query_accepts_purpose_and_uuid_key() {

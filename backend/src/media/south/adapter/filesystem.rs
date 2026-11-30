@@ -5,10 +5,12 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::File,
     io::{Read, Write},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 use tokio::sync::Semaphore;
 use uuid::Uuid;
+
+type ThumbnailCache = Arc<Mutex<std::collections::VecDeque<(String, Vec<u8>)>>>;
 
 #[derive(Clone, Debug)]
 pub struct Files {
@@ -16,6 +18,7 @@ pub struct Files {
     pub store_id: Uuid,
     pub config: Arc<Config>,
     decode: Arc<Semaphore>,
+    thumbnails: ThumbnailCache,
 }
 fn io(_: impl std::fmt::Display) -> Error {
     Error::Unavailable
@@ -90,8 +93,34 @@ impl Files {
             root: Arc::new(root),
             store_id,
             decode: Arc::new(Semaphore::new(config.upload.decode_concurrency)),
+            thumbnails: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             config: Arc::new(config),
         })
+    }
+    pub async fn feed_thumbnail(&self, bytes: Vec<u8>) -> Result<Vec<u8>> {
+        let permit = self.decode.clone().acquire_owned().await.map_err(io)?;
+        let thumbnails = self.thumbnails.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let key = digest(&bytes);
+            let mut entries = thumbnails.lock().map_err(io)?;
+            if let Some(index) = entries.iter().position(|(hash, _)| hash == &key) {
+                let entry = entries.remove(index).ok_or(Error::Unavailable)?;
+                let output = entry.1.clone();
+                entries.push_back(entry);
+                return Ok(output);
+            }
+            let output = crate::media::domain::feed_thumbnail(&bytes)?;
+            entries.push_back((key, output.clone()));
+            while entries.len() > 64
+                || entries.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > 4 * 1024 * 1024
+            {
+                entries.pop_front();
+            }
+            Ok(output)
+        })
+        .await
+        .map_err(io)?
     }
     pub async fn validate(&self, bytes: Vec<u8>) -> Result<(String, u32, u32, Vec<u8>)> {
         let permit = self.decode.clone().acquire_owned().await.map_err(io)?;
@@ -228,6 +257,23 @@ mod tests {
     fn fixture() -> (Files, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("linjian-files-test-{}", Uuid::new_v4()));
         (Files::open(Config::local(root.clone())).unwrap(), root)
+    }
+    #[tokio::test]
+    async fn thumbnails_are_reused_without_mutating_original_assets() {
+        let (files, root) = fixture();
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(640, 480)
+            .write_to(&mut buffer, image::ImageFormat::Png)
+            .unwrap();
+        let bytes = buffer.into_inner();
+        let first = files.feed_thumbnail(bytes.clone()).await.unwrap();
+        let second = files.feed_thumbnail(bytes).await.unwrap();
+        assert_eq!(first, second);
+        assert_eq!(files.thumbnails.lock().unwrap().len(), 1);
+        assert!(files.feed_thumbnail(b"invalid".to_vec()).await.is_err());
+        assert_eq!(files.thumbnails.lock().unwrap().len(), 1);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(root).unwrap();
     }
     #[tokio::test]
     async fn persistence_integrity_and_idempotent_deletion() {

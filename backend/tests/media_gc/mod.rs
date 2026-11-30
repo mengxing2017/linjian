@@ -150,6 +150,24 @@ async fn deletion_sharing_grace_and_no_preview_resurrection() {
     let f = Fixture::new().await;
     let (id, url) = f.upload().await;
     assert!(f.app.media.get(&f.actor, f.school, id).await.is_ok());
+    let (mime, thumbnail) = f
+        .app
+        .media
+        .feed_thumbnail(&f.actor, f.school, id)
+        .await
+        .unwrap();
+    assert_eq!(mime, "image/jpeg");
+    assert_eq!(
+        image::guess_format(&thumbnail).unwrap(),
+        image::ImageFormat::Jpeg
+    );
+    assert!(
+        f.app
+            .media
+            .feed_thumbnail(&f.actor, Uuid::new_v4(), id)
+            .await
+            .is_err()
+    );
     let a = f.post(&url).await;
     let b = f.post(&url).await;
     assert_eq!(f.refs(id).await, 2);
@@ -204,6 +222,13 @@ async fn deletion_sharing_grace_and_no_preview_resurrection() {
     .unwrap();
     assert!(grace);
     assert!(f.app.media.get(&f.actor, f.school, id).await.is_err());
+    assert!(
+        f.app
+            .media
+            .feed_thumbnail(&f.actor, f.school, id)
+            .await
+            .is_err()
+    );
     assert!(
         f.app
             .media
