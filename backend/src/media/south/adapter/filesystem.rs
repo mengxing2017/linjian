@@ -11,6 +11,7 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 type ThumbnailCache = Arc<Mutex<std::collections::VecDeque<(String, Vec<u8>)>>>;
+type SiteLogoCache = Arc<tokio::sync::Mutex<std::collections::VecDeque<(String, Vec<u8>)>>>;
 
 #[derive(Clone, Debug)]
 pub struct Files {
@@ -19,6 +20,7 @@ pub struct Files {
     pub config: Arc<Config>,
     decode: Arc<Semaphore>,
     thumbnails: ThumbnailCache,
+    pub(crate) site_logos: SiteLogoCache,
 }
 fn io(_: impl std::fmt::Display) -> Error {
     Error::Unavailable
@@ -27,6 +29,31 @@ pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 impl Files {
+    pub async fn site_logo(&self, bytes: Vec<u8>) -> Result<Vec<crate::site::logo::LogoImage>> {
+        let permit = self.decode.clone().try_acquire_owned().map_err(io)?;
+        let limits = self.config.upload.clone();
+        let task = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            crate::business::require(bytes.len() <= limits.max_image_bytes, "图片超过大小限制")?;
+            let images = crate::site::logo::generate(&bytes)?;
+            let (width, height) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+                .with_guessed_format()
+                .map_err(io)?
+                .into_dimensions()
+                .map_err(io)?;
+            crate::business::require(
+                width <= limits.max_width
+                    && height <= limits.max_height
+                    && u64::from(width) * u64::from(height) <= limits.max_pixels,
+                "图片尺寸超过限制",
+            )?;
+            Ok(images)
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(15), task)
+            .await
+            .map_err(io)?
+            .map_err(io)?
+    }
     pub fn open(config: Config) -> Result<Self> {
         Self::open_for_startup(config).map_err(io)
     }
@@ -94,6 +121,7 @@ impl Files {
             store_id,
             decode: Arc::new(Semaphore::new(config.upload.decode_concurrency)),
             thumbnails: Arc::new(Mutex::new(std::collections::VecDeque::new())),
+            site_logos: Arc::new(tokio::sync::Mutex::new(std::collections::VecDeque::new())),
             config: Arc::new(config),
         })
     }

@@ -124,17 +124,12 @@ async fn blocked_words_jsonapi_matches_shared_fixture() {
 #[test]
 fn site_settings_fixtures_match_rust_contract() {
     use linjian_api::site::domain::{AdminSiteSettings, PublicSiteSettings, SiteSettingsInput};
-    for name in ["site-settings-public-empty", "site-settings-public"] {
-        let mut attrs: serde_json::Value = serde_json::from_str(include_str!(
-            "../../api-contract/fixtures/site-settings-public.json"
-        ))
-        .unwrap();
-        if name == "site-settings-public-empty" {
-            attrs = serde_json::from_str(include_str!(
-                "../../api-contract/fixtures/site-settings-public-empty.json"
-            ))
-            .unwrap();
-        }
+    for contents in [
+        include_str!("../../api-contract/fixtures/site-settings-public-empty.json"),
+        include_str!("../../api-contract/fixtures/site-settings-public.json"),
+        include_str!("../../api-contract/fixtures/site-settings-public-branded.json"),
+    ] {
+        let attrs: serde_json::Value = serde_json::from_str(contents).unwrap();
         let attributes = attrs["data"]["attributes"].clone();
         let public: PublicSiteSettings = serde_json::from_value(attributes.clone()).unwrap();
         assert_eq!(serde_json::to_value(public).unwrap(), attributes);

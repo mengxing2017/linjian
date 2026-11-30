@@ -259,6 +259,9 @@ impl SiteConfig {
     pub fn public(&self, revision: i64, current_year: i32) -> PublicSiteSettings {
         PublicSiteSettings {
             revision,
+            miniapp_logo_url: None,
+            web_logo_url: None,
+            web_logo_large_url: None,
             site_name: self.site_name.clone(),
             logo_url: self
                 .logo_asset_id
@@ -287,6 +290,9 @@ impl SiteConfig {
     ) -> AdminSiteSettings {
         AdminSiteSettings {
             revision,
+            miniapp_logo_url: None,
+            web_logo_url: None,
+            web_logo_large_url: None,
             site_name: self.site_name.clone(),
             logo_asset_id: self.logo_asset_id,
             miniapp_login_background_asset_id: self.miniapp_login_background_asset_id,
@@ -317,6 +323,9 @@ impl SiteConfig {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicSiteSettings {
+    pub miniapp_logo_url: Option<String>,
+    pub web_logo_url: Option<String>,
+    pub web_logo_large_url: Option<String>,
     pub revision: i64,
     pub site_name: Option<String>,
     pub logo_url: Option<String>,
@@ -347,6 +356,9 @@ pub struct SiteSettingsHistory {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdminSiteSettings {
+    pub miniapp_logo_url: Option<String>,
+    pub web_logo_url: Option<String>,
+    pub web_logo_large_url: Option<String>,
     pub revision: i64,
     pub site_name: Option<String>,
     pub logo_asset_id: Option<Uuid>,

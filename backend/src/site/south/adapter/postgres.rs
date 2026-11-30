@@ -10,6 +10,9 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
+mod logos;
+pub use logos::cleanup_logos;
+
 #[derive(Clone)]
 pub struct Repository(pub PgPool, pub Files);
 
@@ -102,10 +105,17 @@ impl Repository {
     pub async fn public(&self) -> Result<PublicSiteSettings> {
         let mut conn = self.0.acquire().await?;
         let stored = load(&mut conn).await?;
-        Ok(stored.public(business_year()))
+        Ok(logos::urls(&mut conn, stored.config.logo_asset_id)
+            .await?
+            .public(stored.public(business_year())))
     }
 
     pub async fn logo(&self) -> Result<(String, Vec<u8>)> {
+        let prepared: Option<String> = sqlx::query_scalar("SELECT p.web_hash FROM site_settings s JOIN site_logo_preparations p ON p.asset_id=s.logo_asset_id JOIN site_logo_variants v ON v.hash=p.web_hash AND v.variant='web' WHERE s.singleton AND v.published_at IS NOT NULL")
+            .fetch_optional(&self.0).await?;
+        if let Some(hash) = prepared {
+            return self.logo_variant(&hash, "web.png").await;
+        }
         let id: Option<Uuid> = sqlx::query_scalar("SELECT s.logo_asset_id FROM site_settings s JOIN operational_media m ON m.id=s.logo_asset_id JOIN file_assets f ON f.id=m.id WHERE s.singleton AND m.school_id IS NULL AND f.purpose='operation_artwork' AND f.state='ready'")
             .fetch_optional(&self.0)
             .await?
@@ -132,13 +142,23 @@ impl Repository {
         crate::schools::south::adapter::postgres::preview::platform(&mut tx, a).await?;
         let stored = load(&mut tx).await?;
         let history = history(&mut tx, stored.id).await?;
+        let urls = logos::urls(&mut tx, stored.config.logo_asset_id).await?;
         tx.commit().await?;
-        Ok(stored.admin(business_year(), history))
+        Ok(urls.admin(stored.admin(business_year(), history)))
     }
 
     pub async fn update(&self, a: &Actor, input: SiteSettingsInput) -> Result<AdminSiteSettings> {
         let current_year = business_year();
         let config = input.clone().normalize(current_year)?;
+        let current = self.admin(a).await?;
+        if input.revision != current.revision {
+            return Err(Error::Conflict);
+        }
+        if config.logo_asset_id != current.logo_asset_id
+            && let Some(asset) = config.logo_asset_id
+        {
+            self.prepare_logo(a, asset).await?;
+        }
         let mut tx = self.0.begin().await?;
         crate::schools::south::adapter::postgres::preview::platform(&mut tx, a).await?;
         let stored = load_for_update(&mut tx).await?;
@@ -160,8 +180,12 @@ impl Repository {
         }
         if config == stored.config {
             let history = history(&mut tx, stored.id).await?;
+            let urls = logos::urls(&mut tx, config.logo_asset_id).await?;
             tx.commit().await?;
-            return Ok(stored.admin(current_year, history));
+            return Ok(urls.admin(stored.admin(current_year, history)));
+        }
+        if config.logo_asset_id != stored.config.logo_asset_id {
+            logos::publish(&mut tx, config.logo_asset_id).await?;
         }
         let (changed, cleared) = diff(&stored.config, &config);
         let updated_at: DateTime<Utc> = sqlx::query_scalar("UPDATE site_settings SET revision=revision+1,site_name=$1,logo_asset_id=$2,title_subtitle=$3,login_intro=$4,icp_number=$5,police_number=$6,police_url=$7,copyright_owner=$8,copyright_start_year=$9,copyright_end_mode=$10,copyright_end_year=$11,copyright_notice=$12,updated_by=$13,miniapp_login_background_asset_id=$14,updated_at=now() WHERE singleton RETURNING updated_at")
@@ -200,24 +224,32 @@ impl Repository {
         )
         .await?;
         let history = history(&mut tx, stored.id).await?;
+        let urls = logos::urls(&mut tx, config.logo_asset_id).await?;
         tx.commit().await?;
         let updated_by_name = if a.display_name.trim().is_empty() {
             a.username.clone()
         } else {
             a.display_name.clone()
         };
-        Ok(SiteConfig::admin(
+        Ok(urls.admin(SiteConfig::admin(
             &config,
             stored.revision + 1,
             current_year,
             updated_at,
             Some(updated_by_name),
             history,
-        ))
+        )))
     }
 }
 
 impl Store for Repository {
+    async fn prepare_logo(&self, actor: &Actor, asset: Uuid) -> Result<Value> {
+        Repository::prepare_logo(self, actor, asset).await
+    }
+
+    async fn logo_variant(&self, hash: &str, variant: &str) -> Result<(String, Vec<u8>)> {
+        Repository::logo_variant(self, hash, variant).await
+    }
     async fn public(&self) -> Result<PublicSiteSettings> {
         Repository::public(self).await
     }

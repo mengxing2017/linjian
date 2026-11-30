@@ -7,6 +7,18 @@ use crate::site::south::port::Store;
 pub struct Service<R: Store = Repository>(pub R);
 
 impl<R: Store> Service<R> {
+    pub async fn prepare_logo(
+        &self,
+        actor: &Actor,
+        asset: uuid::Uuid,
+    ) -> Result<serde_json::Value> {
+        actor.platform()?;
+        self.0.prepare_logo(actor, asset).await
+    }
+
+    pub async fn logo_variant(&self, hash: &str, variant: &str) -> Result<(String, Vec<u8>)> {
+        self.0.logo_variant(hash, variant).await
+    }
     pub async fn public(&self) -> Result<PublicSiteSettings> {
         self.0.public().await
     }

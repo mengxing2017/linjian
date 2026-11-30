@@ -18,6 +18,7 @@ impl Repository {
         let batch = self.1.config.lifecycle.cleanup_batch_size;
         let mut tx = lock.connection.begin().await?;
         lifecycle::configure(&mut tx, self.1.config.lifecycle.orphan_grace_hours).await?;
+        crate::site::south::adapter::postgres::cleanup_logos(&mut tx, batch).await?;
         sqlx::query("DELETE FROM post_seed_batches WHERE id IN (SELECT id FROM post_seed_batches WHERE state='preview' AND expires_at<=now() ORDER BY expires_at,id LIMIT $1 FOR UPDATE SKIP LOCKED)")
             .bind(batch).execute(&mut *tx).await?;
         // Lock assets before expired lease/token rows: renewal uses that same order.
