@@ -81,7 +81,7 @@ function CommentReviewDetail({ record, close, reload, school, refresh }: RecordD
         <Button onClick={() => { void reload().then(success => { if (success) { setConflict(false); setError('') } }) }}>重新加载全文</Button>
       </>}
       <RecordBody record={{ ...record, visibility: null }} />
-      <p>审核来源：{record.decision_source === 'automatic' ? '自动审核' : record.decision_source === 'human' ? '人工审核' : record.decision_source === 'legacy' ? '历史记录' : '待审核'} · {formatDate(record.decided_at)}</p>
+      <p>审核来源：{record.decision_source === 'automatic' ? '自动审核' : record.decision_source === 'human' ? '人工审核' : '待审核'} · {formatDate(record.decided_at)}</p>
       <Button disabled={!can('content.comment.visibility') || busy || conflict || school.status !== 'normal' || record.deleted === true} loading={busy} onClick={() => void setVisibility()}>
         {record.visibility === 'hidden' ? '设为正常' : '隐藏评论'}
       </Button>

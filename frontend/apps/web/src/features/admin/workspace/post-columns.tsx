@@ -46,7 +46,7 @@ export function postColumns(
         </div>
       ),
     },
-    { title: '投稿来源', width: 140, render: (_, row) => ({ miniapp: '小程序投稿', web: '后台直接发布', seed: '运营仿真', legacy: '历史/未知' })[row.created_via] },
+    { title: '投稿来源', width: 140, render: (_, row) => ({ miniapp: '小程序投稿', web: '后台直接发布', seed: '运营仿真' })[row.created_via] },
     { title: '模拟批次', dataIndex: 'seed_batch_id', width: 180, ellipsis: true },
     { title: '创建操作者', dataIndex: 'created_by', width: 180, ellipsis: true },
     { title: '发布时间', width: 180, render: (_, row) => formatDate(row.display_published_at) },

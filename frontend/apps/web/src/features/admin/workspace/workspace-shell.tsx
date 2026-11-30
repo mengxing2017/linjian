@@ -1,6 +1,6 @@
 import { Alert, Button, Empty, Modal, Select, Tag } from 'antd'
 import { useQueryClient } from '@tanstack/react-query'
-import { Navigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useCallback, useRef } from 'react'
 import { navigation, visibleNavigationKeys } from '../../../app/navigation'
 import { AppShell } from '../../../app/shell'
@@ -79,26 +79,6 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     await cache.invalidateQueries({ queryKey: ['business'] })
     await cache.invalidateQueries({ queryKey: ['directory'] })
     await cache.invalidateQueries({ queryKey: ['linjian', 'school-management'] })
-  }
-  const legacyKind = params.get('kind') ?? params.get('subview')
-  if ((requestedTab === 'resources' || requestedTab === 'platform-resources') && (legacyKind === 'banner' || legacyKind === 'qrcode')) {
-    const next = new URLSearchParams(params)
-    next.set('view', legacyKind === 'banner' ? 'home-banners' : 'group-qrcodes')
-    next.delete('kind'); next.delete('subview')
-    if (requestedTab === 'platform-resources') next.set('scope','platform')
-    return <Navigate to={{search:`?${next}`}} replace />
-  }
-  if (requestedTab === 'cases' && legacyKind === 'feedback') {
-    const next = new URLSearchParams(params)
-    next.set('view','feedback'); next.delete('kind'); next.delete('subview')
-    if (params.get('id')) next.set('feedback',params.get('id')!)
-    return <Navigate to={{search:`?${next}`}} replace />
-  }
-  if (requestedTab === 'comments') {
-    const next = new URLSearchParams(params)
-    next.set('view', 'posts')
-    next.set('subview', 'comments')
-    return <Navigate to={{ search: `?${next}` }} replace />
   }
   function renderPage() {
     if (school && !user.platform_admin && authorization.isPending) return <Alert type="info" title="正在加载本校有效权限…" />

@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Image, Input, Modal, Select, Space, Table } from 'antd'
 import { operationsApi as api, type Feedback, type Filters } from './api'
 import { actionColumn, RowActions } from '../../../shared/row-actions'
-const types = { product_suggestion: '产品建议', bug_report: 'bug反馈', other: '其他建议', legacy: '历史反馈' }
+const types = { product_suggestion: '产品建议', bug_report: 'bug反馈', other: '其他建议' }
 const states = { open: '待处理', resolved: '已处理', dismissed: '已驳回' }
 export function OperationFeedback({ school, canDelete }: { school: string; canDelete: boolean }) {
   const [filters, setFilters] = useState<Filters>({ page: 1, size: 20 }), [selected, setSelected] = useState<Feedback>(), [error, setError] = useState('')
@@ -24,7 +24,7 @@ export function OperationFeedback({ school, canDelete }: { school: string; canDe
     <Button onClick={() => setFilters({ page: 1, size: 20 })}>重置筛选</Button><Button onClick={() => void q.refetch()}>刷新</Button>
   </Space>{(error || q.error) && <Alert type="error" title={error || q.error?.message} />}
     <Table<Feedback> className="linjian-data-table" tableLayout="fixed" rowKey="id" loading={q.isFetching} dataSource={q.data?.items} pagination={false} scroll={{ x: 1780 }} columns={[
-      { title: '反馈类型', width: 120, render: (_, r) => types[r.feedback_type ?? 'legacy'] },
+      { title: '反馈类型', width: 120, render: (_, r) => types[r.feedback_type] },
       { title: '问题和建议', dataIndex: 'content', ellipsis: true, width: 240 }, { title: '联系方式', width: 180, dataIndex: 'contact' },
       { title: '图片', width: 240, render: (_, r) => <div className="table-cell-images"><Image.PreviewGroup>{r.images.map(src => <Image key={src} src={src} width={50} height={50} />)}</Image.PreviewGroup></div> },
       { title: '反馈用户', width: 220, render: (_, r) => <span>{r.reporter_name}<br />{r.account_id}</span> },
@@ -36,6 +36,6 @@ export function OperationFeedback({ school, canDelete }: { school: string; canDe
       ]} /> }),
     ]} />
     <PaginationControls page={filters.page ?? 1} more={q.data?.page?.has_more} busy={q.isFetching} subject="反馈" change={page => setFilters({ ...filters, page })} />
-    <Drawer open={!!selected} size="large" title="详情" onClose={() => setSelected(undefined)}>{selected && <Space orientation="vertical"><p>反馈类型：{types[selected.feedback_type ?? 'legacy']}</p><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selected.content}</p><p>联系方式：{selected.contact || '未填写'}</p><p>反馈用户：{selected.reporter_name}（{selected.account_id}）</p><p>处理状态：{states[selected.state]}</p><p>IP：{selected.submitted_ip || '未记录'}</p><p>提交时间：{new Date(selected.created_at).toLocaleString()}</p><p>更新时间：{new Date(selected.updated_at).toLocaleString()}</p><Image.PreviewGroup>{selected.images.map(src => <Image key={src} src={src} width={180} />)}</Image.PreviewGroup>{canDelete && <Button danger onClick={() => remove(selected)}>删除</Button>}</Space>}</Drawer>
+    <Drawer open={!!selected} size="large" title="详情" onClose={() => setSelected(undefined)}>{selected && <Space orientation="vertical"><p>反馈类型：{types[selected.feedback_type]}</p><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selected.content}</p><p>联系方式：{selected.contact || '未填写'}</p><p>反馈用户：{selected.reporter_name}（{selected.account_id}）</p><p>处理状态：{states[selected.state]}</p><p>IP：{selected.submitted_ip || '未记录'}</p><p>提交时间：{new Date(selected.created_at).toLocaleString()}</p><p>更新时间：{new Date(selected.updated_at).toLocaleString()}</p><Image.PreviewGroup>{selected.images.map(src => <Image key={src} src={src} width={180} />)}</Image.PreviewGroup>{canDelete && <Button danger onClick={() => remove(selected)}>删除</Button>}</Space>}</Drawer>
   </section>
 }
