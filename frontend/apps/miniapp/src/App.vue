@@ -3,6 +3,8 @@ import { onLaunch, onShow } from '@dcloudio/uni-app'
 import { credentials } from './app/credentials'
 import { installTabbar } from './app/tabbar'
 import { notificationSummary } from './features/community/notification-state'
+import { restoreSession } from './features/identity/session'
+let lastRestore = 0
 let tabbarInstalled = false
 let tabbarAttempts = 0
 function ensureTabbar() {
@@ -21,7 +23,10 @@ onLaunch(() => {
 })
 onShow(() => {
   ensureTabbar()
-  void notificationSummary.refresh()
+  if (Date.now() - lastRestore >= 30_000) {
+    lastRestore = Date.now()
+    void restoreSession(true).then(() => notificationSummary.refresh()).catch(() => {})
+  }
 })
 </script>
 <style>

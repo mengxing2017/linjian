@@ -29,6 +29,11 @@ function checkSession() {
   return checkingSession
 }
 async function submit() {
+  if (credentials.token) {
+    await checkSession()
+    if (session.ready && session.user?.bound_school_id) await goHome()
+    return
+  }
   await form.begin()
   if (session.user?.bound_school_id) return
   if (progress.value && !bound.value) await uni.redirectTo({ url: '/pages/user/onboarding' })
@@ -38,7 +43,7 @@ defineExpose({
     const turn = ++entry
     await checkSession()
     if (turn !== entry) return
-    if (session.user?.bound_school_id) {
+    if (session.ready && session.user?.bound_school_id) {
       checking.value = true
       try { await goHome() } finally { checking.value = false }
       return
@@ -50,7 +55,7 @@ defineExpose({
 <template>
   <LoginShell>
   <view class="login">
-    <template v-if="checking || session.user?.bound_school_id">
+    <template v-if="checking || (session.ready && session.user?.bound_school_id)">
       <text class="brand">Linjian</text>
       <text class="heading">{{ checking ? '正在检查登录状态' : '正在进入' }}</text>
       <text class="muted">{{ checking ? '请稍候…' : '正在返回首页…' }}</text>
@@ -60,8 +65,8 @@ defineExpose({
       <text class="brand">Linjian</text>
       <text class="heading">欢迎来到校园社区</text>
       <text class="muted">使用微信身份登录，已入驻用户直接进入校园社区。</text>
-      <text v-if="error" class="error">{{ error }}</text>
-      <button class="primary" :loading="busy" :disabled="busy" @tap="submit">微信登录并进入</button>
+      <text v-if="error || session.error" class="error">{{ error || session.error }}</text>
+      <button class="primary" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : '微信登录并进入' }}</button>
       <text class="muted">仅首次入驻需要在下一页选择学校并确认协议。</text>
       <button class="skip" :disabled="busy" @tap="goHome">暂不登录</button>
     </template>

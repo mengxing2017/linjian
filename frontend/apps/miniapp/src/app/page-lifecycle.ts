@@ -49,9 +49,12 @@ export function useProtectedScreen(share = false) {
         allowed.value = true
         await nextTick()
         if (turn === generation && visible && screen.value) { dispatched = true; await screen.value.show?.() }
-      } catch {
+      } catch (failure) {
         allowed.value = false
-        if (turn === generation && visible) await uni.reLaunch({ url: '/pages/user/login' })
+        if (turn === generation && visible) {
+          if (credentials.token) uni.showToast({ title: failure instanceof Error ? failure.message : '恢复登录失败，请重试', icon: 'none' })
+          else await uni.reLaunch({ url: '/pages/user/login' })
+        }
       }
     })()
     entering = operation
