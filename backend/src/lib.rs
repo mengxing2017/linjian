@@ -7,7 +7,6 @@ pub mod database;
 pub mod http;
 pub mod identity;
 pub mod integrations;
-pub mod legacy;
 pub mod media;
 pub mod message_advertisements;
 pub mod migration;

@@ -63,7 +63,6 @@ pub struct Application {
     pub activity: crate::statistics::south::adapter::recorder::Recorder,
     pub system: SystemService<PostgresReadiness>,
     pub pool: PgPool,
-    pub legacy: crate::legacy::south::adapter::postgres::Repository,
     pub options: Options,
     pub identity: crate::identity::north::local::Service,
     pub schools: crate::schools::north::local::Service,
@@ -103,7 +102,6 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
         activity: crate::statistics::south::adapter::recorder::Recorder::new(
             options.statistics.queue_capacity,
         ),
-        legacy: crate::legacy::south::adapter::postgres::Repository(pool.clone()),
         system: SystemService::new(PostgresReadiness::new(pool.clone())),
         options,
         identity: crate::identity::north::local::Service(

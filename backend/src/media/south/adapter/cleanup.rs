@@ -21,12 +21,9 @@ impl Repository {
         crate::site::south::adapter::postgres::cleanup_logos(&mut tx, batch).await?;
         sqlx::query("DELETE FROM post_seed_batches WHERE id IN (SELECT id FROM post_seed_batches WHERE state='preview' AND expires_at<=now() ORDER BY expires_at,id LIMIT $1 FOR UPDATE SKIP LOCKED)")
             .bind(batch).execute(&mut *tx).await?;
-        // Lock assets before expired lease/token rows: renewal uses that same order.
-        let expired: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM file_assets f WHERE store_id=$1 AND (EXISTS(SELECT 1 FROM file_asset_leases l WHERE l.asset_id=f.id AND l.expires_at<=now()) OR EXISTS(SELECT 1 FROM media_access_tokens t WHERE t.asset_id=f.id AND t.expires_at<=now())) ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED")
+        let expired: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM file_assets f WHERE store_id=$1 AND (EXISTS(SELECT 1 FROM file_asset_leases l WHERE l.asset_id=f.id AND l.expires_at<=now())) ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED")
             .bind(self.1.store_id).bind(batch).fetch_all(&mut *tx).await?;
         sqlx::query("DELETE FROM file_asset_leases WHERE ctid IN (SELECT ctid FROM file_asset_leases WHERE asset_id=ANY($1) AND expires_at<=now() ORDER BY asset_id LIMIT $2)")
-            .bind(&expired).bind(batch).execute(&mut *tx).await?;
-        sqlx::query("DELETE FROM media_access_tokens WHERE token_hash IN (SELECT token_hash FROM media_access_tokens WHERE asset_id=ANY($1) AND expires_at<=now() ORDER BY asset_id LIMIT $2)")
             .bind(&expired).bind(batch).execute(&mut *tx).await?;
         tx.commit().await?;
 
@@ -125,10 +122,6 @@ impl Repository {
 
 async fn finish(connection: &mut PgConnection, id: Uuid) -> Result<()> {
     let mut tx = connection.begin().await?;
-    sqlx::query("DELETE FROM media_access_tokens WHERE asset_id=$1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
     for table in ["media_assets", "operational_media", "miniapp_avatar_assets"] {
         sqlx::query(&format!("DELETE FROM {table} WHERE id=$1"))
             .bind(id)

@@ -35,7 +35,6 @@ pub fn app_router(application: Application) -> Router {
 .merge(crate::community::north::remote::post_seed::router())
 .merge(crate::onboarding::north::remote::router())
 
-.merge(crate::legacy::north::remote::router())
 .merge(crate::media::north::remote::router())
 .merge(crate::operations::north::remote::router())
 .route("/api/v1/schools/{school}/audit",get(crate::audit::list))

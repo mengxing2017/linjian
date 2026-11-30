@@ -62,8 +62,6 @@ pub const TABLES: &[&str] = &[
     "operation_daily_metrics",
     "operation_report_snapshots",
     "audit_events",
-    "legacy_id_map",
-    "legacy_aliases",
     "file_asset_references",
 ];
 #[derive(Serialize, Deserialize)]
@@ -90,12 +88,6 @@ fn filter(table: &str) -> &'static str {
         "file_asset_references" => " WHERE object_type <> 'product_previews'",
         "audit_events" => {
             " WHERE action LIKE 'post.%' OR action LIKE 'comment.%' OR action LIKE 'case.%' OR action LIKE 'school.%' OR action LIKE 'account.%' OR action LIKE 'resource.%' OR action LIKE 'operation.%'"
-        }
-        "legacy_id_map" => {
-            " WHERE source_table IN ('accounts','schools','posts','comments','cases','school_resources')"
-        }
-        "legacy_aliases" => {
-            " WHERE kind IN ('accounts','schools','posts','comments','cases','school_resources')"
         }
         _ => "",
     }
@@ -138,7 +130,7 @@ pub async fn export(
     tx.commit().await?;
     lock.release().await?;
     Ok(Snapshot {
-        schema_version: 7,
+        schema_version: 8,
         digest: digest(&tables),
         tables,
         files: payloads,
@@ -151,7 +143,7 @@ pub async fn import(
     files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<Value> {
     require(
-        snapshot.schema_version == 7 && snapshot.digest == digest(&snapshot.tables),
+        snapshot.schema_version == 8 && snapshot.digest == digest(&snapshot.tables),
         "快照版本或摘要不匹配",
     )?;
     require(
@@ -297,7 +289,6 @@ pub async fn import(
     require(!invalid, "快照图片引用或清理状态不一致")?;
     // Exact restoration never creates replacement events or drops request idempotency.
     // Active source configuration and credentials are not imported; an administrator configures the destination explicitly.
-    sqlx::query("SELECT setval('legacy_public_id',greatest(1000000000000,coalesce((SELECT max(public_id) FROM legacy_aliases),0)),true)").execute(&mut *tx).await?;
     let mut actual = BTreeMap::new();
     for table in TABLES {
         let mut rows: Vec<Value> = sqlx::query_scalar(&format!(
