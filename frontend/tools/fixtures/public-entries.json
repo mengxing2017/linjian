@@ -395,6 +395,7 @@
       "ApiError",
       "Cancellation",
       "LegalAcceptance",
+      "MiniappCredentials",
       "OnboardingInput",
       "OnboardingProgress",
       "OnboardingReady",

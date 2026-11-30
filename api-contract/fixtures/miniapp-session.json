@@ -3,7 +3,12 @@
     "type": "sessions",
     "id": "current",
     "attributes": {
-      "token": "fixture-only-miniapp-token",
+      "access_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "access_expires_at": "2026-12-01T02:00:00Z",
+      "refresh_token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "refresh_idle_expires_at": "2027-05-30T00:00:00Z",
+      "family_expires_at": "2027-12-01T00:00:00Z",
+      "family_id": "00000000-0000-0000-0000-000000000003",
       "user": {
         "id": "00000000-0000-0000-0000-000000000001",
         "username": "campus-member",

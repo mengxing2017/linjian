@@ -172,7 +172,7 @@
   "./identity": {
     "types": [
       "LegalAcceptance",
-      "MiniappSession",
+      "MiniappCredentials",
       "OnboardingInput",
       "OnboardingProgress",
       "OnboardingReady",
