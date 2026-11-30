@@ -5,6 +5,28 @@ use axum::{
 use linjian_api::{bootstrap, http};
 use tower::ServiceExt;
 #[tokio::test]
+async fn miniapp_reauthentication_validates_requests_without_a_feature_switch() {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgresql://unused:unused@127.0.0.1:1/unused")
+        .unwrap();
+    let router = http::app_router(bootstrap::build_application(
+        pool,
+        bootstrap::Options::local(),
+    ));
+    let response = router.oneshot(Request::builder()
+        .method("POST")
+        .uri("/api/v1/auth/miniapp/reauthenticate")
+        .header("content-type", "application/vnd.api+json")
+        .body(Body::from(serde_json::json!({"data":{"type":"sessions","attributes":{
+            "refresh_token":"invalid", "request_key":uuid::Uuid::new_v4(), "code":"fresh-code"
+        }}}).to_string())).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(body["errors"][0]["code"], "validation");
+}
+#[tokio::test]
 async fn legal_and_onboarding_jsonapi_match_shared_fixtures() {
     use axum::response::IntoResponse;
     use serde_json::Value;

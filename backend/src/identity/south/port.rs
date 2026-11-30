@@ -2,6 +2,18 @@ use crate::business::{Actor, Result, SessionKind};
 use serde_json::Value;
 use uuid::Uuid;
 pub trait Store: Clone + Send + Sync + 'static {
+    fn reauthenticate_miniapp(
+        &self,
+        input: &crate::identity::domain::miniapp::Reauthenticate,
+        app: &str,
+        openid: &str,
+    ) -> impl std::future::Future<Output = Result<Value>> + Send;
+    fn refresh_miniapp(
+        &self,
+        input: &crate::identity::domain::miniapp::Refresh,
+    ) -> impl std::future::Future<Output = Result<Value>> + Send;
+    fn logout_miniapp(&self, refresh: &str)
+    -> impl std::future::Future<Output = Result<()>> + Send;
     fn account(
         &self,
         username: &str,

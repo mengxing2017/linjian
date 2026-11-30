@@ -1,6 +1,6 @@
 use super::result_cipher;
 use crate::{
-    business::{Error, Result, SessionKind, hash, require, secret},
+    business::{Error, Result, hash, require, secret},
     onboarding::{domain::Command, south::port::Store},
 };
 use serde_json::{Value, json};
@@ -103,7 +103,7 @@ impl Store for Repository {
             }
             let value =
                 result_cipher::decrypt(&input.ticket, &attempt.get::<Vec<u8>, _>("result"))?;
-            let session_valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.id=s.account_id JOIN schools school ON school.id=a.bound_school_id AND school.active JOIN school_memberships m ON m.account_id=a.id AND m.school_id=school.id AND m.role<>'revoked' WHERE s.token_hash=$1 AND s.kind='miniapp' AND s.expires_at>now() AND s.last_seen_at>now()-interval '30 minutes' AND a.bound_school_id=$2)").bind(hash(value["token"].as_str().ok_or(Error::Unauthorized)?)).bind(attempt.get::<Option<Uuid>,_>("completion_school")).fetch_one(&mut *transaction).await?;
+            let session_valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.id=s.account_id JOIN schools school ON school.id=a.bound_school_id AND school.active JOIN school_memberships m ON m.account_id=a.id AND m.school_id=school.id AND m.role<>'revoked' WHERE s.token_hash=$1 AND s.kind='miniapp' AND linjian_session_valid(s) AND a.bound_school_id=$2)").bind(hash(value["access_token"].as_str().ok_or(Error::Unauthorized)?)).bind(attempt.get::<Option<Uuid>,_>("completion_school")).fetch_one(&mut *transaction).await?;
             if !session_valid {
                 return Err(Error::Unauthorized);
             }
@@ -191,15 +191,14 @@ impl Store for Repository {
             sqlx::query("INSERT INTO school_memberships(school_id,account_id,role) VALUES($1,$2,'member') ON CONFLICT(school_id,account_id) DO NOTHING").bind(school).bind(account).execute(&mut *transaction).await?;
             sqlx::query("UPDATE miniapp_users SET revision=revision+1,updated_at=now() WHERE account_id=$1 AND $2").bind(account).bind(bound.is_none()).execute(&mut *transaction).await?;
             sqlx::query("INSERT INTO miniapp_onboarding(account_id,completed_at) VALUES($1,now()) ON CONFLICT(account_id) DO UPDATE SET completed_at=coalesce(miniapp_onboarding.completed_at,excluded.completed_at)").bind(account).execute(&mut *transaction).await?;
-            let token = crate::identity::south::adapter::postgres::Repository::session_in(
-                &mut transaction,
-                account,
-                SessionKind::Miniapp,
-                None,
-            )
-            .await?;
-            let user: Value = sqlx::query_scalar("SELECT jsonb_build_object('id',a.id,'username',a.username,'display_name',u.nickname,'platform_admin',false,'bound_school_id',a.bound_school_id,'grants',jsonb_build_array(jsonb_build_object('school_id',a.bound_school_id,'role','member'))) FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1").bind(account).fetch_one(&mut *transaction).await?;
-            let result = json!({"state":"ready","token":token,"user":user});
+            let mut result =
+                crate::identity::south::adapter::postgres::Repository::miniapp_credentials_in(
+                    &mut transaction,
+                    account,
+                    &app,
+                )
+                .await?;
+            result["state"] = json!("ready");
             let key = input
                 .request_key
                 .ok_or_else(|| Error::Invalid("缺少提交标识".into()))?;

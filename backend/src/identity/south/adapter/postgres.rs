@@ -2,6 +2,7 @@ use crate::business::{Actor, Error, Grant, Result, SessionKind, hash, secret};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
+mod persistent_sessions;
 #[derive(Clone)]
 pub struct Repository(pub PgPool);
 impl Repository {
@@ -42,24 +43,48 @@ impl Repository {
                 return Err(Error::MiniappBanned);
             }
         }
-        let token = Self::session_in(&mut tx, id, kind, origin).await?;
+        let token = if kind == SessionKind::Miniapp {
+            let app: String =
+                sqlx::query_scalar("SELECT app_id FROM miniapp_identities WHERE account_id=$1")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            Self::miniapp_credentials_in(&mut tx, id, &app).await?["access_token"]
+                .as_str()
+                .ok_or(Error::Unauthorized)?
+                .to_owned()
+        } else {
+            Self::browser_session_in(&mut tx, id, origin).await?
+        };
         tx.commit().await?;
         let actor = self.authenticate(&token, kind).await?;
         Ok((token, actor))
     }
-    pub async fn session_in(
+    async fn browser_session_in(
         connection: &mut sqlx::PgConnection,
         id: Uuid,
-        kind: SessionKind,
         origin: Option<&str>,
     ) -> Result<String> {
         let token = secret();
-        sqlx::query("INSERT INTO sessions(token_hash,account_id,csrf,expires_at,kind,login_origin) VALUES($1,$2,$3,now()+interval '8 hours',$4,$5)").bind(hash(&token)).bind(id).bind(secret()).bind(kind.as_str()).bind(origin).execute(connection).await?;
+        sqlx::query("INSERT INTO sessions(token_hash,account_id,csrf,expires_at,kind,login_origin) VALUES($1,$2,$3,now()+interval '8 hours',$4,$5)").bind(hash(&token)).bind(id).bind(secret()).bind(SessionKind::AdminBrowser.as_str()).bind(origin).execute(connection).await?;
         Ok(token)
     }
     pub async fn authenticate(&self, token: &str, kind: SessionKind) -> Result<Actor> {
         let h = hash(token);
-        let row=sqlx::query("UPDATE sessions s SET last_seen_at=now() FROM accounts a WHERE s.account_id=a.id AND s.token_hash=$1 AND s.kind=$2 AND s.expires_at>now() AND s.last_seen_at>now()-interval '30 minutes' AND a.active AND a.account_kind='ordinary' AND ($3 OR EXISTS(SELECT 1 FROM miniapp_users u WHERE u.account_id=a.id AND u.status='normal')) RETURNING a.id,a.username,CASE WHEN $3 THEN a.display_name ELSE coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name) END AS display_name,a.platform_admin,a.bound_school_id,s.csrf,s.login_origin").bind(&h).bind(kind.as_str()).bind(kind == SessionKind::AdminBrowser).fetch_optional(&self.0).await?.ok_or(Error::Unauthorized)?;
+        let row=sqlx::query("UPDATE sessions s SET last_seen_at=now() FROM accounts a WHERE s.account_id=a.id AND s.token_hash=$1 AND s.kind=$2 AND linjian_session_valid(s) AND a.active AND a.account_kind='ordinary' AND ($3 OR EXISTS(SELECT 1 FROM miniapp_users u WHERE u.account_id=a.id AND u.status='normal')) RETURNING a.id,a.username,CASE WHEN $3 THEN a.display_name ELSE coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name) END AS display_name,a.platform_admin,a.bound_school_id,s.csrf,s.login_origin").bind(&h).bind(kind.as_str()).bind(kind == SessionKind::AdminBrowser).fetch_optional(&self.0).await?;
+        let row = match row {
+            Some(row) => row,
+            None if kind == SessionKind::Miniapp => {
+                let expired: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.id=s.account_id JOIN miniapp_users u ON u.account_id=a.id WHERE s.token_hash=$1 AND s.kind='miniapp' AND a.active AND u.status='normal' AND s.expires_at<=now() AND EXISTS(SELECT 1 FROM miniapp_session_families f WHERE f.id=s.family_id AND f.revoked_at IS NULL))")
+                    .bind(&h).fetch_one(&self.0).await?;
+                return Err(if expired {
+                    Error::SessionExpired
+                } else {
+                    Error::Unauthorized
+                });
+            }
+            None => return Err(Error::Unauthorized),
+        };
         let id: Uuid = row.get("id");
         let permissions = if kind == SessionKind::AdminBrowser {
             let value: Value = sqlx::query_scalar("SELECT coalesce(jsonb_object_agg(s.id::text,(SELECT coalesce(jsonb_agg(p->>'key'),'[]'::jsonb) FROM jsonb_array_elements(forum_permission_catalog()) p WHERE forum_has_permission($1,s.id,p->>'key'))),'{}'::jsonb) FROM schools s WHERE s.active AND EXISTS(SELECT 1 FROM school_memberships m WHERE m.school_id=s.id AND m.account_id=$1 AND m.role IN ('admin','operator'))").bind(id).fetch_one(&self.0).await?;
@@ -84,7 +109,7 @@ impl Repository {
         })
     }
     pub async fn logout(&self, h: &str) -> Result<()> {
-        sqlx::query("DELETE FROM sessions WHERE token_hash=$1")
+        sqlx::query("DELETE FROM sessions WHERE token_hash=$1 AND kind='admin_browser'")
             .bind(h)
             .execute(&self.0)
             .await?;
@@ -118,6 +143,7 @@ impl Repository {
         if n == 0 {
             return Err(Error::Forbidden);
         }
+        Self::revoke_account_in(&mut tx, id, "account_updated").await?;
         sqlx::query("DELETE FROM sessions WHERE account_id=$1")
             .bind(id)
             .execute(&mut *tx)
@@ -136,6 +162,7 @@ impl Repository {
         if changed == 0 {
             return Err(Error::NotFound);
         }
+        Self::revoke_account_in(&mut tx, id, "password_reset").await?;
         sqlx::query("DELETE FROM sessions WHERE account_id=$1")
             .bind(id)
             .execute(&mut *tx)
@@ -154,6 +181,23 @@ impl Repository {
 }
 
 impl crate::identity::south::port::Store for Repository {
+    async fn reauthenticate_miniapp(
+        &self,
+        input: &crate::identity::domain::miniapp::Reauthenticate,
+        app: &str,
+        openid: &str,
+    ) -> Result<Value> {
+        Repository::reauthenticate_miniapp(self, input, app, openid).await
+    }
+    async fn refresh_miniapp(
+        &self,
+        input: &crate::identity::domain::miniapp::Refresh,
+    ) -> Result<Value> {
+        Repository::refresh_miniapp(self, input).await
+    }
+    async fn logout_miniapp(&self, refresh: &str) -> Result<()> {
+        Repository::logout_miniapp(self, refresh).await
+    }
     async fn account(&self, username: &str) -> Result<Option<(Uuid, String)>> {
         Repository::account(self, username).await
     }

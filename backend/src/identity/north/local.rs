@@ -4,6 +4,23 @@ use crate::identity::south::port::Store;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
+fn record_session_result<T>(stage: &'static str, started: std::time::Instant, result: &Result<T>) {
+    let outcome = match result {
+        Ok(_) => "success",
+        Err(Error::SessionRevoked) => "revoked",
+        Err(Error::RefreshReused) => "reused",
+        Err(Error::RefreshExpired) => "expired",
+        Err(Error::MiniappBanned) => "banned",
+        Err(Error::SchoolUnavailable | Error::Forbidden) => "scope_unavailable",
+        Err(Error::Unauthorized) => "invalid",
+        Err(_) => "failed",
+    };
+    tracing::info!(
+        stage,
+        outcome,
+        elapsed_ms = started.elapsed().as_millis() as u64
+    );
+}
 #[derive(Clone)]
 pub struct Service<R: Store = Repository>(pub R);
 #[derive(Deserialize)]
@@ -24,6 +41,35 @@ pub struct AccountUpdate {
     pub active: bool,
 }
 impl<R: Store> Service<R> {
+    pub async fn reauthenticate_miniapp(
+        &self,
+        input: crate::identity::domain::miniapp::Reauthenticate,
+        app: &str,
+        openid: &str,
+    ) -> Result<Value> {
+        crate::identity::domain::miniapp::validate_secret(&input.refresh_token)?;
+        let started = std::time::Instant::now();
+        let result = self.0.reauthenticate_miniapp(&input, app, openid).await;
+        record_session_result("miniapp_session_reauthenticate", started, &result);
+        result
+    }
+    pub async fn refresh_miniapp(
+        &self,
+        input: crate::identity::domain::miniapp::Refresh,
+    ) -> Result<Value> {
+        crate::identity::domain::miniapp::validate_secret(&input.refresh_token)?;
+        let started = std::time::Instant::now();
+        let result = self.0.refresh_miniapp(&input).await;
+        record_session_result("miniapp_session_refresh", started, &result);
+        result
+    }
+    pub async fn logout_miniapp(
+        &self,
+        input: crate::identity::domain::miniapp::Logout,
+    ) -> Result<()> {
+        crate::identity::domain::miniapp::validate_secret(&input.refresh_token)?;
+        self.0.logout_miniapp(&input.refresh_token).await
+    }
     pub async fn login(&self, input: Login, origin: &str) -> Result<(String, Actor)> {
         let name = text(&input.username, 1, 100)?;
         require(input.password.len() <= 128, "密码过长")?;
@@ -91,6 +137,9 @@ impl<R: Store> Service<R> {
         self.0.authenticate(token, kind).await
     }
     pub async fn logout(&self, a: &Actor) -> Result<()> {
+        if !a.is_admin_browser() {
+            return Err(Error::Forbidden);
+        }
         self.0.logout(&a.session_hash).await
     }
     pub async fn profile(&self, a: &Actor, name: &str) -> Result<Value> {

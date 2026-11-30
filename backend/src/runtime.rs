@@ -119,8 +119,12 @@ async fn serve_inner(
         crate::community::south::adapter::postgres::Repository(application.pool.clone());
     let media_cleanup = application.media.0.clone();
     let onboarding_cleanup = application.onboarding.0.clone();
+    let session_cleanup = application.identity.0.clone();
     let onboarding_task = tokio::spawn(async move {
         loop {
+            if session_cleanup.cleanup_sessions().await.is_err() {
+                tracing::warn!("miniapp session cleanup failed");
+            }
             if onboarding_cleanup.cleanup().await.is_err() {
                 tracing::warn!("onboarding cleanup failed");
             }

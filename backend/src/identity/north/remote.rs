@@ -141,6 +141,61 @@ async fn login(
     )
         .into_response())
 }
+fn miniapp_only(headers: &HeaderMap) -> Result<()> {
+    if headers.contains_key(header::ORIGIN) || headers.contains_key(header::COOKIE) {
+        return Err(Error::Forbidden);
+    }
+    Ok(())
+}
+async fn reauthenticate_miniapp(
+    State(app): State<Application>,
+    headers: HeaderMap,
+    input: Input,
+) -> Result<Response> {
+    miniapp_only(&headers)?;
+    let input: crate::identity::domain::miniapp::Reauthenticate = input.decode("sessions")?;
+    crate::identity::domain::miniapp::validate_secret(&input.refresh_token)?;
+    let (app_id, openid) = app
+        .integrations
+        .wechat_identity(&crate::business::text(&input.code, 1, 256)?)
+        .await?;
+    let value = app
+        .identity
+        .reauthenticate_miniapp(input, &app_id, &openid)
+        .await?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        singleton("sessions", "current", value),
+    )
+        .into_response())
+}
+async fn refresh_miniapp(
+    State(app): State<Application>,
+    headers: HeaderMap,
+    input: Input,
+) -> Result<Response> {
+    miniapp_only(&headers)?;
+    let value = app
+        .identity
+        .refresh_miniapp(input.decode("sessions")?)
+        .await?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        singleton("sessions", "current", value),
+    )
+        .into_response())
+}
+async fn logout_miniapp(
+    State(app): State<Application>,
+    headers: HeaderMap,
+    input: Input,
+) -> Result<Response> {
+    miniapp_only(&headers)?;
+    app.identity
+        .logout_miniapp(input.decode("sessions")?)
+        .await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], completed()).into_response())
+}
 async fn session(State(_a): State<Application>, actor: Actor) -> impl IntoResponse {
     (
         [(header::CACHE_CONTROL, "no-store")],
@@ -152,10 +207,10 @@ async fn session(State(_a): State<Application>, actor: Actor) -> impl IntoRespon
     )
 }
 async fn logout(State(a): State<Application>, actor: Actor) -> Result<Response> {
-    a.identity.logout(&actor).await?;
     if !actor.is_admin_browser() {
-        return Ok(completed().into_response());
+        return Err(Error::Forbidden);
     }
+    a.identity.logout(&actor).await?;
     Ok((
         [(
             header::SET_COOKIE,
@@ -211,7 +266,24 @@ async fn profile(
     ))
 }
 pub fn router() -> Router<Application> {
+    let miniapp = Router::new()
+        .route("/api/v1/auth/miniapp/refresh", post(refresh_miniapp))
+        .route(
+            "/api/v1/auth/miniapp/reauthenticate",
+            post(reauthenticate_miniapp),
+        )
+        .route("/api/v1/auth/miniapp/logout", post(logout_miniapp))
+        .layer(axum::extract::DefaultBodyLimit::max(16_384))
+        .layer(axum::middleware::map_response(
+            |mut response: Response| async move {
+                response
+                    .headers_mut()
+                    .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+                response
+            },
+        ));
     Router::new()
+        .merge(miniapp)
         .route("/api/v1/auth/sessions", post(login))
         .route("/api/v1/auth/session", get(session).delete(logout))
         .route("/api/v1/accounts", get(list).post(create))

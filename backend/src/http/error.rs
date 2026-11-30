@@ -63,6 +63,26 @@ pub async fn normalize_errors(
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
+            Self::SessionExpired => (
+                StatusCode::UNAUTHORIZED,
+                "session_expired",
+                "登录凭据已到期".into(),
+            ),
+            Self::SessionRevoked => (
+                StatusCode::UNAUTHORIZED,
+                "session_revoked",
+                "登录已撤销，请重新登录".into(),
+            ),
+            Self::RefreshExpired => (
+                StatusCode::UNAUTHORIZED,
+                "refresh_expired",
+                "登录恢复期限已到期，请重新登录".into(),
+            ),
+            Self::RefreshReused => (
+                StatusCode::UNAUTHORIZED,
+                "refresh_reused",
+                "登录凭据异常，请重新登录".into(),
+            ),
             Self::Unauthorized => (
                 StatusCode::UNAUTHORIZED,
                 "unauthorized",
@@ -124,6 +144,7 @@ impl IntoResponse for Error {
                 StatusCode::CONFLICT,
                 code,
                 match code {
+                    "miniapp_identity_changed" => "微信身份已改变，请重新登录",
                     "school_change_pending" => "已有待审换校申请，请先查询或撤回",
                     "school_change_review_timeout" => {
                         "申请已超过审核期限，由系统自动驳回，请刷新核对结果"

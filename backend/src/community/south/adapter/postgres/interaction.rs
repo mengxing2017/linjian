@@ -25,10 +25,10 @@ impl Repository {
                 'collected',EXISTS(SELECT 1 FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND account_id=$3 AND kind='collect'),
                 'author_followed',EXISTS(SELECT 1 FROM follows WHERE school_id=p.school_id AND follower_id=$3 AND target_id=p.author_id),
                 'can_interact',false,'can_share',false,
-                'active_member',($5 OR EXISTS(SELECT 1 FROM miniapp_users u JOIN accounts a ON a.id=u.account_id JOIN school_memberships m ON m.account_id=a.id JOIN sessions se ON se.account_id=a.id WHERE a.id=$3 AND a.active AND u.status='normal' AND m.school_id=p.school_id AND m.role<>'revoked' AND se.token_hash=$6 AND se.kind='miniapp' AND se.expires_at>now() AND se.last_seen_at>now()-interval '30 minutes'))
+                'active_member',($5 OR EXISTS(SELECT 1 FROM miniapp_users u JOIN accounts a ON a.id=u.account_id JOIN school_memberships m ON m.account_id=a.id JOIN sessions se ON se.account_id=a.id WHERE a.id=$3 AND a.active AND u.status='normal' AND m.school_id=p.school_id AND m.role<>'revoked' AND se.token_hash=$6 AND se.kind='miniapp' AND linjian_session_valid(se)))
             ) FROM posts p JOIN schools s ON s.id=p.school_id
             WHERE p.school_id=$1 AND p.id=$2 AND s.active AND p.visibility<>'deleted'
-            AND ($5 OR EXISTS(SELECT 1 FROM accounts a JOIN school_memberships m ON m.account_id=a.id JOIN sessions se ON se.account_id=a.id WHERE a.id=$3 AND a.active AND m.school_id=p.school_id AND m.role<>'revoked' AND se.token_hash=$6 AND se.kind='miniapp' AND se.expires_at>now() AND se.last_seen_at>now()-interval '30 minutes'))
+            AND ($5 OR EXISTS(SELECT 1 FROM accounts a JOIN school_memberships m ON m.account_id=a.id JOIN sessions se ON se.account_id=a.id WHERE a.id=$3 AND a.active AND m.school_id=p.school_id AND m.role<>'revoked' AND se.token_hash=$6 AND se.kind='miniapp' AND linjian_session_valid(se)))
             AND ($4 OR p.author_id=$3 OR (p.audit_status='approved' AND p.visibility='visible'))",
         ).bind(school).bind(post).bind(actor.id)
             .bind(actor.has_permission(school,"content.post.read"))

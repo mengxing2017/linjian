@@ -1,3 +1,4 @@
+pub mod miniapp;
 use crate::business::{Result, require};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 pub fn password_hash(password: &str) -> Result<String> {

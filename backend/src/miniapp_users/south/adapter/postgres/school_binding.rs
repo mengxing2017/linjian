@@ -79,6 +79,12 @@ pub async fn change(
     .bind(account)
     .execute(&mut **tx)
     .await?;
+    crate::identity::south::adapter::postgres::Repository::revoke_account_in(
+        tx,
+        account,
+        "school_changed",
+    )
+    .await?;
     sqlx::query("DELETE FROM sessions WHERE account_id=$1 AND kind='miniapp'")
         .bind(account)
         .execute(&mut **tx)

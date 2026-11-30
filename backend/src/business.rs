@@ -4,6 +4,10 @@ use uuid::Uuid;
 
 #[derive(Debug)]
 pub enum Error {
+    SessionExpired,
+    SessionRevoked,
+    RefreshExpired,
+    RefreshReused,
     Unauthorized,
     MiniappBanned,
     SchoolUnavailable,
