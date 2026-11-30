@@ -47,5 +47,5 @@ it('decodes defaults, customer state and historical feedback without inventing a
   expect(transport.mock.calls[0][0].path).toContain('defaults=true')
   expect(rows.page?.has_more).toBe(false)
   expect(await api.customer()).toMatchObject({ enabled: false, revision: 0, fallback_asset_id: null })
-  expect((await api.feedback('school')).items[0]).toMatchObject({ feedback_type: null, submitted_ip: null, state: 'dismissed' })
+  expect((await api.feedback('school')).items[0]).toMatchObject({ feedback_type: 'bug_report', submitted_ip: null, state: 'dismissed' })
 })

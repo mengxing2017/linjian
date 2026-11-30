@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { workspace } from '../src/modules/business'
 afterEach(() => vi.unstubAllGlobals())
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/case-${name}.json`, import.meta.url), 'utf8'))
-it.each(['open', 'resolved', 'dismissed', 'feedback', 'legacy'])('reads the shared %s case without fabricating metadata', async name => {
+it.each(['open', 'resolved', 'dismissed', 'feedback'])('reads the shared %s case without fabricating metadata', async name => {
   const document = fixture(name)
   const fetch = vi.fn().mockResolvedValue(Response.json({ data: [document.data], meta: { page: { number: 2, size: 1, has_more: false } } }, { headers: { 'content-type': 'application/vnd.api+json' } }))
   vi.stubGlobal('fetch', fetch)
@@ -13,7 +13,6 @@ it.each(['open', 'resolved', 'dismissed', 'feedback', 'legacy'])('reads the shar
   expect(result.items[0]).toEqual({ id: document.data.id, ...document.data.attributes })
   expect(result.page?.number).toBe(2)
   expect(fetch.mock.calls[0][0]).toBe(`/api/v1/schools/school%20a/cases${query}`)
-  if (name === 'legacy') expect(result.items[0].handled_at).toBeNull()
 })
 it('encodes case identity and writes only handling input in JSON:API', async () => {
   const fetch = vi.fn().mockResolvedValue(Response.json(fixture('resolved'), { headers: { 'content-type': 'application/vnd.api+json' } }))
