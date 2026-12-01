@@ -192,7 +192,7 @@ export function PostImport({
                   { title: '内容概览', width: 220, render: (_, _row, index) => job.row_labels[index] },
                   { title: '正文', width: 360, render: (_, r) => r.post.content },
                   { title: '标签名称', width: 220, render: (_, r) => r.post.tags.join('、') },
-                  { title: '图片数', width: 100, render: (_, r) => r.post.images.length },
+                  { title: '图片数', width: 100, render: (_, r) => r.post.image_asset_ids.length },
                 ]}
               />
             </>

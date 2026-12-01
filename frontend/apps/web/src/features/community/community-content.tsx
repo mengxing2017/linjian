@@ -1,3 +1,4 @@
+import { postImageAssetIds } from './api'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, ConfigProvider, Form, Input, Select } from 'antd'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -116,7 +117,7 @@ export function CommunityContent({ user }: { user: User }) {
         {
           title: values.title,
           content: values.content,
-          images,
+          image_asset_ids: postImageAssetIds(s, images),
           tags: values.tags ?? [],
           revision: editing?.revision,
         },

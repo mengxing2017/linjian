@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Form, Image, Input, Modal, Select, Space, Upload } from 'antd'
-import { workspace, normalizePostContent, postFieldError, type PostContentInput } from './api'
+import { workspace, normalizePostContent, postFieldError, postImageAssetIds, type PostContentInput } from './api'
 import { ReviewImage } from './review-image'
 import { notifySuccess } from '../../../shared/notify'
 import { useOperationScope } from '../../../shared/use-operation-scope'
+
+type EditorContent = Omit<PostContentInput, 'image_asset_ids'> & { images: string[] }
 
 function ContentForm({
   school,
@@ -18,14 +20,14 @@ function ContentForm({
 }: {
   school: string
   id?: string
-  initial: PostContentInput
+  initial: EditorContent
   close: () => void
   saved: () => Promise<void>
   reload?: () => void
   blocked: boolean
   onDirtyChange?: (dirty: boolean) => void
 }) {
-  const [form] = Form.useForm<PostContentInput>()
+  const [form] = Form.useForm<EditorContent>()
   const [titleExpanded, setTitleExpanded] = useState(!!initial.title)
   const images = Form.useWatch('images', form) ?? initial.images
   const capture = useOperationScope(`${school}:${id ?? 'new'}`)
@@ -34,14 +36,14 @@ function ContentForm({
     [uploading, setUploading] = useState(false),
     [error, setError] = useState(''),
     [conflict, setConflict] = useState(false)
-  async function submit(values: PostContentInput) {
+  async function submit(values: EditorContent) {
     setBusy(true)
     setError('')
     try {
       const input = {
-        ...values,
+
         ...normalizePostContent(values),
-        images,
+        image_asset_ids: postImageAssetIds(school, images),
         tags: values.tags ?? [],
         ...(id ? { revision: initial.revision } : {}),
       }
