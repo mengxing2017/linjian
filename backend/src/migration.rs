@@ -53,10 +53,10 @@ pub const TABLES: &[&str] = &[
     "operation_service_targets",
     "operation_target_versions",
     "operation_target_reviews",
-    "school_resources",
+    "operation_resources",
     "media_assets",
     "operational_media",
-    "resource_publications",
+    "operation_resource_publications",
     "customer_config",
     "school_shortcut_overrides",
     "operation_config_revisions",
@@ -136,7 +136,7 @@ pub async fn export(
     tx.commit().await?;
     lock.release().await?;
     Ok(Snapshot {
-        schema_version: 11,
+        schema_version: 12,
         digest: digest(&tables),
         tables,
         files: payloads,
@@ -149,7 +149,7 @@ pub async fn import(
     files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<Value> {
     require(
-        snapshot.schema_version == 11 && snapshot.digest == digest(&snapshot.tables),
+        snapshot.schema_version == 12 && snapshot.digest == digest(&snapshot.tables),
         "快照版本或摘要不匹配",
     )?;
     require(
@@ -215,10 +215,10 @@ pub async fn import(
         "miniapp_users",
         "posts",
         "cases",
-        "school_resources",
+        "operation_resources",
         "school_shortcut_overrides",
         "operation_target_versions",
-        "resource_publications",
+        "operation_resource_publications",
         "forum_publication_snapshots",
     ] {
         sqlx::query(&format!(
@@ -282,10 +282,10 @@ pub async fn import(
         "miniapp_users",
         "posts",
         "cases",
-        "school_resources",
+        "operation_resources",
         "school_shortcut_overrides",
         "operation_target_versions",
-        "resource_publications",
+        "operation_resource_publications",
         "forum_publication_snapshots",
     ] {
         sqlx::query(&format!(
