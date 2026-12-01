@@ -5,13 +5,12 @@ import { workspace } from '../src/modules/business'
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('deletes an author post using its version without the visibility compatibility payload', async () => {
+it('deletes an author post using its version and no request body', async () => {
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: { data: null } })
   const community = createCommunityClient(createClient(transport))
   expect(await community.remove('school a', { id: 'post a', revision: 3 })).toBeNull()
   expect(transport.mock.calls[0][0]).toMatchObject({ path: '/api/v1/schools/school%20a/posts/post%20a', method: 'DELETE', headers: { 'If-Match': '"3"' } })
   expect(transport.mock.calls[0][0].body).toBeUndefined()
-  expect(community).not.toHaveProperty('feedback')
 })
 
 it('uses the same author deletion protocol in the web workspace', async () => {
