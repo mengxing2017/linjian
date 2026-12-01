@@ -19,7 +19,7 @@ export async function uploadImage(school: string, filePath: string, purpose: Upl
       filePath,
       success: (r) =>
         typeof r.data === 'string' ? reject(new Error('图片读取格式错误')) : resolve(r.data),
-      fail: reject,
+      fail: () => reject(new Error('图片读取失败，请重新选择')),
     }),
   )
   if (!active()) throw new Error('学校、登录状态或页面已改变')
