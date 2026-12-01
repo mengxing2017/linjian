@@ -1,0 +1,296 @@
+use crate::{PgPool, Uuid, Value, bootstrap, database, isolated, json};
+use linjian_api::{
+    business::{Error, SessionKind},
+    identity::domain::cancellation::{
+        BlockInput, CancelInput, NOTICE_VERSION, ReceiptInput, RevokeInput,
+    },
+    miniapp_users::{
+        domain::StatusInput,
+        south::{adapter::postgres::Repository, port::ProfileStore},
+    },
+};
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL and identity fingerprint keys"]
+async fn cancellation_preserves_discussions_and_registration_blocks_survive_identity_release() {
+    let admin = PgPool::connect(
+        &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
+    )
+    .await
+    .unwrap();
+    let schema = format!("account_cancellation_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &schema).await;
+    database::migrate(&pool).await.unwrap();
+    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
+    let root = app
+        .identity
+        .bootstrap("root", "管理员", "test-password-at-least-12", true)
+        .await
+        .unwrap();
+    let (_, actor) = app
+        .identity
+        .0
+        .session(
+            root,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    let school = app
+        .schools
+        .create(&actor, "注销测试学校", 23.1, 113.3)
+        .await
+        .unwrap()["id"]
+        .clone();
+    let repo = Repository(pool.clone());
+    for (openid, banned) in [("ordinary", false), ("blocked", true)] {
+        let progress = app
+            .onboarding
+            .start("cancellation-test-app", openid)
+            .await
+            .unwrap();
+        app.onboarding
+            .command(
+                "confirm",
+                serde_json::from_value(json!({"ticket":progress["ticket"],"acceptances":[]}))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let ready=app.onboarding.command("complete",serde_json::from_value(json!({"ticket":progress["ticket"],"school_id":school,"request_key":Uuid::new_v4()})).unwrap()).await.unwrap();
+        let account: Uuid = ready["user"]["id"].as_str().unwrap().parse().unwrap();
+        crate::phone_bindings_tests::verify_fixture_phone(&pool, account).await;
+        let member = app
+            .identity
+            .authenticate(
+                ready["access_token"].as_str().unwrap(),
+                SessionKind::Miniapp,
+            )
+            .await
+            .unwrap();
+        let post=app.community.post(&member,school.as_str().unwrap().parse().unwrap(),None,serde_json::from_value(json!({"title":"原作者的帖子","content":"正文包含待复核的联系方式","image_asset_ids":[],"tags":[]})).unwrap()).await.unwrap();
+        let post_id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
+        crate::approve_post(&pool, &actor, post_id).await;
+        if banned {
+            let profile = repo.own(account).await.unwrap();
+            repo.status(
+                &actor,
+                None,
+                account,
+                StatusInput {
+                    status: "banned".into(),
+                    reason: "违规封禁".into(),
+                    revision: profile.revision,
+                },
+            )
+            .await
+            .unwrap();
+            let profile = repo.own(account).await.unwrap();
+            repo.status(
+                &actor,
+                None,
+                account,
+                StatusInput {
+                    status: "banned".into(),
+                    reason: "重复处置".into(),
+                    revision: profile.revision,
+                },
+            )
+            .await
+            .unwrap();
+            let count:i64=sqlx::query_scalar("SELECT count(*) FROM miniapp_registration_blocks WHERE source_account_id=$1 AND status='active'").bind(account).fetch_one(&pool).await.unwrap();
+            assert_eq!(count, 1);
+            let extra = app
+                .lifecycle
+                .create_block(
+                    &actor,
+                    BlockInput {
+                        account_id: account,
+                        reason: "平台独立处置".into(),
+                        confirmation_text: "确认禁止注册".into(),
+                        admin_password: String::new(),
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(extra["origin"], "platform");
+            assert_eq!(extra["reason"], "平台独立处置");
+            app.lifecycle
+                .revoke_block(
+                    &actor,
+                    extra["id"].as_str().unwrap().parse().unwrap(),
+                    RevokeInput {
+                        admin_password: String::new(),
+                        revision: extra["revision"].as_i64().unwrap(),
+                        reason: "只解除平台处置".into(),
+                    },
+                )
+                .await
+                .unwrap();
+            let profile = repo.own(account).await.unwrap();
+            repo.status(
+                &actor,
+                None,
+                account,
+                StatusInput {
+                    status: "normal".into(),
+                    reason: "独立解封账号".into(),
+                    revision: profile.revision,
+                },
+            )
+            .await
+            .unwrap();
+            let active:i64=sqlx::query_scalar("SELECT count(*) FROM miniapp_registration_blocks WHERE source_account_id=$1 AND status='active'").bind(account).fetch_one(&pool).await.unwrap();
+            assert_eq!(active, 1);
+            let profile = repo.own(account).await.unwrap();
+            repo.status(
+                &actor,
+                None,
+                account,
+                StatusInput {
+                    status: "banned".into(),
+                    reason: "再次封禁".into(),
+                    revision: profile.revision,
+                },
+            )
+            .await
+            .unwrap();
+            let dry = app
+                .identity
+                .0
+                .backfill_registration_blocks(true, 100)
+                .await
+                .unwrap();
+            assert_eq!(dry["candidates"], 0);
+        }
+        let challenge = app
+            .lifecycle
+            .challenge("cancellation-test-app", openid)
+            .await
+            .unwrap();
+        let input = json!({"challenge":challenge["challenge"],"request_key":Uuid::new_v4(),"confirmation_text":"确认注销","notice_version":NOTICE_VERSION});
+        let first = app
+            .lifecycle
+            .cancel(serde_json::from_value::<CancelInput>(input.clone()).unwrap())
+            .await
+            .unwrap();
+        let again = app
+            .lifecycle
+            .cancel(serde_json::from_value(input).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(first["id"], again["id"]);
+        {
+            use axum::{
+                body::Body,
+                http::{Request, StatusCode},
+            };
+            use tower::ServiceExt;
+            let router = linjian_api::http::app_router(app.clone());
+            let response=router.clone().oneshot(Request::post("/api/v1/auth/miniapp/account-cancellations/status").header("content-type", "application/vnd.api+json").body(Body::from(json!({"data":{"type":"account-cancellation-status","attributes":{"challenge":challenge["challenge"]}}}).to_string())).unwrap()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(
+                response.headers()["cache-control"]
+                    .to_str()
+                    .unwrap()
+                    .contains("no-store")
+            );
+            let denied=router.oneshot(Request::post("/api/v1/auth/miniapp/cancellation-challenges").header("origin", "https://evil.example").header("content-type", "application/vnd.api+json").body(Body::from(json!({"data":{"type":"cancellation-challenges","attributes":{"code":"untrusted"}}}).to_string())).unwrap()).await.unwrap();
+            assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        }
+        assert!(
+            app.identity
+                .authenticate(
+                    ready["access_token"].as_str().unwrap(),
+                    SessionKind::Miniapp
+                )
+                .await
+                .is_err()
+        );
+        assert!(
+            repo.profile(
+                &serde_json::from_value(ready["user"].clone()).unwrap(),
+                serde_json::from_value(
+                    json!({"nickname":"不能复活","avatar_asset_id":null,"revision":1})
+                )
+                .unwrap()
+            )
+            .await
+            .is_err()
+        );
+        let projected=app.identity.0.privacy_projection(json!({"author_id":account,"author_name":"原昵称","content":"13800138000","image_items":[{"url":"private"}]})).await.unwrap();
+        assert_eq!(projected["author_id"], Value::Null);
+        assert_eq!(projected["author_name"], "账号已注销");
+        assert_eq!(projected["content"], "内容隐私处理中");
+        assert_eq!(projected["image_items"], json!([]));
+        let nested=app.identity.0.privacy_projection(json!({"data":{"type":"posts","id":post_id,"attributes":{"author_id":account,"display_label":"旧标题","content":"旧正文","declared_student_name":"旧姓名"}}})).await.unwrap();
+        assert_eq!(nested["data"]["attributes"]["content"], "内容隐私处理中");
+        assert_eq!(
+            nested["data"]["attributes"]["display_label"],
+            "内容隐私处理中"
+        );
+        assert!(nested["data"]["attributes"]["declared_student_name"].is_null());
+        let document: Value =
+            sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
+                .bind(post_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(document["author_id"].is_null());
+        assert_eq!(document["content"], "内容隐私处理中");
+        {
+            use linjian_api::outbox::south::port::OutboxStore;
+            let outbox = linjian_api::outbox::south::adapter::postgres::Repository(pool.clone());
+            assert!(outbox.claim().await.unwrap().is_none());
+        }
+        assert!(app.identity.0.cleanup_cancelled_account().await.unwrap());
+        let receipt = app
+            .lifecycle
+            .receipt(ReceiptInput {
+                challenge: challenge["challenge"].as_str().unwrap().into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(receipt["state"], "cancelled");
+        assert_eq!(receipt["phase"], "manual_review");
+        assert!(receipt["completed_at"].is_null());
+        let preserved: Uuid = sqlx::query_scalar("SELECT author_id FROM posts WHERE id=$1")
+            .bind(post_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(preserved, account);
+        assert!(
+            sqlx::query("UPDATE accounts SET active=true,lifecycle_state='active' WHERE id=$1")
+                .bind(account)
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+        let next = app.onboarding.start("cancellation-test-app", openid).await;
+        if banned {
+            assert!(matches!(next, Err(Error::Policy("registration_blocked"))));
+        } else {
+            let next = next.unwrap();
+            assert_eq!(next["state"], "school_required");
+            assert!(next.get("access_token").is_none());
+            app.onboarding
+                .command(
+                    "confirm",
+                    serde_json::from_value(json!({"ticket":next["ticket"],"acceptances":[]}))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let ready=app.onboarding.command("complete",serde_json::from_value(json!({"ticket":next["ticket"],"school_id":school,"request_key":Uuid::new_v4()})).unwrap()).await.unwrap();
+            assert_ne!(ready["user"]["id"], json!(account));
+        }
+    }
+    pool.close().await;
+    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    admin.close().await;
+}
