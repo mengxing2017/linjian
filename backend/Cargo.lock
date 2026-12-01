@@ -1554,6 +1554,7 @@ dependencies = [
  "argon2",
  "aws-lc-rs",
  "axum",
+ "base64 0.22.1",
  "cairnkit-jsonapi",
  "calamine",
  "cfb",
