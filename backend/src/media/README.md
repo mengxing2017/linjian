@@ -4,7 +4,7 @@
 
 职责：受控图片上传、文件检查、访问与存储生命周期。
 
-约束：文件大小、类型与学校访问范围由服务端校验；当前没有上传路由。
+约束：文件大小、类型与学校访问范围由服务端校验；上传使用 `POST /api/v1/schools/{school}/media?purpose=post_image&key={uuid}`，请求为原始二进制，响应为 JSON:API。帖子只提交 `image_asset_ids`，按序写入 `post_images`，不持久化展示 URL。
 
 模块边界：
 
