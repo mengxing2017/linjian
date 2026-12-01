@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Select, Space, Upload } from 'antd'
 import { notifySuccess } from './notify'
 import { useOperationScope } from './use-operation-scope'
-export interface Picture { id: string; url?: string; width?: number; height?: number; size_bytes?: number }
+export interface Picture { id: string; url?: string; width?: number; height?: number; size_bytes?: number; mime_type?: string }
 interface ImagePickerProps {
+  pictureProblem?: (picture: Picture) => string | undefined
   accept?: string; hint?: string; validateFile?: (file: File) => Promise<void>; prepare?: (id: string) => Promise<void>
   scope: string; label: string; value: string | null; onChange: (id: string | null) => void
   onBusyChange?: (busy: boolean) => void
@@ -14,7 +15,7 @@ interface ImagePickerProps {
 export function ImagePicker(props: ImagePickerProps) {
   return <ScopedImagePicker key={props.scope} {...props} />
 }
-function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, upload, source, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
+function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, upload, source, pictureProblem, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
   const [page, setPage] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [retry, setRetry] = useState<File>(), pending = useRef(false)
   const busyCallback = useRef(onBusyChange)
@@ -26,7 +27,7 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
     }
   }, [])
   const capture = useOperationScope(scope)
-  const q = useQuery({ queryKey: ['linjian', 'image-picker', scope, page], queryFn: () => load(page) })
+  const q = useQuery({ queryKey: ['linjian', 'image-picker', scope, page, accept], queryFn: () => load(page) })
   const loaded = q.data !== undefined
   const hasPrev = page > 1
   const hasNext = q.data?.page?.has_more === true
@@ -35,9 +36,13 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
     if (pending.current) return
     const active = capture()
     pending.current = true; setBusy(true); onBusyChange?.(true); setError('')
+    let validated = false
     try {
       await validateFile?.(file)
+      validated = true
+      if (!active()) return
       const picture = await upload(file)
+      if (!active()) return
       await prepare?.(picture.id)
       if (!active()) return
       onChange(picture.id); setRetry(undefined)
@@ -47,11 +52,14 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
       } catch {
         if (active()) setError('图片已上传，素材列表刷新失败，请重新加载素材列表')
       }
-    } catch (e) { if (active()) { setRetry(file); setError(e instanceof Error ? e.message : '上传失败') } }
+    } catch (e) { if (active()) { setRetry(validated ? file : undefined); setError(e instanceof Error ? e.message : '上传失败') } }
     finally { if (active()) { pending.current = false; setBusy(false); onBusyChange?.(false) } }
   }
   async function choose(id: string | null) {
     if (pending.current) return
+    const picture = q.data?.items.find(picture => picture.id === id)
+    const problem = id && pictureProblem ? picture ? pictureProblem(picture) : '素材信息不足，请重新选择' : undefined
+    if (problem) { setError(problem); return }
     if (!id || !prepare) { onChange(id); return }
     const active = capture()
     pending.current = true; setBusy(true); onBusyChange?.(true); setError('')
@@ -67,7 +75,7 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
   return <Space orientation="vertical" className="full-width">
     <Select aria-label={label} allowClear value={value ?? undefined} disabled={busy} placeholder="选择图片或上传本地文件"
       style={{ width: '100%' }} popupMatchSelectWidth={false} styles={{ popup: { root: { minWidth: 280 } } }}
-      options={q.data?.items.map(v => ({ value: v.id, label: <Space><img src={v.url ?? source(v.id)} alt="素材缩略图" width={36} height={28} /><span>{v.id.slice(0, 8)} · {v.width}×{v.height}{v.size_bytes ? ` · ${Math.ceil(v.size_bytes / 1024)} KiB` : ''}</span></Space> }))}
+      options={q.data?.items.map(v => ({ value: v.id, disabled: Boolean(pictureProblem?.(v)), label: <Space><img src={v.url ?? source(v.id)} alt="素材缩略图" width={36} height={28} /><span>{v.id.slice(0, 8)} · {v.width}×{v.height}{v.size_bytes ? ` · ${Math.ceil(v.size_bytes / 1024)} KiB` : ''}{pictureProblem?.(v) ? ` · ${pictureProblem(v)}` : ''}</span></Space> }))}
       onChange={id => void choose(id ?? null)} />
     {hasPages && (
       <Space wrap>

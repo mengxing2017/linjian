@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Input, Space, Switch } from 'antd'
-import { operationsApi as api, type CustomerConfig, type CustomerInput } from './api'
+import { operationsApi as api, product, type CustomerConfig, type CustomerInput } from './api'
 import { MediaPicker } from './media-picker'
 import { notifySuccess } from '../../../shared/notify'
 import { useDialogs } from '../../../shared/use-dialogs'
@@ -31,6 +31,9 @@ function CustomerForm({ initial, saved }: { initial: CustomerConfig; saved: () =
     setBusy(true)
     setError('')
     try {
+      for (const [field, id] of Object.entries({ service_asset_id: form.service_asset_id, join_asset_id: form.join_asset_id, business_asset_id: form.business_asset_id, fallback_asset_id: form.fallback_asset_id })) {
+        if (id && (form.enabled || id !== initial[field as keyof CustomerInput])) await product.resources.prepareContactQr(id)
+      }
       await api.saveCustomer(form)
       setWritten(true)
       notifySuccess('客户配置已保存')
@@ -49,9 +52,12 @@ function CustomerForm({ initial, saved }: { initial: CustomerConfig; saved: () =
     <label>显示／隐藏 <Switch disabled={busy || written || conflict} checked={form.enabled} checkedChildren="显示" unCheckedChildren="隐藏" onChange={enabled => change({ enabled })} /></label>
     {form.enabled && missing.length > 0 && <Alert type="warning" title={`${missing.join('、')}未配置联系方式；用户可看到入口，但暂无法查看二维码。仍可保存配置。`} />}
     {!form.enabled && <Alert type="info" title="平台服务三个联系入口将隐藏，不影响投诉反馈和个人资料编辑。" />}
+    <Alert type="info" title="历史二维码在保存时重新验证体积、尺寸和静态格式；超限请重新导出替换。关闭服务不要求替换原有素材。" />
     <fieldset disabled={busy || written || conflict}>
-      {entries.map(([key, label]) => <div key={key}><MediaPicker onBusyChange={value => setUploading(count => Math.max(0, count + (value ? 1 : -1)))} value={form[key]} label={`${label}二维码`} onChange={id => change({ [key]: id })} /><p>{label}图片来源：{form[key] ? '专属' : form.fallback_asset_id ? '通用' : '未配置'}</p></div>)}
-      <MediaPicker onBusyChange={value => setUploading(count => Math.max(0, count + (value ? 1 : -1)))} value={form.fallback_asset_id} label="通用兜底二维码" onChange={id => change({ fallback_asset_id: id })} />
+      {entries.map(([key, label]) => <div key={key}><MediaPicker contactQr onBusyChange={value => setUploading(count => Math.max(0, count + (value ? 1 : -1)))} value={form[key]} label={`${label}二维码`} onChange={id => change({ [key]: id })} /><p>{label}图片来源：{form[key] ? '专属' : form.fallback_asset_id ? '通用' : '未配置'}</p></div>)}
+      <MediaPicker contactQr onBusyChange={value => setUploading(count => Math.max(0, count + (value ? 1 : -1)))} value={form.fallback_asset_id} label="通用兜底二维码" onChange={id => change({ fallback_asset_id: id })} />
+      <p>正在使用通用码：{form.fallback_asset_id ? entries.filter(([key]) => !form[key]).map(([, label]) => label).join('、') || '无' : '未配置通用码'}。通用码会在小程序明确提示用途。</p>
+      {new Set(entries.map(([key]) => form[key]).filter(Boolean)).size < entries.filter(([key]) => form[key]).length && <Alert type="info" title="多个服务使用相同专属素材，请确认对应的咨询用途。" />}
       <label>提示文案<Input.TextArea value={form.note} maxLength={255} placeholder="添加客服微信后，请备注来意" onChange={e => change({ note: e.target.value })} /></label>
     </fieldset>
     <div className="form-actions form-actions-sticky">

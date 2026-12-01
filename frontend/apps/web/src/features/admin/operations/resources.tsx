@@ -97,7 +97,7 @@ function OperationEditor({ school, module, item, readOnly, onSaved }: { school?:
       <label className="form-wide">{qr ? '名称' : '标题'}<Input aria-label={qr ? '名称' : '标题'} value={form.title} maxLength={100} onChange={e => change({ title: e.target.value })} /></label>
       <label className="form-wide">展示说明<Input.TextArea value={form.content} maxLength={qr ? 255 : 20000} onChange={e => change({ content: e.target.value })} /></label>
       <div className="form-wide">
-        {!readOnly && <MediaPicker context={`${qr ? 'operation.qrcode' : 'operation.banner'}.${item ? 'update' : 'create'}`} onBusyChange={setUploading} school={school} value={form.image_ref.id || null} onChange={id => change({ image_ref: { kind: 'asset', id: id ?? '' } })} label="图片" />}
+        {!readOnly && <MediaPicker qrCode={qr} context={`${qr ? 'operation.qrcode' : 'operation.banner'}.${item ? 'update' : 'create'}`} onBusyChange={setUploading} school={school} value={form.image_ref.id || null} onChange={id => change({ image_ref: { kind: 'asset', id: id ?? '' } })} label="图片" />}
         {readOnly && item?.image_url && <img src={item.image_url} alt={item.title} style={{ maxWidth: 250 }} />}
       </div>
       {qr ? (
