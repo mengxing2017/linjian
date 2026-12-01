@@ -1,14 +1,11 @@
 use crate::{
     business::{Actor, Result},
-    operations::south::{
-        adapter::postgres::Repository,
-        port::{Command, Store},
-    },
+    operations::south::port::{Command, Store},
 };
 use serde_json::Value;
 use uuid::Uuid;
 #[derive(Clone)]
-pub struct Service<R: Store = Repository>(pub R);
+pub struct Service<R: Store>(pub R);
 impl<R: Store> Service<R> {
     pub async fn execute(&self, a: &Actor, s: Option<Uuid>, mut c: Command) -> Result<Value> {
         match &mut c {

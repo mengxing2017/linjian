@@ -65,7 +65,15 @@ async fn audit(
     id: Uuid,
     detail: Value,
 ) -> Result<()> {
-    crate::audit::record(tx, a, s.unwrap_or(Uuid::nil()), action, id, detail).await
+    crate::audit::south::adapter::postgres::record(
+        tx,
+        a,
+        s.unwrap_or(Uuid::nil()),
+        action,
+        id,
+        detail,
+    )
+    .await
 }
 fn needle(s: Option<&str>) -> String {
     s.unwrap_or("")

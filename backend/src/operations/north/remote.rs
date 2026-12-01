@@ -2,11 +2,7 @@ use crate::{
     bootstrap::Application,
     business::{Actor, Error, Result, Revision},
     http::jsonapi::{ApiResponse, Input, collection, completed, resource},
-    operations::{
-        domain::*,
-        north::local::Service,
-        south::{adapter::postgres::Repository, port::Command},
-    },
+    operations::{domain::*, south::port::Command},
 };
 use axum::{
     Router,
@@ -34,9 +30,6 @@ fn kind(uri: &axum::http::Uri) -> Result<(&'static str, &'static str)> {
         Err(Error::NotFound)
     }
 }
-fn service(a: Application) -> Service {
-    Service(Repository(a.pool, a.options.files))
-}
 async fn list(
     State(a): State<Application>,
     actor: Actor,
@@ -46,7 +39,8 @@ async fn list(
 ) -> Result<ApiResponse> {
     let (k, t) = kind(&uri)?;
     let page = q.page();
-    let v = service(a)
+    let v = a
+        .operations
         .execute(&actor, scope(&p)?, Command::List { kind: k.into(), q })
         .await?;
     Ok(collection(
@@ -64,7 +58,7 @@ async fn one(
     let (k, t) = kind(&uri)?;
     Ok(resource(
         t,
-        service(a)
+        a.operations
             .execute(
                 &actor,
                 scope(&p)?,
@@ -86,7 +80,7 @@ async fn save(
     let (k, t) = kind(&uri)?;
     Ok(resource(
         t,
-        service(a)
+        a.operations
             .execute(
                 &actor,
                 scope(&p)?,
@@ -107,7 +101,7 @@ async fn delete(
     input: Input,
 ) -> Result<ApiResponse> {
     let (k, t) = kind(&uri)?;
-    service(a)
+    a.operations
         .execute(
             &actor,
             scope(&p)?,
@@ -123,7 +117,9 @@ async fn delete(
 async fn customer(State(a): State<Application>, actor: Actor) -> Result<ApiResponse> {
     Ok(resource(
         "customer-config",
-        service(a).execute(&actor, None, Command::Customer).await?,
+        a.operations
+            .execute(&actor, None, Command::Customer)
+            .await?,
     ))
 }
 async fn save_customer(
@@ -133,7 +129,7 @@ async fn save_customer(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "customer-config",
-        service(a)
+        a.operations
             .execute(
                 &actor,
                 None,
@@ -149,7 +145,8 @@ async fn feedback_list(
     Params(q): Params<Query>,
 ) -> Result<ApiResponse> {
     let page = q.page();
-    let v = service(a)
+    let v = a
+        .operations
         .execute(&actor, Some(s), Command::FeedbackList(q))
         .await?;
     Ok(collection(
@@ -165,7 +162,7 @@ async fn feedback_get(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "feedback",
-        service(a)
+        a.operations
             .execute(&actor, Some(s), Command::FeedbackGet(id))
             .await?,
     ))
@@ -176,7 +173,7 @@ async fn feedback_delete(
     Path((s, id)): Path<(Uuid, Uuid)>,
     input: Input,
 ) -> Result<ApiResponse> {
-    service(a)
+    a.operations
         .execute(
             &actor,
             Some(s),
@@ -209,7 +206,7 @@ async fn submit(
     .map(|ip| ip.to_string());
     Ok(resource(
         "feedback",
-        service(a)
+        a.operations
             .execute(
                 &actor,
                 Some(s),
@@ -228,7 +225,7 @@ async fn display(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "operations-display",
-        service(a)
+        a.operations
             .execute(&actor, Some(s), Command::Display)
             .await?,
     ))
@@ -258,7 +255,7 @@ async fn customer_media(
     Path((s, k)): Path<(Uuid, String)>,
 ) -> Result<Response> {
     binary(
-        service(a)
+        a.operations
             .execute(&actor, Some(s), Command::CustomerMedia(k))
             .await?,
     )
@@ -269,7 +266,7 @@ async fn feedback_media(
     Path((s, id, media)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<Response> {
     binary(
-        service(a)
+        a.operations
             .execute(&actor, Some(s), Command::FeedbackMedia { case: id, media })
             .await?,
     )
@@ -280,7 +277,7 @@ async fn resource_media(
     Path((s, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response> {
     binary(
-        service(a)
+        a.operations
             .execute(&actor, Some(s), Command::ResourceMedia(id))
             .await?,
     )
@@ -299,7 +296,8 @@ async fn post_options(
     Params(query): Params<PostOptionsQuery>,
 ) -> Result<ApiResponse> {
     let page = query.page.clone();
-    let rows = service(app)
+    let rows = app
+        .operations
         .execute(
             &actor,
             Some(school),
