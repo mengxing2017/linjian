@@ -1,0 +1,16 @@
+{
+  "data": {
+    "type": "media",
+    "id": "40000000-0000-0000-0000-000000000004",
+    "attributes": {
+      "image_ref": { "kind": "asset", "id": "40000000-0000-0000-0000-000000000004" },
+      "purpose": "post_image",
+      "mime_type": "image/jpeg",
+      "size_bytes": 786432,
+      "width": 2048,
+      "height": 1365,
+      "expires_at": "2026-12-02T00:00:00Z",
+      "url": "/api/v1/schools/40000000-0000-0000-0000-000000000001/media/40000000-0000-0000-0000-000000000004"
+    }
+  }
+}

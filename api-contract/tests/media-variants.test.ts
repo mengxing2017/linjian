@@ -16,3 +16,23 @@ it('requests authenticated feed variants separately from originals', async () =>
   expect(transport.mock.calls[1][0].path).toBe(path)
   expect(() => media.download('other', path, undefined, 'feed')).toThrow('图片必须属于当前学校')
 })
+
+it('returns the stored JPEG metadata rather than the uploaded source metadata', async () => {
+  const upload = JSON.parse(readFileSync(new URL('../fixtures/post-image-upload.json', import.meta.url), 'utf8'))
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: upload })
+  const media = createMediaClient(createClient(transport))
+  const result = await media.upload(school, new ArrayBuffer(2 * 1024 * 1024), 'post_image', 'retry-key')
+  expect(result).toMatchObject({ mime_type: 'image/jpeg', size_bytes: 786432, width: 2048, height: 1365 })
+  expect(result.size_bytes).toBeLessThanOrEqual(1024 * 1024)
+  expect(transport.mock.calls[0][0]).toMatchObject({ method: 'POST', path: `/api/v1/schools/${school}/media?purpose=post_image&key=retry-key` })
+})
+
+it('refuses empty and oversized binary uploads before transport, but accepts exactly 5 MiB', async () => {
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: { data: { type: 'media', id: 'asset', attributes: {} } } })
+  const media = createMediaClient(createClient(transport))
+  await expect(media.upload(school, new ArrayBuffer(0), 'post_image')).rejects.toThrow('非空文件')
+  await expect(media.upload(school, new ArrayBuffer(5 * 1024 * 1024 + 1), 'post_image')).rejects.toThrow('5 MiB')
+  expect(transport).not.toHaveBeenCalled()
+  await media.upload(school, new ArrayBuffer(5 * 1024 * 1024), 'post_image')
+  expect(transport).toHaveBeenCalledOnce()
+})

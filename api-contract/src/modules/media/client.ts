@@ -6,12 +6,14 @@ import { uploadKey } from './upload-key'
 export function createMediaClient(client: Client) {
   return {
     source: (school: string, asset: string) => `${schoolPath(school)}/media/${encodeURIComponent(asset)}`,
-    upload: (school: string, bytes: ArrayBuffer, purpose: UploadPurpose, key = uploadKey()) =>
-      client.requestResource<UploadedMedia>(
+    upload: async (school: string, bytes: ArrayBuffer, purpose: UploadPurpose, key = uploadKey()) => {
+      if (!bytes.byteLength || bytes.byteLength > 5 * 1024 * 1024) throw new Error('图片须为非空文件且不能超过 5 MiB')
+      return client.requestResource<UploadedMedia>(
         `${schoolPath(school)}/media?purpose=${purpose}&key=${encodeURIComponent(key)}`,
         'POST',
         bytes,
-      ),
+      )
+    },
     lease: (school: string, draft: string, asset_ids: string[]) =>
       client.requestResource<{ id: string; lease_days: number }>(
         `${schoolPath(school)}/media-draft-leases/${encodeURIComponent(draft)}`,
