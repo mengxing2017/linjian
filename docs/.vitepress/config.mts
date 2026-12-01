@@ -17,6 +17,7 @@ export default defineConfig({
           { text: 'Docker 构建与启动', link: '/runbooks/docker-images' },
           { text: '来源连接配置', link: '/runbooks/wekeeper-configuration' },
           { text: '数据迁移', link: '/runbooks/migration' },
+          { text: '账号注销与注册禁令', link: '/runbooks/account-lifecycle' },
         ],
       },
       {
