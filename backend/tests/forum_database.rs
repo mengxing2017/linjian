@@ -4632,9 +4632,13 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .unwrap();
     app.media.0.cleanup().await.unwrap();
     assert!(
-        ops.execute(&actor, Some(s), Command::CustomerMedia("business".into()))
-            .await
-            .is_ok()
+        ops.download(
+            &actor,
+            s,
+            linjian_api::operations::south::port::MediaRequest::Customer("business".into())
+        )
+        .await
+        .is_ok()
     );
     let mut member = actor.clone();
     member.platform_admin = false;
@@ -4655,14 +4659,22 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     assert!(ops.execute(&member, None, Command::Customer).await.is_err());
     for kind in ["service", "join", "business"] {
         let image = ops
-            .execute(&member, Some(s), Command::CustomerMedia(kind.into()))
+            .download(
+                &member,
+                s,
+                linjian_api::operations::south::port::MediaRequest::Customer(kind.into()),
+            )
             .await
             .unwrap();
-        assert_eq!(image["bytes"], json!(png.get_ref()));
+        assert_eq!(&image.bytes, png.get_ref());
         assert!(
-            ops.execute(&member, Some(other), Command::CustomerMedia(kind.into()))
-                .await
-                .is_err()
+            ops.download(
+                &member,
+                other,
+                linjian_api::operations::south::port::MediaRequest::Customer(kind.into())
+            )
+            .await
+            .is_err()
         );
     }
     let customer_input = |revision, enabled, service, fallback| {
@@ -4720,15 +4732,58 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     .await
     .unwrap();
     let preferred = ops
-        .execute(&member, Some(s), Command::CustomerMedia("service".into()))
+        .download(
+            &member,
+            s,
+            linjian_api::operations::south::port::MediaRequest::Customer("service".into()),
+        )
         .await
         .unwrap();
-    assert_eq!(preferred["bytes"], json!(dedicated_png.get_ref()));
+    assert_eq!(&preferred.bytes, dedicated_png.get_ref());
     let fallback = ops
-        .execute(&member, Some(s), Command::CustomerMedia("join".into()))
+        .download(
+            &member,
+            s,
+            linjian_api::operations::south::port::MediaRequest::Customer("join".into()),
+        )
         .await
         .unwrap();
-    assert_eq!(fallback["bytes"], json!(png.get_ref()));
+    assert_eq!(&fallback.bytes, png.get_ref());
+    let schema_name: String = sqlx::query_scalar("SELECT current_schema()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let single_pool = PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(move |connection, _| {
+            let query = format!("SET search_path TO {schema_name}");
+            Box::pin(async move {
+                sqlx::query(&query).execute(connection).await?;
+                Ok(())
+            })
+        })
+        .connect_with((*pool.connect_options()).clone())
+        .await
+        .unwrap();
+    let single_ops = linjian_api::operations::north::local::Service(
+        linjian_api::operations::south::adapter::postgres::Repository(
+            single_pool.clone(),
+            ops.0.1.clone(),
+        ),
+    );
+    let image = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        single_ops.download(
+            &member,
+            s,
+            linjian_api::operations::south::port::MediaRequest::Customer("service".into()),
+        ),
+    )
+    .await
+    .expect("download must not acquire a nested connection")
+    .unwrap();
+    assert_eq!(&image.bytes, dedicated_png.get_ref());
+    single_pool.close().await;
     ops.execute(
         &actor,
         None,
@@ -4753,14 +4808,22 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
             .ends_with("?revision=3")
     );
     assert!(
-        ops.execute(&member, Some(s), Command::CustomerMedia("service".into()))
-            .await
-            .is_ok()
+        ops.download(
+            &member,
+            s,
+            linjian_api::operations::south::port::MediaRequest::Customer("service".into())
+        )
+        .await
+        .is_ok()
     );
     assert!(
-        ops.execute(&member, Some(s), Command::CustomerMedia("join".into()))
-            .await
-            .is_err()
+        ops.download(
+            &member,
+            s,
+            linjian_api::operations::south::port::MediaRequest::Customer("join".into())
+        )
+        .await
+        .is_err()
     );
     ops.execute(
         &actor,
@@ -4812,14 +4875,22 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .is_err()
     );
     assert!(
-        ops.execute(&member, Some(s), Command::CustomerMedia("service".into()))
-            .await
-            .is_err()
+        ops.download(
+            &member,
+            s,
+            linjian_api::operations::south::port::MediaRequest::Customer("service".into())
+        )
+        .await
+        .is_err()
     );
     assert!(
-        ops.execute(&member, Some(s), Command::CustomerMedia("unknown".into()))
-            .await
-            .is_err()
+        ops.download(
+            &member,
+            s,
+            linjian_api::operations::south::port::MediaRequest::Customer("unknown".into())
+        )
+        .await
+        .is_err()
     );
     let image = app
         .media

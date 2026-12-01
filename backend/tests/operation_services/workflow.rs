@@ -172,29 +172,29 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     );
     let qr_asset: Uuid = asset["image_ref"]["id"].as_str().unwrap().parse().unwrap();
     assert!(
-        ops.execute(
+        ops.download(
             &root,
-            Some(school),
-            Command::Services(ServiceCommand::Media {
+            school,
+            linjian_api::operations::south::port::MediaRequest::Service {
                 id,
                 asset: qr_asset,
                 version: Some(version),
                 channel: Some("qr".into())
-            })
+            }
         )
         .await
         .is_ok()
     );
     assert!(
-        ops.execute(
+        ops.download(
             &root,
-            Some(school),
-            Command::Services(ServiceCommand::Media {
+            school,
+            linjian_api::operations::south::port::MediaRequest::Service {
                 id,
                 asset: Uuid::new_v4(),
                 version: Some(version),
                 channel: Some("qr".into())
-            })
+            }
         )
         .await
         .is_err()
@@ -326,15 +326,15 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .is_err()
     );
     assert!(
-        ops.execute(
+        ops.download(
             &root,
-            Some(school),
-            Command::Services(ServiceCommand::Media {
+            school,
+            linjian_api::operations::south::port::MediaRequest::Service {
                 asset: asset["image_ref"]["id"].as_str().unwrap().parse().unwrap(),
                 version: None,
                 id,
                 channel: Some("qr".into())
-            })
+            }
         )
         .await
         .is_err()
@@ -771,10 +771,10 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
     .await
     .unwrap();
     assert!(
-        ops.execute(
+        ops.download(
             &root,
-            Some(school),
-            Command::Services(ServiceCommand::Media {
+            school,
+            linjian_api::operations::south::port::MediaRequest::Service {
                 asset: platform_asset["image_ref"]["id"]
                     .as_str()
                     .unwrap()
@@ -783,7 +783,7 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
                 version: None,
                 id: global_id,
                 channel: None
-            })
+            }
         )
         .await
         .is_ok()
