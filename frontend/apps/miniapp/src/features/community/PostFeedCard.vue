@@ -4,8 +4,9 @@ import type { CommunityPost } from './api'
 import { postFeedCopy, postFeedStatus } from './post-feed-card'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostGallery from '../media/PostGallery.vue'
-const props = defineProps<{ post: CommunityPost; school: string; mine?: boolean }>()
-const emit = defineEmits<{ open: [post: CommunityPost] }>()
+import { formatPostCount } from './sharing'
+const props = defineProps<{ post: CommunityPost; school: string; mine?: boolean; busy?: boolean; error?: string }>()
+const emit = defineEmits<{ open: [post: CommunityPost]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost] }>()
 const copy = computed(() => postFeedCopy(props.post))
 </script>
 <template>
@@ -22,15 +23,12 @@ const copy = computed(() => postFeedCopy(props.post))
     </view>
     <PostGallery :school="school" :sources="post.images" feed />
     <view class="feed-counts">
-      <text>
-        <AppIcon name="like" :size="26" />
-        {{ post.like_count }}
-      </text>
-      <text>
-        <AppIcon name="comment" :size="26" />
-        {{ post.comment_count }}
-      </text>
+      <button :disabled="busy || post.can_interact !== true" :loading="busy" :aria-label="`${post.liked === true ? '取消点赞' : '点赞'}，${post.like_count} 个赞`" :class="{ liked: post.liked === true }" @tap.stop="emit('like', post)"><AppIcon name="like" :selected="post.liked === true" :size="26" />{{ post.liked === true ? '已赞' : '赞' }}{{ post.like_count ? ` ${formatPostCount(post.like_count)}` : '' }}</button>
+      <button :aria-label="`查看 ${post.comment_count} 条评论`" @tap.stop="emit('comment', post)"><AppIcon name="comment" :size="26" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
+      <button v-if="post.can_share === true && !error" open-type="share" :data-post-id="post.id" :data-school="school" @tap.stop>分享</button>
+      <button v-else disabled @tap.stop>暂不可分享</button>
     </view>
+    <view v-if="error" class="feed-error" @tap.stop><text role="alert">{{ error }}</text><button :disabled="busy" @tap.stop="emit('retry', post)">重试核对</button></view>
     <text v-if="mine" class="feed-status">{{ postFeedStatus(post) }}</text>
   </view>
 </template>
@@ -99,13 +97,17 @@ const copy = computed(() => postFeedCopy(props.post))
 .feed-counts {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 20rpx;
+  justify-content: space-between;
+  gap: 8rpx;
   margin-top: 8rpx;
   color: #6b7280;
   font-size: var(--linjian-font-caption);
   line-height: 1.4;
 }
+.feed-counts button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6rpx; min-width: 44px; min-height: 44px; padding: 0; margin: 0; font-size: inherit; color: inherit; background: transparent; line-height: 1.4; }
+.feed-counts button::after { border: 0; }
+.feed-counts button.liked { color: #dc2626; }
+.feed-error { color: #b91c1c; font-size: var(--linjian-font-caption); }
 .feed-status {
   display: block;
   margin-top: 8rpx;

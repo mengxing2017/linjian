@@ -17,7 +17,7 @@ interface Screen {
   hide?: () => void
   refresh?: () => void | Promise<void>
   loadMore?: () => void | Promise<void>
-  share?: () => { title: string; path: string; imageUrl?: string }
+  share?: (event?: { from?: string; target?: { dataset?: Record<string, unknown> } }) => { title: string; path: string; imageUrl?: string }
 }
 export function useProtectedScreen(share = false) {
   const screen = shallowRef<Screen>()
@@ -94,7 +94,7 @@ export function useProtectedScreen(share = false) {
       .catch(reportFailure).finally(() => uni.stopPullDownRefresh())
   })
   onReachBottom(() => { if (allowed.value) void Promise.resolve().then(() => screen.value?.loadMore?.()).catch(reportFailure) })
-  if (share) onShareAppMessage(() => allowed.value ? screen.value?.share?.() ?? { title: '校园社区', path: '/pages/user/login' } : { title: '校园社区', path: '/pages/user/login' })
+  if (share) onShareAppMessage(event => visible && allowed.value ? screen.value?.share?.(event) ?? { title: '校园社区', path: '/pages/user/login' } : { title: '校园社区', path: '/pages/user/login' })
   return { screen, allowed, checking, error, retry: enter }
 }
 /** Uni page hooks belong to registered page wrappers, not child components. */
@@ -126,7 +126,7 @@ export function useScreen(share = false) {
   })
   if (share)
     onShareAppMessage(
-      () => screen.value?.share?.() ?? { title: 'Linjian', path: '/pages/index/index' },
+      event => visible ? screen.value?.share?.(event) ?? { title: 'Linjian', path: '/pages/index/index' } : { title: 'Linjian', path: '/pages/index/index' },
     )
   return screen
 }

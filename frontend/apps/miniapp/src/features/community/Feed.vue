@@ -22,6 +22,10 @@ import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostFeedCard from './PostFeedCard.vue'
+import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
+import { createPostListActions } from './use-post-list-actions'
+import { mergePostState, postStateVersion } from './post-invalidations'
+const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const props = defineProps<{
   initial?: 'feed' | 'following' | 'mine' | 'collect'
   searchPage?: boolean
@@ -38,6 +42,15 @@ const mode = ref(props.initial ?? 'feed'),
   selectedTag = ref('')
 const menuError = ref('')
 const qrcodeAvailable = ref(false)
+const actions = createPostListActions({
+  api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
+  school: () => schoolContext.id, visible: () => pageVisible.value,
+  beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
+  failure: cause => {
+    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
+    return handlePageError(cause)
+  },
+})
 let menuTurn = 0
 watch(
   () => props.initial,
@@ -50,6 +63,7 @@ const ownPostsPage = computed(() => props.lockedMode && props.initial === 'mine'
 const personalPostsPage = computed(() => props.lockedMode && (props.initial === 'mine' || props.initial === 'collect'))
 const hotPostsActive = computed(() => pageVisible.value && !!session.user && !!school.value && isHotPostsHome(!!props.homePage, !!props.searchPage, mode.value, search.value, selectedTag.value))
 const { busy, error, run } = usePage(() => {
+  actions.reset()
   clearPostInvalidations()
   posts.value = []
   page.value = 1
@@ -98,6 +112,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       personalPostsPage.value
         ? (ownPostsPage.value ? undefined : 'collect')
         : (mode.value === 'collect' || mode.value === 'following' ? mode.value : undefined)
+    const stateVersion = postStateVersion()
     const pending = communityApi.postSummaries(id, {
       page: next,
       pageSize: 10,
@@ -115,7 +130,8 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       id === schoolContext.id &&
       user === session.user?.id
     ) {
-      posts.value = mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(feedSummary), next)
+      posts.value = mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(item => mergePostState(scope, feedSummary(item), stateVersion)), next)
+      actions.loaded(response.items.map(item => item.id))
       page.value = next
       more.value = !!response.page?.has_more
       if (reset) dirty.forEach(item => acknowledgePost(scope, id, item.id, item.version))
@@ -139,6 +155,7 @@ function submitSearch() {
   return load()
 }
 async function syncInvalidated(current: () => boolean) {
+  const started = postStateVersion()
   const school = schoolContext.id
   const scope = `${scopeKey()}:${session.user?.id ?? ''}`
   const valid = () => current() && scope === `${scopeKey()}:${session.user?.id ?? ''}`
@@ -156,9 +173,10 @@ async function syncInvalidated(current: () => boolean) {
   for (const { item, state, cause } of results) {
     if (latest.get(item.id) !== item.version) continue
     if (state) {
-      const readable = mode.value === 'mine' || (state.audit_status === 'approved' && state.visibility === 'visible')
-      const matches = readable && (mode.value !== 'collect' || state.collected) && (mode.value !== 'following' || state.author_followed)
-      changes.set(item.id, matches ? state : null)
+      const resolved = mergePostState(scope, state, started)
+      const readable = mode.value === 'mine' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible')
+      const matches = readable && (mode.value !== 'collect' || resolved.collected) && (mode.value !== 'following' || resolved.author_followed)
+      changes.set(item.id, matches ? resolved : null)
     } else if (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404) {
       changes.set(item.id, null)
     } else { failures.push(cause); continue }
@@ -170,12 +188,13 @@ async function syncInvalidated(current: () => boolean) {
   })
   if (failures.length) throw failures[0]
 }
-function detail(post: CommunityPost) {
-  navigate(`/pages/index/detail?school=${schoolContext.id}&id=${post.id}`)
+function detail(post: CommunityPost, comments = false) {
+  navigate(`/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`)
 }
-onUnmounted(() => { pageTurn++; menuTurn++; pageVisible.value = false; hotPosts.value?.hide() })
+onUnmounted(() => { actions.reset(); pageTurn++; menuTurn++; pageVisible.value = false; hotPosts.value?.hide() })
 defineExpose({
-  hide: () => { pageTurn++; menuTurn++; pageVisible.value = false; hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
+  share: actions.share,
+  hide: () => { pageTurn++; menuTurn++; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
   show: async () => {
     const turn = ++pageTurn
     if (!(await requireSchool())) return
@@ -192,6 +211,7 @@ defineExpose({
     await nextTick()
     if (turn !== pageTurn || activeSchool !== schoolContext.id) return
     pageVisible.value = true
+    uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
     void hotPosts.value?.show()
     void operations.value?.show()
     void shortcuts.value?.show()
@@ -212,6 +232,7 @@ defineExpose({
 })
 </script>
 <template>
+  <PhoneBindingPanel ref="phone" />
   <view class="page compact-page feed-page">
     <HomeOperations v-if="homePage && !searchPage" ref="operations" @qrcode-available="qrcodeAvailable = $event" />
     <HomeShortcuts v-if="homePage && !searchPage" ref="shortcuts" />
@@ -281,7 +302,7 @@ defineExpose({
     </view>
     <view class="feed-list">
       <PageWindow :page="page" :busy="busy" @previous="target => load(false, true, target)" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :mine="mode === 'mine'" @open="detail" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" />
     </view>
     <PageStatus :busy="busy" :error="error" :empty="!posts.length" @retry="load()" />
     <button v-if="more" :disabled="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>

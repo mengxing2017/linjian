@@ -7,6 +7,9 @@ import { requireSchool, schoolContext, scopeKey, onScopeChange } from '../school
 import { session } from '../identity/session'
 import { handlePageError, navigate } from '../../shared/use-page'
 import PostFeedCard from './PostFeedCard.vue'
+import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
+import { createPostListActions } from './use-post-list-actions'
+const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const focus = ref(false)
 const search = createPostSearch({
   api: communityApi,
@@ -20,6 +23,7 @@ const search = createPostSearch({
         }
       : undefined,
   failure: handlePageError,
+  onRead: ids => actions.loaded(ids),
 })
 const {
   draftKeyword,
@@ -35,7 +39,16 @@ const {
   ready,
 } = search
 const school = computed(() => schoolContext.school)
-const stop = onScopeChange(() => search.scopeChanged())
+const actions = createPostListActions({
+  api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
+  school: () => schoolContext.id, visible: () => search.visible.value && ready.value,
+  beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
+  failure: cause => {
+    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
+    return handlePageError(cause)
+  },
+})
+const stop = onScopeChange(() => { actions.reset(); search.scopeChanged() })
 watch(
   () => session.user?.id,
   () => {
@@ -45,18 +58,21 @@ watch(
   { flush: 'sync' },
 )
 let focused = false
-function detail(post: CommunityPost) {
+function detail(post: CommunityPost, comments = false) {
   navigate(
-    `/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}`,
+    `/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`,
   )
 }
 onUnmounted(() => {
   stop()
+  actions.reset()
   search.dispose()
 })
 defineExpose({
+  share: actions.share,
   show: async () => {
     await search.show()
+    uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
     if (search.visible.value && ready.value && !focused) {
       focused = true
       focus.value = true
@@ -64,6 +80,7 @@ defineExpose({
   },
   hide: () => {
     focus.value = false
+    phone.value?.close()
     search.hide()
   },
   refresh: search.refresh,
@@ -71,6 +88,7 @@ defineExpose({
 })
 </script>
 <template>
+  <PhoneBindingPanel ref="phone" />
   <view class="page compact-page post-search">
     <text class="muted">当前学校：{{ school?.name || '学校暂不可用' }}</text>
     <view class="row search-bar">
@@ -102,7 +120,7 @@ defineExpose({
     </text>
     <view class="search-results">
       <PageWindow :page="page" :busy="loading || loadingMore" @previous="search.loadPage" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" @open="detail" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" />
     </view>
     <text v-if="loadingMore" class="search-status">加载中…</text>
     <view v-else-if="moreError" class="search-status">

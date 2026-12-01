@@ -2,7 +2,7 @@
 import { schoolTheme } from '../../features/school-context/theme'
 import { useProtectedScreen } from '../../app/page-lifecycle'
 import PageStatus from '../../shared/PageStatus.vue'
-const { screen, allowed, checking, error, retry } = useProtectedScreen()
+const { screen, allowed, checking, error, retry } = useProtectedScreen(true)
 import Feed from '../../features/community/Feed.vue'
 import Search from '../../features/community/Search.vue'
 import { postSearchRoute } from '../../features/community/search-route'

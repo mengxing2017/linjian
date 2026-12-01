@@ -8,7 +8,7 @@ import { homeTopbarLayout } from '../../shared/home-topbar-layout'
 import { navigate } from '../../shared/use-page'
 import { useProtectedScreen } from '../../app/page-lifecycle'
 import PageStatus from '../../shared/PageStatus.vue'
-const { screen, allowed, checking, error, retry } = useProtectedScreen()
+const { screen, allowed, checking, error, retry } = useProtectedScreen(true)
 import Screen from '../../features/community/Feed.vue'
 const layout = ref(homeTopbarLayout())
 let visible = true
