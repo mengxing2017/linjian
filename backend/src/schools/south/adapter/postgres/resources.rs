@@ -122,7 +122,7 @@ impl Store for Repository {
         let prefix = crate::schools::domain::permissions::artwork_context(context, false)?;
         preview::authorize(&mut tx, a, s, context).await?;
         let (limit, offset) = page.fetch_bounds()?;
-        Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'image_ref',jsonb_build_object('kind','asset','id',id),'width',width,'height',height,'size_bytes',size_bytes,'created_at',created_at,'url',CASE WHEN school_id IS NULL THEN '/api/v1/platform/resource-artwork/' ELSE '/api/v1/schools/'||school_id||'/resource-artwork/' END||id||CASE WHEN school_id IS NOT NULL THEN '?context='||$5::text ELSE '' END) FROM operational_media m WHERE school_id IS NOT DISTINCT FROM $1 AND EXISTS(SELECT 1 FROM file_assets f WHERE f.id=m.id AND f.artwork_permission LIKE $4) ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3").bind(s).bind(limit).bind(offset).bind(format!("{prefix}%")).bind(context).fetch_all(&mut *tx).await?)
+        Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'image_ref',jsonb_build_object('kind','asset','id',id),'width',width,'height',height,'size_bytes',size_bytes,'mime_type',mime_type,'created_at',created_at,'url',CASE WHEN school_id IS NULL THEN '/api/v1/platform/resource-artwork/' ELSE '/api/v1/schools/'||school_id||'/resource-artwork/' END||id||CASE WHEN school_id IS NOT NULL THEN '?context='||$5::text ELSE '' END) FROM operational_media m WHERE school_id IS NOT DISTINCT FROM $1 AND EXISTS(SELECT 1 FROM file_assets f WHERE f.id=m.id AND f.artwork_permission LIKE $4) ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3").bind(s).bind(limit).bind(offset).bind(format!("{prefix}%")).bind(context).fetch_all(&mut *tx).await?)
     }
     async fn media(
         &self,
