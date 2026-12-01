@@ -218,6 +218,14 @@ impl IntoResponse for Error {
                 .into(),
             ),
             Self::Invalid(message) => (StatusCode::UNPROCESSABLE_ENTITY, "validation", message),
+            Self::Configuration(message) => {
+                tracing::error!(error = %message, "server configuration failed");
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "unavailable",
+                    "服务暂不可用或尚未配置".into(),
+                )
+            }
             Self::Unavailable | Self::Upstream(_) => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "unavailable",

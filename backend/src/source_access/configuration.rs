@@ -8,9 +8,15 @@ pub struct ConnectionConfig {
 impl ConnectionConfig {
     pub fn from_env() -> Result<Option<Self>> {
         Self::parse(
-            std::env::var("LINJIAN_WEKEEPER_ORIGIN").unwrap_or_default(),
-            std::env::var("LINJIAN_WEKEEPER_KEY_ID").unwrap_or_default(),
-            std::env::var("LINJIAN_WEKEEPER_SECRET").unwrap_or_default(),
+            crate::config::optional_env("LINJIAN_WEKEEPER_ORIGIN")
+                .map_err(|_| Fault("wekeeper_origin_invalid"))?
+                .unwrap_or_default(),
+            crate::config::optional_env("LINJIAN_WEKEEPER_KEY_ID")
+                .map_err(|_| Fault("wekeeper_key_id_invalid"))?
+                .unwrap_or_default(),
+            crate::config::optional_env("LINJIAN_WEKEEPER_SECRET")
+                .map_err(|_| Fault("wekeeper_secret_invalid"))?
+                .unwrap_or_default(),
         )
     }
     pub fn parse(base: String, key: String, material: String) -> Result<Option<Self>> {

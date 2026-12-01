@@ -25,7 +25,7 @@ impl Client {
                 .timeout(std::time::Duration::from_secs(10))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
-                .map_err(|_| crate::business::Error::Unavailable)?,
+                .map_err(|_| crate::business::Error::Configuration("miniapp HTTP client initialization failed; check system TLS trust and HTTP_PROXY, HTTPS_PROXY, ALL_PROXY configuration".into()))?,
             app_id: std::env::var("LINJIAN_WX_APP_ID").unwrap_or_default(),
             secret: std::env::var("LINJIAN_WX_SECRET").unwrap_or_default(),
         })

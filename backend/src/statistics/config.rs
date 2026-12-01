@@ -26,21 +26,20 @@ impl Config {
     pub fn from_env() -> Result<Self, String> {
         fn number(name: &str, default: u64, min: u64, max: u64) -> Result<u64, String> {
             let key = format!("LINJIAN_STATISTICS_{name}");
-            let n = match std::env::var(&key) {
-                Ok(s) => s
+            let n = match crate::config::optional_env(&key)? {
+                Some(s) => s
                     .parse::<u64>()
                     .map_err(|_| format!("{key} must be an integer"))?,
-                Err(_) => default,
+                None => default,
             };
             if !(min..=max).contains(&n) {
-                return Err(format!("{key} is outside the supported range"));
+                return Err(format!("{key} must be between {min} and {max}"));
             }
             Ok(n)
         }
         fn timestamp(name: &str) -> Result<Option<DateTime<Utc>>, String> {
             let key = format!("LINJIAN_STATISTICS_{name}_COMPLETE_FROM");
-            std::env::var(&key)
-                .ok()
+            crate::config::optional_env(&key)?
                 .filter(|s| !s.trim().is_empty())
                 .map(|s| {
                     s.parse::<DateTime<Utc>>()
@@ -60,7 +59,7 @@ impl Config {
         if let Some(t) = c.activity_complete_from
             && t > Utc::now()
         {
-            return Err("statistics coverage cannot start in the future".into());
+            return Err("LINJIAN_STATISTICS_ACTIVITY_COMPLETE_FROM cannot be in the future".into());
         }
         Ok(c)
     }

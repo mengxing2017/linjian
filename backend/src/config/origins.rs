@@ -57,7 +57,19 @@ pub struct PublicEndpoints {
 
 impl PublicEndpoints {
     pub fn from_env(local: bool) -> Result<Self, String> {
-        Self::parse(|key| std::env::var(key).ok(), local)
+        let mut values = std::collections::BTreeMap::new();
+        for name in [
+            "LINJIAN_ADMIN_WEB_ORIGIN",
+            "LINJIAN_OFFICIAL_ACCOUNT_WEB_ORIGIN",
+            "LINJIAN_COMMUNITY_WEB_ORIGIN",
+            "LINJIAN_API_PUBLIC_ORIGIN",
+            "LINJIAN_BROWSER_ORIGINS",
+        ] {
+            if let Some(value) = crate::config::optional_env(name)? {
+                values.insert(name, value);
+            }
+        }
+        Self::parse(|key| values.get(key).cloned(), local)
     }
 
     pub fn parse(get: impl Fn(&str) -> Option<String>, local: bool) -> Result<Self, String> {

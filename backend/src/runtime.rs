@@ -27,7 +27,8 @@ async fn serve_inner(
     bind_addr: SocketAddr,
     embedded: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if let Ok(value) = std::env::var("LINJIAN_IDENTITY_FINGERPRINT_KEYS")
+    if let Some(value) = crate::config::optional_env("LINJIAN_IDENTITY_FINGERPRINT_KEYS")
+        .map_err(std::io::Error::other)?
         && !value.trim().is_empty()
     {
         crate::identity::south::adapter::identity_fingerprint::Fingerprint::parse_configuration(
@@ -36,18 +37,36 @@ async fn serve_inner(
         .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
     }
     crate::source_access::configuration::ConnectionConfig::from_env()
-        .map_err(|fault| std::io::Error::new(std::io::ErrorKind::InvalidInput, fault.0))?;
+        .map_err(|fault| std::io::Error::new(std::io::ErrorKind::InvalidInput, match fault.0 {
+            "wekeeper_origin_invalid" => "LINJIAN_WEKEEPER_ORIGIN must be a canonical HTTPS origin without credentials, path, query or fragment",
+            "wekeeper_key_id_invalid" => "LINJIAN_WEKEEPER_KEY_ID must contain 1–128 ASCII letters, digits, hyphens or underscores",
+            "wekeeper_secret_invalid" => "LINJIAN_WEKEEPER_SECRET must be unpadded base64url encoding of at least 32 bytes",
+            "wekeeper_configuration_incomplete" => "LINJIAN_WEKEEPER_ORIGIN, LINJIAN_WEKEEPER_KEY_ID and LINJIAN_WEKEEPER_SECRET must all be set or all be empty",
+            message => message,
+        }))?;
     crate::content_publication::domain::Policy::from_env()?;
-    let concurrency = std::env::var("LINJIAN_MINIAPP_PREPARATION_CONCURRENCY")
-        .unwrap_or_else(|_| "2".into())
-        .parse::<usize>()?;
+    let concurrency = crate::config::optional_env("LINJIAN_MINIAPP_PREPARATION_CONCURRENCY")
+        .map_err(std::io::Error::other)?
+        .unwrap_or_else(|| "2".into())
+        .parse::<usize>()
+        .map_err(
+            |_| "LINJIAN_MINIAPP_PREPARATION_CONCURRENCY must be an integer between 1 and 16",
+        )?;
     if !(1..=16).contains(&concurrency) {
-        return Err("miniapp preparation concurrency must be between 1 and 16".into());
+        return Err("LINJIAN_MINIAPP_PREPARATION_CONCURRENCY must be between 1 and 16".into());
     }
-    std::env::var("LINJIAN_MINIAPP_SOURCE_ENABLED")
-        .unwrap_or_else(|_| "true".into())
-        .parse::<bool>()?;
-    let local = embedded || std::env::var("LINJIAN_INSECURE_LOCAL_AUTH").is_ok_and(|v| v == "true");
+    let boolean = |name: &str, default: bool| -> Result<bool, String> {
+        crate::config::optional_env(name)?
+            .map(|value| {
+                value
+                    .parse::<bool>()
+                    .map_err(|_| format!("{name} must be true or false"))
+            })
+            .unwrap_or(Ok(default))
+    };
+    boolean("LINJIAN_MINIAPP_SOURCE_ENABLED", true).map_err(std::io::Error::other)?;
+    let local =
+        boolean("LINJIAN_INSECURE_LOCAL_AUTH", false).map_err(std::io::Error::other)? || embedded;
     let files = crate::media::south::adapter::filesystem::Files::open_for_startup(
         if embedded {
             crate::media::config::Config::from_env_with_root(
@@ -68,7 +87,7 @@ async fn serve_inner(
             "LINJIAN_API_PUBLIC_ORIGIN",
         ]
         .iter()
-        .all(|key| std::env::var(key).is_err())
+        .all(|key| std::env::var_os(key).is_none())
     {
         let settings = crate::school_changes::south::adapter::postgres::Settings::from_env(&files)?;
         bootstrap::Options::local_with_storage(files, settings)
@@ -90,7 +109,8 @@ async fn serve_inner(
         .await
         .map_err(|fault| std::io::Error::other(fault.0))?;
     let application = bootstrap::build_application(pool.clone(), options);
-    let configured_password = std::env::var("LINJIAN_DEV_ADMIN_PASSWORD").ok();
+    let configured_password =
+        crate::config::optional_env("LINJIAN_DEV_ADMIN_PASSWORD").map_err(std::io::Error::other)?;
     let generated_password = (embedded && configured_password.is_none())
         .then(|| uuid::Uuid::new_v4().simple().to_string());
     if let Some(password) = configured_password.as_ref().or(generated_password.as_ref()) {
@@ -131,14 +151,17 @@ async fn serve_inner(
     let lifecycle_cleanup = application.identity.0.clone();
     let lifecycle_task = tokio::spawn(async move {
         loop {
-            if lifecycle_cleanup
+            if let Err(error) = lifecycle_cleanup
                 .backfill_registration_blocks(false, 25)
                 .await
-                .is_err()
             {
-                tracing::warn!(
-                    "registration block backfill unavailable; inspect identity key configuration"
-                );
+                if let crate::business::Error::Configuration(message) = error {
+                    tracing::warn!(configuration = %message, "registration block backfill configuration failed");
+                } else {
+                    tracing::warn!(
+                        "registration block backfill failed; inspect database and identity evidence"
+                    );
+                }
             }
             for _ in 0..10 {
                 match lifecycle_cleanup.cleanup_cancelled_account().await {

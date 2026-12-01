@@ -25,6 +25,7 @@ pub enum Error {
     Policy(&'static str),
     Phone(&'static str),
     Invalid(String),
+    Configuration(String),
     Unavailable,
     Upstream(i64),
     Database(String),
@@ -33,7 +34,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::Configuration(message) => f.write_str(message),
+            _ => write!(f, "{self:?}"),
+        }
     }
 }
 impl std::error::Error for Error {}

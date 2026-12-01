@@ -11,10 +11,10 @@ pub struct Options {
 }
 impl Options {
     pub fn from_env(local: bool) -> Result<Self, String> {
-        let files = crate::media::south::adapter::filesystem::Files::open(
+        let files = crate::media::south::adapter::filesystem::Files::open_for_startup(
             crate::media::config::Config::from_env()?,
         )
-        .map_err(|_| "media directory unavailable")?;
+        .map_err(|error| error.to_string())?;
         Self::from_env_with_files(local, files)
     }
     pub(crate) fn from_env_with_files(
@@ -29,7 +29,7 @@ impl Options {
             school_changes: crate::school_changes::south::adapter::postgres::Settings::from_env(
                 &files,
             )
-            .map_err(|_| "换校策略或私有存储配置无效".to_owned())?,
+            .map_err(|error| error.to_string())?,
             files,
         })
     }

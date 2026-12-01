@@ -93,14 +93,19 @@ pub struct Policy {
 }
 impl Policy {
     pub fn from_env() -> Result<Self> {
-        let read = |key: &str, default: &str| std::env::var(key).unwrap_or_else(|_| default.into());
+        let read = |key: &str, default: &str| {
+            crate::config::optional_env(key)
+                .map(|value| value.unwrap_or_else(|| default.into()))
+                .map_err(Error::Configuration)
+        };
         Self::parse(
-            read("LINJIAN_WX_APP_ID", ""),
-            read("LINJIAN_MINIAPP_LINK_TYPE", "short_link"),
-            &read("LINJIAN_MINIAPP_SHORT_LINK_PERMANENT", "false"),
-            &read("LINJIAN_MINIAPP_URL_LINK_DAYS", "30"),
-            &read("LINJIAN_MINIAPP_LINK_MIN_REMAINING_SECONDS", "86400"),
+            read("LINJIAN_WX_APP_ID", "")?,
+            read("LINJIAN_MINIAPP_LINK_TYPE", "short_link")?,
+            &read("LINJIAN_MINIAPP_SHORT_LINK_PERMANENT", "false")?,
+            &read("LINJIAN_MINIAPP_URL_LINK_DAYS", "30")?,
+            &read("LINJIAN_MINIAPP_LINK_MIN_REMAINING_SECONDS", "86400")?,
         )
+        .map_err(|error| Error::Configuration(error.to_string()))
     }
     pub fn parse(
         app_id: String,
@@ -109,28 +114,28 @@ impl Policy {
         days: &str,
         minimum: &str,
     ) -> Result<Self> {
-        let permanent = permanent
-            .parse::<bool>()
-            .map_err(|_| Error::Invalid("小程序永久链接配置无效".into()))?;
-        let days = days
-            .parse::<i64>()
-            .map_err(|_| Error::Invalid("小程序链接有效期配置无效".into()))?;
-        let min_remaining = minimum
-            .parse::<i64>()
-            .map_err(|_| Error::Invalid("小程序链接剩余时间配置无效".into()))?;
+        let permanent = permanent.parse::<bool>().map_err(|_| {
+            Error::Invalid("LINJIAN_MINIAPP_SHORT_LINK_PERMANENT must be true or false".into())
+        })?;
+        let days = days.parse::<i64>().map_err(|_| {
+            Error::Invalid("LINJIAN_MINIAPP_URL_LINK_DAYS must be an integer".into())
+        })?;
+        let min_remaining = minimum.parse::<i64>().map_err(|_| {
+            Error::Invalid("LINJIAN_MINIAPP_LINK_MIN_REMAINING_SECONDS must be an integer".into())
+        })?;
         require(
             matches!(link_type.as_str(), "short_link" | "url_link"),
-            "小程序链接类型无效",
+            "LINJIAN_MINIAPP_LINK_TYPE must be short_link or url_link",
         )?;
         require(
             (1..=30).contains(&days)
                 && min_remaining > 0
                 && min_remaining < (if link_type == "short_link" { 30 } else { days }) * 86400,
-            "小程序链接有效期范围无效",
+            "LINJIAN_MINIAPP_URL_LINK_DAYS must be between 1 and 30; LINJIAN_MINIAPP_LINK_MIN_REMAINING_SECONDS must be positive and less than the link lifetime",
         )?;
         require(
             link_type != "url_link" || !permanent,
-            "URL Link 不支持永久模式",
+            "LINJIAN_MINIAPP_SHORT_LINK_PERMANENT must be false when LINJIAN_MINIAPP_LINK_TYPE is url_link",
         )?;
         let version = hash(
             &json!([
