@@ -488,12 +488,20 @@ impl Store for Repository {
                 let mut display = json!({"enabled":enabled});
                 if enabled {
                     display["note"] = cfg["note"].clone();
+                    display["contact_sources"] = json!({});
                     for (kind, key) in [
                         ("business", "business_asset_id"),
                         ("join", "join_asset_id"),
                         ("service", "service_asset_id"),
                     ] {
                         let asset = cfg[key].as_str().or(cfg["fallback_asset_id"].as_str());
+                        display["contact_sources"][kind] = json!(if cfg[key].as_str().is_some() {
+                            "dedicated"
+                        } else if asset.is_some() {
+                            "fallback"
+                        } else {
+                            "unavailable"
+                        });
                         display[kind] = json!(asset.map(|_| format!(
                             "/api/v1/schools/{s}/customer-images/{kind}?revision={}",
                             cfg["revision"]
