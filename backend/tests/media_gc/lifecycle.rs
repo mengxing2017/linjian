@@ -151,6 +151,265 @@ impl Fixture {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn feedback_http_compresses_before_binding_and_retries_without_a_verified_phone() {
+    use linjian_api::media::{domain::static_image, south::adapter::filesystem::digest};
+    let fixture = Fixture::new().await;
+    let account = linjian_api::miniapp_users::north::local::register(
+        &linjian_api::miniapp_users::south::adapter::postgres::Repository(fixture.pool.clone()),
+        "feedback-image-test-app",
+        "feedback-image-test-openid",
+    )
+    .await
+    .unwrap();
+    fixture
+        .app
+        .schools
+        .grant(&fixture.actor, fixture.school, account, "member")
+        .await
+        .unwrap();
+    let (token, _) = fixture
+        .app
+        .identity
+        .0
+        .session(account, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    let router = linjian_api::http::app_router(fixture.app.clone());
+    let mut input = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(80, 60)
+        .write_to(&mut input, image::ImageFormat::Png)
+        .unwrap();
+    let bytes = input.into_inner();
+    let upload_key = Uuid::new_v4();
+    let upload_path = format!(
+        "/api/v1/schools/{}/media?purpose=feedback_evidence&key={upload_key}",
+        fixture.school
+    );
+    let mut uploaded = Value::Null;
+    for attempt in 0..2 {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(&upload_path)
+                    .header("Authorization", format!("Bearer {token}"))
+                    .header("Content-Type", "application/octet-stream")
+                    .body(Body::from(bytes.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let document: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(status, StatusCode::OK, "{document}");
+        if attempt == 0 {
+            uploaded = document["data"].clone();
+        } else {
+            assert_eq!(document["data"], uploaded);
+        }
+    }
+    let asset: Uuid = uploaded["id"].as_str().unwrap().parse().unwrap();
+    let source = uploaded["attributes"]["url"].as_str().unwrap();
+    let stored = std::fs::read(fixture.root.join(format!("{asset}.blob"))).unwrap();
+    assert_ne!(stored, bytes);
+    assert!(stored.len() <= static_image::MAX_STORED_BYTES);
+    assert_eq!(
+        image::guess_format(&stored).unwrap(),
+        image::ImageFormat::Jpeg
+    );
+    assert_eq!(uploaded["attributes"]["mime_type"], "image/jpeg");
+    assert_eq!(uploaded["attributes"]["size_bytes"], stored.len() as i64);
+    let metadata: Value = sqlx::query_scalar("SELECT to_jsonb(f) FROM file_assets f WHERE id=$1")
+        .bind(asset)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(metadata["sha256"], digest(&stored));
+    assert_eq!(metadata["upload_sha256"], digest(&bytes));
+    assert_eq!(metadata["processing_version"], "feedback_jpeg_v1");
+    for invalid in [
+        "mime_type='image/png'",
+        "size_bytes=1048577",
+        "processing_version='unknown'",
+    ] {
+        assert!(
+            sqlx::query(&format!("UPDATE file_assets SET {invalid} WHERE id=$1"))
+                .bind(asset)
+                .execute(&fixture.pool)
+                .await
+                .is_err()
+        );
+    }
+    let mut changed = bytes.clone();
+    changed.push(0);
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&upload_path)
+                .header("Authorization", format!("Bearer {token}"))
+                .header("Content-Type", "application/octet-stream")
+                .body(Body::from(changed))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let submission_key = Uuid::new_v4();
+    let payload = json!({"data":{"type":"feedback","attributes":{
+        "feedback_type":"bug_report","content":"截图反馈","contact":"测试联系方式",
+        "images":[source],"submission_key":submission_key
+    }}});
+    let mut feedback_id = Value::Null;
+    for attempt in 0..2 {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/schools/{}/feedback", fixture.school))
+                    .header("Authorization", format!("Bearer {token}"))
+                    .header("Content-Type", "application/vnd.api+json")
+                    .body(Body::from(payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let document: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(status, StatusCode::OK, "{document}");
+        assert_eq!(document["data"]["attributes"]["submitted"], true);
+        if attempt == 0 {
+            feedback_id = document["data"]["id"].clone();
+        } else {
+            assert_eq!(document["data"]["id"], feedback_id);
+        }
+    }
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM cases WHERE account_id=$1 AND submission_key=$2")
+            .bind(account)
+            .bind(submission_key)
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 1);
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri(source)
+                .header("Authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "image/jpeg");
+    assert_eq!(
+        to_bytes(response.into_body(), 2 * 1024 * 1024)
+            .await
+            .unwrap()
+            .as_ref(),
+        stored
+    );
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn feedback_upload_recovers_processed_assets_and_preserves_legacy_ready_files() {
+    use linjian_api::media::{domain::static_image, south::adapter::filesystem::digest};
+    let fixture = Fixture::new().await;
+    let mut input = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(8, 6)
+        .write_to(&mut input, image::ImageFormat::Png)
+        .unwrap();
+    let bytes = input.into_inner();
+    let processed = static_image::prepare(&bytes, 8192, 8192, 24_000_000).unwrap();
+    let asset = Uuid::new_v4();
+    let key = Uuid::new_v4();
+    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,upload_sha256,processing_version) VALUES($1,$2,$3,'feedback_evidence',$4,'image/jpeg',$5,8,6,$6,'uploading',$7,now()+interval '1 day',$8,'feedback_jpeg_v1')")
+        .bind(asset).bind(fixture.school).bind(fixture.actor.id).bind(fixture.app.media.0.1.store_id)
+        .bind(processed.bytes.len() as i64).bind(digest(&processed.bytes)).bind(key).bind(digest(&bytes))
+        .execute(&fixture.pool).await.unwrap();
+    std::fs::write(fixture.root.join(format!("{asset}.tmp")), b"partial").unwrap();
+    let uploaded = fixture
+        .app
+        .media
+        .put(
+            &fixture.actor,
+            fixture.school,
+            "feedback_evidence",
+            bytes.clone(),
+            key,
+        )
+        .await
+        .unwrap();
+    assert_eq!(uploaded["id"], asset.to_string());
+    assert_eq!(
+        std::fs::read(fixture.root.join(format!("{asset}.blob"))).unwrap(),
+        processed.bytes
+    );
+    let legacy = Uuid::new_v4();
+    let legacy_key = Uuid::new_v4();
+    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,upload_sha256) VALUES($1,$2,$3,'feedback_evidence',$4,'image/png',$5,8,6,$6,'uploading',$7,now()+interval '1 day',$6)")
+        .bind(legacy).bind(fixture.school).bind(fixture.actor.id).bind(fixture.app.media.0.1.store_id)
+        .bind(bytes.len() as i64).bind(digest(&bytes)).bind(legacy_key).execute(&fixture.pool).await.unwrap();
+    assert!(
+        matches!(fixture.app.media.put(&fixture.actor, fixture.school, "feedback_evidence", bytes.clone(), legacy_key).await,
+        Err(linjian_api::business::Error::Invalid(message)) if message.contains("重新选择"))
+    );
+    fixture
+        .app
+        .media
+        .0
+        .1
+        .write(legacy, bytes.clone())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE file_assets SET state='ready' WHERE id=$1")
+        .bind(legacy)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO media_assets(id,school_id,owner_id,mime_type,size_bytes) SELECT id,school_id,owner_id,mime_type,size_bytes FROM file_assets WHERE id=$1")
+        .bind(legacy).execute(&fixture.pool).await.unwrap();
+    let retried = fixture
+        .app
+        .media
+        .put(
+            &fixture.actor,
+            fixture.school,
+            "feedback_evidence",
+            bytes.clone(),
+            legacy_key,
+        )
+        .await
+        .unwrap();
+    assert_eq!(retried["id"], legacy.to_string());
+    assert_eq!(retried["mime_type"], "image/png");
+    assert_eq!(
+        fixture
+            .app
+            .media
+            .get(&fixture.actor, fixture.school, legacy)
+            .await
+            .unwrap()
+            .1,
+        bytes
+    );
+    fixture.app.operations.execute(&fixture.actor, Some(fixture.school), linjian_api::operations::south::port::Command::Submit {
+        input: serde_json::from_value(json!({"feedback_type":"other","content":"历史附件","contact":"测试","images":[retried["url"]],"submission_key":Uuid::new_v4()})).unwrap(), ip: None,
+    }).await.unwrap();
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn binary_upload_http_supports_both_sessions_and_recovers_interrupted_assets() {
     let fixture = Fixture::new().await;
     let account = linjian_api::miniapp_users::north::local::register(
