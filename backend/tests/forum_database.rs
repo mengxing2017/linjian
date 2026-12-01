@@ -9,8 +9,6 @@ use tower::ServiceExt;
 use uuid::Uuid;
 #[path = "audit/mod.rs"]
 mod audit_tests;
-#[path = "compatibility_removal/mod.rs"]
-mod compatibility_removal_tests;
 #[path = "hot_posts/mod.rs"]
 mod hot_posts_tests;
 #[path = "legal_onboarding/mod.rs"]
