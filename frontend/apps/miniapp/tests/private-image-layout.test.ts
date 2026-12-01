@@ -9,6 +9,7 @@ function setup() {
   const imagePath = vi.fn().mockResolvedValue('/private/image')
   const clearScope = vi.fn(() => callbacks.forEach((callback) => callback()))
   const previewImage = vi.fn()
+  const releaseImages = vi.fn()
   let hide = () => {}, show = () => {}
   vi.stubGlobal('uni', { previewImage })
   const image = component(new URL('../src/features/media/PrivateImage.vue', import.meta.url), {
@@ -16,7 +17,7 @@ function setup() {
       onHide: (callback: () => void) => { hide = callback },
       onShow: (callback: () => void) => { show = callback },
     },
-    './files': { imagePath, releaseImages: vi.fn() },
+    './files': { imagePath, releaseImages, invalidateImage: vi.fn() },
     '../school-context/context': {
       onScopeChange: (callback: () => void) => {
         callbacks.add(callback)
@@ -25,7 +26,7 @@ function setup() {
       clearScope,
     },
   })
-  return { image, imagePath, callbacks, clearScope, previewImage, hide: () => hide(), show: () => show() }
+  return { image, imagePath, callbacks, clearScope, previewImage, releaseImages, hide: () => hide(), show: () => show() }
 }
 
 async function settle() {
@@ -49,7 +50,7 @@ it('keeps detail widthFix by default, uses a bounded feed variant and stops prev
   expect(imagePath).toHaveBeenCalledWith('school', 'portrait', expect.any(Object), 'feed')
   tap(rendered)
   await settle()
-  expect(imagePath).toHaveBeenLastCalledWith('school', 'portrait', expect.any(Object))
+  expect(imagePath).toHaveBeenLastCalledWith('school', 'portrait', expect.any(Object), undefined, 'interaction')
   expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/image'], current: '/private/image' })
   expect(open).not.toHaveBeenCalled()
   mounted.unmount()
@@ -59,7 +60,7 @@ it('keeps detail widthFix by default, uses a bounded feed variant and stops prev
   detail.unmount()
 })
 
-it('opens the complete authenticated image group at the selected image without prefetching originals', async () => {
+it('opens the current original first and offers the full group explicitly without prefetching originals', async () => {
   const { image, imagePath, previewImage } = setup()
   imagePath.mockImplementation(async (_school, source, _owner, variant) => `/private/${source}-${variant ?? 'original'}`)
   const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], variant: 'feed', gallery: true })
@@ -67,6 +68,10 @@ it('opens the complete authenticated image group at the selected image without p
   expect(imagePath).toHaveBeenCalledOnce()
   tap(findAll(mounted.root, target => target.type === 'image')[0])
   await settle()
+  expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/second-original'], current: '/private/second-original' })
+  expect(imagePath).toHaveBeenCalledTimes(2)
+  tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '查看组图')[0])
+  await settle(); await settle()
   expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/first-original', '/private/second-original'], current: '/private/second-original' })
   mounted.unmount()
 })
@@ -86,6 +91,20 @@ it('does not open a late preview on another page and reloads when the page retur
   await settle()
   expect(imagePath).toHaveBeenCalledTimes(3)
   expect(findAll(mounted.root, target => target.type === 'image')[0].props.src).toBe('/private/image')
+  mounted.unmount()
+})
+
+it('retains the file lease when native image preview hides the page', async () => {
+  const { image, previewImage, releaseImages, hide, show } = setup()
+  const mounted = mount(image, { school: 'school', source: 'image', variant: 'feed' })
+  await settle()
+  const releases = releaseImages.mock.calls.length
+  previewImage.mockImplementation(() => { hide(); return Promise.resolve() })
+  tap(findAll(mounted.root, node => node.type === 'image')[0])
+  await settle()
+  expect(releaseImages).toHaveBeenCalledTimes(releases)
+  show(); await settle()
+  expect(releaseImages.mock.calls.length).toBeGreaterThan(releases)
   mounted.unmount()
 })
 
