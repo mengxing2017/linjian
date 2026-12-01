@@ -29,7 +29,7 @@ SQLx 按文件编号顺序执行，所有 SQL 文件保持在本目录，不移�
 
 `0001` 至 `0010` 保持独立空库基线；新增功能通过后续 forward-only migration 演进，不改写已执行的基线文件。
 
-`0023_post_image_compression.sql` 为所有资产增加必填输入指纹，帖子资产强制具备 `post_jpeg_v1` 处理版本、JPEG 类型与 1 MiB 成品上限，其他用途不受该大小约束且处理版本为空。当前没有历史数据，按空库初始化，不回填指纹或兼容未处理的帖子资产。离线快照仅接受版本 11，包含新增资产字段，不转换旧格式。
+`0023_post_image_compression.sql` 为所有资产增加必填输入指纹，帖子资产强制具备 `post_jpeg_v1` 处理版本、JPEG 类型与 1 MiB 成品上限，其他用途不受该大小约束且处理版本为空。当前没有历史数据，按空库初始化，不回填指纹或兼容未处理的帖子资产。离线快照仅接受版本 12，包含新增资产字段，不转换旧格式。
 
 表内校验、主键、唯一约束及索引随业务域定义；跨表外键和触发器统一在表定义之后建立。初始数据使用运行时生成的时间与 ID，不包含业务数据。运营报表覆盖起点取自 `application_metadata.created_at`，不依赖某个迁移版本号。
 
@@ -72,3 +72,7 @@ LINJIAN_TEST_DATABASE_URL=postgresql://... devbox run -- make test-integration
 ```
 
 第一个命令使用临时 PostgreSQL 单用户模式，不连接现有数据库。验收检查不进入业务运行门禁。
+
+### 无效展示功能移除（0025）
+
+`0025_remove_display_resources.sql` 删除 `school_resources`、`resource_publications`，新建仅支持广告、群二维码、服务入口的 `operation_resources` 及发布快照表 `operation_resource_publications`。同步外键、素材绑定函数和权限目录，移除普通校园服务/学校说明及其权限。不复制历史数据，不保留旧接口兼容；离线快照升级为版本 12，仅接受当前结构。

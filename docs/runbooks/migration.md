@@ -16,7 +16,7 @@ API 和快照工具均通过 `LINJIAN_MEDIA_ROOT` 指定文件目录，默认 `/
 cargo run --locked --manifest-path backend/Cargo.toml --bin forum-snapshot -- export /secure/path/forum-snapshot.json
 ```
 
-导出使用 REPEATABLE READ READ ONLY 事务获取一致快照；只读取论坛表白名单。包含学校、设置、全部后台账号与密码哈希、成员和角色、社区和审核、展示资源、媒体字节、关联历史标识和论坛审计。
+导出使用 REPEATABLE READ READ ONLY 事务获取一致快照；只读取论坛表白名单。包含学校、设置、全部后台账号与密码哈希、成员和角色、社区和审核、运营资源、媒体字节、关联历史标识和论坛审计。
 
 源连接使用专用只读数据库角色；文件以 create_new 和 0600 创建，不覆盖已有文件。工具只输出摘要和数量，不打印数据库地址、密码、正文或快照数据。
 
@@ -47,7 +47,7 @@ cargo run --locked --manifest-path backend/Cargo.toml --bin forum-snapshot -- im
 
 导入成功后记录 source_import_batches 与 source_imported_posts，delivery_intent 固定为 false。导入历史不建立来源路由投影，不因学校重新启用或配置路由自动补投；真实正文编辑后才开始该内容的实时来源版本。
 
-## 图片生命周期与快照版本 11
+## 图片生命周期与快照版本 12
 
 快照只接受版本 `11`，包含必填的 `upload_sha256` 与帖子图片必填的 `processing_version`，保留资产的 `ever_bound`、`gc_after`、持久化删除状态和素材用途，以及学校成员授权版本与覆盖、学校消息广告修订和审核决定、来源消息广告采用快照。当前没有历史业务数据，不兼容或转换旧快照，不回填缺失字段。学校授权栅栏是派生结构，随学校插入自动生成，不从快照重复导入。导入核验已删除帖子无帖子引用、引用资产处于就绪状态且已标记绑定历史，并校验广告当前指针、审核证据、学校归属和最终消息快照。临时草稿租约和登录会话不迁入；原来由临时保护保留的孤立资产，在目标后台首次核验后获得完整宽限期。
 
@@ -71,6 +71,8 @@ SELECT object_type, count(*) FROM file_asset_references GROUP BY object_type;
 
 ### 帖子图片关联
 
-帖子图片使用 `post_images` 保存同校 `post_image` 资产与连续顺序，发布时通过 `publication_snapshot_images` 冻结图片集合。`posts` 不再持久化 URL 数组；读取 URL 和尺寸等元数据从关联资产投影。快照版本 11 同时导入、导出这两张表和压缩策略元数据，不接受旧格式快照；目标仍必须是空的独立 Linjian 数据库。
+帖子图片使用 `post_images` 保存同校 `post_image` 资产与连续顺序，发布时通过 `publication_snapshot_images` 冻结图片集合。`posts` 不再持久化 URL 数组；读取 URL 和尺寸等元数据从关联资产投影。快照版本 12 同时导入、导出这两张表和压缩策略元数据，不接受旧格式快照；目标仍必须是空的独立 Linjian 数据库。
 
 新增迁移为 `0021_ordered_post_images.sql`，本次按无历史业务数据实施，不包含 URL 回填或旧客户端兼容。升级前应确认环境符合这一前提；不得把该迁移作为有历史帖子的无损升级脚本。
+
+运营资源使用 `operation_resources`（广告、群二维码、服务入口）和 `operation_resource_publications`（发布快照）。快照版本 12 不包含已删除的普通展示资源或旧混合资源表，不转换旧版本快照。
