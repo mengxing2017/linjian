@@ -67,6 +67,24 @@ it('rejects untrusted contact source metadata', async () => {
   expect(contacts.state.value).toBe('error')
 })
 
+it('refreshes expired configuration before opening a previously cached contact', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  try {
+    const { env, contacts } = setup()
+    await contacts.show(ready)
+    await contacts.open('service')
+    expect(env.display).toHaveBeenCalledOnce()
+    contacts.close()
+    env.display.mockResolvedValueOnce(display({ enabled: false }))
+    clock.mockReturnValue(17000)
+    await contacts.open('service')
+    expect(env.display).toHaveBeenCalledTimes(2)
+    expect(contacts.state.value).toBe('disabled')
+    expect(contacts.path.value).toBe('')
+    expect(env.image).toHaveBeenCalledOnce()
+  } finally { clock.mockRestore() }
+})
+
 it('shows configuration failures, retries only configuration and rejects malformed responses', async () => {
   const { env, contacts } = setup()
   env.display.mockRejectedValueOnce(new Error('网络故障'))
