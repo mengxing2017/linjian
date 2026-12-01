@@ -2,7 +2,8 @@ import { Button, Card } from 'antd'
 import { Link } from 'react-router-dom'
 import { label } from '../../shared/label'
 import { useDialogs } from '../../shared/use-dialogs'
-import { workspace, type Post, type Row, type User } from './api'
+import { workspace, postImageAssetIds, type Post, type Row, type User } from './api'
+import { PrivateGallery } from '../../shared/private-gallery'
 import type { CommunityAction } from './actions'
 
 export function PostCards({
@@ -38,9 +39,7 @@ export function PostCards({
           </p>
           <p className={`text-content${detail ? '' : ' post-content-preview'}`}>{p.content}</p>
           {!detail && <Link to={`/community/${s}/posts/${p.id}`} aria-label={`查看全文：${p.display_label}`}>查看全文</Link>}
-          {p.images.map((src) => (
-            <img key={src} src={src} alt="帖子图片" loading="lazy" />
-          ))}
+          <PrivateGallery sources={p.images} load={(source, signal, variant) => workspace.reviewImage(s, postImageAssetIds(s, [source])[0]!, signal, variant)} />
           <p>
             {label(p.author_name)} · {p.audit_status} · {p.visibility}
           </p>
