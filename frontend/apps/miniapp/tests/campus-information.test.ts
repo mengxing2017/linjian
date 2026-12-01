@@ -87,10 +87,7 @@ it('preserves the separate campus tags page', async () => {
   mounted.unmount()
 })
 
-it('exposes only one campus information entry on the profile', () => {
-  const profile = readFileSync(new URL('../src/features/community/Profile.vue', import.meta.url), 'utf8')
-  expect(profile.match(/title="校园信息"/g)).toHaveLength(1)
-  expect(profile).not.toMatch(/title="(?:校园服务|学校说明)"/)
+it('names both campus information pages consistently', () => {
   const pages = JSON.parse(readFileSync(new URL('../src/pages.json', import.meta.url), 'utf8')).pages
   for (const path of ['pages/index/category', 'pages/user/legal']) {
     expect(pages.find((page: { path: string }) => page.path === path).style.navigationBarTitleText).toBe('校园信息')

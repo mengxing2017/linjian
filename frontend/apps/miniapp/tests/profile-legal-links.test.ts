@@ -12,6 +12,7 @@ const summaries = [
 function setup() {
   const list = vi.fn().mockResolvedValue(summaries)
   const navigateTo = vi.fn()
+  const navigate = vi.fn()
   vi.stubGlobal('uni', { navigateTo })
   const blank = defineComponent({ setup: () => () => h('view') })
   const menu = defineComponent({ props: ['title'], emits: ['activate'], setup: (props, { emit }) => () => h('button', { onTap: () => emit('activate') }, props.title) })
@@ -31,12 +32,21 @@ function setup() {
     '../identity/session': { session: { user: { id: 'user', bound_school_id: 'school' } }, restoreSession: vi.fn(), logout: vi.fn() },
     '../school-context/context': { schoolContext: { id: 'school', school: { name: '学校' } }, loadSchool: vi.fn(), scopeKey: () => 'scope', onScopeChange: () => vi.fn() },
     '../../app/credentials': { credentials: { revision: 1 } },
-    '../../shared/use-page': { usePage: () => ({ busy: ref(false), error: ref(''), run: vi.fn() }), navigate: vi.fn(), confirm: vi.fn(), handlePageError: vi.fn() },
+    '../../shared/use-page': { usePage: () => ({ busy: ref(false), error: ref(''), run: vi.fn() }), navigate, confirm: vi.fn(), handlePageError: vi.fn() },
     '../../shared/PageStatus.vue': { default: blank },
     './use-contacts-page': { createContactsPage: () => page },
   })
-  return { mounted: mount(screen), list, navigateTo, page }
+  return { mounted: mount(screen), list, navigateTo, navigate, page }
 }
+
+it('opens campus information from a single profile entry', () => {
+  const { mounted, navigate } = setup()
+  const entries = findAll(mounted.root, target => target.type === 'button' && text(target) === '校园信息')
+  expect(entries).toHaveLength(1)
+  tap(entries[0])
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/pages/index/category')
+  mounted.unmount()
+})
 
 it('shows both configured policies directly on the profile independently of school loading', async () => {
   const { mounted, list, navigateTo, page } = setup()
