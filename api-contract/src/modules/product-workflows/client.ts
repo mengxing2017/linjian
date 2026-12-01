@@ -15,6 +15,8 @@ export function createProductClient(client:Pick<Client,'requestResource'|'reques
  preview:(school:string|undefined,input:ResourceInput)=>r<BusinessPreview<ResourceInput>>(`${root(school)}/resource-previews`,'POST',{...input,id:input.id??undefined}),
  confirm:(school:string|undefined,input:Confirmation)=>r<{id:string;published:boolean}>(`${root(school)}/resource-publications`,'POST',input),
  artwork:(school?:string,page=1,context='resource.school.read')=>client.requestCollection<Artwork>(`${root(school)}/resource-artwork?page[number]=${page}&page[size]=30${school ? '&context='+encodeURIComponent(context) : ''}`),
+ upload:(school:string|undefined,bytes:ArrayBuffer,context='resource.school.write',usage?:'customer_contact_qr'|'qr_code')=>r<Artwork>(`${root(school)}/resource-artwork${school ? '?context='+encodeURIComponent(context) : ''}${usage ? `${school ? '&' : '?'}usage=${usage}` : ''}`,'POST',bytes),
+ prepareContactQr:(id:string)=>r<{id:string;policy_version:number}>(`${root()}/resource-artwork/${encodeURIComponent(id)}/contact-qr-validation`,'POST',{}),
  qr:(school:string|undefined,url:string)=>r<Artwork>(`${root(school)}/resource-qrcodes`,'POST',{url}),
  },
  }
