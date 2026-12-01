@@ -41,6 +41,26 @@ pub struct AccountUpdate {
     pub active: bool,
 }
 impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
+    pub async fn verify_current_password(&self, actor: &Actor, password: &str) -> Result<()> {
+        actor.platform()?;
+        require(password.len() <= 128, "密码过长")?;
+        self.0.throttle(&actor.username).await?;
+        let (id, hash) = self
+            .0
+            .account(&actor.username)
+            .await?
+            .ok_or(Error::Unauthorized)?;
+        let passwords = self.1.clone();
+        let password = password.to_owned();
+        let valid = tokio::task::spawn_blocking(move || passwords.verify(&password, &hash))
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        if id != actor.id || !valid {
+            self.0.failed(&actor.username).await?;
+            return Err(Error::Unauthorized);
+        }
+        Ok(())
+    }
     pub fn new(store: R, passwords: Passwords) -> Self {
         Self(store, passwords)
     }
@@ -153,3 +173,4 @@ impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
         self.0.profile(a.id, &text(name, 1, 100)?).await
     }
 }
+pub mod lifecycle;

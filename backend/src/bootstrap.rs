@@ -55,6 +55,9 @@ impl Options {
 }
 #[derive(Clone)]
 pub struct Application {
+    pub lifecycle: crate::identity::north::local::lifecycle::Service<
+        crate::identity::south::adapter::postgres::Repository,
+    >,
     pub operations: crate::operations::north::local::Service<
         crate::operations::south::adapter::postgres::Repository,
     >,
@@ -121,6 +124,9 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
         ),
         system: SystemService::new(PostgresReadiness::new(pool.clone())),
         options,
+        lifecycle: crate::identity::north::local::lifecycle::Service(
+            crate::identity::south::adapter::postgres::Repository(pool.clone()),
+        ),
         identity: crate::identity::north::local::Service::new(
             crate::identity::south::adapter::postgres::Repository(pool.clone()),
             crate::identity::south::adapter::password::Argon2Passwords,

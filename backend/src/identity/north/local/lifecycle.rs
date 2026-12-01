@@ -1,0 +1,47 @@
+use crate::{
+    business::{Actor, Result, require, text},
+    identity::{domain::cancellation::*, south::port::lifecycle::LifecycleStore},
+};
+use serde_json::Value;
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub struct Service<R: LifecycleStore>(pub R);
+
+impl<R: LifecycleStore> Service<R> {
+    pub async fn cleanup_requests(&self, actor: &Actor, page: i64) -> Result<Vec<Value>> {
+        actor.platform()?;
+        require((1..=10000).contains(&page), "页码无效")?;
+        self.0.cleanup_requests(actor, page).await
+    }
+    pub async fn challenge(&self, app: &str, openid: &str) -> Result<Value> {
+        self.0.challenge(app, openid).await
+    }
+    pub async fn cancel(&self, input: CancelInput) -> Result<Value> {
+        input.validate()?;
+        self.0.cancel(&input).await
+    }
+    pub async fn receipt(&self, input: ReceiptInput) -> Result<Value> {
+        crate::identity::domain::miniapp::validate_secret(&input.challenge)?;
+        self.0.receipt(&input.challenge).await
+    }
+    pub async fn blocks(&self, actor: &Actor, page: i64) -> Result<Vec<Value>> {
+        actor.platform()?;
+        require((1..=10000).contains(&page), "页码无效")?;
+        self.0.blocks(actor, page).await
+    }
+    pub async fn create_block(&self, actor: &Actor, input: BlockInput) -> Result<Value> {
+        actor.platform()?;
+        text(&input.reason, 1, 500)?;
+        require(
+            input.confirmation_text.trim() == "确认禁止注册",
+            "请输入确认禁止注册",
+        )?;
+        self.0.create_block(actor, &input).await
+    }
+    pub async fn revoke_block(&self, actor: &Actor, id: Uuid, input: RevokeInput) -> Result<()> {
+        actor.platform()?;
+        text(&input.reason, 1, 500)?;
+        self.0.revoke_block(actor, id, &input).await
+    }
+}
