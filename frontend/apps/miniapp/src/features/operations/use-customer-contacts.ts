@@ -42,6 +42,7 @@ export function createCustomerContacts(env: Environment) {
   let generation = 0
   let selection = 0
   let school = ''
+  let loadedAt = 0
   let key = ''
 
   function close() {
@@ -107,6 +108,7 @@ export function createCustomerContacts(env: Environment) {
       })) throw new Error('平台服务配置格式错误')
       if (result.customer.contact_sources && contactEntries.some(entry => !['dedicated', 'fallback', 'unavailable'].includes(result.customer.contact_sources?.[entry.kind] ?? ''))) throw new Error('平台服务配置格式错误')
       config.value = result.customer
+      loadedAt = Date.now()
       state.value = result.customer.enabled ? 'ready' : 'disabled'
     } catch (cause) {
       if (!current(turn, scope)) return
@@ -126,6 +128,10 @@ export function createCustomerContacts(env: Environment) {
 
   async function open(kind: ContactKind) {
     if (!visible || disposed || state.value !== 'ready' || key !== env.key()) return
+    if (Date.now() - loadedAt >= 15000) {
+      await show({ state: 'ready', school })
+      if (!visible || disposed || state.value !== 'ready' || key !== env.key()) return
+    }
     if (selected.value === kind && imageState.value === 'loading') return
     close()
     const source = config.value?.[kind]
@@ -170,6 +176,12 @@ export function createCustomerContacts(env: Environment) {
     failureStage.value = 'prepare'
     if (state.value === 'error') error.value = '登录或学校状态已变化，请重新加载'
   }
+  function imageFailed() {
+    if (!selected.value || imageState.value !== 'ready') return
+    imageState.value = 'error'
+    imageError.value = '二维码显示失败，请重试'
+    path.value = ''
+  }
 
   function hide() {
     visible = false
@@ -182,5 +194,5 @@ export function createCustomerContacts(env: Environment) {
     disposed = true
   }
 
-  return { state, config, error, failureStage, selected, imageState, path, imageError, title, description, sourceNote, prepare, show, retry, open, retryImage, close, preview, reset, hide, dispose }
+  return { state, config, error, failureStage, selected, imageState, path, imageError, title, description, sourceNote, prepare, show, retry, open, retryImage, close, preview, reset, hide, dispose, imageFailed }
 }
