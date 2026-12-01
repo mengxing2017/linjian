@@ -691,7 +691,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     .await
     .unwrap();
     sqlx::query("UPDATE school_member_authorizations SET revision=revision+1 WHERE school_id=$1 AND account_id=$2").bind(school).bind(target_id).execute(&mut *revocation).await.unwrap();
-    linjian_api::audit::record(
+    linjian_api::audit::south::adapter::postgres::record(
         &mut revocation,
         &root,
         school,

@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower::ServiceExt;
 use uuid::Uuid;
+#[path = "audit/mod.rs"]
+mod audit_tests;
 #[path = "compatibility_removal/mod.rs"]
 mod compatibility_removal_tests;
 #[path = "hot_posts/mod.rs"]
@@ -5043,7 +5045,11 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
         .0
         .reset_password(
             id,
-            &linjian_api::identity::domain::password_hash("new-password-at-least-12").unwrap(),
+            &linjian_api::identity::south::port::PasswordEngine::hash(
+                &linjian_api::identity::south::adapter::password::Argon2Passwords,
+                "new-password-at-least-12",
+            )
+            .unwrap(),
         )
         .await
         .unwrap();
