@@ -83,7 +83,7 @@ pub(super) async fn create(
     let item: Value = sqlx::query_scalar("UPDATE posts SET image_digest=image_digest WHERE id=$1 RETURNING linjian_post_document(posts)")
         .bind(id).fetch_one(&mut **tx).await?;
     let item = decisions::automatically_approve(tx, item, policy).await?;
-    crate::audit::record(
+    crate::audit::south::adapter::postgres::record(
         tx,
         a,
         s,
@@ -122,7 +122,7 @@ pub(super) async fn update(
     let item=sqlx::query_scalar("UPDATE posts SET title=$3,content=$4,image_digest=$5,tags=$6,audit_status='pending',revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING linjian_post_document(posts)")
  .bind(s).bind(id).bind(v.title.trim()).bind(v.content.trim()).bind(image_key(&v.image_asset_ids)).bind(json!(v.tags)).fetch_one(&mut **tx).await?;
     let item = decisions::automatically_approve(tx, item, policy).await?;
-    crate::audit::record(
+    crate::audit::south::adapter::postgres::record(
         tx,
         a,
         s,

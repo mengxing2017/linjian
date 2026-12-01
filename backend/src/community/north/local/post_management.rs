@@ -1,7 +1,10 @@
-use super::*;
+use super::Service;
+use crate::business::{Actor, Result};
 use crate::community::domain::post_management::*;
+use crate::community::{domain::PostInput, south::port::PostManagementStore};
+use uuid::Uuid;
 
-impl<R: Store> Service<R> {
+impl<R: PostManagementStore> Service<R> {
     pub async fn management_list(
         &self,
         a: &Actor,
@@ -75,39 +78,5 @@ impl<R: Store> Service<R> {
         a.permission(s, "content.post.pin")?;
         v.validate()?;
         self.0.management_reorder(a, s, v).await
-    }
-}
-
-impl<R: Store> Service<R> {
-    pub async fn recommendation_preview(
-        &self,
-        a: &Actor,
-        s: Uuid,
-        id: Uuid,
-    ) -> Result<serde_json::Value> {
-        a.permission(s, "content.post.read")?;
-        self.0.recommendation_preview(a, s, id).await
-    }
-    pub async fn recommend_post(
-        &self,
-        a: &Actor,
-        s: Uuid,
-        id: Uuid,
-        mut input: crate::community::domain::post_recommendation::RecommendPost,
-    ) -> Result<(serde_json::Value, bool)> {
-        input.validate()?;
-        self.0.recommend_post(a, s, id, input).await
-    }
-    pub async fn recommendations(
-        &self,
-        a: &Actor,
-        s: Uuid,
-        id: Uuid,
-        record: Option<Uuid>,
-        page: Page,
-    ) -> Result<Vec<serde_json::Value>> {
-        a.permission(s, "content.post.read")?;
-        page.bounds()?;
-        self.0.recommendations(a, s, id, record, page).await
     }
 }

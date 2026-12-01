@@ -3,12 +3,12 @@ use crate::{
     business::{Actor, Result},
     community::{
         domain::hot_posts::{HotPostPolicy, HotPostsQuery, HotPostsResult},
-        south::port::Store,
+        south::port::PostQueries,
     },
 };
 use uuid::Uuid;
 
-impl<R: Store> Service<R> {
+impl<R: PostQueries> Service<R> {
     pub async fn hot_posts(
         &self,
         actor: &Actor,

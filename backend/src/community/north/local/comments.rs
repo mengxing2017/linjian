@@ -1,0 +1,68 @@
+use super::Service;
+use crate::business::Actor;
+use crate::business::Result;
+use crate::business::require;
+use crate::business::text;
+use crate::community::domain::CommentInput;
+use crate::community::south::port::{CommentStore, ContentPolicy};
+use serde_json::Value;
+use uuid::Uuid;
+
+impl<R: CommentStore + ContentPolicy> Service<R> {
+    pub async fn comment(&self, a: &Actor, s: Uuid, id: Uuid, v: CommentInput) -> Result<Value> {
+        a.authorize(s, "member")?;
+        text(&v.content, 1, 2000)?;
+        self.0.check_words(s, &v.content).await?;
+        self.0.comment(a, s, id, v).await
+    }
+}
+
+impl<R: CommentStore> Service<R> {
+    pub async fn comments(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Option<Uuid>,
+        p: crate::business::Page,
+    ) -> Result<Vec<Value>> {
+        if id.is_none() && !a.is_admin_browser() {
+            return Err(crate::business::Error::Forbidden);
+        }
+        if id.is_some() {
+            a.authorize(s, "member")?;
+        } else {
+            a.permission(s, "content.comment.read")?;
+        }
+        require(
+            p.visibility
+                .as_deref()
+                .is_none_or(|v| matches!(v, "" | "visible" | "hidden")),
+            "显示状态无效",
+        )?;
+        require(
+            p.status
+                .as_deref()
+                .is_none_or(|v| matches!(v, "" | "pending" | "approved" | "rejected")),
+            "审核状态无效",
+        )?;
+        self.0.comments(a, s, id, p).await
+    }
+    pub async fn comment_visibility(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        v: crate::community::domain::SetCommentVisibility,
+    ) -> Result<Value> {
+        if !a.is_admin_browser() {
+            return Err(crate::business::Error::Forbidden);
+        }
+        a.permission(s, "content.comment.visibility")?;
+        require(v.revision > 0, "版本无效")?;
+        self.0.comment_visibility(a, s, id, v).await
+    }
+    pub async fn delete_comment(&self, a: &Actor, s: Uuid, id: Uuid, rev: i64) -> Result<()> {
+        a.authorize(s, "member")?;
+        self.0.delete_comment(a, s, id, rev).await
+    }
+}

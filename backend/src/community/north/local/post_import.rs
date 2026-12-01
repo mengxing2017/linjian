@@ -1,6 +1,9 @@
-use super::*;
+use super::Service;
+use crate::business::{Actor, Result, require};
 use crate::community::domain::post_import::*;
-impl<R: Store> Service<R> {
+use crate::community::south::port::{ContentPolicy, PostImportStore};
+use uuid::Uuid;
+impl<R: PostImportStore + ContentPolicy> Service<R> {
     pub async fn preview_post_import(
         &self,
         a: &Actor,
@@ -16,12 +19,7 @@ impl<R: Store> Service<R> {
         )?;
         use sha2::{Digest, Sha256};
         let file_digest = format!("{:x}", Sha256::digest(&bytes));
-        // Bound parsing runs outside the async request executor.
-        let (mut rows, mut errors) = tokio::task::spawn_blocking(move || {
-            crate::community::south::adapter::post_import_file::parse(&name, &bytes, s)
-        })
-        .await
-        .map_err(|_| crate::business::Error::Unavailable)??;
+        let (mut rows, mut errors) = self.0.parse_import(name, bytes, s).await?;
         let mut valid = Vec::new();
         for row in rows.drain(..) {
             let result = async {

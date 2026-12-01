@@ -89,6 +89,9 @@ async fn validate_rows(
 }
 
 impl Store for Repository {
+    fn avatar_png(&self, slot: u8) -> Result<Vec<u8>> {
+        avatar_png(slot)
+    }
     async fn preview(&self, actor: &Actor, school: Uuid, mut input: PreviewInput) -> Result<Value> {
         input.validate()?;
         for row in &mut input.rows {
@@ -230,7 +233,7 @@ impl Store for Repository {
                     .await?;
                 sqlx::query("INSERT INTO miniapp_avatar_assets(id,owner_id,mime_type) VALUES($1,$2,'image/png')").bind(asset).bind(author.id).execute(&mut *tx).await?;
                 sqlx::query("INSERT INTO miniapp_users(account_id,nickname,avatar_asset_id) VALUES($1,$2,$3)").bind(author.id).bind(&author.nickname).bind(asset).execute(&mut *tx).await?;
-                crate::audit::record(
+                crate::audit::south::adapter::postgres::record(
                     &mut tx,
                     actor,
                     school,
@@ -262,11 +265,11 @@ impl Store for Repository {
             .await?;
             sqlx::query("INSERT INTO post_seed_items(batch_id,school_id,row_number,post_id,author_id) VALUES($1,$2,$3,$4,$5)")
                 .bind(batch).bind(school).bind((index+1) as i32).bind(id).bind(author.id).execute(&mut *tx).await?;
-            crate::audit::record(&mut tx,actor,school,"post.seed.create",id,json!({"batch_id":batch,"author_id":author.id,"display_published_at":row.display_published_at})).await?;
+            crate::audit::south::adapter::postgres::record(&mut tx,actor,school,"post.seed.create",id,json!({"batch_id":batch,"author_id":author.id,"display_published_at":row.display_published_at})).await?;
         }
         sqlx::query("UPDATE post_seed_batches SET state='committed',revision=revision+1,committed_at=now(),commit_idempotency_key=$2,commit_request_digest=$3 WHERE id=$1")
             .bind(batch).bind(input.idempotency_key).bind(request_digest).execute(&mut *tx).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             actor,
             school,
@@ -298,7 +301,7 @@ impl Store for Repository {
                 .bind(batch).bind(school).execute(&mut *tx).await?;
             sqlx::query("UPDATE post_seed_batches SET state='revoked',revision=revision+1,revoked_at=now(),revoked_by=$2,revoke_reason=$3 WHERE id=$1")
                 .bind(batch).bind(actor.id).bind(input.reason.trim()).execute(&mut *tx).await?;
-            crate::audit::record(
+            crate::audit::south::adapter::postgres::record(
                 &mut tx,
                 actor,
                 school,

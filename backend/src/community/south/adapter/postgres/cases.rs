@@ -1,7 +1,7 @@
 use super::Repository;
 use crate::{
     business::{Actor, Error, Page, Result, require, text},
-    community::domain::case::{CaseManagementView, ResolveCaseInput},
+    community::domain::case::{CaseManagementView, ReportInput, ResolveCaseInput},
 };
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -136,10 +136,41 @@ impl Repository {
             sqlx::query("UPDATE cases SET state=$3,resolution=$4,handled_at=clock_timestamp(),updated_at=clock_timestamp(),handled_by=$5,revision=revision+1 WHERE school_id=$1 AND id=$2")
                 .bind(school).bind(id).bind(input.state.as_str()).bind(&input.resolution).bind(a.id).execute(&mut *tx).await?;
             let current = management(&mut tx, a, school, id).await?;
-            crate::audit::record(&mut tx,a,school,"case.resolve",id,json!({"previous_state":previous["state"],"state":current.record.state,"previous_revision":previous["revision"],"revision":current.record.revision,"previous_handled_at":previous["handled_at"],"handled_at":current.handled_at})).await?;
+            crate::audit::south::adapter::postgres::record(&mut tx,a,school,"case.resolve",id,json!({"previous_state":previous["state"],"state":current.record.state,"previous_revision":previous["revision"],"revision":current.record.revision,"previous_handled_at":previous["handled_at"],"handled_at":current.handled_at})).await?;
         }
         let current = management(&mut tx, a, school, id).await?;
         tx.commit().await?;
         Ok(current)
+    }
+}
+
+impl Repository {
+    pub async fn case(&self, a: &Actor, s: Uuid, v: ReportInput) -> Result<Value> {
+        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
+        let post = v.post_id;
+        sqlx::query("SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (audit_status='approved' AND visibility='visible'))")
+            .bind(s).bind(post).bind(a.id).bind(a.has_permission(s,"content.post.read")).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        let item=sqlx::query_scalar("INSERT INTO cases(id,school_id,account_id,kind,post_id,content,contact,images) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING to_jsonb(cases)-'handled_at'-'handled_by'-'submitted_ip'-'deleted_by'-'submission_key'").bind(Uuid::now_v7()).bind(s).bind(a.id).bind("report").bind(post).bind(&v.content).bind(&v.contact).bind(json!(v.images)).fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(item)
+    }
+}
+
+impl crate::community::south::port::CaseStore for Repository {
+    async fn cases(&self, a: &Actor, s: Uuid, page: Page) -> Result<Vec<Value>> {
+        Repository::cases(self, a, s, page).await
+    }
+    async fn case(&self, a: &Actor, s: Uuid, v: ReportInput) -> Result<Value> {
+        Repository::case(self, a, s, v).await
+    }
+    async fn resolve(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        v: ResolveCaseInput,
+    ) -> Result<CaseManagementView> {
+        Repository::resolve(self, a, s, id, v).await
     }
 }

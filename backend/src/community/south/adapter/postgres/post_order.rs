@@ -63,7 +63,7 @@ impl Repository {
                 .bind(s)
                 .fetch_one(&mut *tx)
                 .await?;
-        crate::audit::record(&mut tx,a,s,"post.reorder",s,json!({"previous_order_revision":version,"order_revision":revision,"previous_ids":previous,"ordered_ids":v.ordered_ids})).await?;
+        crate::audit::south::adapter::postgres::record(&mut tx,a,s,"post.reorder",s,json!({"previous_order_revision":version,"order_revision":revision,"previous_ids":previous,"ordered_ids":v.ordered_ids})).await?;
         tx.commit().await?;
         Ok(revision)
     }

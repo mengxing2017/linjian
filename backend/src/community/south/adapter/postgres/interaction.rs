@@ -45,3 +45,95 @@ impl Repository {
         Ok(state)
     }
 }
+
+impl Repository {
+    pub async fn react(&self, a: &Actor, s: Uuid, id: Uuid, kind: &str, add: bool) -> Result<()> {
+        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
+        if add && kind == "like" {
+            crate::miniapp_users::south::adapter::postgres::phone::require_verified(&mut tx, a)
+                .await?;
+        }
+        let exists:Option<bool>=sqlx::query_scalar("SELECT true FROM posts WHERE school_id=$1 AND id=$2 AND audit_status='approved' AND visibility='visible' FOR SHARE").bind(s).bind(id).fetch_optional(&mut *tx).await?;
+        if exists.is_none() {
+            return Err(Error::NotFound);
+        }
+        if add {
+            sqlx::query("WITH changed AS (INSERT INTO post_reactions VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING post_id) INSERT INTO notifications(id,school_id,account_id,kind,object_id) SELECT $5,$1,p.author_id,'like',p.id FROM posts p JOIN changed c ON c.post_id=p.id WHERE p.author_id<>$3 AND $4='like'")
+                .bind(s)
+                .bind(id)
+                .bind(a.id)
+                .bind(kind)
+                .bind(Uuid::now_v7())
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query("DELETE FROM post_reactions WHERE school_id=$1 AND post_id=$2 AND account_id=$3 AND kind=$4").bind(s).bind(id).bind(a.id).bind(kind).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn reactions(&self, a: &Actor, s: Uuid) -> Result<Vec<Value>> {
+        crate::schools::south::adapter::postgres::Repository(self.0.clone())
+            .require_active(s)
+            .await?;
+        Ok(sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('id',r.school_id::text||':'||r.account_id::text||':'||r.post_id::text||':'||r.kind) FROM post_reactions r JOIN posts p ON p.id=r.post_id WHERE r.school_id=$1 AND r.account_id=$2 AND p.audit_status='approved' AND p.visibility='visible'").bind(s).bind(a.id).fetch_all(&self.0).await?)
+    }
+    pub async fn follow(&self, a: &Actor, s: Uuid, id: Uuid, add: bool) -> Result<()> {
+        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
+        let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM school_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.school_id=$1 AND a.id=$2 AND a.active AND m.role<>'revoked')").bind(s).bind(id).fetch_one(&mut *tx).await?;
+        if !exists {
+            return Err(Error::NotFound);
+        }
+        if add {
+            sqlx::query("WITH changed AS (INSERT INTO follows VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING target_id) INSERT INTO notifications(id,school_id,account_id,kind,object_id) SELECT $4,$1,target_id,'follow',$2 FROM changed")
+                .bind(s)
+                .bind(a.id)
+                .bind(id)
+                .bind(Uuid::now_v7())
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query(
+                "DELETE FROM follows WHERE school_id=$1 AND follower_id=$2 AND target_id=$3",
+            )
+            .bind(s)
+            .bind(a.id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn follows(&self, a: &Actor, s: Uuid) -> Result<Vec<Value>> {
+        crate::schools::south::adapter::postgres::Repository(self.0.clone())
+            .require_active(s)
+            .await?;
+        Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',a.id,'display_name',coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name)) FROM follows f JOIN accounts a ON a.id=f.target_id WHERE f.school_id=$1 AND f.follower_id=$2").bind(s).bind(a.id).fetch_all(&self.0).await?)
+    }
+}
+
+impl crate::community::south::port::InteractionStore for Repository {
+    async fn interaction_state(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        post: Uuid,
+    ) -> Result<crate::community::domain::interaction::PostInteractionState> {
+        Repository::interaction_state(self, actor, school, post).await
+    }
+    async fn react(&self, a: &Actor, s: Uuid, id: Uuid, kind: &str, add: bool) -> Result<()> {
+        Repository::react(self, a, s, id, kind, add).await
+    }
+    async fn reactions(&self, a: &Actor, s: Uuid) -> Result<Vec<Value>> {
+        Repository::reactions(self, a, s).await
+    }
+    async fn follow(&self, a: &Actor, s: Uuid, id: Uuid, add: bool) -> Result<()> {
+        Repository::follow(self, a, s, id, add).await
+    }
+    async fn follows(&self, a: &Actor, s: Uuid) -> Result<Vec<Value>> {
+        Repository::follows(self, a, s).await
+    }
+}

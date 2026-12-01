@@ -52,9 +52,42 @@ pub fn digest(post: &Value) -> Result<String> {
     ))
 }
 
+pub fn approval_is_current(post: &Value, expected_digest: Option<&str>) -> Result<bool> {
+    let current_digest = digest(post).map_err(|_| Error::Conflict)?;
+    if expected_digest != Some(current_digest.as_str()) {
+        return Err(Error::Conflict);
+    }
+    Ok(post["audit_status"] == "approved" && post["approved_snapshot_id"].is_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repeated_approval_requires_matching_evidence_and_a_saved_snapshot() {
+        let mut post = json!({"id":Uuid::nil(),"school_id":Uuid::nil(),"author_id":Uuid::nil(),"revision":1,"content_revision":1,"title":"标题","content":"正文","images":[],"tags":[],"audit_status":"approved","approved_snapshot_id":Uuid::new_v4()});
+        let expected = digest(&post).unwrap();
+        assert!(approval_is_current(&post, Some(&expected)).unwrap());
+        assert!(matches!(
+            approval_is_current(&post, None),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            approval_is_current(&post, Some("outdated")),
+            Err(Error::Conflict)
+        ));
+        post["approved_snapshot_id"] = Value::Null;
+        assert!(!approval_is_current(&post, Some(&expected)).unwrap());
+        post["revision"] = json!(2);
+        assert!(matches!(
+            approval_is_current(&post, Some(&expected)),
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            approval_is_current(&json!({}), Some(&expected)),
+            Err(Error::Conflict)
+        ));
+    }
     #[test]
     fn full_text_attachments_and_revision_are_bound_but_display_names_are_not() {
         let mut post = json!({"id":Uuid::nil(),"school_id":Uuid::nil(),"author_id":Uuid::nil(),"revision":1,"content_revision":1,"title":"标题","content":"全文末尾","images":[],"tags":[]});

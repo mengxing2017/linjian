@@ -4,6 +4,14 @@
 
 职责：帖子、评论、互动、关注与站内通知。
 
+## 模块边界
+
+生产 `mod.rs` 只声明及导出模块。帖子和评论输入分别在 `domain/post.rs`、`domain/comment.rs`，保持 `community::domain` 的显式公共导出；已有正文、标签、审核、举报及推荐规则继续由各自领域模块拥有。
+
+`north/local` 与 `north/remote` 按帖子、评论、审核、举报、互动、通知等能力拆分。应用服务仅依赖 `south/port` 的窄契约，不再依赖具体仓储默认泛型或文件解析 adapter。导入解析和模拟头像读取经各自端口执行。具体仓储在 `bootstrap` 装配，SQL 和同事务跨上下文协作保留在 PostgreSQL adapter 内，不拆散媒体生命周期锁、正文、审核、审计及来源事件的一致性关系。
+
+原宽 `Store` 已拆为 `PostQueries`、`PostCommands`、`ContentPolicy`、`PostManagementStore`、`PostRecommendationStore`、`PostImportStore`、`ReviewStore`、`CommentStore`、`InteractionStore`、`NotificationStore`、`CaseStore`。模拟投稿继续使用独立 `post_seed::Store`。
+
 ## 帖子搜索
 
 `GET /api/v1/schools/{school}/posts?search=关键词` 复用帖子列表接口，只搜索当前授权学校内的标题或完整正文。关键词按 ECMAScript 边界空白规则规范化，非空时最多 100 个 Unicode 标量值；空值仍表示不筛选，兼容首页及个人列表。客户端和 Rust 共用规范化 fixture。

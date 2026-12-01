@@ -141,10 +141,7 @@ async fn avatar(
     actor: Actor,
     Path((school, slot)): Path<(Uuid, u8)>,
 ) -> Result<Response> {
-    app.post_seeds
-        .read(&actor, school, "avatars", None, SeedQuery::default())
-        .await?;
-    let bytes = crate::community::south::adapter::postgres::post_seed::avatar_png(slot)?;
+    let bytes = app.post_seeds.avatar_png(&actor, school, slot).await?;
     Ok(private((
         StatusCode::OK,
         [(header::CONTENT_TYPE, "image/png")],

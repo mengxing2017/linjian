@@ -161,7 +161,7 @@ impl Repository {
         let recommendation = Uuid::now_v7();
         sqlx::query("INSERT INTO forum_post_recommendations(id,school_id,post_id,actor_id,reason,publication_snapshot_id,post_revision,content_revision,idempotency_key,request_digest,event_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
             .bind(recommendation).bind(s).bind(id).bind(a.id).bind(&input.reason).bind(input.publication_snapshot_id).bind(input.revision).bind(input.content_revision).bind(input.idempotency_key).bind(digest).bind(event).execute(&mut *tx).await?;
-        crate::audit::record(&mut tx,a,s,"post.recommend",id,json!({"recommendation_id":recommendation,"event_id":event,"snapshot_id":input.publication_snapshot_id,"reason":input.reason})).await?;
+        crate::audit::south::adapter::postgres::record(&mut tx,a,s,"post.recommend",id,json!({"recommendation_id":recommendation,"event_id":event,"snapshot_id":input.publication_snapshot_id,"reason":input.reason})).await?;
         let value = record(&mut tx, s, id, event).await?;
         tx.commit().await?;
         Ok((value, true))
@@ -187,5 +187,30 @@ impl Repository {
             .bind(s).bind(id).bind(event).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
         tx.commit().await?;
         Ok(rows)
+    }
+}
+
+impl crate::community::south::port::PostRecommendationStore for Repository {
+    async fn recommendation_preview(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<Value> {
+        Repository::recommendation_preview(self, a, s, id).await
+    }
+    async fn recommend_post(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        input: crate::community::domain::post_recommendation::RecommendPost,
+    ) -> Result<(Value, bool)> {
+        Repository::recommend_post(self, a, s, id, input).await
+    }
+    async fn recommendations(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        record: Option<Uuid>,
+        page: Page,
+    ) -> Result<Vec<Value>> {
+        Repository::recommendations(self, a, s, id, record, page).await
     }
 }

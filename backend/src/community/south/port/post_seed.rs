@@ -6,6 +6,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub trait Store: Clone + Send + Sync + 'static {
+    fn avatar_png(&self, slot: u8) -> Result<Vec<u8>>;
     fn preview(
         &self,
         actor: &Actor,

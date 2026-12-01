@@ -122,7 +122,7 @@ pub(super) async fn change(
     } else {
         "post.pin"
     };
-    crate::audit::record(tx,a,s,action,id,json!({"previous_visibility":previous["visibility"],"visibility":status,"previous_is_top":previous["is_top"],"is_top":pin,"previous_revision":revision,"revision":current["revision"],"reason":reason})).await?;
+    crate::audit::south::adapter::postgres::record(tx,a,s,action,id,json!({"previous_visibility":previous["visibility"],"visibility":status,"previous_is_top":previous["is_top"],"is_top":pin,"previous_revision":revision,"revision":current["revision"],"reason":reason})).await?;
     Ok(current)
 }
 impl Repository {
@@ -300,5 +300,52 @@ impl Repository {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+impl crate::community::south::port::PostManagementStore for Repository {
+    async fn management_list(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        f: PostManagementFilters,
+    ) -> Result<PostManagementPage> {
+        Repository::management_list(self, a, s, f).await
+    }
+    async fn management_detail(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<PostManagementView> {
+        Repository::management_detail(self, a, s, id).await
+    }
+    async fn management_write(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Option<Uuid>,
+        v: PostInput,
+    ) -> Result<PostManagementView> {
+        Repository::management_write(self, a, s, id, v).await
+    }
+    async fn management_pin(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        v: PinPostInput,
+    ) -> Result<PostManagementView> {
+        Repository::management_pin(self, a, s, id, v).await
+    }
+    async fn management_status(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        v: SetPostStatusInput,
+    ) -> Result<PostManagementView> {
+        Repository::management_status(self, a, s, id, v).await
+    }
+    async fn management_delete(&self, a: &Actor, s: Uuid, id: Uuid, revision: i64) -> Result<()> {
+        Repository::management_delete(self, a, s, id, revision).await
+    }
+    async fn management_reorder(&self, a: &Actor, s: Uuid, v: ReorderPostsInput) -> Result<i64> {
+        Repository::management_reorder(self, a, s, v).await
     }
 }

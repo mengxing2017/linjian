@@ -114,7 +114,7 @@ impl Repository {
         }
         let current:Value=sqlx::query_scalar("UPDATE post_import_jobs SET state='committed',revision=revision+1,result=$2,idempotency_key=$3,rows='[]',errors='[]' WHERE id=$1 RETURNING to_jsonb(post_import_jobs)-'idempotency_key'-'created_at'")
   .bind(id).bind(json!(ids)).bind(v.idempotency_key).fetch_one(&mut *tx).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             s,
@@ -125,5 +125,45 @@ impl Repository {
         .await?;
         tx.commit().await?;
         decode(current)
+    }
+}
+
+impl crate::community::south::port::PostImportStore for Repository {
+    async fn parse_import(
+        &self,
+        name: String,
+        bytes: Vec<u8>,
+        school: Uuid,
+    ) -> Result<(Vec<ImportRow>, Vec<ImportRowError>)> {
+        tokio::task::spawn_blocking(move || {
+            crate::community::south::adapter::post_import_file::parse(&name, &bytes, school)
+        })
+        .await
+        .map_err(|_| Error::Unavailable)?
+    }
+    async fn check_post_import_access(&self, a: &Actor, s: Uuid) -> Result<()> {
+        Repository::check_post_import_access(self, a, s).await
+    }
+    async fn import_preview(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        file_digest: String,
+        rows: Vec<ImportRow>,
+        errors: Vec<ImportRowError>,
+    ) -> Result<PostImportPreview> {
+        Repository::import_preview(self, a, s, file_digest, rows, errors).await
+    }
+    async fn import_detail(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<PostImportPreview> {
+        Repository::import_detail(self, a, s, id).await
+    }
+    async fn import_commit(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        v: CommitPostImport,
+    ) -> Result<PostImportPreview> {
+        Repository::import_commit(self, a, s, id, v).await
     }
 }

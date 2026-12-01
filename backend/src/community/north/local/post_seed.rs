@@ -6,10 +6,14 @@ use serde_json::Value;
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub struct Service<R: Store = crate::community::south::adapter::postgres::post_seed::Repository>(
-    pub R,
-);
+pub struct Service<R>(pub R);
 impl<R: Store> Service<R> {
+    pub async fn avatar_png(&self, actor: &Actor, school: Uuid, slot: u8) -> Result<Vec<u8>> {
+        self.read(actor, school, "avatars", None, SeedQuery::default())
+            .await?;
+        self.0.avatar_png(slot)
+    }
+
     pub async fn preview(&self, actor: &Actor, school: Uuid, input: PreviewInput) -> Result<Value> {
         input.validate()?;
         self.0.preview(actor, school, input).await

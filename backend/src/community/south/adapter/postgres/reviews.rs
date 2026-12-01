@@ -1,6 +1,6 @@
 use super::Repository;
 use crate::{
-    business::{Actor, Error, Page, Result, require, text},
+    business::{Actor, Decision, Error, Page, Result, require, text},
     community::domain::review::{PostReview, digest},
 };
 use serde_json::Value;
@@ -49,5 +49,27 @@ impl Repository {
                 serde_json::from_value(row).map_err(|_| Error::Unavailable)
             })
             .collect()
+    }
+}
+
+impl crate::community::south::port::ReviewStore for Repository {
+    async fn reviews(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        page: Page,
+        id: Option<Uuid>,
+    ) -> Result<Vec<crate::community::domain::review::PostReview>> {
+        Repository::reviews(self, a, s, page, id).await
+    }
+    async fn moderate(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        v: Decision,
+        comment: bool,
+    ) -> Result<Value> {
+        Repository::moderate(self, a, s, id, v, comment).await
     }
 }
