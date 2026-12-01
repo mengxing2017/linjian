@@ -52,6 +52,8 @@ export function readPostSummary(resource: ResourceObject, school: string): PostS
     typeof value.display_label !== 'string' || !value.display_label.trim() || Array.from(value.display_label).length > 80 ||
     !Array.isArray(value.tags) || value.tags.some(tag => typeof tag !== 'string') ||
     !count(value.revision) || !count(value.like_count) || !count(value.comment_count) ||
+    ['liked', 'can_interact', 'can_share'].some(field => typeof value[field] !== 'boolean') ||
+    (value.phone_verification_required !== undefined && typeof value.phone_verification_required !== 'boolean') ||
     !['pending', 'approved', 'rejected'].includes(String(value.audit_status)) ||
     !['visible', 'hidden', 'offline', 'deleted'].includes(String(value.visibility)) ||
     'content' in value || 'images' in value

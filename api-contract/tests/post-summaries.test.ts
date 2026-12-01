@@ -27,6 +27,7 @@ it('rejects wrong scopes, full-post masquerades and malformed summaries', async 
   for (const patch of [
     { school_id: 'other' }, { excerpt: '🌟'.repeat(242) }, { excerpt: null },
     { content: '全文' }, { images: [] }, { cover: 1 }, { like_count: -1 }, { tags: [1] },
+    { liked: undefined }, { liked: 0 }, { can_interact: undefined }, { can_share: 'true' }, { phone_verification_required: 1 },
   ]) {
     const body = { ...fixture, data: [{ ...fixture.data[0], attributes: { ...fixture.data[0].attributes, ...patch } }] }
     await expect(setup(body).api.postSummaries(school)).rejects.toMatchObject({ code: 'invalid_document' })

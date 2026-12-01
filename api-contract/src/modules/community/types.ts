@@ -14,6 +14,10 @@ export interface PostSummary extends Pick<CommunityPost,
   cover: string | null
   image_previews: PostImage[]
   image_count: number
+  liked: boolean
+  can_interact: boolean
+  can_share: boolean
+  phone_verification_required?: boolean
 }
 export interface PostInteractionState {
   id: string
