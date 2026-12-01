@@ -157,10 +157,14 @@ async fn serve_inner(
             tokio::time::sleep(std::time::Duration::from_secs(10)).await;
         }
     });
+    let captcha_cleanup = application.options.admin_captcha.clone();
     let onboarding_task = tokio::spawn(async move {
         loop {
             if session_cleanup.cleanup_sessions().await.is_err() {
                 tracing::warn!("miniapp session cleanup failed");
+            }
+            if captcha_cleanup.cleanup().is_err() {
+                tracing::warn!("admin captcha cleanup failed; retrying later");
             }
             if onboarding_cleanup.cleanup().await.is_err() {
                 tracing::warn!("onboarding cleanup failed");

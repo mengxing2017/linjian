@@ -22,10 +22,16 @@ fn record_session_result<T>(stage: &'static str, started: std::time::Instant, re
     );
 }
 #[derive(Clone)]
-pub struct Service<R, Passwords>(pub R, Passwords);
+pub struct Service<R, Passwords, Captchas>(pub R, Passwords, Captchas);
 #[derive(Deserialize)]
 pub struct Login {
     pub username: String,
+    pub password: String,
+    pub captcha_id: Option<String>,
+    pub captcha_code: Option<String>,
+}
+#[derive(Deserialize)]
+pub struct ResetPassword {
     pub password: String,
 }
 #[derive(Deserialize)]
@@ -40,7 +46,15 @@ pub struct AccountUpdate {
     pub display_name: String,
     pub active: bool,
 }
-impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
+impl<
+    R: Store,
+    Passwords: PasswordEngine,
+    Captchas: crate::identity::south::port::captcha::Generator + crate::identity::south::port::captcha::Store,
+> Service<R, Passwords, Captchas>
+{
+    pub async fn issue_captcha(&self, origin: &str, address: &str) -> Result<Value> {
+        captcha::issue(&self.2, &self.2, origin, address).await
+    }
     pub async fn verify_current_password(&self, actor: &Actor, password: &str) -> Result<()> {
         actor.platform()?;
         require(password.len() <= 128, "密码过长")?;
@@ -61,8 +75,8 @@ impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
         }
         Ok(())
     }
-    pub fn new(store: R, passwords: Passwords) -> Self {
-        Self(store, passwords)
+    pub fn new(store: R, passwords: Passwords, captcha: Captchas) -> Self {
+        Self(store, passwords, captcha)
     }
     pub async fn reauthenticate_miniapp(
         &self,
@@ -93,10 +107,23 @@ impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
         crate::identity::domain::miniapp::validate_secret(&input.refresh_token)?;
         self.0.logout_miniapp(&input.refresh_token).await
     }
-    pub async fn login(&self, input: Login, origin: &str) -> Result<(String, Actor)> {
+    pub async fn login(
+        &self,
+        input: Login,
+        origin: &str,
+        address: &str,
+    ) -> Result<(String, Actor)> {
         let name = text(&input.username, 1, 100)?;
         require(input.password.len() <= 128, "密码过长")?;
+        self.2.captcha_limit("login", address, 30).await?;
         self.0.throttle(&name).await?;
+        captcha::verify(
+            &self.2,
+            input.captcha_id.as_deref(),
+            input.captcha_code.as_deref(),
+            origin,
+        )
+        .await?;
         let Some(account) = self.0.login_account(&name).await? else {
             self.0.failed(&name).await?;
             return Err(Error::LoginUserNotFound);
@@ -159,7 +186,7 @@ impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
     }
 }
 
-impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
+impl<R: Store, Passwords: PasswordEngine, Captchas> Service<R, Passwords, Captchas> {
     pub async fn authenticate(&self, token: &str, kind: SessionKind) -> Result<Actor> {
         self.0.authenticate(token, kind).await
     }
@@ -174,4 +201,5 @@ impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
         self.0.profile(a.id, &text(name, 1, 100)?).await
     }
 }
+pub mod captcha;
 pub mod lifecycle;

@@ -1,4 +1,4 @@
-use super::local::{AccountUpdate, Login, NewAccount};
+use super::local::{AccountUpdate, Login, NewAccount, ResetPassword};
 use crate::{
     bootstrap::Application,
     business::{Actor, Error, Result, SessionKind},
@@ -6,13 +6,66 @@ use crate::{
 };
 use axum::{
     Router,
-    extract::{FromRequestParts, Path, State},
+    extract::{ConnectInfo, FromRequestParts, Path, State},
     http::{HeaderMap, header, request::Parts},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
 use serde_json::{Value, json};
+use std::net::SocketAddr;
 use uuid::Uuid;
+
+fn client_address(
+    connect: Option<axum::Extension<ConnectInfo<SocketAddr>>>,
+    headers: &HeaderMap,
+) -> String {
+    let trusted = std::env::var("LINJIAN_TRUSTED_PROXY_IPS")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|value| value.trim().parse().ok())
+        .collect::<Vec<_>>();
+    crate::operations::domain::client_ip(
+        connect.map(|value| value.0.0.ip()),
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        &trusted,
+    )
+    .map(|value| value.to_string())
+    .unwrap_or_else(|| "unknown-peer".into())
+}
+
+async fn issue_captcha(
+    State(app): State<Application>,
+    connect: Option<axum::Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    input: Input,
+) -> Result<Response> {
+    let origin = check_origin(&headers, &app)?;
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+    input.decode::<Empty>("admin-login-captchas")?;
+    let value = app
+        .identity
+        .issue_captcha(&origin, &client_address(connect, &headers))
+        .await?;
+    let id = value["id"].as_str().ok_or(Error::Unavailable)?.to_owned();
+    let mut attributes = value;
+    attributes
+        .as_object_mut()
+        .ok_or(Error::Unavailable)?
+        .remove("id");
+    Ok(singleton("admin-login-captchas", id, attributes).into_response())
+}
+
+async fn private_auth_response(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        "no-store".parse().expect("static cache policy"),
+    );
+    response
+}
 impl FromRequestParts<Application> for Actor {
     type Rejection = Error;
     async fn from_request_parts(parts: &mut Parts, state: &Application) -> Result<Self> {
@@ -123,12 +176,16 @@ pub fn cookie(token: &str, secure: bool, max_age: u32) -> String {
 }
 async fn login(
     State(a): State<Application>,
+    connect: Option<axum::Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     input_document: Input,
 ) -> Result<Response> {
     let input = input_document.decode::<Login>("sessions")?;
     let origin = check_origin(&headers, &a)?;
-    let (t, user) = a.identity.login(input, &origin).await?;
+    let (t, user) = a
+        .identity
+        .login(input, &origin, &client_address(connect, &headers))
+        .await?;
     let c = cookie(&t, !a.options.insecure_local_auth, 28800);
     Ok((
         [
@@ -245,7 +302,7 @@ async fn reset(
     Path(id): Path<Uuid>,
     input_document: Input,
 ) -> Result<ApiResponse> {
-    let v = input_document.decode::<Login>("accounts")?;
+    let v = input_document.decode::<ResetPassword>("accounts")?;
     a.identity.reset(&actor, id, &v.password).await?;
     Ok(completed())
 }
@@ -282,7 +339,13 @@ pub fn router() -> Router<Application> {
         ));
     Router::new()
         .merge(miniapp)
-        .route("/api/v1/auth/sessions", post(login))
+        .merge(
+            Router::new()
+                .route("/api/v1/auth/sessions", post(login))
+                .route("/api/v1/auth/admin-login-captchas", post(issue_captcha))
+                .layer(axum::extract::DefaultBodyLimit::max(4096))
+                .layer(axum::middleware::map_response(private_auth_response)),
+        )
         .route("/api/v1/auth/session", get(session).delete(logout))
         .route("/api/v1/accounts", get(list).post(create))
         .route("/api/v1/accounts/{id}", put(update))

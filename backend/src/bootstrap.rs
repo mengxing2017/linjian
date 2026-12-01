@@ -2,6 +2,7 @@ use crate::system::{north::local::SystemService, south::adapter::postgres::Postg
 use sqlx::PgPool;
 #[derive(Clone, Default)]
 pub struct Options {
+    pub admin_captcha: crate::identity::south::adapter::captcha::Engine,
     pub endpoints: crate::config::origins::PublicEndpoints,
     pub insecure_local_auth: bool,
     pub statistics: crate::statistics::config::Config,
@@ -21,6 +22,7 @@ impl Options {
         files: crate::media::south::adapter::filesystem::Files,
     ) -> Result<Self, String> {
         Ok(Self {
+            admin_captcha: Default::default(),
             endpoints: crate::config::origins::PublicEndpoints::from_env(local)?,
             insecure_local_auth: local,
             statistics: crate::statistics::config::Config::from_env()?,
@@ -45,6 +47,7 @@ impl Options {
         school_changes: crate::school_changes::south::adapter::postgres::Settings,
     ) -> Self {
         Self {
+            admin_captcha: Default::default(),
             endpoints: crate::config::origins::PublicEndpoints::local_admin(),
             insecure_local_auth: true,
             statistics: Default::default(),
@@ -75,6 +78,7 @@ pub struct Application {
     pub identity: crate::identity::north::local::Service<
         crate::identity::south::adapter::postgres::Repository,
         crate::identity::south::adapter::password::Argon2Passwords,
+        crate::identity::south::adapter::captcha::Engine,
     >,
     pub audit:
         crate::audit::north::local::Service<crate::audit::south::adapter::postgres::Repository>,
@@ -93,6 +97,7 @@ pub struct Application {
 }
 pub fn build_application(pool: PgPool, options: Options) -> Application {
     let files = options.files.clone();
+    let admin_captcha = options.admin_captcha.clone();
     Application {
         operations: crate::operations::north::local::Service(
             crate::operations::south::adapter::postgres::Repository(pool.clone(), files.clone()),
@@ -130,6 +135,7 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
         identity: crate::identity::north::local::Service::new(
             crate::identity::south::adapter::postgres::Repository(pool.clone()),
             crate::identity::south::adapter::password::Argon2Passwords,
+            admin_captcha,
         ),
         audit: crate::audit::north::local::Service::new(
             crate::audit::south::adapter::postgres::Repository(pool.clone()),

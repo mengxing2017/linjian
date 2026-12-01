@@ -8,7 +8,10 @@ use axum::{
 use sqlx::PgPool;
 
 pub async fn project(State(pool): State<PgPool>, request: Request, next: Next) -> Response {
-    if request.uri().path() == "/api/v1/system" {
+    if matches!(
+        request.uri().path(),
+        "/api/v1/system" | "/api/v1/auth/admin-login-captchas"
+    ) {
         return next.run(request).await;
     }
     let response = next.run(request).await;
