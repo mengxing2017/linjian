@@ -99,7 +99,9 @@ export function createClient(transport: Transport) {
     if (response.status < 200 || response.status >= 300) {
       const detail = failureDetails(response.body)
       const requestId = Object.entries(response.headers).find(([name]) => name.toLowerCase() === 'x-request-id')?.[1]
-      throw new ApiError(response.status, detail.code, detail.message, { ...detail.meta, ...(requestId ? { request_id: requestId } : {}) })
+      const retryAfter = Object.entries(response.headers).find(([name]) => name.toLowerCase() === 'retry-after')?.[1]
+      const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : undefined
+      throw new ApiError(response.status, detail.code, detail.message, { ...detail.meta, ...(requestId ? { request_id: requestId } : {}), ...(seconds !== undefined && Number.isSafeInteger(seconds) ? { retry_after: seconds } : {}) })
     }
     return response
   }
