@@ -1,8 +1,21 @@
+import { recordPerformance } from './performance'
 interface CachedFile { path: string; bytes: number }
+export function createFileCancellation() {
+  let aborted = false
+  const listeners = new Set<() => void>()
+  const signal = {
+    get aborted() { return aborted },
+    addEventListener(_type: 'abort', callback: () => void) { listeners.add(callback) },
+    removeEventListener(_type: 'abort', callback: () => void) { listeners.delete(callback) },
+  }
+  return { signal, abort() { if (aborted) return; aborted = true; for (const listener of listeners) listener(); listeners.clear() } }
+}
 interface Entry {
   promise: Promise<string>
   owners: Set<object>
   file?: CachedFile
+  cancellation: ReturnType<typeof createFileCancellation>
+  anonymous: boolean
 }
 
 export function createFileCache(remove: (path: string) => void, maxEntries = 48, maxBytes = 32 * 1024 * 1024) {
@@ -19,18 +32,21 @@ export function createFileCache(remove: (path: string) => void, maxEntries = 48,
       remove(entry.file.path)
     }
   }
-  function read(key: string, load: () => Promise<CachedFile>, owner?: object): Promise<string> {
+  function read(key: string, load: (signal: ReturnType<typeof createFileCancellation>['signal']) => Promise<CachedFile>, owner?: object): Promise<string> {
     const existing = entries.get(key)
     if (existing) {
+      recordPerformance({ stage: 'file_cache', durationMs: 0, cacheHit: !!existing.file, shared: !existing.file })
       entries.delete(key)
       entries.set(key, existing)
       if (owner) existing.owners.add(owner)
+      else existing.anonymous = true
       return existing.promise
     }
     const turn = generation
-    const entry: Entry = { promise: Promise.resolve(''), owners: new Set(owner ? [owner] : []) }
-    entry.promise = load().then(file => {
-      if (turn !== generation) {
+    recordPerformance({ stage: 'file_cache', durationMs: 0, cacheHit: false })
+    const entry: Entry = { promise: Promise.resolve(''), owners: new Set(owner ? [owner] : []), cancellation: createFileCancellation(), anonymous: !owner }
+    entry.promise = load(entry.cancellation.signal).then(file => {
+      if (turn !== generation || entry.cancellation.signal.aborted) {
         remove(file.path)
         throw new Error('资源范围已改变')
       }
@@ -45,13 +61,26 @@ export function createFileCache(remove: (path: string) => void, maxEntries = 48,
     return entry.promise
   }
   function release(owner: object) {
-    for (const entry of entries.values()) entry.owners.delete(owner)
+    for (const [key, entry] of entries) {
+      entry.owners.delete(owner)
+      if (!entry.file && !entry.owners.size && !entry.anonymous) {
+        entries.delete(key)
+        entry.cancellation.abort()
+      }
+    }
     prune()
   }
   function clear() {
     generation++
-    for (const entry of entries.values()) if (entry.file) remove(entry.file.path)
+    for (const entry of entries.values()) { entry.cancellation.abort(); if (entry.file) remove(entry.file.path) }
     entries.clear()
   }
-  return { read, release, clear }
+  function invalidate(key: string) {
+    const entry = entries.get(key)
+    if (!entry) return
+    entries.delete(key)
+    entry.cancellation.abort()
+    if (entry.file) remove(entry.file.path)
+  }
+  return { read, release, clear, invalidate }
 }
