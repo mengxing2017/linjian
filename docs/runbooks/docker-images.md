@@ -128,6 +128,8 @@ LINJIAN_API_LISTEN=api.example.com
 LINJIAN_INSECURE_LOCAL_AUTH=false
 ```
 
+身份封禁还需要独立的身份指纹密钥。执行 `openssl rand -hex 32` 生成后，在 `.env` 中添加 `LINJIAN_IDENTITY_FINGERPRINT_KEYS=生成的64位十六进制密钥`（替换占位内容）。只接受单个裸密钥，指纹存储版本固定为 `v1`；JSON 配置及多密钥轮换已移除。旧镜像只支持 JSON，部署前确认已构建或拉取此版本的 API 镜像，并同步更新配置。未配置时服务可以启动，但新封禁及需补齐禁令的被封禁账号注销会失败。已有密钥必须保留，不要每次部署重新生成；旧配置切换限制及容器面板填写方式见 `account-lifecycle.md` 的“配置与部署”。
+
 确保公网 80/443 可达且未被其他服务占用，Caddy 自动申请 HTTPS 证书。然后执行：
 
 ```bash
@@ -374,7 +376,7 @@ API 启动自动执行 `backend/migrations/` 中的迁移。回退镜像前确�
 | 等待启动超时 | 执行 `docker compose --env-file .env logs --tail=100 postgres api web`，先解决数据库或 API 错误。 |
 | 无法登录 | 首先创建后台管理员；再核对实际访问地址与 public origin，本机 HTTP 才设 insecure 为 true。 |
 | 密码改后数据库连接失败 | 已有卷不会被新环境变量重置密码，恢复正确密码或由数据库管理员修改角色密码。 |
-| 启动时 `Error: Unavailable` | 旧镜像会隐藏媒体存储初始化的底层错误；更新镜像后错误会包含媒体路径、失败操作及原因。检查 `/data/media` 挂载目录是否允许 UID/GID `10001:10001` 读写，挂载是否只读，以及 `.linjian-store` 是否可读且有效；不要删除存储标识。 |
+| 启动时 `Error: Unavailable` | 不能仅凭此错误认定是媒体权限问题。先检查 `LINJIAN_IDENTITY_FINGERPRINT_KEYS`：旧镜像只接受版本到密钥的 JSON 对象，裸密钥会触发此错误；当前代码只接受单个 64 位十六进制裸密钥，并在格式错误时指出变量名，不再兼容 JSON。也检查 `/data/media` 挂载目录是否允许 UID/GID `10001:10001` 读写、挂载是否只读，以及 `.linjian-store` 是否可读且有效；当前代码保留媒体初始化底层错误。不要删除存储标识。 |
 | `exec format error` | 镜像与服务器架构不一致，在目标架构构建机重新制作。 |
 | 打开文档不是此手册 | 当前 Web 镜像提供既有静态帮助页；本文档站用 `make docs` 预览，尚未打包进 Web 镜像。 |
 
