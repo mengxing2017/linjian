@@ -6,7 +6,7 @@ import {
   invalidatedPosts,
   clearPostInvalidations,
 } from '../src/features/community/post-invalidations'
-import type { CommunityPost } from '../src/features/community/api'
+import type { CommunityPost, PostSummary } from '../src/features/community/api'
 
 function post(id = 'post'): CommunityPost {
   return {
@@ -29,7 +29,11 @@ function post(id = 'post'): CommunityPost {
   }
 }
 function result(ids = ['post'], number = 1, more = false) {
-  return { items: ids.map((id) => post(id)), page: { number, size: 30, has_more: more } }
+  const items: PostSummary[] = ids.map(id => {
+    const { content, images: _images, image_items: _items, image_asset_ids: _assets, ...fields } = post(id)
+    return { ...fields, excerpt: content, cover: null, image_previews: [], image_count: 0, liked: false, can_interact: true, can_share: true }
+  })
+  return { items, page: { number, size: 10, has_more: more } }
 }
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -42,7 +46,7 @@ function deferred<T>() {
 }
 async function setup() {
   let scope = { key: 'scope:user', school: 'school', user: 'user' }
-  const api = { posts: vi.fn().mockResolvedValue(result()), interactionState: vi.fn() }
+  const api = { postSummaries: vi.fn().mockResolvedValue(result()), interactionState: vi.fn() }
   const ensure = vi.fn().mockResolvedValue(true)
   const failure = vi.fn((cause: unknown) => (cause instanceof Error ? cause.message : '请求失败'))
   const search = createPostSearch({ api, scope: () => scope, ensure, failure })
@@ -63,7 +67,7 @@ beforeEach(clearPostInvalidations)
 
 it('commits multiple interaction updates once and preserves unrelated post identities', async () => {
   const { search, api } = await setup()
-  api.posts.mockResolvedValueOnce(result(['one', 'two', 'untouched']))
+  api.postSummaries.mockResolvedValueOnce(result(['one', 'two', 'untouched']))
   await search.submit()
   const untouched = search.posts.value[2]
   invalidatePost('scope:user', 'school', 'one')
@@ -80,7 +84,7 @@ it('commits multiple interaction updates once and preserves unrelated post ident
 
 it('bounds accumulated results to three pages and reloads an earlier group without changing the submitted query', async () => {
   const { search, api } = await setup()
-  api.posts.mockImplementation(async (_school, filter) => result([`page-${filter.page}`], filter.page, true))
+  api.postSummaries.mockImplementation(async (_school, filter) => result([`page-${filter.page}`], filter.page, true))
   await search.submit()
   await search.loadMore()
   await search.loadMore()
@@ -91,12 +95,12 @@ it('bounds accumulated results to three pages and reloads an earlier group witho
   expect(search.posts.value.map(item => item.id)).toEqual(['page-1'])
   await search.loadMore()
   expect(search.posts.value.map(item => item.id)).toEqual(['page-1', 'page-2'])
-  expect(api.posts.mock.calls.at(-1)?.[1]).toEqual({ search: '课本', page: 2 })
+  expect(api.postSummaries.mock.calls.at(-1)?.[1]).toEqual({ search: '课本', page: 2 })
 })
 
 it('waits for a valid explicit submission and counts Unicode scalars', async () => {
   const { search, api } = await setup()
-  expect(api.posts).not.toHaveBeenCalled()
+  expect(api.postSummaries).not.toHaveBeenCalled()
   await search.refresh()
   await search.loadMore()
   search.draftKeyword.value = '　'
@@ -104,38 +108,38 @@ it('waits for a valid explicit submission and counts Unicode scalars', async () 
   expect(search.inputError.value).toBe('请输入搜索关键词')
   search.draftKeyword.value = '😀'.repeat(101)
   await search.submit()
-  expect(api.posts).not.toHaveBeenCalled()
+  expect(api.postSummaries).not.toHaveBeenCalled()
   search.draftKeyword.value = ' 课本 '
   await search.submit()
-  expect(api.posts).toHaveBeenCalledWith('school', { search: '课本', page: 1 }, expect.anything())
+  expect(api.postSummaries).toHaveBeenCalledWith('school', { search: '课本', page: 1 }, expect.anything())
   expect(search.posts.value).toHaveLength(1)
 })
 it('uses the submitted snapshot for pagination, deduplicates and retries the same failed page', async () => {
   const { search, api } = await setup()
-  api.posts.mockResolvedValueOnce(result(['one'], 1, true))
+  api.postSummaries.mockResolvedValueOnce(result(['one'], 1, true))
   await search.submit()
   search.draftKeyword.value = '未提交'
-  api.posts.mockRejectedValueOnce(new Error('断网'))
+  api.postSummaries.mockRejectedValueOnce(new Error('断网'))
   await search.loadMore()
   expect(search.page.value).toBe(1)
   expect(search.posts.value[0].id).toBe('one')
   expect(search.moreError.value).toBe('断网')
-  api.posts.mockResolvedValueOnce(result(['one', 'two', 'two'], 2))
+  api.postSummaries.mockResolvedValueOnce(result(['one', 'two', 'two'], 2))
   await search.loadMore()
-  expect(api.posts.mock.calls.at(-1)?.[1]).toEqual({ search: '课本', page: 2 })
+  expect(api.postSummaries.mock.calls.at(-1)?.[1]).toEqual({ search: '课本', page: 2 })
   expect(search.posts.value.map((item) => item.id)).toEqual(['one', 'two'])
   await search.loadMore()
-  expect(api.posts).toHaveBeenCalledTimes(3)
+  expect(api.postSummaries).toHaveBeenCalledTimes(3)
 })
 it('lets B supersede A and prevents stale success, failure and finally from changing B', async () => {
   const { search, api, failure } = await setup()
   const first = deferred<ReturnType<typeof result>>()
   const second = deferred<ReturnType<typeof result>>()
-  api.posts.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  api.postSummaries.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
   const requestA = search.submit()
   search.draftKeyword.value = 'B'
   const requestB = search.submit()
-  expect(api.posts.mock.calls[0][2].aborted).toBe(true)
+  expect(api.postSummaries.mock.calls[0][2].aborted).toBe(true)
   first.reject(new Error('旧错误'))
   await requestA
   expect(search.loading.value).toBe(true)
@@ -148,25 +152,25 @@ it('lets B supersede A and prevents stale success, failure and finally from chan
 it('merges repeated submissions and reach-bottom while a request is pending', async () => {
   const { search, api } = await setup()
   const pending = deferred<ReturnType<typeof result>>()
-  api.posts.mockReturnValueOnce(pending.promise)
+  api.postSummaries.mockReturnValueOnce(pending.promise)
   const first = search.submit()
   const repeat = search.submit()
   await search.loadMore()
-  expect(api.posts).toHaveBeenCalledTimes(1)
+  expect(api.postSummaries).toHaveBeenCalledTimes(1)
   pending.resolve(result([], 1, true))
   await Promise.all([first, repeat])
   const next = deferred<ReturnType<typeof result>>()
-  api.posts.mockReturnValueOnce(next.promise)
+  api.postSummaries.mockReturnValueOnce(next.promise)
   const load = search.loadMore()
   await search.loadMore()
-  expect(api.posts).toHaveBeenCalledTimes(2)
+  expect(api.postSummaries).toHaveBeenCalledTimes(2)
   next.resolve(result([], 2))
   await load
 })
 it('clears an active query without letting a late response restore it', async () => {
   const { search, api } = await setup()
   const pending = deferred<ReturnType<typeof result>>()
-  api.posts.mockReturnValueOnce(pending.promise)
+  api.postSummaries.mockReturnValueOnce(pending.promise)
   const request = search.submit()
   search.clear()
   pending.resolve(result())
@@ -178,7 +182,7 @@ it('clears an active query without letting a late response restore it', async ()
 it('invalidates scope and clears another account’s draft, including pending responses', async () => {
   const { search, api, setScope } = await setup()
   const pending = deferred<ReturnType<typeof result>>()
-  api.posts.mockReturnValueOnce(pending.promise)
+  api.postSummaries.mockReturnValueOnce(pending.promise)
   const request = search.submit()
   setScope({ key: 'next:user', school: 'next', user: 'user' })
   expect(search.draftKeyword.value).toBe('课本')
@@ -194,10 +198,10 @@ it('retains results on return and refreshes only the submitted query', async () 
   await search.submit()
   search.hide()
   await search.show()
-  expect(api.posts).toHaveBeenCalledTimes(1)
+  expect(api.postSummaries).toHaveBeenCalledTimes(1)
   search.draftKeyword.value = '未提交'
   await search.refresh()
-  expect(api.posts.mock.calls.at(-1)?.[1].search).toBe('课本')
+  expect(api.postSummaries.mock.calls.at(-1)?.[1].search).toBe('课本')
   expect(search.draftKeyword.value).toBe('未提交')
 })
 it('uses read-only interaction state for invalidations without clearing unrelated or newer versions', async () => {
@@ -224,7 +228,7 @@ it('requeries content changes and removes unreadable rows without a browsing req
   const { search, api } = await setup()
   await search.submit()
   invalidatePost('scope:user', 'school', 'post', true)
-  api.posts.mockResolvedValueOnce(result([]))
+  api.postSummaries.mockResolvedValueOnce(result([]))
   await search.sync()
   expect(search.posts.value).toEqual([])
   expect(invalidatedPosts('scope:user', 'school')).toEqual([])
@@ -236,10 +240,10 @@ it('requeries content changes and removes unreadable rows without a browsing req
 })
 it('processes detail changes even when returning before an append request finishes', async () => {
   const { search, api } = await setup()
-  api.posts.mockResolvedValueOnce(result(['post'], 1, true))
+  api.postSummaries.mockResolvedValueOnce(result(['post'], 1, true))
   await search.submit()
   const pending = deferred<ReturnType<typeof result>>()
-  api.posts.mockReturnValueOnce(pending.promise)
+  api.postSummaries.mockReturnValueOnce(pending.promise)
   const append = search.loadMore()
   search.hide()
   invalidatePost('scope:user', 'school', 'post')
@@ -254,15 +258,15 @@ it('processes detail changes even when returning before an append request finish
 })
 it('distinguishes failure from no matches and rejects missing pagination', async () => {
   const { search, api } = await setup()
-  api.posts.mockRejectedValueOnce(new Error('搜索失败'))
+  api.postSummaries.mockRejectedValueOnce(new Error('搜索失败'))
   await search.submit()
   expect(search.page.value).toBe(0)
   expect(search.error.value).toBe('搜索失败')
-  api.posts.mockResolvedValueOnce(result([]))
+  api.postSummaries.mockResolvedValueOnce(result([]))
   await search.refresh()
   expect(search.page.value).toBe(1)
   expect(search.error.value).toBe('')
-  api.posts.mockResolvedValueOnce({ items: [] })
+  api.postSummaries.mockResolvedValueOnce({ items: [] })
   await search.refresh()
   expect(search.error.value).toContain('分页')
 })
@@ -277,7 +281,7 @@ it('does not resume or commit after disposal or a hidden pending show', async ()
   expect(search.ready.value).toBe(false)
   const pending = deferred<ReturnType<typeof result>>()
   await search.show()
-  api.posts.mockReturnValueOnce(pending.promise)
+  api.postSummaries.mockReturnValueOnce(pending.promise)
   const request = search.submit()
   search.dispose()
   pending.resolve(result())
