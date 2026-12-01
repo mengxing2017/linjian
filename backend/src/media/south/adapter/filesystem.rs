@@ -190,6 +190,18 @@ impl Files {
         .await
         .map_err(io)?
     }
+    pub(super) async fn resume_write(&self, id: Uuid, bytes: Vec<u8>) -> Result<()> {
+        let root = self.root.clone();
+        tokio::task::spawn_blocking(move || {
+            match rustix::fs::unlinkat(&*root, format!("{id}.tmp"), AtFlags::empty()) {
+                Ok(()) | Err(rustix::io::Errno::NOENT) => Ok(()),
+                Err(error) => Err(io(error)),
+            }
+        })
+        .await
+        .map_err(io)??;
+        self.write(id, bytes).await
+    }
     pub async fn read(&self, store: Uuid, id: Uuid, size: i64, hash: String) -> Result<Vec<u8>> {
         if store != self.store_id || !(1..=5 * 1024 * 1024).contains(&size) {
             return Err(Error::Unavailable);

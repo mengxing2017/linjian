@@ -95,23 +95,22 @@ impl Repository {
             if r.get::<String, _>("sha256") != hash {
                 return Err(Error::Conflict);
             }
+            if r.get::<Uuid, _>("store_id") != self.1.store_id {
+                return Err(Error::Unavailable);
+            }
             let existing: Uuid = r.get("id");
             match r.get::<String, _>("state").as_str() {
                 "ready" => return self.view(existing).await,
                 "uploading" => {
-                    self.1
-                        .read(r.get("store_id"), existing, r.get("size_bytes"), hash)
-                        .await
-                        .map_err(|_| Error::Conflict)?;
                     return self
-                        .finish(actor, school, purpose, existing, permission)
+                        .finish(actor, school, purpose, existing, permission, bytes)
                         .await;
                 }
                 _ => return Err(Error::Conflict),
             }
         }
-        self.1.write(id, bytes).await?;
-        self.finish(actor, school, purpose, id, permission).await
+        self.finish(actor, school, purpose, id, permission, bytes)
+            .await
     }
     async fn finish(
         &self,
@@ -120,6 +119,7 @@ impl Repository {
         purpose: &str,
         id: Uuid,
         permission: &str,
+        bytes: Vec<u8>,
     ) -> Result<Value> {
         let mut tx = super::lifecycle::begin(&self.0).await?;
         // Recheck authorization after I/O: a revoked session cannot finalize.
@@ -158,6 +158,12 @@ impl Repository {
         }
         if state != "uploading" {
             return Err(Error::Conflict);
+        }
+        self.1.resume_write(id, bytes).await?;
+        if !a.is_admin_browser()
+            && let Some(school) = school
+        {
+            crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, school).await?;
         }
         sqlx::query("UPDATE file_assets SET state='ready' WHERE id=$1")
             .bind(id)
