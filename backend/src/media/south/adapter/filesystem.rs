@@ -177,6 +177,35 @@ impl Files {
         .await
         .map_err(io)?
     }
+    pub async fn prepare_post(&self, bytes: Vec<u8>) -> Result<(String, u32, u32, Vec<u8>)> {
+        let permit = self
+            .decode
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::RateLimited)?;
+        let limits = self.config.upload.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let started = std::time::Instant::now();
+            let input_bytes = bytes.len();
+            crate::business::require(bytes.len() <= limits.max_image_bytes, "图片超过大小限制")?;
+            let output = crate::media::domain::post_image::prepare(
+                &bytes,
+                limits.max_width,
+                limits.max_height,
+                limits.max_pixels,
+            )?;
+            tracing::info!(
+                input_bytes,
+                output_bytes = output.bytes.len(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "post image processed"
+            );
+            Ok((output.mime_type, output.width, output.height, output.bytes))
+        })
+        .await
+        .map_err(io)?
+    }
     pub async fn write(&self, id: Uuid, bytes: Vec<u8>) -> Result<()> {
         let root = self.root.clone();
         tokio::task::spawn_blocking(move || {
@@ -306,6 +335,32 @@ mod tests {
     fn fixture() -> (Files, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("linjian-files-test-{}", Uuid::new_v4()));
         (Files::open(Config::local(root.clone())).unwrap(), root)
+    }
+    #[tokio::test]
+    async fn post_preparation_is_bounded_and_other_purposes_keep_their_bytes() {
+        let (files, root) = fixture();
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(8, 6)
+            .write_to(&mut buffer, image::ImageFormat::Png)
+            .unwrap();
+        let input = buffer.into_inner();
+        let (mime, width, height, output) = files.prepare_post(input.clone()).await.unwrap();
+        assert_eq!((mime.as_str(), width, height), ("image/jpeg", 8, 6));
+        assert!(output.len() <= crate::media::domain::post_image::MAX_STORED_BYTES);
+        let (_, _, _, unmodified) = files.validate(input.clone()).await.unwrap();
+        assert_eq!(unmodified, input);
+        let _permits = files
+            .decode
+            .clone()
+            .acquire_many_owned(files.config.upload.decode_concurrency as u32)
+            .await
+            .unwrap();
+        assert!(matches!(
+            files.prepare_post(input).await,
+            Err(Error::RateLimited)
+        ));
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(root).unwrap();
     }
     #[tokio::test]
     async fn thumbnails_are_reused_without_mutating_original_assets() {

@@ -1,10 +1,22 @@
 use crate::business::{Error, Result, require};
 use image::{AnimationDecoder, ImageDecoder, ImageReader, Limits};
 use std::io::Cursor;
+pub mod post_image;
 pub mod qr;
 pub fn validate(bytes: &[u8]) -> Result<(String, u32, u32)> {
+    let (format, image) = validated_image(bytes, 8192, 8192, 24_000_000, false)?;
+    Ok((format.to_mime_type().into(), image.width(), image.height()))
+}
+
+fn validated_image(
+    bytes: &[u8],
+    max_width: u32,
+    max_height: u32,
+    max_pixels: u64,
+    orient: bool,
+) -> Result<(image::ImageFormat, image::DynamicImage)> {
     require(
-        !bytes.is_empty() && bytes.len() <= 5 * 1024 * 1024,
+        !bytes.is_empty() && bytes.len() <= post_image::MAX_UPLOAD_BYTES,
         "图片不能超过 5 MiB",
     )?;
     let mut reader = ImageReader::new(Cursor::new(bytes))
@@ -24,27 +36,34 @@ pub fn validate(bytes: &[u8]) -> Result<(String, u32, u32)> {
         "仅支持 PNG/JPEG/GIF/WebP",
     )?;
     let mut limits = Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
+    limits.max_image_width = Some(max_width.min(8192));
+    limits.max_image_height = Some(max_height.min(8192));
     limits.max_alloc = Some(100_000_000);
     reader.limits(limits.clone());
-    let image = reader
-        .decode()
+    let mut decoder = reader
+        .into_decoder()
         .map_err(|_| Error::Invalid("图片损坏或尺寸过大".into()))?;
-    let (w, h) = (image.width(), image.height());
+    let (width, height) = decoder.dimensions();
     require(
-        w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 24_000_000,
+        width > 0
+            && height > 0
+            && u64::from(width) * u64::from(height) <= max_pixels.min(24_000_000),
         "图片像素超过限制",
     )?;
-    // Decode every animation frame with a bounded total pixel budget. Validating
-    // only the first frame would admit broken or unbounded later frames.
-    match format {
+    let orientation = if orient {
+        decoder
+            .orientation()
+            .map_err(|_| Error::Invalid("图片方向信息无效".into()))?
+    } else {
+        image::metadata::Orientation::NoTransforms
+    };
+    let animated = match format {
         image::ImageFormat::Gif => {
             let mut d = image::codecs::gif::GifDecoder::new(Cursor::new(bytes))
                 .map_err(|_| Error::Invalid("GIF 无效".into()))?;
             d.set_limits(limits.clone())
                 .map_err(|_| Error::Invalid("GIF 尺寸过大".into()))?;
-            frames(d.into_frames())?;
+            Some(frames(d.into_frames())?)
         }
         image::ImageFormat::WebP => {
             let mut d = image::codecs::webp::WebPDecoder::new(Cursor::new(bytes))
@@ -52,7 +71,9 @@ pub fn validate(bytes: &[u8]) -> Result<(String, u32, u32)> {
             d.set_limits(limits.clone())
                 .map_err(|_| Error::Invalid("WebP 尺寸过大".into()))?;
             if d.has_animation() {
-                frames(d.into_frames())?;
+                Some(frames(d.into_frames())?)
+            } else {
+                None
             }
         }
         image::ImageFormat::Png => {
@@ -61,19 +82,28 @@ pub fn validate(bytes: &[u8]) -> Result<(String, u32, u32)> {
             d.set_limits(limits)
                 .map_err(|_| Error::Invalid("PNG 尺寸过大".into()))?;
             if d.is_apng().map_err(|_| Error::Invalid("PNG 无效".into()))? {
-                frames(
+                Some(frames(
                     d.apng()
                         .map_err(|_| Error::Invalid("APNG 无效".into()))?
                         .into_frames(),
-                )?;
+                )?)
+            } else {
+                None
             }
         }
-        _ => {}
-    }
-    Ok((format.to_mime_type().into(), w, h))
+        _ => None,
+    };
+    let mut image = match animated {
+        Some(image) => image,
+        None => image::DynamicImage::from_decoder(decoder)
+            .map_err(|_| Error::Invalid("图片损坏或尺寸过大".into()))?,
+    };
+    image.apply_orientation(orientation);
+    Ok((format, image))
 }
-fn frames(frames: image::Frames<'_>) -> Result<()> {
+fn frames(frames: image::Frames<'_>) -> Result<image::DynamicImage> {
     let mut pixels = 0_u64;
+    let mut first = None;
     for (index, frame) in frames.enumerate() {
         let frame = frame.map_err(|_| Error::Invalid("动图帧损坏".into()))?;
         pixels += u64::from(frame.buffer().width()) * u64::from(frame.buffer().height());
@@ -81,8 +111,11 @@ fn frames(frames: image::Frames<'_>) -> Result<()> {
             index < 100 && pixels <= 100_000_000,
             "动图超过 100 帧或累计像素限制",
         )?;
+        if first.is_none() {
+            first = Some(image::DynamicImage::ImageRgba8(frame.into_buffer()));
+        }
     }
-    Ok(())
+    first.ok_or_else(|| Error::Invalid("动图没有可显示的帧".into()))
 }
 #[cfg(test)]
 mod tests {

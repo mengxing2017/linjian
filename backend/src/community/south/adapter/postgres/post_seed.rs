@@ -223,7 +223,7 @@ impl Store for Repository {
                     .bind(author.id).bind(format!("linjian-seed-{}",author.id)).bind(&author.nickname).bind(school).execute(&mut *tx).await?;
                 let bytes = avatar_png(author.avatar_id)?;
                 let asset = Uuid::now_v7();
-                sqlx::query("INSERT INTO file_assets(id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,gc_after) VALUES($1,$2,'avatar',$3,'image/png',$4,128,128,$5,'uploading',$1,now()+interval '1 day',now()+interval '1 day')")
+                sqlx::query("INSERT INTO file_assets(id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,upload_sha256,state,idempotency_key,expires_at,gc_after) VALUES($1,$2,'avatar',$3,'image/png',$4,128,128,$5,$5,'uploading',$1,now()+interval '1 day',now()+interval '1 day')")
                     .bind(asset).bind(actor.id).bind(self.1.store_id).bind(bytes.len() as i64).bind(digest(&bytes)).execute(&mut lock.connection).await?;
                 self.1.write(asset, bytes).await?;
                 sqlx::query("UPDATE file_assets SET owner_id=$2,state='ready' WHERE id=$1")

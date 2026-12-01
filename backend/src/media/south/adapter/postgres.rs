@@ -1,8 +1,38 @@
 use super::filesystem::{Files, digest};
 use crate::business::{Actor, Error, Result, require};
+use crate::media::domain::post_image::{self, PROCESSING_VERSION};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
+
+fn retry_state(
+    row: &sqlx::postgres::PgRow,
+    purpose: &str,
+    input_hash: &str,
+    store: Uuid,
+) -> Result<(Uuid, bool)> {
+    let fingerprint: String = row.get("upload_sha256");
+    if fingerprint != input_hash {
+        return Err(Error::Conflict);
+    }
+    if row.get::<Uuid, _>("store_id") != store {
+        return Err(Error::Unavailable);
+    }
+    let ready = match row.get::<String, _>("state").as_str() {
+        "ready" => true,
+        "uploading" => false,
+        _ => return Err(Error::Conflict),
+    };
+    if purpose == "post_image"
+        && row
+            .get::<Option<String>, _>("processing_version")
+            .as_deref()
+            != Some(PROCESSING_VERSION)
+    {
+        return Err(Error::Conflict);
+    }
+    Ok((row.get("id"), ready))
+}
 #[derive(Clone)]
 pub struct Repository(pub PgPool, pub Files);
 impl Repository {
@@ -35,6 +65,12 @@ impl Repository {
         key: Uuid,
         permission: &str,
     ) -> Result<Value> {
+        require(
+            !bytes.is_empty()
+                && bytes.len() <= self.1.config.upload.max_image_bytes
+                && bytes.len() <= post_image::MAX_UPLOAD_BYTES,
+            "图片不能超过 5 MiB",
+        )?;
         crate::schools::domain::permissions::artwork_context(permission, true)?;
         let mut tx = super::lifecycle::begin(&self.0).await?;
         if !actor.is_admin_browser()
@@ -80,7 +116,21 @@ impl Repository {
             _ => return Err(Error::Invalid("图片用途无效".into())),
         }
         tx.commit().await?;
-        let (mime, w, h, bytes) = self.1.validate(bytes).await?;
+        let input_hash = digest(&bytes);
+        let existing = sqlx::query("SELECT id,sha256,upload_sha256,processing_version,state,store_id FROM file_assets WHERE owner_id=$1 AND school_id IS NOT DISTINCT FROM $2 AND purpose=$3 AND idempotency_key=$4 AND artwork_permission IS NOT DISTINCT FROM $5")
+            .bind(actor.id).bind(school).bind(purpose).bind(key).bind(if purpose == "operation_artwork" {Some(permission)} else {None})
+            .fetch_optional(&self.0).await?;
+        if let Some(row) = existing.as_ref() {
+            let (id, ready) = retry_state(row, purpose, &input_hash, self.1.store_id)?;
+            if ready {
+                return self.view(id).await;
+            }
+        }
+        let (mime, w, h, bytes) = if purpose == "post_image" {
+            self.1.prepare_post(bytes).await?
+        } else {
+            self.1.validate(bytes).await?
+        };
         let hash = digest(&bytes);
         let id = Uuid::now_v7();
         let hours = if purpose == "operation_artwork" {
@@ -88,26 +138,20 @@ impl Repository {
         } else {
             self.1.config.lifecycle.unbound_ttl_hours
         };
-        let row=sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,gc_after,artwork_permission) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'uploading',$11,now()+make_interval(hours=>$12),now()+make_interval(hours=>$12),$13) ON CONFLICT DO NOTHING RETURNING id")
-            .bind(id).bind(school).bind(actor.id).bind(purpose).bind(self.1.store_id).bind(&mime).bind(bytes.len() as i64).bind(w as i32).bind(h as i32).bind(&hash).bind(key).bind(hours as i32).bind(if purpose == "operation_artwork" {Some(permission)} else {None}).fetch_optional(&self.0).await?;
+        let row=sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,gc_after,artwork_permission,upload_sha256,processing_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'uploading',$11,now()+make_interval(hours=>$12),now()+make_interval(hours=>$12),$13,$14,$15) ON CONFLICT DO NOTHING RETURNING id")
+            .bind(id).bind(school).bind(actor.id).bind(purpose).bind(self.1.store_id).bind(&mime).bind(bytes.len() as i64).bind(w as i32).bind(h as i32).bind(&hash).bind(key).bind(hours as i32).bind(if purpose == "operation_artwork" {Some(permission)} else {None}).bind(&input_hash).bind(if purpose == "post_image" {Some(PROCESSING_VERSION)} else {None}).fetch_optional(&self.0).await?;
         if row.is_none() {
-            let r=sqlx::query("SELECT id,sha256,state,store_id,size_bytes FROM file_assets WHERE owner_id=$1 AND school_id IS NOT DISTINCT FROM $2 AND purpose=$3 AND idempotency_key=$4 AND artwork_permission IS NOT DISTINCT FROM $5").bind(actor.id).bind(school).bind(purpose).bind(key).bind(if purpose == "operation_artwork" {Some(permission)} else {None}).fetch_one(&self.0).await?;
-            if r.get::<String, _>("sha256") != hash {
+            let row=sqlx::query("SELECT id,sha256,upload_sha256,processing_version,state,store_id FROM file_assets WHERE owner_id=$1 AND school_id IS NOT DISTINCT FROM $2 AND purpose=$3 AND idempotency_key=$4 AND artwork_permission IS NOT DISTINCT FROM $5").bind(actor.id).bind(school).bind(purpose).bind(key).bind(if purpose == "operation_artwork" {Some(permission)} else {None}).fetch_one(&self.0).await?;
+            let (existing, ready) = retry_state(&row, purpose, &input_hash, self.1.store_id)?;
+            if ready {
+                return self.view(existing).await;
+            }
+            if row.get::<String, _>("sha256") != hash {
                 return Err(Error::Conflict);
             }
-            if r.get::<Uuid, _>("store_id") != self.1.store_id {
-                return Err(Error::Unavailable);
-            }
-            let existing: Uuid = r.get("id");
-            match r.get::<String, _>("state").as_str() {
-                "ready" => return self.view(existing).await,
-                "uploading" => {
-                    return self
-                        .finish(actor, school, purpose, existing, permission, bytes)
-                        .await;
-                }
-                _ => return Err(Error::Conflict),
-            }
+            return self
+                .finish(actor, school, purpose, existing, permission, bytes)
+                .await;
         }
         self.finish(actor, school, purpose, id, permission, bytes)
             .await
@@ -147,16 +191,32 @@ impl Repository {
             )
             .await?;
         }
-        let state: String =
-            sqlx::query_scalar("SELECT state FROM file_assets WHERE id=$1 FOR UPDATE")
+        let asset =
+            sqlx::query("SELECT state,sha256,size_bytes,processing_version FROM file_assets WHERE id=$1 FOR UPDATE")
                 .bind(id)
                 .fetch_one(&mut *tx)
                 .await?;
+        let state: String = asset.get("state");
         if state == "ready" {
             tx.commit().await?;
             return self.view(id).await;
         }
         if state != "uploading" {
+            return Err(Error::Conflict);
+        }
+        if purpose == "post_image" {
+            post_image::validate_output(&bytes)?;
+            require(
+                asset
+                    .get::<Option<String>, _>("processing_version")
+                    .as_deref()
+                    == Some(PROCESSING_VERSION),
+                "图片处理策略已更新，请重新选择图片上传",
+            )?;
+        }
+        if asset.get::<String, _>("sha256") != digest(&bytes)
+            || asset.get::<i64, _>("size_bytes") != bytes.len() as i64
+        {
             return Err(Error::Conflict);
         }
         self.1.resume_write(id, bytes).await?;

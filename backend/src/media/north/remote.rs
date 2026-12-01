@@ -94,7 +94,9 @@ pub fn router() -> Router<Application> {
             axum::routing::put(lease),
         )
         .route("/api/v1/schools/{school}/media/{id}", get(download))
-        .layer(DefaultBodyLimit::max(5 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(
+            crate::media::domain::post_image::MAX_UPLOAD_BYTES,
+        ))
 }
 
 #[cfg(test)]
