@@ -23,6 +23,7 @@ export interface TransportRequest {
   body?: string | ArrayBuffer
   signal?: Cancellation
   binary?: boolean
+  timeoutMs?: number
 }
 export interface TransportResponse {
   status: number
@@ -84,6 +85,7 @@ export function createClient(transport: Transport) {
               : JSON.stringify(path.startsWith('/api/') ? writeDocument(path, body) : body),
         signal,
         binary,
+        timeoutMs: bytes ? 120000 : 15000,
       })
     } catch (error) {
       if (signal?.aborted) throw new ApiError(0, 'cancelled', '请求已取消')
@@ -93,7 +95,8 @@ export function createClient(transport: Transport) {
     if (signal?.aborted) throw new ApiError(0, 'cancelled', '请求已取消')
     if (response.status < 200 || response.status >= 300) {
       const detail = failureDetails(response.body)
-      throw new ApiError(response.status, detail.code, detail.message, detail.meta)
+      const requestId = Object.entries(response.headers).find(([name]) => name.toLowerCase() === 'x-request-id')?.[1]
+      throw new ApiError(response.status, detail.code, detail.message, { ...detail.meta, ...(requestId ? { request_id: requestId } : {}) })
     }
     return response
   }

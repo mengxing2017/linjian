@@ -8,6 +8,7 @@ export async function sendBrowser(
   const cancel = () => controller.abort()
   if (request.signal?.aborted) cancel()
   request.signal?.addEventListener('abort', cancel, { once: true })
+  const timeout = setTimeout(cancel, request.timeoutMs ?? 15000)
   try {
     const response = await fetch(request.path, {
       method: request.method,
@@ -31,6 +32,7 @@ export async function sendBrowser(
       body,
     }
   } finally {
+    clearTimeout(timeout)
     request.signal?.removeEventListener('abort', cancel)
   }
 }
