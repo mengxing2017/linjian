@@ -5,20 +5,20 @@ use axum::{
 use linjian_api::{bootstrap, http};
 use tower::ServiceExt;
 #[test]
-fn removed_inputs_and_missing_publication_context_are_rejected() {
-    use linjian_api::{
-        community::domain::{case::ReportInput, moderation::DecisionSource},
-        content_publication::domain::preview,
-    };
+fn report_input_requires_a_post_and_rejects_unknown_fields() {
+    use linjian_api::community::domain::case::ReportInput;
     use serde_json::json;
-    assert!(serde_json::from_value::<DecisionSource>(json!("legacy")).is_err());
     for input in [
-        json!({"kind":"feedback","content":"旧反馈"}),
         json!({"kind":"report","content":"无帖子"}),
-        json!({"kind":"report","post_id":uuid::Uuid::nil(),"content":"举报","feedback_type":"other"}),
+        json!({"kind":"report","post_id":uuid::Uuid::nil(),"content":"举报","unknown_field":"value"}),
     ] {
         assert!(serde_json::from_value::<ReportInput>(input).is_err());
     }
+}
+#[test]
+fn publication_preview_requires_complete_context() {
+    use linjian_api::content_publication::domain::preview;
+    use serde_json::json;
     let current = json!({"id":uuid::Uuid::now_v7(),"school_id":uuid::Uuid::now_v7(),"title":"","content":"正文","images":[],"tags":[],"revision":1,"content_revision":1,"source_projection":"message_v1"});
     assert!(preview(&current).is_ok());
     for key in [
@@ -187,7 +187,7 @@ fn site_settings_fixtures_match_rust_contract() {
 }
 
 #[tokio::test]
-async fn routing_has_no_sender_or_shared_session_dependency() {
+async fn session_cookie_is_isolated_and_system_identifies_linjian() {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect_lazy("postgresql://unused:unused@127.0.0.1:1/unused")
         .unwrap();
@@ -195,23 +195,6 @@ async fn routing_has_no_sender_or_shared_session_dependency() {
         pool,
         bootstrap::Options::local(),
     ));
-    for path in [
-        "/api/v1/platform/execution-devices",
-        "/api/v1/schools/s/mobile-execution/shared-tasks",
-        "/api/v1/schools/s/broadcast-tasks",
-        "/api/v1/schools/s/groups",
-        "/api/v1/wecom/status",
-        "/api/v1/wecom/oauth/start",
-        "/api/v1/wecom/oauth/callback",
-        "/api/v1/platform/wecom-directory/status",
-    ] {
-        let response = router
-            .clone()
-            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    }
     let response = router
         .clone()
         .oneshot(

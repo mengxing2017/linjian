@@ -107,6 +107,11 @@ fn post_management_queries_accept_boolean_uuid_and_offset_dates() {
     rejects::<PostManagementFilters>("is_top=invalid");
     rejects::<PostManagementFilters>("seed_batch_id=invalid");
     rejects::<PostManagementFilters>("created_from=invalid");
+    assert!(
+        query::<PostManagementFilters>("created_via=invalid")
+            .validate()
+            .is_err()
+    );
 }
 
 #[test]
