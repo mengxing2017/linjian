@@ -9,6 +9,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 #[path = "account_cancellation/mod.rs"]
 mod account_cancellation_tests;
+#[path = "admin_login/mod.rs"]
+mod admin_login_tests;
 #[path = "audit/mod.rs"]
 mod audit_tests;
 #[path = "hot_posts/mod.rs"]
