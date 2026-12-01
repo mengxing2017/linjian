@@ -243,3 +243,4 @@ impl crate::identity::south::port::Store for Repository {
         Repository::profile(self, id, name).await
     }
 }
+pub mod lifecycle;
