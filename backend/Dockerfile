@@ -16,8 +16,10 @@ COPY backend/assets ./assets
 COPY backend/migrations ./migrations
 COPY api-contract/fixtures/school-permission-catalog.json ../api-contract/fixtures/school-permission-catalog.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/workspace/backend/target \
-    cargo build --locked --release --bins && cp target/release/linjian-api target/release/forum-snapshot /tmp/
+    --mount=type=cache,target=/workspace/backend/target,sharing=locked \
+    cargo clean --release --package linjian-api \
+    && cargo build --locked --release --bins \
+    && cp target/release/linjian-api target/release/forum-snapshot /tmp/
 FROM debian:bookworm-slim
 RUN if [ -f /etc/apt/sources.list ]; then \
       sed -i 's/deb.debian.org/mirrors.ustc.edu.cn/g' /etc/apt/sources.list; \
