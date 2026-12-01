@@ -26,6 +26,7 @@ function setup(initial = pending) {
   const brand = { default: defineComponent({ setup: () => () => h('view') }) }
   const login = () => mount(component(new URL('../src/features/identity/Login.vue', import.meta.url), {
     ...dependencies,
+    '../../shared/use-page': { navigate: vi.fn() },
     '../site/SiteBrand.vue': brand,
     '../../app/credentials': { credentials },
     './resume-target': { resumeReturnTarget },

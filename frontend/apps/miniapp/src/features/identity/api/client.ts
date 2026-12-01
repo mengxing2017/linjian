@@ -2,6 +2,9 @@ import { createIdentityClient } from './contract'
 import { client } from '../../../app/api/client'
 const api = createIdentityClient(client)
 export const identityApi = {
+  cancellationChallenge: api.cancellationChallenge,
+  cancelAccount: api.cancelAccount,
+  cancellationStatus: api.cancellationStatus,
   startOnboarding: api.startOnboarding,
   onboarding: api.onboarding,
   cancelOnboarding: api.cancelOnboarding,

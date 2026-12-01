@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { navigate } from '../../shared/use-page'
 import LoginShell from './LoginShell.vue'
 import SiteBrand from '../site/SiteBrand.vue'
 import { ref } from 'vue'
@@ -98,6 +99,7 @@ defineExpose({
       <text v-if="entryError || error || session.error" class="error">{{ entryError || error || session.error }}</text>
       <button class="primary" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : '微信登录并进入' }}</button>
       <text class="muted">仅首次入驻需要在下一页选择学校并确认协议。</text>
+      <button @tap="navigate('/pages/user/accountSecurity')">账号帮助：注销与申诉</button>
     </template>
   </view>
   </LoginShell>

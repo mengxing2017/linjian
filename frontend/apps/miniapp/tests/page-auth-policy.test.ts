@@ -15,7 +15,7 @@ import { useProtectedScreen, useScreen } from '../src/app/page-lifecycle'
 import { useLoginRedirect } from '../src/app/use-login-redirect'
 
 const routes = JSON.parse(readFileSync(new URL('../src/pages.json', import.meta.url), 'utf8')).pages as { path: string }[]
-const publicPages = ['pages/user/login', 'pages/user/onboarding', 'pages/user/policy']
+const publicPages = ['pages/user/login', 'pages/user/onboarding', 'pages/user/policy', 'pages/user/settings', 'pages/user/accountSecurity', 'pages/user/cancellation']
 const aliases = ['pages/plugin/gate', 'pages/user/bind']
 const protectedPages = routes.filter(page => !publicPages.includes(page.path) && !aliases.includes(page.path))
 const PageStatus = component(new URL('../src/shared/PageStatus.vue', import.meta.url))
