@@ -65,6 +65,14 @@ impl Store for Repository {
         .bind(&openid)
         .fetch_optional(&mut *transaction)
         .await?;
+        if account.is_none() {
+            crate::identity::south::adapter::postgres::lifecycle::registration_allowed(
+                &mut transaction,
+                &app,
+                &openid,
+            )
+            .await?;
+        }
         if let Some(account) = account {
             let (_, status, _) = crate::miniapp_users::south::adapter::postgres::lock_user(
                 &mut transaction,

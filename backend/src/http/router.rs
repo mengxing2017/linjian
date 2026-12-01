@@ -16,12 +16,14 @@ async fn not_found() -> axum::response::Response {
 }
 
 pub fn app_router(application: Application) -> Router {
+    let privacy_pool = application.pool.clone();
     let request_id = HeaderName::from_static("x-request-id");
     Router::new()
         .route("/healthz", get(remote::liveness))
         .route("/readyz", get(remote::readiness))
         .route("/api/v1/system", get(remote::system_info))
         .merge(crate::identity::north::remote::router())
+        .merge(crate::identity::north::remote::lifecycle::router())
         .merge(crate::statistics::north::remote::router())
 .merge(crate::schools::north::remote::router())
 .merge(crate::schools::north::remote::permissions::router())
@@ -45,6 +47,7 @@ pub fn app_router(application: Application) -> Router {
         .merge(crate::message_advertisements::north::remote::router())
         .fallback(not_found)
         .with_state(application)
+        .layer(axum::middleware::from_fn_with_state(privacy_pool,super::privacy::project))
         .layer(axum::middleware::from_fn(error::normalize_errors))
         .layer(PropagateRequestIdLayer::new(request_id.clone()))
         .layer(

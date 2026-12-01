@@ -56,8 +56,18 @@ impl Repository {
         .fetch_optional(&mut *tx)
         .await?
         {
+            let state: String =
+                sqlx::query_scalar("SELECT lifecycle_state FROM accounts WHERE id=$1")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if state != "active" {
+                return Err(Error::Policy("account_closing"));
+            }
             return Ok(id);
         }
+        crate::identity::south::adapter::postgres::lifecycle::registration_allowed(tx, app, openid)
+            .await?;
         let lock_started = std::time::Instant::now();
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(NICKNAME_LOCK)

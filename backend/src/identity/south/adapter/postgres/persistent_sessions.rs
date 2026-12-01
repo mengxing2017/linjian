@@ -102,6 +102,10 @@ impl Repository {
         account: Uuid,
         app: &str,
     ) -> Result<Value> {
+        let valid: bool=sqlx::query_scalar("SELECT active AND lifecycle_state='active' AND account_kind='ordinary' FROM accounts WHERE id=$1 FOR UPDATE").bind(account).fetch_one(&mut *connection).await?;
+        if !valid {
+            return Err(Error::Policy("account_cancelled"));
+        }
         let family = Uuid::now_v7();
         sqlx::query("INSERT INTO miniapp_session_families(id,account_id,app_id) VALUES($1,$2,$3)")
             .bind(family)

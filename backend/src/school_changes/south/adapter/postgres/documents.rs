@@ -56,6 +56,14 @@ impl Repository {
         let owner: Uuid = sqlx::query_scalar("SELECT owner_id FROM miniapp_school_change_documents WHERE id=$1 AND ($2 OR owner_id=$3)").bind(id).bind(request.is_some()).bind(actor.id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)?;
         let mut tx = self.pool.begin().await?;
         school_binding::lock_accounts(&mut tx, actor, owner).await?;
+        let lifecycle: String =
+            sqlx::query_scalar("SELECT lifecycle_state FROM accounts WHERE id=$1")
+                .bind(owner)
+                .fetch_one(&mut *tx)
+                .await?;
+        if lifecycle != "active" {
+            return Err(Error::NotFound);
+        }
         if request.is_some() {
             school_binding::platform_session(&mut tx, actor).await?;
         } else {

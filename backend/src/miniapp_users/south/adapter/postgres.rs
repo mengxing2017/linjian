@@ -13,7 +13,7 @@ pub mod registration;
 pub mod school_binding;
 #[derive(Clone)]
 pub struct Repository(pub PgPool);
-const VIEW: &str = "SELECT u.account_id AS id,CASE WHEN u.avatar_asset_id IS NULL THEN NULL ELSE '/api/v1/miniapp/avatar-assets/'||u.avatar_asset_id END AS avatar_url,u.avatar_asset_id,u.nickname,a.account_kind,u.mobile,coalesce((SELECT status FROM miniapp_phone_bindings WHERE account_id=u.account_id),'unverified') AS phone_status,a.bound_school_id AS school_id,s.name AS school_name,(SELECT count(*) FROM posts p WHERE p.author_id=u.account_id AND p.school_id=a.bound_school_id AND p.visibility<>'deleted') AS post_count,u.created_at,u.status,u.revision FROM miniapp_users u JOIN accounts a ON a.id=u.account_id LEFT JOIN schools s ON s.id=a.bound_school_id";
+const VIEW: &str = "SELECT u.account_id AS id,a.lifecycle_state,CASE WHEN u.avatar_asset_id IS NULL THEN NULL ELSE '/api/v1/miniapp/avatar-assets/'||u.avatar_asset_id END AS avatar_url,u.avatar_asset_id,u.nickname,a.account_kind,u.mobile,coalesce((SELECT status FROM miniapp_phone_bindings WHERE account_id=u.account_id),'unverified') AS phone_status,a.bound_school_id AS school_id,s.name AS school_name,(SELECT count(*) FROM posts p WHERE p.author_id=u.account_id AND p.school_id=a.bound_school_id AND p.visibility<>'deleted') AS post_count,u.created_at,u.status,u.revision FROM miniapp_users u JOIN accounts a ON a.id=u.account_id LEFT JOIN schools s ON s.id=a.bound_school_id";
 fn decode(v: Value) -> Result<UserView> {
     serde_json::from_value(v).map_err(|_| Error::Unavailable)
 }
@@ -47,6 +47,13 @@ pub async fn lock_user(
             .fetch_optional(&mut **tx)
             .await?
             .ok_or(Error::NotFound)?;
+    let lifecycle: String = sqlx::query_scalar("SELECT lifecycle_state FROM accounts WHERE id=$1")
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
+    if lifecycle != "active" {
+        return Err(Error::Policy("account_cancelled"));
+    }
     let row =
         sqlx::query("SELECT status,revision FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
             .bind(id)
@@ -128,6 +135,8 @@ impl Repository {
         )?;
         let reason = reason(&v.reason)?;
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        crate::identity::south::adapter::postgres::lifecycle::lock_account_identity(&mut tx, id)
+            .await?;
         if let Some(school) = school {
             crate::schools::south::adapter::postgres::permissions::authorize(
                 &mut tx,
@@ -143,6 +152,18 @@ impl Repository {
         }
         if v.revision != revision {
             return Err(Error::Conflict);
+        }
+        if v.status == "banned" {
+            crate::identity::south::adapter::postgres::lifecycle::ensure_block(
+                &mut tx,
+                id,
+                Some(a.id),
+                &reason,
+                "account_ban",
+            )
+            .await?;
+            crate::identity::south::adapter::postgres::lifecycle::revoke_credentials(&mut tx, id)
+                .await?;
         }
         if status == v.status {
             tx.commit().await?;

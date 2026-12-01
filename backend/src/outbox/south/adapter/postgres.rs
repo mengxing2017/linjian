@@ -171,6 +171,7 @@ impl OutboxStore for Repository {
         Ok(false)
     }
     async fn claim(&self) -> SourceResult<Option<Delivery>> {
+        sqlx::query("UPDATE forum_outbox o SET delivery_state='blocked',blocked_reason='account_privacy_review',last_error='account_privacy_review' FROM posts p JOIN accounts a ON a.id=p.author_id WHERE o.post_id=p.id AND a.lifecycle_state<>'active' AND o.delivery_state NOT IN ('accepted','cancelled','blocked') AND (o.lease_until IS NULL OR o.lease_until<now())").execute(&self.0).await?;
         // Frozen links cannot be refreshed by replaying or mutating an original event.
         sqlx::query("UPDATE forum_outbox o SET delivery_state='blocked',blocked_reason='link_expired_before_delivery',last_error='link_expired_before_delivery' FROM forum_publication_preparations p JOIN miniapp_link_assets a ON a.id=p.link_asset_id WHERE p.event_id=o.id AND o.attempts=0 AND o.receipt_id IS NULL AND o.lease_token IS NULL AND o.delivery_state IN ('ready','retry_wait') AND a.expires_at IS NOT NULL AND a.expires_at<=now()+make_interval(secs=>(p.resolved_policy->>'min_remaining')::integer)").execute(&self.0).await?;
         let mut tx = self.0.begin().await?;
@@ -182,6 +183,12 @@ impl OutboxStore for Repository {
         let row=sqlx::query("SELECT o.*,v.origin,v.key_id FROM forum_outbox o JOIN source_connection_versions v ON v.id=o.connection_version LEFT JOIN school_source_bindings b ON b.school_id=o.school_id WHERE o.school_id=$1 AND o.schema_version=2 AND o.request_body IS NOT NULL AND o.blocked_reason IS NULL AND o.next_attempt_at<=now() AND (o.delivery_state IN ('ready','retry_wait') OR (o.delivery_state='in_flight' AND o.lease_until<now())) AND (o.attempts>0 OR ((SELECT active FROM schools WHERE id=$1) AND coalesce(b.active,false))) ORDER BY o.next_attempt_at,o.created_at,o.id FOR UPDATE OF o SKIP LOCKED LIMIT 1").bind(school).fetch_optional(&mut *tx).await?;
         let Some(row) = row else { return Ok(None) };
         let id: Uuid = row.get("id");
+        let private:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.id=$1 AND a.lifecycle_state<>'active')").bind(row.get::<Uuid,_>("post_id")).fetch_one(&mut *tx).await?;
+        if private {
+            sqlx::query("UPDATE forum_outbox SET delivery_state='blocked',blocked_reason='account_privacy_review',last_error='account_privacy_review',lease_token=NULL,lease_until=NULL WHERE id=$1").bind(id).execute(&mut *tx).await?;
+            tx.commit().await?;
+            return Ok(None);
+        }
         let token = Uuid::new_v4();
         sqlx::query("UPDATE forum_outbox SET lease_token=$2,lease_until=now()+interval '30 seconds',delivery_state='in_flight',attempts=attempts+1 WHERE id=$1").bind(id).bind(token).execute(&mut *tx).await?;
         let delivery = Delivery {

@@ -7,6 +7,8 @@ pub mod registration;
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct UserView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifecycle_state: Option<String>,
     pub id: Uuid,
     pub avatar_url: Option<String>,
     pub avatar_asset_id: Option<Uuid>,

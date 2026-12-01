@@ -1,5 +1,6 @@
 pub mod error;
 pub mod jsonapi;
+mod privacy;
 
 mod router;
 

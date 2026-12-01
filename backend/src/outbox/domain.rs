@@ -30,6 +30,7 @@ pub fn recoverable(schema: i32, state: &str, receipt: Option<&str>, reason: Opti
             reason,
             Some(
                 "link_expired_before_delivery"
+                    | "account_privacy_review"
                     | "snapshot_incomplete"
                     | "event_conflict"
                     | "body_digest_mismatch"

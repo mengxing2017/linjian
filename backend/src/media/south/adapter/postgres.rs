@@ -264,6 +264,10 @@ impl Repository {
     }
     /// Only call after the business object's authorization has been checked.
     pub async fn read(&self, id: Uuid) -> Result<(String, Vec<u8>)> {
+        let private:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_assets f JOIN accounts a ON a.id=f.owner_id WHERE f.id=$1 AND a.lifecycle_state<>'active')").bind(id).fetch_one(&self.0).await?;
+        if private {
+            return Err(Error::NotFound);
+        }
         let r=sqlx::query("SELECT mime_type,store_id,size_bytes,sha256 FROM file_assets WHERE id=$1 AND state='ready'").bind(id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
         Ok((
             r.get("mime_type"),
