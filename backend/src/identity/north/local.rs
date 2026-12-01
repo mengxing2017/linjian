@@ -1,6 +1,6 @@
-use super::super::{domain, south::adapter::postgres::Repository};
+use super::super::domain;
 use crate::business::{Actor, Error, Result, SessionKind, require, text};
-use crate::identity::south::port::Store;
+use crate::identity::south::port::{PasswordEngine, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -22,7 +22,7 @@ fn record_session_result<T>(stage: &'static str, started: std::time::Instant, re
     );
 }
 #[derive(Clone)]
-pub struct Service<R: Store = Repository>(pub R);
+pub struct Service<R, Passwords>(pub R, Passwords);
 #[derive(Deserialize)]
 pub struct Login {
     pub username: String,
@@ -40,7 +40,10 @@ pub struct AccountUpdate {
     pub display_name: String,
     pub active: bool,
 }
-impl<R: Store> Service<R> {
+impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
+    pub fn new(store: R, passwords: Passwords) -> Self {
+        Self(store, passwords)
+    }
     pub async fn reauthenticate_miniapp(
         &self,
         input: crate::identity::domain::miniapp::Reauthenticate,
@@ -78,7 +81,8 @@ impl<R: Store> Service<R> {
         let valid = if let Some((_, ref h)) = row {
             let h = h.clone();
             let p = input.password;
-            tokio::task::spawn_blocking(move || domain::verify(&p, &h))
+            let passwords = self.1.clone();
+            tokio::task::spawn_blocking(move || passwords.verify(&p, &h))
                 .await
                 .map_err(|_| Error::Unavailable)?
         } else {
@@ -110,7 +114,8 @@ impl<R: Store> Service<R> {
         password: &str,
         admin: bool,
     ) -> Result<Uuid> {
-        let hash = domain::password_hash(password)?;
+        domain::password::validate(password)?;
+        let hash = self.1.hash(password)?;
         self.0
             .create(&text(username, 1, 100)?, &text(name, 1, 100)?, &hash, admin)
             .await
@@ -128,11 +133,12 @@ impl<R: Store> Service<R> {
     }
     pub async fn reset(&self, a: &Actor, id: Uuid, p: &str) -> Result<()> {
         a.platform()?;
-        self.0.reset_password(id, &domain::password_hash(p)?).await
+        domain::password::validate(p)?;
+        self.0.reset_password(id, &self.1.hash(p)?).await
     }
 }
 
-impl<R: Store> Service<R> {
+impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
     pub async fn authenticate(&self, token: &str, kind: SessionKind) -> Result<Actor> {
         self.0.authenticate(token, kind).await
     }

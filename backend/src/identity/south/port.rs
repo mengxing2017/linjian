@@ -1,6 +1,11 @@
 use crate::business::{Actor, Result, SessionKind};
 use serde_json::Value;
 use uuid::Uuid;
+pub trait PasswordEngine: Clone + Send + Sync + 'static {
+    fn hash(&self, password: &str) -> Result<String>;
+    fn verify(&self, password: &str, hash: &str) -> bool;
+}
+
 pub trait Store: Clone + Send + Sync + 'static {
     fn reauthenticate_miniapp(
         &self,
