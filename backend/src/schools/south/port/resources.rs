@@ -11,6 +11,12 @@ pub enum Command {
     Confirm { preview_id: Uuid, digest: String },
 }
 pub trait Store: Clone + Send + Sync + 'static {
+    fn prepare_contact_qr(
+        &self,
+        actor: &Actor,
+        asset: Uuid,
+        files: crate::media::south::adapter::filesystem::Files,
+    ) -> impl Future<Output = Result<Value>> + Send;
     fn command(
         &self,
         a: &Actor,

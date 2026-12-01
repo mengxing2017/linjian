@@ -46,6 +46,7 @@ struct QrInput {
 #[derive(Deserialize)]
 struct ArtworkQuery {
     context: Option<String>,
+    usage: Option<String>,
     #[serde(flatten)]
     page: crate::business::Page,
 }
@@ -99,12 +100,13 @@ macro_rules! scope_handlers {
             Ok(resource(
                 "resource-artwork",
                 service(&a)
-                    .upload_scoped(
+                    .upload_with_usage(
                         &actor,
                         $scope,
                         bytes.to_vec(),
                         a.options.files.clone(),
                         query.context.as_deref().unwrap_or("resource.school.write"),
+                        query.usage.as_deref(),
                     )
                     .await?,
             ))
@@ -185,12 +187,32 @@ async fn platform_confirm(
 async fn platform_upload(
     State(a): State<Application>,
     actor: Actor,
+    Query(query): Query<ArtworkQuery>,
     bytes: Bytes,
 ) -> Result<ApiResponse> {
     Ok(resource(
         "resource-artwork",
         service(&a)
-            .upload(&actor, None, bytes.to_vec(), a.options.files.clone())
+            .upload_with_usage(
+                &actor,
+                None,
+                bytes.to_vec(),
+                a.options.files.clone(),
+                "resource.school.write",
+                query.usage.as_deref(),
+            )
+            .await?,
+    ))
+}
+async fn prepare_contact_qr(
+    State(a): State<Application>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+) -> Result<ApiResponse> {
+    Ok(resource(
+        "resource-artwork",
+        service(&a)
+            .prepare_contact_qr(&actor, id, a.options.files.clone())
             .await?,
     ))
 }
@@ -289,6 +311,10 @@ pub fn router() -> Router<Application> {
             get(platform_artwork),
         )
         .route("/api/v1/platform/resource-qrcodes", post(platform_qr))
+        .route(
+            "/api/v1/platform/resource-artwork/{id}/contact-qr-validation",
+            post(prepare_contact_qr),
+        )
         .route(
             "/api/v1/schools/{school}/resource-media/{id}",
             get(published),
