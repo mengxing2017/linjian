@@ -26,7 +26,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const operations = component(new URL('../src/features/operations/HomeOperations.vue', import.meta.url), {
     './api': { operationsApi: { display, event: vi.fn().mockResolvedValue(undefined) } },
     './policy': policy,
-    '../media/files': { imagePath, releaseImages },
+    '../media/files': { imagePath, releaseImages, invalidateImage: vi.fn() },
     '../../shared/concurrency': concurrency,
     './banner-actions': { executeBannerAction: vi.fn() },
     '../school-context/context': { schoolContext: { id: 'school' }, scopeKey: () => scope, onScopeChange: (callback: () => void) => { changeScope = callback; return vi.fn() } },
@@ -71,6 +71,27 @@ it('announces availability without rendering a standalone button and opens the e
   env.mounted.exposed.value.hide(); await settle()
   expect(env.available).toHaveBeenLastCalledWith(false)
   expect(qrImage(env.mounted.root)).toBeUndefined()
+})
+
+it('does not download a group QR until it is due to pop up or the user opens it', async () => {
+  const env = setup()
+  await env.mounted.exposed.value.show(); await settle()
+  expect(env.imagePath).not.toHaveBeenCalled()
+  env.mounted.exposed.value.manual(); await settle()
+  expect(env.imagePath).toHaveBeenCalledWith('school', '/qr-image', expect.any(Object), undefined, 'interaction')
+})
+
+it('publishes a ready banner without waiting for the slowest banner', async () => {
+  const env = setup(null, [
+    { id: 'fast', active: true, image_url: '/fast' },
+    { id: 'slow', active: true, image_url: '/slow' },
+  ])
+  const slow = deferred<string>()
+  env.imagePath.mockImplementation(async (_school, source) => source === '/slow' ? slow.promise : '/fast-local')
+  const showing = env.mounted.exposed.value.show(); await settle()
+  expect(findAll(env.mounted.root, node => node.type === 'image').map(node => node.props.src)).toEqual(['/fast-local'])
+  slow.resolve('/slow-local'); await showing; await settle()
+  expect(findAll(env.mounted.root, node => node.type === 'image')).toHaveLength(2)
 })
 
 it('opens a loading dialog during a slow download, deduplicates it, and does not reopen after manual dismissal', async () => {

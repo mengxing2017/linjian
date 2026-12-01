@@ -86,3 +86,34 @@ it('replaces a full group, releases old resources and rejects stale exposure cal
   expect(text(mounted.root)).toContain('服务1')
   mounted.unmount()
 })
+
+it('downloads only the clicked service QR channel with interactive priority', async () => {
+  const imagePath = vi.fn().mockResolvedValue('/local-qr')
+  const executeServiceChannel = vi.fn((_channel, _id, _path, done) => done('qr_displayed'))
+  const service = {
+    id: 'service', title: '服务', subtitle: '', server_time: new Date().toISOString(),
+    action: { kind: 'target_channel', version_id: 'version' },
+    channels: [
+      { key: 'first', label: '查看第一张码', action: { kind: 'qr_code', image_url: '/first' } },
+      { key: 'second', label: '查看第二张码', action: { kind: 'qr_code', image_url: '/second' } },
+    ],
+  }
+  vi.stubGlobal('uni', { showToast: vi.fn() })
+  const screen = component(new URL('../src/features/operations/ServiceInfo.vue', import.meta.url), {
+    './api': { serviceApi: { resolve: vi.fn().mockResolvedValue(service) } },
+    '../school-context/context': { schoolContext: { id: 'school' }, scopeKey: () => 'scope', requireSchool: vi.fn().mockResolvedValue(true), onScopeChange: () => vi.fn() },
+    '../media/files': { imagePath, releaseImages: vi.fn() },
+    './actions': { executeResourceAction: vi.fn() },
+    './service-actions': { executeServiceChannel },
+    './service-metrics': { sendServiceEvent: vi.fn().mockResolvedValue(undefined), sendServiceOutcome: vi.fn() },
+    './policy': { uuid: () => 'event' },
+  })
+  const mounted = mount(screen, { id: 'service' })
+  await mounted.exposed.value.show(); await settle()
+  expect(imagePath).not.toHaveBeenCalled()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '查看第二张码')[0])
+  await settle()
+  expect(imagePath).toHaveBeenCalledExactlyOnceWith('school', '/second', expect.any(Object), undefined, 'interaction')
+  expect(executeServiceChannel).toHaveBeenCalledWith(service.channels[1], 'service', '/local-qr', expect.any(Function), expect.any(Object))
+  mounted.unmount()
+})
