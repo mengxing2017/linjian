@@ -13,7 +13,6 @@ export type {
   NotificationFilter,
   NotificationSummary,
   FeedFilter,
-  SchoolResource,
   HotPostSummary,
   HotPostsMeta,
   HotPostsResult,

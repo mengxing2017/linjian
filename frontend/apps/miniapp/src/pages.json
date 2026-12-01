@@ -67,12 +67,6 @@
       }
     },
     {
-      "path": "pages/index/category",
-      "style": {
-        "navigationBarTitleText": "校园信息"
-      }
-    },
-    {
       "path": "pages/plugin/index",
       "style": {
         "navigationBarTitleText": "我的学校"
@@ -131,12 +125,6 @@
       "path": "pages/user/userInfo",
       "style": {
         "navigationBarTitleText": "个人信息"
-      }
-    },
-    {
-      "path": "pages/user/legal",
-      "style": {
-        "navigationBarTitleText": "校园信息"
       }
     },
     {

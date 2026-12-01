@@ -39,14 +39,6 @@ function setup() {
   return { mounted: mount(screen), list, navigateTo, navigate, page }
 }
 
-it('opens campus information from a single profile entry', () => {
-  const { mounted, navigate } = setup()
-  const entries = findAll(mounted.root, target => target.type === 'button' && text(target) === '校园信息')
-  expect(entries).toHaveLength(1)
-  tap(entries[0])
-  expect(navigate).toHaveBeenCalledExactlyOnceWith('/pages/index/category')
-  mounted.unmount()
-})
 
 it('shows both configured policies directly on the profile independently of school loading', async () => {
   const { mounted, list, navigateTo, page } = setup()

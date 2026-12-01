@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 
 import ImageUploads from '../media/ImageUploads.vue'
 import { uuid } from '../operations/policy'
@@ -16,6 +16,7 @@ const content = ref(''),
   submitted = ref(false),
   images = ref<string[]>([])
 const uploading = ref(false)
+let visible = true, lifetime = 0
 const { busy, error, run } = usePage(() => {
   feedbackType.value = undefined
   submissionKey.value = uuid()
@@ -24,22 +25,25 @@ const { busy, error, run } = usePage(() => {
   submitted.value = false
   images.value = []
 })
-watch([content,contact,feedbackType,images], () => {submissionKey.value=uuid()}, {deep:true})
+watch([content,contact,feedbackType,images], () => { submissionKey.value=uuid(); submitted.value=false }, { deep:true, flush:'sync' })
 function load() {
+  visible = true
   return run(async () => {
     await requireSchool()
     if (props.serviceId && /^[0-9a-f-]{36}$/i.test(props.serviceId) && !content.value) content.value=`【服务反馈】${(props.serviceTitle??'').slice(0,40)}\n服务 ID：${props.serviceId}\n`
   })
 }
 function submit() {
-  void run(async () => {
+  void run(async current => {
+    submitted.value = false
+    const turn = lifetime
     if (!(await requireSchool())) return
     if (!feedbackType.value) throw new Error('请选择反馈类型')
     if (!contact.value.trim()) throw new Error('请填写联系方式')
     const key = scopeKey()
     if (!content.value.trim()) throw new Error('请填写反馈内容')
     await feedbackApi.submit(schoolContext.id, {feedback_type:feedbackType.value, content:content.value, contact:contact.value, images:[...images.value], submission_key:submissionKey.value})
-    if (key !== scopeKey()) return
+    if (!current() || !visible || turn !== lifetime || key !== scopeKey()) return
     submissionKey.value = uuid()
     feedbackType.value = undefined
     images.value = []
@@ -49,7 +53,9 @@ function submit() {
   })
 }
 
-defineExpose({ show: load })
+function hide() { visible = false; lifetime++; submitted.value = false }
+onUnmounted(hide)
+defineExpose({ show: load, hide })
 </script>
 <template>
   <view class="page">

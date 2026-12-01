@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { schoolChangesApi, type SchoolChangeDocument, type SchoolChangePolicy, type SchoolChangeRequest } from './api'
 import { createSubmissionKeys } from './submission'
 import { session, restoreSession, login } from '../identity/session'
@@ -20,6 +20,7 @@ const relationship = ref<'enrolled' | 'new_student' | ''>('')
 const documents = shallowRef<Array<SchoolChangeDocument & { size_bytes: number }>>([])
 const previews = ref<Record<string, string>>({})
 const uploadResult = ref('')
+const submissionResult = ref(''), uncertain = ref(false)
 const temporary = new Set<string>()
 let submissionKey = createSubmissionKeys()
 let visible = true, lifetime = 0
@@ -30,6 +31,8 @@ function clearFiles() {
   previews.value = {}
 }
 function clear() {
+  submissionResult.value = ''
+  uncertain.value = false
   uploadResult.value = ''
   clearFiles()
   policy.value = undefined
@@ -43,6 +46,7 @@ function clear() {
   submissionKey = createSubmissionKeys()
 }
 const { busy, error, run } = usePage(clear)
+watch([target, studentName, studentNumber, reason, relationship, consent, documents], () => { submissionResult.value = '' }, { flush: 'sync' })
 const canApply = computed(() => !!session.user?.bound_school_id && !!policy.value && request.value?.status !== 'pending')
 async function load() {
   visible = true
@@ -50,7 +54,7 @@ async function load() {
     await restoreSession()
     if (!session.user) return
     const [nextPolicy, nextRequest, profile] = await Promise.all([schoolChangesApi.policy(), schoolChangesApi.current(), miniappUserApi.profile()])
-    if (current()) { policy.value = nextPolicy; request.value = nextRequest; currentSchoolName.value = profile.school_name || '尚未绑定学校' }
+    if (current()) { policy.value = nextPolicy; request.value = nextRequest; uncertain.value = false; currentSchoolName.value = profile.school_name || '尚未绑定学校' }
   })
 }
 async function signIn() {
@@ -96,6 +100,9 @@ function upload() {
 }
 function submit() {
   void run(async current => {
+    if (uncertain.value) throw new Error('提交结果待确认，请先刷新申请状态')
+    submissionResult.value = ''
+    const turn = lifetime
     if (!canApply.value || !policy.value || !consent.value) throw new Error('请阅读并确认处理告知')
     if (!target.value || !studentName.value.trim() || !reason.value.trim() || !documents.value.length) throw new Error('请填写目标学校、姓名、原因并上传证明')
     if (policy.value.student_number_required && !studentNumber.value.trim()) throw new Error('请填写学生编号')
@@ -103,15 +110,35 @@ function submit() {
     if (!studentRelationship) throw new Error('请选择目标学校学生关系，仅受理在读或新生')
     const payload = { to_school_id: target.value, student_relationship: studentRelationship, declared_student_name: studentName.value.trim(), declared_student_number: studentNumber.value.trim() || null,
       reason: reason.value.trim(), document_ids: documents.value.map(document => document.id).sort(), consent_version: policy.value.version! }
-    const result = await schoolChangesApi.submit({ ...payload, submission_key: submissionKey(payload) })
-    if (current()) { request.value = result; documents.value = []; uploadResult.value = ''; studentName.value = studentNumber.value = reason.value = relationship.value = ''; consent.value = false; clearFiles() }
+    let result: SchoolChangeRequest
+    try { result = await schoolChangesApi.submit({ ...payload, submission_key: submissionKey(payload) }) }
+    catch (failure) {
+      if (!current() || !visible || turn !== lifetime) return
+      const status = failure && typeof failure === 'object' && 'status' in failure ? Number(failure.status) : 0
+      if (!status || status >= 500) {
+        uncertain.value = true
+        throw new Error('提交结果待确认，请刷新申请状态，不要重复提交')
+      }
+      throw failure
+    }
+    if (current() && visible && turn === lifetime) {
+      request.value = result; documents.value = []; uploadResult.value = ''; studentName.value = studentNumber.value = reason.value = relationship.value = ''; consent.value = false; clearFiles()
+      submissionResult.value = result.status === 'pending' ? '申请已提交，等待审核' : `申请当前状态：${statuses[result.status]}`
+      uni.showToast({ title: submissionResult.value, icon: 'none' })
+    }
   })
 }
 function cancel() {
   void run(async current => {
+    const turn = lifetime
     if (!request.value || !(await confirm('确认撤回待审申请？'))) return
+    if (!current() || !visible || turn !== lifetime) return
     const result = await schoolChangesApi.cancel(request.value)
-    if (current()) request.value = result
+    if (current() && visible && turn === lifetime) {
+      request.value = result
+      submissionResult.value = result.status === 'cancelled' ? '申请已撤回' : `申请当前状态：${statuses[result.status]}`
+      uni.showToast({ title: submissionResult.value, icon: 'none' })
+    }
   })
 }
 function preview(id: string) {
@@ -127,7 +154,7 @@ function preview(id: string) {
     uni.previewImage({ urls: [path] })
   })
 }
-function hide() { visible = false; lifetime++; uploadResult.value = ''; clearFiles() }
+function hide() { visible = false; lifetime++; uploadResult.value = ''; submissionResult.value = ''; clearFiles() }
 onUnmounted(hide)
 defineExpose({ show: load, refresh: load, hide })
 </script>
@@ -137,6 +164,8 @@ defineExpose({ show: load, refresh: load, hide })
     <text class="muted">只变更学校归属，不搬迁历史内容；核验的是您与目标学校的学生关系。</text>
     <button v-if="!session.user" :disabled="busy" @tap="signIn">微信登录并查询结果</button>
     <PageStatus :busy="busy" :error="error" @retry="load" />
+    <view v-if="submissionResult" class="card" role="status"><text>{{ submissionResult }}</text></view>
+    <button v-if="uncertain" :disabled="busy" @tap="load">刷新申请状态</button>
     <view v-if="request" class="card">
       <text class="heading">{{ statuses[request.status] }}</text>
       <text>{{ request.from_school_name }} → {{ request.to_school_name }}</text>

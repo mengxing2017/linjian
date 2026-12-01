@@ -5,7 +5,6 @@ import { client as identityClient, identityApi } from '../src/features/identity/
 import { communityApi, homeMenuApi } from '../src/features/community/api'
 import { schoolsApi } from '../src/features/school-context/api'
 import { operationsApi, serviceApi } from '../src/features/operations/api'
-import { resourcesApi, homeMenuApi as resourcesHomeMenuApi } from '../src/features/resources/api'
 import { mediaApi } from '../src/features/media/api'
 import { miniappUserApi } from '../src/features/miniapp-users/api'
 import { statisticsApi } from '../src/features/statistics/api'
@@ -56,7 +55,6 @@ it('all feature APIs delegate to the same application client', async () => {
     display_cycle: 'cycle',
     occurred_at: '2026-11-21T00:00:00Z',
   })
-  await resourcesApi.click('school', 'resource')
   await homeMenuApi.settings('school', { latest_label: '最新', latest_visible: true, revision: 1 })
   await mediaApi.lease('school', 'draft', [])
   await miniappUserApi.profile()
@@ -69,14 +67,13 @@ it('all feature APIs delegate to the same application client', async () => {
     submission_key: 'key',
   })
   await serviceApi.options('school')
-  await resourcesHomeMenuApi.public('school')
-  expect(request).toHaveBeenCalledTimes(12)
+  await homeMenuApi.public('school')
+  expect(request).toHaveBeenCalledTimes(11)
   expect(request.mock.calls.map((call) => call[0])).toEqual([
     '/api/v1/auth/miniapp/logout',
     '/api/v1/schools/school/posts/post/reactions/like',
     '/api/v1/schools/school',
     '/api/v1/schools/school/operation-events',
-    '/api/v1/schools/school/resources/resource/click',
     '/api/v1/schools/school/home-menu-settings',
     '/api/v1/schools/school/media-draft-leases/draft',
     '/api/v1/miniapp/profile',

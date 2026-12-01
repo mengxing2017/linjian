@@ -1,19 +1,24 @@
-import {afterEach,expect,it,vi} from 'vitest'
-import {executeResourceAction} from '../src/features/resources/actions'
-afterEach(()=>vi.unstubAllGlobals())
-it('uses actual supported page APIs and copies external links instead of pretending to open them',async()=>{
- const uni={switchTab:vi.fn(),navigateTo:vi.fn(),setClipboardData:vi.fn(),makePhoneCall:vi.fn()};vi.stubGlobal('uni',uni)
- await executeResourceAction({kind:'internal_page',page:'feed'})
- await executeResourceAction({kind:'internal_page',page:'post',object_id:'p&other'})
- await executeResourceAction({kind:'external_link',url:'https://school.example/help'})
- await executeResourceAction({kind:'phone',number:'10086'})
- expect(uni.switchTab).toHaveBeenCalledWith({url:'/pages/index/index'})
- expect(uni.navigateTo).toHaveBeenCalledOnce()
- expect(uni.navigateTo).toHaveBeenCalledWith({url:'/pages/index/detail?id=p%26other'})
- expect(uni.setClipboardData).toHaveBeenCalledWith({data:'https://school.example/help'})
- expect(uni.makePhoneCall).toHaveBeenCalledWith({phoneNumber:'10086'})
+import { afterEach, expect, it, vi } from 'vitest'
+import { executeResourceAction } from '../src/features/operations/actions'
+afterEach(() => vi.unstubAllGlobals())
+it('opens supported service pages through the correct APIs', async () => {
+  const switchTab = vi.fn(), navigateTo = vi.fn()
+  vi.stubGlobal('uni', { switchTab, navigateTo })
+  await executeResourceAction({ kind: 'internal_page', page: 'feed' })
+  const post = '50000000-0000-0000-0000-000000000001'
+  await executeResourceAction({ kind: 'internal_page', page: 'post', object_id: post })
+  expect(switchTab).toHaveBeenCalledWith({ url: '/pages/index/index' })
+  expect(navigateTo).toHaveBeenCalledWith({ url: `/pages/index/detail?id=${post}` })
 })
-it('propagates failed operations so the caller never records a successful click',async()=>{
- vi.stubGlobal('uni',{setClipboardData:vi.fn().mockRejectedValue(new Error('拒绝复制'))})
- await expect(executeResourceAction({kind:'copy_text',text:'服务电话'})).rejects.toThrow('拒绝复制')
+it('rejects removed pages without navigation', async () => {
+  const navigateTo = vi.fn()
+  vi.stubGlobal('uni', { navigateTo })
+  for (const page of ['resources', 'legal']) {
+    await expect(executeResourceAction({ kind: 'internal_page', page })).rejects.toThrow('站内目标不可用')
+  }
+  expect(navigateTo).not.toHaveBeenCalled()
+})
+it('propagates navigation failures to the caller', async () => {
+  vi.stubGlobal('uni', { switchTab: vi.fn().mockRejectedValue(new Error('打开失败')) })
+  await expect(executeResourceAction({ kind: 'internal_page', page: 'feed' })).rejects.toThrow('打开失败')
 })
