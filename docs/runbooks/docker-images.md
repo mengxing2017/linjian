@@ -377,10 +377,18 @@ API 启动自动执行 `backend/migrations/` 中的迁移。回退镜像前确�
 | 无法登录 | 首先创建后台管理员；再核对实际访问地址与 public origin，本机 HTTP 才设 insecure 为 true。 |
 | 密码改后数据库连接失败 | 已有卷不会被新环境变量重置密码，恢复正确密码或由数据库管理员修改角色密码。 |
 | 启动时 `Error: Unavailable` | 不能仅凭此错误认定是媒体权限问题。先检查 `LINJIAN_IDENTITY_FINGERPRINT_KEYS`：旧镜像只接受版本到密钥的 JSON 对象，裸密钥会触发此错误；当前代码只接受单个 64 位十六进制裸密钥，并在格式错误时指出变量名，不再兼容 JSON。也检查 `/data/media` 挂载目录是否允许 UID/GID `10001:10001` 读写、挂载是否只读，以及 `.linjian-store` 是否可读且有效；当前代码保留媒体初始化底层错误。不要删除存储标识。 |
+| 合法裸密钥仍导致启动失败，移除后正常 | 核实实际运行的 API 镜像是否包含单密钥实现。旧的 Dockerfile 复用整个 Cargo target 缓存，若复制进镜像的源码时间戳早于缓存产物，可能打包旧二进制；单独加 `--no-cache` 也不会清空 cache mount。当前 Dockerfile 在构建前仅清理本项目的 release 产物、保留依赖缓存，并锁定 target 缓存，确保应用从本次源码重新编译。源码部署执行下方 API 重建命令；镜像部署须重新制作、推送并拉取新版本，再重建 API 容器，不能只重启旧容器。 |
 | `exec format error` | 镜像与服务器架构不一致，在目标架构构建机重新制作。 |
 | 打开文档不是此手册 | 当前 Web 镜像提供既有静态帮助页；本文档站用 `make docs` 预览，尚未打包进 Web 镜像。 |
 
 构建前的研发检查按需执行 `make check-web`、`devbox run -- make check-backend`；它们不作为业务启动门禁。本文命令已对照仓库配置核对，实际镜像构建和 HTTPS 证书申请仍需在有 Docker daemon 的部署环境验证。
+
+源码部署修复 API 构建产物后，保留现有 `.env`、数据库和文件卷，仅重建 API：
+
+```bash
+docker compose --env-file .env build api
+docker compose --env-file .env up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 api
+```
 
 独立 Docker / 1Panel 部署中，API 即使在启动阶段退出，标准错误仍可通过已退出容器的日志读取，无需使用 `docker exec`：
 
