@@ -10,10 +10,27 @@ impl Repository {
         let row=sqlx::query("SELECT id,password_hash FROM accounts WHERE username=$1 AND active AND account_kind='ordinary' AND password_hash IS NOT NULL").bind(username).fetch_optional(&self.0).await?;
         Ok(row.map(|r| (r.get("id"), r.get("password_hash"))))
     }
+    pub async fn login_account(
+        &self,
+        username: &str,
+    ) -> Result<Option<crate::identity::domain::LoginAccount>> {
+        let row = sqlx::query(
+            "SELECT id,active,account_kind,password_hash FROM accounts WHERE username=$1",
+        )
+        .bind(username)
+        .fetch_optional(&self.0)
+        .await?;
+        Ok(row.map(|row| crate::identity::domain::LoginAccount {
+            id: row.get("id"),
+            active: row.get("active"),
+            account_kind: row.get("account_kind"),
+            password_hash: row.get("password_hash"),
+        }))
+    }
     pub async fn throttle(&self, username: &str) -> Result<()> {
         let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM login_attempts WHERE username=$1 AND failures>=10 AND reset_at>now())").bind(username).fetch_one(&self.0).await?;
         if blocked {
-            Err(Error::Invalid("尝试过多，请 15 分钟后重试".into()))
+            Err(Error::RateLimited)
         } else {
             Ok(())
         }
@@ -200,6 +217,12 @@ impl crate::identity::south::port::Store for Repository {
     }
     async fn account(&self, username: &str) -> Result<Option<(Uuid, String)>> {
         Repository::account(self, username).await
+    }
+    async fn login_account(
+        &self,
+        username: &str,
+    ) -> Result<Option<crate::identity::domain::LoginAccount>> {
+        Repository::login_account(self, username).await
     }
     async fn throttle(&self, username: &str) -> Result<()> {
         Repository::throttle(self, username).await

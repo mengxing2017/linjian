@@ -63,6 +63,21 @@ pub async fn normalize_errors(
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
+            Self::LoginUserNotFound => (
+                StatusCode::UNAUTHORIZED,
+                "user_not_found",
+                "用户不存在".into(),
+            ),
+            Self::InvalidCredentials => (
+                StatusCode::UNAUTHORIZED,
+                "invalid_credentials",
+                "用户名或密码错误".into(),
+            ),
+            Self::LoginAccountUnavailable => (
+                StatusCode::FORBIDDEN,
+                "account_unavailable",
+                "该账号无法登录，请联系管理员".into(),
+            ),
             Self::SessionExpired => (
                 StatusCode::UNAUTHORIZED,
                 "session_expired",

@@ -54,7 +54,7 @@ impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
         let password = password.to_owned();
         let valid = tokio::task::spawn_blocking(move || passwords.verify(&password, &hash))
             .await
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|_| Error::Unavailable)??;
         if id != actor.id || !valid {
             self.0.failed(&actor.username).await?;
             return Err(Error::Unauthorized);
@@ -97,27 +97,28 @@ impl<R: Store, Passwords: PasswordEngine> Service<R, Passwords> {
         let name = text(&input.username, 1, 100)?;
         require(input.password.len() <= 128, "密码过长")?;
         self.0.throttle(&name).await?;
-        let row = self.0.account(&name).await?;
-        let valid = if let Some((_, ref h)) = row {
-            let h = h.clone();
-            let p = input.password;
-            let passwords = self.1.clone();
-            tokio::task::spawn_blocking(move || passwords.verify(&p, &h))
-                .await
-                .map_err(|_| Error::Unavailable)?
-        } else {
-            false
+        let Some(account) = self.0.login_account(&name).await? else {
+            self.0.failed(&name).await?;
+            return Err(Error::LoginUserNotFound);
         };
+        let (id, hash) = match account.credentials() {
+            Ok(credentials) => credentials,
+            Err(error) => {
+                self.0.failed(&name).await?;
+                return Err(error);
+            }
+        };
+        let password = input.password;
+        let passwords = self.1.clone();
+        let valid = tokio::task::spawn_blocking(move || passwords.verify(&password, &hash))
+            .await
+            .map_err(|_| Error::Unavailable)??;
         if !valid {
             self.0.failed(&name).await?;
-            return Err(Error::Unauthorized);
+            return Err(Error::InvalidCredentials);
         }
         self.0
-            .session(
-                row.expect("verified account").0,
-                SessionKind::AdminBrowser,
-                Some(origin),
-            )
+            .session(id, SessionKind::AdminBrowser, Some(origin))
             .await
     }
     pub async fn create(&self, actor: &Actor, input: NewAccount) -> Result<Value> {

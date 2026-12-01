@@ -3,7 +3,7 @@ use serde_json::Value;
 use uuid::Uuid;
 pub trait PasswordEngine: Clone + Send + Sync + 'static {
     fn hash(&self, password: &str) -> Result<String>;
-    fn verify(&self, password: &str, hash: &str) -> bool;
+    fn verify(&self, password: &str, hash: &str) -> Result<bool>;
 }
 
 pub trait Store: Clone + Send + Sync + 'static {
@@ -23,6 +23,10 @@ pub trait Store: Clone + Send + Sync + 'static {
         &self,
         username: &str,
     ) -> impl std::future::Future<Output = Result<Option<(Uuid, String)>>> + Send;
+    fn login_account(
+        &self,
+        username: &str,
+    ) -> impl std::future::Future<Output = Result<Option<crate::identity::domain::LoginAccount>>> + Send;
     fn throttle(&self, username: &str) -> impl std::future::Future<Output = Result<()>> + Send;
     fn failed(&self, username: &str) -> impl std::future::Future<Output = Result<()>> + Send;
     fn session(

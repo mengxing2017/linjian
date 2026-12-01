@@ -16,12 +16,13 @@ impl PasswordEngine for Argon2Passwords {
             .to_string())
     }
 
-    fn verify(&self, password: &str, hash: &str) -> bool {
-        PasswordHash::new(hash).ok().is_some_and(|parsed| {
-            Argon2::default()
-                .verify_password(password.as_bytes(), &parsed)
-                .is_ok()
-        })
+    fn verify(&self, password: &str, hash: &str) -> Result<bool> {
+        let parsed = PasswordHash::new(hash).map_err(|_| Error::Unavailable)?;
+        match Argon2::default().verify_password(password.as_bytes(), &parsed) {
+            Ok(()) => Ok(true),
+            Err(argon2::password_hash::Error::Password) => Ok(false),
+            Err(_) => Err(Error::Unavailable),
+        }
     }
 }
 
@@ -37,18 +38,21 @@ mod tests {
             .hash_password(b"existing-password", &salt)
             .unwrap()
             .to_string();
-        assert!(passwords.verify("existing-password", &existing));
-        assert!(!passwords.verify("incorrect-password", &existing));
-        assert!(!passwords.verify("existing-password", "invalid-hash"));
+        assert!(passwords.verify("existing-password", &existing).unwrap());
+        assert!(!passwords.verify("incorrect-password", &existing).unwrap());
+        assert!(matches!(
+            passwords.verify("existing-password", "invalid-hash"),
+            Err(Error::Unavailable)
+        ));
         let generated = passwords.hash("new-password-123").unwrap();
         assert!(generated.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
-        assert!(passwords.verify("new-password-123", &generated));
+        assert!(passwords.verify("new-password-123", &generated).unwrap());
     }
 
     #[test]
     fn verification_does_not_apply_new_password_length_policy() {
         let passwords = Argon2Passwords;
         let hash = passwords.hash("short").unwrap();
-        assert!(passwords.verify("short", &hash));
+        assert!(passwords.verify("short", &hash).unwrap());
     }
 }
