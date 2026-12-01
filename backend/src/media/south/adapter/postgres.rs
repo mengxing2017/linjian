@@ -1,6 +1,6 @@
 use super::filesystem::{Files, digest};
 use crate::business::{Actor, Error, Result, require};
-use crate::media::domain::post_image::{self, PROCESSING_VERSION};
+use crate::media::domain::static_image;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -23,14 +23,12 @@ fn retry_state(
         "uploading" => false,
         _ => return Err(Error::Conflict),
     };
-    if purpose == "post_image"
-        && row
-            .get::<Option<String>, _>("processing_version")
-            .as_deref()
-            != Some(PROCESSING_VERSION)
-    {
-        return Err(Error::Conflict);
-    }
+    static_image::validate_processing(
+        purpose,
+        row.get::<Option<String>, _>("processing_version")
+            .as_deref(),
+        ready,
+    )?;
     Ok((row.get("id"), ready))
 }
 #[derive(Clone)]
@@ -68,7 +66,7 @@ impl Repository {
         require(
             !bytes.is_empty()
                 && bytes.len() <= self.1.config.upload.max_image_bytes
-                && bytes.len() <= post_image::MAX_UPLOAD_BYTES,
+                && bytes.len() <= static_image::MAX_UPLOAD_BYTES,
             "图片不能超过 5 MiB",
         )?;
         crate::schools::domain::permissions::artwork_context(permission, true)?;
@@ -126,8 +124,8 @@ impl Repository {
                 return self.view(id).await;
             }
         }
-        let (mime, w, h, bytes) = if purpose == "post_image" {
-            self.1.prepare_post(bytes).await?
+        let (mime, w, h, bytes) = if static_image::processing_version(purpose).is_some() {
+            self.1.prepare_image(bytes, purpose).await?
         } else {
             self.1.validate(bytes).await?
         };
@@ -139,7 +137,7 @@ impl Repository {
             self.1.config.lifecycle.unbound_ttl_hours
         };
         let row=sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,gc_after,artwork_permission,upload_sha256,processing_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'uploading',$11,now()+make_interval(hours=>$12),now()+make_interval(hours=>$12),$13,$14,$15) ON CONFLICT DO NOTHING RETURNING id")
-            .bind(id).bind(school).bind(actor.id).bind(purpose).bind(self.1.store_id).bind(&mime).bind(bytes.len() as i64).bind(w as i32).bind(h as i32).bind(&hash).bind(key).bind(hours as i32).bind(if purpose == "operation_artwork" {Some(permission)} else {None}).bind(&input_hash).bind(if purpose == "post_image" {Some(PROCESSING_VERSION)} else {None}).fetch_optional(&self.0).await?;
+            .bind(id).bind(school).bind(actor.id).bind(purpose).bind(self.1.store_id).bind(&mime).bind(bytes.len() as i64).bind(w as i32).bind(h as i32).bind(&hash).bind(key).bind(hours as i32).bind(if purpose == "operation_artwork" {Some(permission)} else {None}).bind(&input_hash).bind(static_image::processing_version(purpose)).fetch_optional(&self.0).await?;
         if row.is_none() {
             let row=sqlx::query("SELECT id,sha256,upload_sha256,processing_version,state,store_id FROM file_assets WHERE owner_id=$1 AND school_id IS NOT DISTINCT FROM $2 AND purpose=$3 AND idempotency_key=$4 AND artwork_permission IS NOT DISTINCT FROM $5").bind(actor.id).bind(school).bind(purpose).bind(key).bind(if purpose == "operation_artwork" {Some(permission)} else {None}).fetch_one(&self.0).await?;
             let (existing, ready) = retry_state(&row, purpose, &input_hash, self.1.store_id)?;
@@ -204,14 +202,14 @@ impl Repository {
         if state != "uploading" {
             return Err(Error::Conflict);
         }
-        if purpose == "post_image" {
-            post_image::validate_output(&bytes)?;
-            require(
+        if static_image::processing_version(purpose).is_some() {
+            static_image::validate_output(&bytes)?;
+            static_image::validate_processing(
+                purpose,
                 asset
                     .get::<Option<String>, _>("processing_version")
-                    .as_deref()
-                    == Some(PROCESSING_VERSION),
-                "图片处理策略已更新，请重新选择图片上传",
+                    .as_deref(),
+                false,
             )?;
         }
         if asset.get::<String, _>("sha256") != digest(&bytes)

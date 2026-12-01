@@ -177,7 +177,12 @@ impl Files {
         .await
         .map_err(io)?
     }
-    pub async fn prepare_post(&self, bytes: Vec<u8>) -> Result<(String, u32, u32, Vec<u8>)> {
+    pub async fn prepare_image(
+        &self,
+        bytes: Vec<u8>,
+        purpose: &str,
+    ) -> Result<(String, u32, u32, Vec<u8>)> {
+        let purpose = purpose.to_owned();
         let permit = self
             .decode
             .clone()
@@ -189,7 +194,7 @@ impl Files {
             let started = std::time::Instant::now();
             let input_bytes = bytes.len();
             crate::business::require(bytes.len() <= limits.max_image_bytes, "图片超过大小限制")?;
-            let output = crate::media::domain::post_image::prepare(
+            let output = crate::media::domain::static_image::prepare(
                 &bytes,
                 limits.max_width,
                 limits.max_height,
@@ -199,7 +204,8 @@ impl Files {
                 input_bytes,
                 output_bytes = output.bytes.len(),
                 elapsed_ms = started.elapsed().as_millis() as u64,
-                "post image processed"
+                purpose,
+                "image processed"
             );
             Ok((output.mime_type, output.width, output.height, output.bytes))
         })
@@ -337,16 +343,20 @@ mod tests {
         (Files::open(Config::local(root.clone())).unwrap(), root)
     }
     #[tokio::test]
-    async fn post_preparation_is_bounded_and_other_purposes_keep_their_bytes() {
+    async fn image_preparation_is_bounded_and_other_purposes_keep_their_bytes() {
         let (files, root) = fixture();
         let mut buffer = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(8, 6)
             .write_to(&mut buffer, image::ImageFormat::Png)
             .unwrap();
         let input = buffer.into_inner();
-        let (mime, width, height, output) = files.prepare_post(input.clone()).await.unwrap();
-        assert_eq!((mime.as_str(), width, height), ("image/jpeg", 8, 6));
-        assert!(output.len() <= crate::media::domain::post_image::MAX_STORED_BYTES);
+        for purpose in ["post_image", "feedback_evidence"] {
+            let (mime, width, height, output) =
+                files.prepare_image(input.clone(), purpose).await.unwrap();
+            assert_eq!((mime.as_str(), width, height), ("image/jpeg", 8, 6));
+            assert!(output.len() <= crate::media::domain::static_image::MAX_STORED_BYTES);
+            assert_ne!(output, input);
+        }
         let (_, _, _, unmodified) = files.validate(input.clone()).await.unwrap();
         assert_eq!(unmodified, input);
         let _permits = files
@@ -356,7 +366,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            files.prepare_post(input).await,
+            files.prepare_image(input, "feedback_evidence").await,
             Err(Error::RateLimited)
         ));
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);

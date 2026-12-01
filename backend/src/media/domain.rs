@@ -3,6 +3,7 @@ use image::{AnimationDecoder, ImageDecoder, ImageReader, Limits};
 use std::io::Cursor;
 pub mod post_image;
 pub mod qr;
+pub mod static_image;
 pub fn validate(bytes: &[u8]) -> Result<(String, u32, u32)> {
     let (format, image) = validated_image(bytes, 8192, 8192, 24_000_000, false)?;
     Ok((format.to_mime_type().into(), image.width(), image.height()))
