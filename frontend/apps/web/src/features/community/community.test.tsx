@@ -273,6 +273,18 @@ it('summarizes partial image uploads and retries only the failed image', async (
   expect(workspace.mutate).not.toHaveBeenCalled()
 })
 
+it('rejects oversized post images before transport without losing the editor draft', async () => {
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: /^发\s*布$/ }))
+  fireEvent.change(screen.getByLabelText('正文'), { target: { value: '保留图片草稿' } })
+  const file = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' })
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } })
+  await screen.findByText('本次已上传 0 张，失败 1 张，请重试失败图片')
+  expect(workspace.upload).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('正文')).toHaveProperty('value', '保留图片草稿')
+  expect(screen.getByText(/自动压缩为不超过 1 MiB/)).toBeTruthy()
+})
+
 it('ignores an upload result after leaving the editor', async () => {
   let resolve!: (value: { url: string }) => void
   vi.mocked(workspace.upload).mockReturnValueOnce(new Promise(finish => { resolve = finish }))

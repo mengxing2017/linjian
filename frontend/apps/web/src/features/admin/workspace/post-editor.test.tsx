@@ -61,3 +61,13 @@ it('retains the post editor without reporting success on failed upload', async (
   expect(screen.queryByText('图片已上传，提交帖子后生效')).toBeNull()
   expect(screen.getByLabelText('正文')).toHaveProperty('value', '草稿内容')
 })
+
+it('rejects an oversized image locally and preserves the post draft', async () => {
+  show()
+  fireEvent.change(screen.getByLabelText('正文'), { target: { value: '后台图片草稿' } })
+  const file = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' })
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } })
+  await screen.findByText('图片须为非空文件且不能超过 5 MiB')
+  expect(workspace.upload).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('正文')).toHaveProperty('value', '后台图片草稿')
+})

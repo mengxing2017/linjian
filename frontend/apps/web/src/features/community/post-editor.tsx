@@ -44,6 +44,7 @@ export function PostEditor({
         for (const file of files) {
           if (!active()) return
           try {
+            if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('图片须为非空文件且不能超过 5 MiB')
             const picture = await workspace.upload(s, file)
             if (!active()) return
             uploaded.push(picture.url)
@@ -110,7 +111,7 @@ export function PostEditor({
           </Button>
         </Upload>
       </div>
-      <p>PNG/JPEG/GIF/WebP，单张最大 5 MiB。上传后提交生效。</p>
+      <p>PNG/JPEG/GIF/WebP，上传单张最大 5 MiB，自动压缩为不超过 1 MiB 的静态 JPEG；动图转为静态，透明背景转为白色。上传后提交生效。</p>
       {result && <Alert type={result.failure ? 'warning' : 'success'} title={`本次已上传 ${result.success} 张${result.failure ? `，失败 ${result.failure} 张` : ''}${result.success ? '，提交帖子后生效' : '，请重试失败图片'}`} />}
       {failed.map((file, i) => <div key={i}>{file.name}：{failureMessages.get(file) ?? '图片上传失败'}<Button disabled={busy} onClick={() => void uploadFiles([file])}>重试此图片</Button><Button disabled={busy} onClick={() => { setResult(undefined); setFailed(items => items.filter((_, n) => n !== i)) }}>移除失败项</Button></div>)}
       {images.map((src, index) => (

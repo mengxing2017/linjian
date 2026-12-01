@@ -137,6 +137,10 @@ function ContentForm({
         disabled={blocked || images.length >= 9 || busy || uploading}
         beforeUpload={(file) => {
           if (uploadPending.current || blocked || busy || images.length >= 9) return false
+          if (!file.size || file.size > 5 * 1024 * 1024) {
+            setError('图片须为非空文件且不能超过 5 MiB')
+            return false
+          }
           const active = capture()
           uploadPending.current = true
           setUploading(true)
@@ -155,6 +159,7 @@ function ContentForm({
       >
         <Button loading={uploading}>上传图片</Button>
       </Upload>
+      <p>上传单张最大 5 MiB，自动压缩为不超过 1 MiB 的静态 JPEG；动图转为静态，透明背景转为白色。</p>
       <div className="form-actions form-actions-sticky">
         {error && <Alert type="error" title={error} />}
         {conflict && (
