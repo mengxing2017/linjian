@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { SessionGate } from './index'
 import { type User } from './api'
+import { withAdminCaptcha } from '../../test/admin-captcha'
 
 const user: User = {
   id: 'user', username: 'operator', display_name: '运营', platform_admin: false,
@@ -31,7 +32,7 @@ function mount(background?: ReactNode) {
 
 it('shows login after one successful logout without refetching the session', async () => {
   const fetcher = vi.fn().mockResolvedValue(Response.json({ data: null }, { headers }))
-  vi.stubGlobal('fetch', fetcher)
+  vi.stubGlobal('fetch', withAdminCaptcha(fetcher))
   const cache = mount()
   fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
   expect(await screen.findByRole('heading', { name: '登录工作空间' })).toBeTruthy()
@@ -57,7 +58,7 @@ it('cancels protected queries before submitting logout', async () => {
     expect(backgroundSignal?.aborted).toBe(true)
     return Response.json({ data: null }, { headers })
   })
-  vi.stubGlobal('fetch', fetcher)
+  vi.stubGlobal('fetch', withAdminCaptcha(fetcher))
   mount(<Background />)
   fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
   expect(await screen.findByRole('heading', { name: '登录工作空间' })).toBeTruthy()
@@ -66,7 +67,7 @@ it('cancels protected queries before submitting logout', async () => {
 it('deduplicates logout requests and keeps the workspace until revocation succeeds', async () => {
   let finish!: (response: Response) => void
   const fetcher = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve }))
-  vi.stubGlobal('fetch', fetcher)
+  vi.stubGlobal('fetch', withAdminCaptcha(fetcher))
   mount()
   const exit = screen.getByRole('button', { name: '测试退出入口' })
   fireEvent.click(exit)
@@ -84,7 +85,7 @@ it('rechecks a failed logout and allows retry when the session is still valid', 
       data: { type: 'sessions', id: 'current', attributes: { csrf: 'csrf', user } },
     }, { headers }))
     .mockResolvedValueOnce(Response.json({ data: null }, { headers }))
-  vi.stubGlobal('fetch', fetcher)
+  vi.stubGlobal('fetch', withAdminCaptcha(fetcher))
   const cache = mount()
   fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
@@ -102,7 +103,7 @@ it('returns to login if the logout response was lost but the server revoked the 
     .mockResolvedValueOnce(Response.json({ errors: [{
       status: '401', code: 'unauthorized', title: 'Unauthorized', detail: '未登录',
     }] }, { status: 401, headers }))
-  vi.stubGlobal('fetch', fetcher)
+  vi.stubGlobal('fetch', withAdminCaptcha(fetcher))
   const cache = mount()
   fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
   expect(await screen.findByRole('heading', { name: '登录工作空间' })).toBeTruthy()

@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Workspace } from './index'
 import { identity, workspace } from './api'
 vi.mock('../../school-context/api', async () => ({ schoolsApi: (await import('./api')).workspace }))
-vi.mock('../../identity/api', async () => ({ identity: (await import('./api')).identity, subscribeUnauthorized: () => () => {} }))
+vi.mock('../../identity/api', async importOriginal => ({ ...await importOriginal<typeof import('../../identity/api')>(), identity: { ...(await import('./api')).identity, adminLoginCaptcha: async () => ({ id: 'challenge', image_data_url: 'data:image/png;base64,cG5n', expires_at: new Date(Date.now() + 120000).toISOString() }) }, subscribeUnauthorized: () => () => {} }))
 const permissions = vi.hoisted(() => ({ mine: vi.fn(), catalog: vi.fn(), members: vi.fn(), candidates: vi.fn(), detail: vi.fn(), save: vi.fn(), action: vi.fn(), recommendation: vi.fn() }))
 vi.mock('./api', () => ({ browserClient: {}, createSchoolPermissionsClient: () => permissions, identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
 class TestResizeObserver { observe() {} unobserve() {} disconnect() {} }

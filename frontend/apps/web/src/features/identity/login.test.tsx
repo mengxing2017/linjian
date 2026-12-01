@@ -32,6 +32,7 @@ function mount(login: () => Promise<Response>, restored = false) {
   cache.setQueryData(['site-settings', 'public'], { site_name: '林间' })
   const loginRequest = vi.fn(login)
   const fetcher = vi.fn((path: string, options?: RequestInit) => {
+    if (path === '/api/v1/auth/admin-login-captchas') return Promise.resolve(json({ data: { type: 'admin-login-captchas', id: 'challenge', attributes: { image_data_url: 'data:image/png;base64,cG5n', expires_at: new Date(Date.now() + 120000).toISOString() } } }))
     if (path === '/api/v1/auth/sessions' && options?.method === 'POST') return loginRequest()
     if (path === '/api/v1/auth/session' && options?.method === 'DELETE') return Promise.resolve(json({ data: null }))
     throw new Error(`Unexpected request: ${path}`)
@@ -43,9 +44,11 @@ function mount(login: () => Promise<Response>, restored = false) {
   return { cache, loginRequest, fetcher }
 }
 
-function submit(password = 'incorrect-password') {
+async function submit(password = 'incorrect-password') {
+  await screen.findByRole('img', { name: '登录验证码' })
   fireEvent.change(screen.getByLabelText('账号'), { target: { value: 'operator' } })
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: password } })
+  fireEvent.change(screen.getByLabelText('验证码'), { target: { value: 'A7K9' } })
   fireEvent.click(screen.getByRole('button', { name: /^登\s*录$/ }))
 }
 
@@ -55,7 +58,7 @@ it.each([
   ['account_unavailable', 403, '该账号无法登录，请联系管理员'],
 ])('renders a persistent accessible login failure for %s', async (code, status, message) => {
   const { cache, loginRequest } = mount(async () => failure(code, status))
-  submit()
+  await submit()
   const alert = await screen.findByRole('alert')
   expect(alert.textContent).toContain(message)
   expect(screen.queryByText('登录已失效，请重新登录')).toBeNull()
@@ -69,12 +72,12 @@ it.each([
 it('allows retry after failure, clears the old error and notifies once after session and CSRF update', async () => {
   let complete: (response: Response) => void = () => {}
   const { cache, loginRequest, fetcher } = mount(async () => failure('invalid_credentials'))
-  submit()
+  await submit()
   expect((await screen.findByRole('alert')).textContent).toContain('用户名或密码错误')
   await waitFor(() => expect((screen.getByRole('button', { name: /^登\s*录$/ }) as HTMLButtonElement).disabled).toBe(false))
   loginRequest.mockImplementation(() => new Promise(resolve => { complete = resolve }))
   cache.setQueryData(['private-data'], ['old-private-data'])
-  submit('correct-password')
+  await submit('correct-password')
   await waitFor(() => expect(loginRequest).toHaveBeenCalledTimes(2))
   expect(screen.queryByText('用户名或密码错误')).toBeNull()
   complete(success())
@@ -92,7 +95,7 @@ it('allows retry after failure, clears the old error and notifies once after ses
 it('keeps one request in flight for repeated form submissions and restores controls after failure', async () => {
   let complete: (response: Response) => void = () => {}
   const { loginRequest } = mount(() => new Promise(resolve => { complete = resolve }))
-  submit()
+  await submit()
   await waitFor(() => expect(loginRequest).toHaveBeenCalledTimes(1))
   const button = screen.getByRole('button', { name: /正在登录/ }) as HTMLButtonElement
   expect(button.disabled).toBe(true)
@@ -108,6 +111,7 @@ it('keeps one request in flight for repeated form submissions and restores contr
 
 it('validates empty fields without submitting a login request', async () => {
   const { loginRequest } = mount(async () => success())
+  await screen.findByRole('img', { name: '登录验证码' })
   fireEvent.click(screen.getByRole('button', { name: /^登\s*录$/ }))
   expect(await screen.findByText('请填写账号')).toBeTruthy()
   expect(await screen.findByText('请填写密码')).toBeTruthy()
@@ -123,15 +127,16 @@ it.each([
   ['invalid-document', async () => json({}), '登录失败，请稍后重试'],
 ])('recovers from a %s failure without misreporting credentials', async (_, response, message) => {
   const { loginRequest } = mount(response)
-  submit()
+  await submit()
   expect((await screen.findByRole('alert')).textContent).toContain(message)
   expect(loginRequest).toHaveBeenCalledTimes(1)
-  await waitFor(() => expect((screen.getByRole('button', { name: /^登\s*录$/ }) as HTMLButtonElement).disabled).toBe(false))
+  expect((screen.getByLabelText('验证码') as HTMLInputElement).value).toBe('')
 })
 
 it('does not notify success when restoring an existing session', () => {
-  const { loginRequest } = mount(async () => success(), true)
+  const { loginRequest, fetcher } = mount(async () => success(), true)
   expect(screen.getByText('受保护工作区')).toBeTruthy()
   expect(screen.queryByText('登录成功')).toBeNull()
   expect(loginRequest).not.toHaveBeenCalled()
+  expect(fetcher).not.toHaveBeenCalled()
 })

@@ -4,8 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SessionGate } from '../../identity'
 import { identity } from '../../identity/api'
 
-vi.mock('../../identity/api', () => ({
-  identity: { session: vi.fn(), login: vi.fn() },
+vi.mock('../../identity/api', async importOriginal => ({
+  ...await importOriginal<typeof import('../../identity/api')>(),
+  identity: { session: vi.fn(), login: vi.fn(), adminLoginCaptcha: async () => ({ id: 'challenge', image_data_url: 'data:image/png;base64,cG5n', expires_at: new Date(Date.now() + 120000).toISOString() }) },
   subscribeUnauthorized: () => () => {},
   workspace: {},
 }))
@@ -32,12 +33,14 @@ it('validates login fields and submits the entered credentials through the exist
   expect((await screen.findByRole('link', { name: '登录与使用帮助' })).getAttribute('href')).toBe(
     '/docs/guide/quick-start',
   )
+  await screen.findByRole('img', { name: '登录验证码' })
   fireEvent.click(await screen.findByRole('button', { name: /^登\s*录$/ }))
   await screen.findByText('请填写账号')
   expect(identity.login).not.toHaveBeenCalled()
   fireEvent.change(screen.getByLabelText('账号'), { target: { value: 'operator' } })
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'test-password' } })
+  fireEvent.change(screen.getByLabelText('验证码'), { target: { value: 'A7K9' } })
   fireEvent.click(screen.getByRole('button', { name: /^登\s*录$/ }))
-  await waitFor(() => expect(identity.login).toHaveBeenCalledWith('operator', 'test-password'))
+  await waitFor(() => expect(identity.login).toHaveBeenCalledWith({ username: 'operator', password: 'test-password', captcha_id: 'challenge', captcha_code: 'A7K9' }))
   expect(await screen.findByText('欢迎，运营')).toBeTruthy()
 })

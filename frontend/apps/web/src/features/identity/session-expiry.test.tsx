@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { SessionGate } from './index'
 import { identity, type User } from './api'
+import { withAdminCaptcha } from '../../test/admin-captcha'
 
 const user: User = {
   id: 'user', username: 'operator', display_name: '运营', platform_admin: false,
@@ -15,7 +16,7 @@ function mount(status: number, background = false) {
     { errors: [{ status: String(status), code: status === 401 ? 'unauthorized' : 'forbidden', title: 'Error', detail: '请求被拒绝' }] },
     { status, headers: { 'Content-Type': 'application/vnd.api+json' } },
   ))
-  vi.stubGlobal('fetch', fetcher)
+  vi.stubGlobal('fetch', withAdminCaptcha(fetcher))
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   cache.setQueryData(['session'], { csrf: 'old-csrf', user })
   cache.setQueryData(['private-data'], ['private school results'])
@@ -51,6 +52,8 @@ it('returns to login for directly awaited writes and allows logging in again', a
   ))
   fireEvent.change(screen.getByLabelText('账号'), { target: { value: 'operator' } })
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'password' } })
+  await screen.findByRole('img', { name: '登录验证码' })
+  fireEvent.change(screen.getByLabelText('验证码'), { target: { value: 'A7K9' } })
   fireEvent.click(screen.getByRole('button', { name: /^登\s*录$/ }))
   expect(await screen.findByText('受保护工作区')).toBeTruthy()
   expect(screen.queryByText('登录已失效，请重新登录')).toBeNull()

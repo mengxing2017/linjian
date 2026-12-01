@@ -30,7 +30,7 @@ it('reuses the browser singleton for workspace, identity and assembled feature c
       Response.json({ data: null }, { headers: { 'Content-Type': 'application/vnd.api+json' } }),
     )
   vi.stubGlobal('fetch', fetcher)
-  await identity.login('operator', 'password')
+  await identity.login({ username: 'operator', password: 'password', captcha_id: 'challenge', captcha_code: 'A7K9' })
   await statisticsApi.report(undefined, { view: 'overview' })
   await operationsApi.customer()
   await statisticsPermissions.mine('school')
