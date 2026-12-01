@@ -90,15 +90,15 @@ pub(super) async fn media(
 ) -> Result<Response> {
     binary(
         app.operations
-            .execute(
+            .download(
                 &actor,
-                Some(school),
-                Command::Services(ServiceCommand::Media {
+                school,
+                crate::operations::south::port::MediaRequest::Service {
                     id,
                     asset,
                     version: query.version,
                     channel: query.channel,
-                }),
+                },
             )
             .await?,
     )

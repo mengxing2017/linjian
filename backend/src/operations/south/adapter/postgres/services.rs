@@ -24,6 +24,41 @@ struct CommandContext<'scope, 'connection> {
     actor: &'scope Actor,
     scope: Option<Uuid>,
 }
+async fn lock_read_revisions(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: Option<Uuid>,
+) -> Result<()> {
+    for id in [Some(Uuid::nil()), scope].into_iter().flatten() {
+        revision(tx, if id.is_nil() { None } else { Some(id) }, false).await?;
+        sqlx::query("SELECT id FROM operation_config_revisions WHERE id=$1 FOR SHARE")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+pub(super) async fn media_asset(
+    repository: &Repository,
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &Actor,
+    scope: Uuid,
+    request: (Uuid, Uuid, Option<Uuid>, Option<String>),
+) -> Result<Uuid> {
+    lock_read_revisions(tx, Some(scope)).await?;
+    catalog::media(
+        CommandContext {
+            repository,
+            tx,
+            actor,
+            scope: Some(scope),
+        },
+        request.0,
+        request.1,
+        request.2,
+        request.3,
+    )
+    .await
+}
 
 pub(super) async fn execute(
     repository: &Repository,
@@ -39,24 +74,12 @@ pub(super) async fn execute(
             | ServiceCommand::Preview(_)
             | ServiceCommand::Detail(_)
             | ServiceCommand::Resolve { .. }
-            | ServiceCommand::Media { .. }
             | ServiceCommand::ManageList { .. }
             | ServiceCommand::ManageDetail { .. }
             | ServiceCommand::Options
             | ServiceCommand::Metric(_)
     ) {
-        revision(tx, None, false).await?;
-        sqlx::query("SELECT id FROM operation_config_revisions WHERE id=$1 FOR SHARE")
-            .bind(Uuid::nil())
-            .fetch_one(&mut **tx)
-            .await?;
-        if let Some(school) = scope {
-            revision(tx, Some(school), false).await?;
-            sqlx::query("SELECT id FROM operation_config_revisions WHERE id=$1 FOR SHARE")
-                .bind(school)
-                .fetch_one(&mut **tx)
-                .await?;
-        }
+        lock_read_revisions(tx, scope).await?;
     }
     let context = CommandContext {
         repository,
@@ -99,12 +122,6 @@ pub(super) async fn execute(
         ServiceCommand::Batch { reorder, input } => shortcut::batch(context, reorder, input).await,
         ServiceCommand::Metric(value) => metrics::record_metric(context, value).await,
         ServiceCommand::Outcome(value) => metrics::record_outcome(context, value).await,
-        ServiceCommand::Media {
-            id,
-            asset: expected_asset,
-            version: expected_version,
-            channel,
-        } => catalog::media(context, id, expected_asset, expected_version, channel).await,
         ServiceCommand::Report(input) => reports::create_report(context, input).await,
         ServiceCommand::ReadReport { id, export, page } => {
             reports::read_report(context, id, export, page).await

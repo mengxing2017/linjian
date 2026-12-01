@@ -230,22 +230,14 @@ async fn display(
             .await?,
     ))
 }
-fn binary(v: serde_json::Value) -> Result<Response> {
-    let bytes: Vec<u8> =
-        serde_json::from_value(v["bytes"].clone()).map_err(|_| Error::Unavailable)?;
+fn binary(v: crate::operations::domain::Media) -> Result<Response> {
     Ok((
         [
-            (
-                header::CONTENT_TYPE,
-                v["mime"]
-                    .as_str()
-                    .unwrap_or("application/octet-stream")
-                    .to_owned(),
-            ),
+            (header::CONTENT_TYPE, v.mime),
             (header::CACHE_CONTROL, "private, no-store".into()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
         ],
-        bytes,
+        v.bytes,
     )
         .into_response())
 }
@@ -256,7 +248,11 @@ async fn customer_media(
 ) -> Result<Response> {
     binary(
         a.operations
-            .execute(&actor, Some(s), Command::CustomerMedia(k))
+            .download(
+                &actor,
+                s,
+                crate::operations::south::port::MediaRequest::Customer(k),
+            )
             .await?,
     )
 }
@@ -267,7 +263,11 @@ async fn feedback_media(
 ) -> Result<Response> {
     binary(
         a.operations
-            .execute(&actor, Some(s), Command::FeedbackMedia { case: id, media })
+            .download(
+                &actor,
+                s,
+                crate::operations::south::port::MediaRequest::Feedback { case: id, media },
+            )
             .await?,
     )
 }
@@ -278,7 +278,11 @@ async fn resource_media(
 ) -> Result<Response> {
     binary(
         a.operations
-            .execute(&actor, Some(s), Command::ResourceMedia(id))
+            .download(
+                &actor,
+                s,
+                crate::operations::south::port::MediaRequest::Resource(id),
+            )
             .await?,
     )
 }

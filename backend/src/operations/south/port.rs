@@ -41,14 +41,30 @@ pub enum Command {
         ip: Option<String>,
     },
     Display,
-    CustomerMedia(String),
-    ResourceMedia(Uuid),
-    FeedbackMedia {
+}
+#[derive(Clone)]
+pub enum MediaRequest {
+    Published(Uuid),
+    Service {
+        id: Uuid,
+        asset: Uuid,
+        version: Option<Uuid>,
+        channel: Option<String>,
+    },
+    Customer(String),
+    Resource(Uuid),
+    Feedback {
         case: Uuid,
         media: Uuid,
     },
 }
 pub trait Store: Clone + Send + Sync + 'static {
+    fn download(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        request: MediaRequest,
+    ) -> impl Future<Output = Result<Media>> + Send;
     fn execute(
         &self,
         a: &Actor,

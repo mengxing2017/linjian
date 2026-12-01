@@ -1,12 +1,13 @@
 use crate::operations::domain::ResourceAction;
 use crate::{
     business::{Actor, Error, Result, require},
-    operations::south::port::{Command, Store},
+    operations::south::port::{Command, MediaRequest, Store},
     schools::{domain::ImageRef, south::adapter::postgres::preview},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
+mod media;
 mod services;
 impl Repository {
     pub async fn cleanup_metrics(&self) -> Result<()> {
@@ -39,6 +40,23 @@ async fn auth(
     s: Option<Uuid>,
     role: &str,
 ) -> Result<()> {
+    auth_mode(tx, a, s, role, true).await
+}
+async fn auth_read(
+    tx: &mut Transaction<'_, Postgres>,
+    a: &Actor,
+    s: Option<Uuid>,
+    role: &str,
+) -> Result<()> {
+    auth_mode(tx, a, s, role, false).await
+}
+async fn auth_mode(
+    tx: &mut Transaction<'_, Postgres>,
+    a: &Actor,
+    s: Option<Uuid>,
+    role: &str,
+    write: bool,
+) -> Result<()> {
     if role != "member" {
         if let Some(school) = s {
             crate::schools::south::adapter::postgres::permissions::authorize(tx, a, school, role)
@@ -51,7 +69,11 @@ async fn auth(
         a.authorize(school(s)?, "member")?;
     }
     if let Some(school) = s {
-        crate::miniapp_users::south::adapter::postgres::guard_write(tx, a, school).await?;
+        if write {
+            crate::miniapp_users::south::adapter::postgres::guard_write(tx, a, school).await?;
+        } else {
+            crate::miniapp_users::south::adapter::postgres::guard_read(tx, a, school).await?;
+        }
     }
     Ok(())
 }
@@ -172,6 +194,31 @@ async fn feedback_get(tx: &mut Transaction<'_, Postgres>, s: Uuid, id: Uuid) -> 
     Ok(v)
 }
 impl Store for Repository {
+    async fn download(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        request: MediaRequest,
+    ) -> Result<crate::operations::domain::Media> {
+        let started = std::time::Instant::now();
+        let metadata = self.download_metadata(actor, school, &request).await?;
+        let bytes = self
+            .1
+            .read(metadata.1, metadata.0, metadata.2, metadata.3.clone())
+            .await?;
+        if self.download_metadata(actor, school, &request).await? != metadata {
+            return Err(Error::NotFound);
+        }
+        tracing::debug!(
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            size_bytes = bytes.len(),
+            "operations media download"
+        );
+        Ok(crate::operations::domain::Media {
+            mime: metadata.4,
+            bytes,
+        })
+    }
     async fn execute(&self, a: &Actor, s: Option<Uuid>, c: Command) -> Result<Value> {
         if let Command::SaveCustomer(input) = &c {
             let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
@@ -478,9 +525,9 @@ impl Store for Repository {
                 }
             }
             Command::Display => {
-                auth(&mut tx, a, s, "member").await?;
+                auth_read(&mut tx, a, s, "member").await?;
                 let s = school(s)?;
-                let rows = effective_resources(&self.0, s).await?;
+                let rows = effective_resources_with(&mut *tx, s).await?;
                 let cfg = customer(&mut tx).await?;
                 let enabled = cfg["enabled"] == true;
                 let mut display = json!({"enabled":enabled});
@@ -508,79 +555,6 @@ impl Store for Repository {
                 }
                 let home = services::home_catalog(&mut tx, s).await?;
                 json!({"id":"current","server_time":chrono::Utc::now(),"shortcuts":home["shortcuts"],"categories":home["categories"],"config_token":home["token"],"qrcode":rows.iter().find(|r|r["kind"]=="qrcode"),"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
-            }
-            Command::ResourceMedia(id) => {
-                let resource = sqlx::query("SELECT kind FROM operation_resources WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2").bind(id).bind(s).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
-                let kind: String = resource.get("kind");
-                auth(
-                    &mut tx,
-                    a,
-                    s,
-                    &format!(
-                        "operation.{}.read",
-                        if kind == "qrcode" { "qrcode" } else { "banner" }
-                    ),
-                )
-                .await?;
-                let row=sqlx::query("SELECT m.id FROM operation_resources r JOIN operational_media m ON m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id WHERE r.id=$1 AND r.deleted_at IS NULL AND (r.school_id=$2 OR r.school_id IS NULL)").bind(id).bind(school(s)?).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
-                {
-                    let (mime, bytes) = crate::media::south::adapter::postgres::Repository(
-                        self.0.clone(),
-                        self.1.clone(),
-                    )
-                    .read(row.get("id"))
-                    .await?;
-                    json!({"mime":mime,"bytes":bytes})
-                }
-            }
-            Command::CustomerMedia(kind) => {
-                auth(&mut tx, a, s, "member").await?;
-                let key = match kind.as_str() {
-                    "business" => "business_asset_id",
-                    "join" => "join_asset_id",
-                    "service" => "service_asset_id",
-                    _ => return Err(Error::NotFound),
-                };
-                let cfg = customer(&mut tx).await?;
-                if cfg["enabled"] != true {
-                    return Err(Error::NotFound);
-                }
-                let asset = cfg[key]
-                    .as_str()
-                    .or(cfg["fallback_asset_id"].as_str())
-                    .and_then(|s| s.parse::<Uuid>().ok())
-                    .ok_or(Error::NotFound)?;
-                let row = sqlx::query(
-                    "SELECT id FROM operational_media WHERE id=$1 AND school_id IS NULL",
-                )
-                .bind(asset)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(Error::NotFound)?;
-                {
-                    let (mime, bytes) = crate::media::south::adapter::postgres::Repository(
-                        self.0.clone(),
-                        self.1.clone(),
-                    )
-                    .read(row.get("id"))
-                    .await?;
-                    json!({"mime":mime,"bytes":bytes})
-                }
-            }
-            Command::FeedbackMedia { case, media } => {
-                auth(&mut tx, a, s, "operation.feedback.read").await?;
-                let s = school(s)?;
-                let path = format!("/api/v1/schools/{s}/media/{media}");
-                let row=sqlx::query("SELECT m.id FROM media_assets m JOIN cases c ON c.school_id=m.school_id WHERE c.id=$1 AND c.school_id=$2 AND c.kind='feedback' AND c.deleted_at IS NULL AND c.images @> $3 AND m.id=$4").bind(case).bind(s).bind(json!([path])).bind(media).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
-                {
-                    let (mime, bytes) = crate::media::south::adapter::postgres::Repository(
-                        self.0.clone(),
-                        self.1.clone(),
-                    )
-                    .read(row.get("id"))
-                    .await?;
-                    json!({"mime":mime,"bytes":bytes})
-                }
             }
         };
         tx.commit().await?;

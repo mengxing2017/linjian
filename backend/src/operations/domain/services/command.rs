@@ -47,12 +47,6 @@ pub enum ServiceCommand {
     DraftPreview(DraftPreviewInput),
     Metric(MetricInput),
     Outcome(OutcomeInput),
-    Media {
-        id: Uuid,
-        asset: Uuid,
-        version: Option<Uuid>,
-        channel: Option<String>,
-    },
     Report(ReportInput),
     ReadReport {
         id: Uuid,

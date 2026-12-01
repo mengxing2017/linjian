@@ -9,6 +9,11 @@ mod action;
 pub use action::ResourceAction;
 pub mod services;
 
+pub struct Media {
+    pub mime: String,
+    pub bytes: Vec<u8>,
+}
+
 #[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {

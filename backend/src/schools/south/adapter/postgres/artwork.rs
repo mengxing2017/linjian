@@ -1,7 +1,7 @@
 use super::{Repository, preview};
 use crate::{
     business::{Actor, Error, Result, require},
-    schools::{domain::ImageRef, south::port::artwork::Store},
+    schools::south::port::artwork::Store,
 };
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -79,16 +79,24 @@ impl Store for Repository {
         context: &str,
         files: crate::media::south::adapter::filesystem::Files,
     ) -> Result<(String, Vec<u8>)> {
+        if published {
+            use crate::operations::south::port::Store;
+            let media =
+                crate::operations::south::adapter::postgres::Repository(self.0.clone(), files)
+                    .download(
+                        a,
+                        s.ok_or(Error::Forbidden)?,
+                        crate::operations::south::port::MediaRequest::Published(id),
+                    )
+                    .await?;
+            return Ok((media.mime, media.bytes));
+        }
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
-        preview::authorize(&mut tx, a, s, if published { "member" } else { context }).await?;
-        let row=if published{
- let s=s.ok_or(Error::Forbidden)?;
- let resources=crate::operations::south::adapter::postgres::effective_resources(&self.0,s).await?;
- let resource=resources.iter().find(|v|v["id"].as_str()==Some(&id.to_string())).ok_or(Error::NotFound)?;
- let image:ImageRef=serde_json::from_value(resource["image_ref"].clone()).map_err(|_|Error::NotFound)?;
- let ImageRef::Asset{id:asset}=image;
- sqlx::query("SELECT id FROM operational_media WHERE id=$1 AND (school_id=$2 OR school_id IS NULL)").bind(asset).bind(s).fetch_optional(&mut *tx).await?
- }else{let prefix=crate::schools::domain::permissions::artwork_context(context, false)?;sqlx::query("SELECT id FROM operational_media m WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 AND EXISTS(SELECT 1 FROM file_assets f WHERE f.id=m.id AND f.artwork_permission LIKE $3)").bind(id).bind(s).bind(format!("{prefix}%")).fetch_optional(&mut *tx).await?}.ok_or(Error::NotFound)?;
+        preview::authorize(&mut tx, a, s, context).await?;
+        let prefix = crate::schools::domain::permissions::artwork_context(context, false)?;
+        let row = sqlx::query("SELECT id FROM operational_media m WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 AND EXISTS(SELECT 1 FROM file_assets f WHERE f.id=m.id AND f.artwork_permission LIKE $3)")
+            .bind(id).bind(s).bind(format!("{prefix}%")).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        tx.commit().await?;
         crate::media::south::adapter::postgres::Repository(self.0.clone(), files)
             .read(row.get("id"))
             .await

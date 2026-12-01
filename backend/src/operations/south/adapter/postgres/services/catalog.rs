@@ -221,7 +221,7 @@ pub(super) async fn catalog(
     } = context;
     let preview = preview_command;
     let scope = school(scope)?;
-    auth(
+    auth_read(
         tx,
         actor,
         Some(scope),
@@ -274,7 +274,7 @@ pub(super) async fn detail(context: CommandContext<'_, '_>, id: Uuid) -> Result<
         tx, actor, scope, ..
     } = context;
     let scope = school(scope)?;
-    auth(tx, actor, Some(scope), "member").await?;
+    auth_read(tx, actor, Some(scope), "member").await?;
     let mut result = selected(tx, scope, id).await?;
     result["server_time"] = json!(Utc::now());
     Ok(result)
@@ -290,7 +290,7 @@ pub(super) async fn resolve(
         tx, actor, scope, ..
     } = context;
     let scope = school(scope)?;
-    auth(tx, actor, Some(scope), "member").await?;
+    auth_read(tx, actor, Some(scope), "member").await?;
     let mut result = selected(tx, scope, id).await?;
     if let Some(version) = version {
         require(
@@ -316,16 +316,12 @@ pub(super) async fn media(
     expected_asset: Uuid,
     expected_version: Option<Uuid>,
     channel: Option<String>,
-) -> Result<Value> {
+) -> Result<Uuid> {
     let CommandContext {
-        repository,
-        tx,
-        actor,
-        scope,
-        ..
+        tx, actor, scope, ..
     } = context;
     let scope = school(scope)?;
-    auth(tx, actor, Some(scope), "member").await?;
+    auth_read(tx, actor, Some(scope), "member").await?;
     selected(tx, scope, id).await?;
     let asset = if let Some(channel) = channel {
         let version: Uuid =
@@ -349,11 +345,5 @@ pub(super) async fn media(
         crate::business::uuid(&reference, "id")?
     };
     require(asset == expected_asset, "服务素材已变化")?;
-    let (mime, bytes) = crate::media::south::adapter::postgres::Repository(
-        repository.0.clone(),
-        repository.1.clone(),
-    )
-    .read(asset)
-    .await?;
-    Ok(json!({"mime":mime,"bytes":bytes}))
+    Ok(asset)
 }
