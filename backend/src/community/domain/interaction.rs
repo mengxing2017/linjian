@@ -20,11 +20,14 @@ pub struct PostInteractionState {
 
 impl PostInteractionState {
     pub fn set_capabilities(&mut self, active_member: bool) {
-        let allowed =
-            active_member && self.audit_status == "approved" && self.visibility == "visible";
+        let allowed = interactions_allowed(active_member, &self.audit_status, &self.visibility);
         self.can_interact = allowed;
         self.can_share = allowed;
     }
+}
+
+pub fn interactions_allowed(active_member: bool, audit_status: &str, visibility: &str) -> bool {
+    active_member && audit_status == "approved" && visibility == "visible"
 }
 
 #[cfg(test)]

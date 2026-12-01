@@ -24,9 +24,36 @@ impl Repository {
             .await?;
         let (l, o) = p.fetch_bounds()?;
         let search = post_search::literal_pattern(p.search.as_deref().unwrap_or_default());
+        let (active_member, phone_verified): (bool, bool) = sqlx::query_as(
+            "SELECT ($3 OR EXISTS(SELECT 1 FROM miniapp_users u JOIN accounts a ON a.id=u.account_id JOIN school_memberships m ON m.account_id=a.id JOIN sessions se ON se.account_id=a.id WHERE a.id=$2 AND a.active AND u.status='normal' AND m.school_id=$1 AND m.role<>'revoked' AND se.token_hash=$4 AND se.kind='miniapp' AND linjian_session_valid(se))), ($3 OR EXISTS(SELECT 1 FROM miniapp_phone_bindings WHERE account_id=$2 AND status='verified'))",
+        ).bind(s).bind(a.id).bind(a.is_admin_browser()).bind(&a.session_hash).fetch_one(&self.0).await?;
         let rows: Vec<Value> = sqlx::query_scalar("SELECT linjian_public_post(p)||jsonb_build_object('author_name',coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name),'like_count',(SELECT count(*) FROM post_reactions WHERE post_id=p.id AND kind='like'),'collect_count',(SELECT count(*) FROM post_reactions WHERE post_id=p.id AND kind='collect'),'comment_count',(SELECT count(*) FROM comments WHERE post_id=p.id AND audit_status='approved' AND visibility='visible' AND NOT deleted)) FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.school_id=$1 AND p.visibility<>'deleted' AND ($2 OR (p.audit_status='approved' AND p.visibility='visible') OR p.author_id=$3) AND ($4::text IS NULL OR p.audit_status=$4) AND (NOT $5 OR p.author_id=$3) AND ($6='%%' OR (a.lifecycle_state='active' AND (p.title ILIKE $6 ESCAPE '!' OR p.content ILIKE $6 ESCAPE '!'))) AND ($10::text IS NULL OR $10='' OR (a.lifecycle_state='active' AND p.tags ? $10)) AND ($9::text IS NULL OR ($9='collect' AND EXISTS(SELECT 1 FROM post_reactions r WHERE r.post_id=p.id AND r.account_id=$3 AND r.kind='collect')) OR ($9='following' AND EXISTS(SELECT 1 FROM follows f WHERE f.school_id=p.school_id AND f.follower_id=$3 AND f.target_id=p.author_id))) ORDER BY p.is_top DESC,p.sort_order DESC,p.display_published_at DESC,p.id LIMIT $7 OFFSET $8").bind(s).bind(a.has_permission(s,"content.post.read")).bind(a.id).bind(p.status).bind(p.mine.unwrap_or(false)).bind(search).bind(l).bind(o).bind(p.kind).bind(p.tag).fetch_all(&self.0).await?;
+        let ids: Vec<Uuid> = rows
+            .iter()
+            .map(|row| {
+                row["id"]
+                    .as_str()
+                    .and_then(|id| id.parse().ok())
+                    .ok_or(Error::Unavailable)
+            })
+            .collect::<Result<_>>()?;
+        let liked: Vec<Uuid> = sqlx::query_scalar("SELECT post_id FROM post_reactions WHERE school_id=$1 AND account_id=$2 AND kind='like' AND post_id=ANY($3)")
+            .bind(s).bind(a.id).bind(&ids).fetch_all(&self.0).await?;
+        let liked: std::collections::HashSet<Uuid> = liked.into_iter().collect();
         rows.into_iter()
-            .map(crate::community::domain::public_post::project)
+            .zip(ids)
+            .map(|(mut row, id)| {
+                let allowed = crate::community::domain::interaction::interactions_allowed(
+                    active_member,
+                    row["audit_status"].as_str().ok_or(Error::Unavailable)?,
+                    row["visibility"].as_str().ok_or(Error::Unavailable)?,
+                );
+                row["liked"] = liked.contains(&id).into();
+                row["can_interact"] = allowed.into();
+                row["can_share"] = allowed.into();
+                row["phone_verification_required"] = (!phone_verified).into();
+                crate::community::domain::public_post::project(row)
+            })
             .collect()
     }
     pub async fn detail(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<Value> {

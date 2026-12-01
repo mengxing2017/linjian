@@ -61,6 +61,10 @@ pub fn project(value: Value) -> Result<Value> {
         "like_count",
         "collect_count",
         "comment_count",
+        "liked",
+        "can_interact",
+        "can_share",
+        "phone_verification_required",
     ] {
         if let Some(field) = value.get(key) {
             fields.insert(key.into(), field.clone());
