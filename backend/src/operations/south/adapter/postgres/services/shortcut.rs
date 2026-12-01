@@ -90,7 +90,7 @@ pub(super) async fn write_shortcut(
     } else {
         None
     };
-    sqlx::query("INSERT INTO school_resources(id,school_id,kind,title,subtitle,badge,image_ref,category_id,cooperation_id,action,target_version_id,active,featured,sort_order,starts_at,ends_at) VALUES($1,$2,'shortcut',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(id) DO UPDATE SET title=$3,subtitle=$4,badge=$5,image_ref=$6,category_id=$7,cooperation_id=$8,action=$9,target_version_id=$10,active=$11,featured=$12,sort_order=$13,starts_at=$14,ends_at=$15,revision=school_resources.revision+1").bind(object).bind(scope).bind(&value.title).bind(&value.subtitle).bind(&value.badge).bind(json!(value.image_ref)).bind(value.category_id).bind(value.cooperation_id).bind(json!(value.action)).bind(version).bind(value.active).bind(value.featured).bind(value.sort_order).bind(value.starts_at).bind(value.ends_at).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO operation_resources(id,school_id,kind,title,subtitle,badge,image_ref,category_id,cooperation_id,action,target_version_id,active,featured,sort_order,starts_at,ends_at) VALUES($1,$2,'shortcut',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(id) DO UPDATE SET title=$3,subtitle=$4,badge=$5,image_ref=$6,category_id=$7,cooperation_id=$8,action=$9,target_version_id=$10,active=$11,featured=$12,sort_order=$13,starts_at=$14,ends_at=$15,revision=operation_resources.revision+1").bind(object).bind(scope).bind(&value.title).bind(&value.subtitle).bind(&value.badge).bind(json!(value.image_ref)).bind(value.category_id).bind(value.cooperation_id).bind(json!(value.action)).bind(version).bind(value.active).bind(value.featured).bind(value.sort_order).bind(value.starts_at).bind(value.ends_at).execute(&mut **tx).await?;
 
     Ok(())
 }
@@ -167,7 +167,7 @@ pub(super) async fn overlay(
     if token(tx, Some(scope)).await? != input.token {
         return Err(Error::Conflict);
     }
-    sqlx::query("SELECT id FROM school_resources WHERE id=$1 AND kind='shortcut' AND school_id IS NULL AND deleted_at IS NULL FOR SHARE").bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
+    sqlx::query("SELECT id FROM operation_resources WHERE id=$1 AND kind='shortcut' AND school_id IS NULL AND deleted_at IS NULL FOR SHARE").bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     if input.presentation.active == Some(true) {
         let value = shortcut_input(get_manage(tx, None, "home-shortcuts", id).await?)?;
         require(value.active, "平台停用的入口不能由学校重新启用")?;
@@ -301,7 +301,7 @@ pub(super) async fn batch(
             patch["active"] = json!(active);
         }
         if local {
-            sqlx::query("UPDATE school_resources SET sort_order=coalesce(($2::jsonb->>'sort_order')::integer,sort_order),active=coalesce(($2::jsonb->>'active')::boolean,active),revision=revision+1 WHERE id=$1").bind(item.id).bind(patch).execute(&mut **tx).await?;
+            sqlx::query("UPDATE operation_resources SET sort_order=coalesce(($2::jsonb->>'sort_order')::integer,sort_order),active=coalesce(($2::jsonb->>'active')::boolean,active),revision=revision+1 WHERE id=$1").bind(item.id).bind(patch).execute(&mut **tx).await?;
         } else {
             sqlx::query("INSERT INTO school_shortcut_overrides(id,school_id,resource_id,presentation) VALUES($1,$2,$3,$4) ON CONFLICT(school_id,resource_id) DO UPDATE SET presentation=school_shortcut_overrides.presentation||$4,revision=school_shortcut_overrides.revision+1").bind(Uuid::now_v7()).bind(scope).bind(item.id).bind(patch).execute(&mut **tx).await?;
         }

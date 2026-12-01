@@ -11,16 +11,6 @@ impl<R: Store> Service<R> {
     pub async fn require_active(&self, school: Uuid) -> Result<()> {
         self.0.require_active(school).await
     }
-    pub async fn resources(&self, a: &Actor, school: Uuid) -> Result<Vec<Value>> {
-        a.authorize(school, "member")?;
-        self.0
-            .resources(school, a.has_permission(school, "resource.school.read"))
-            .await
-    }
-    pub async fn published_resources(&self, a: &Actor, school: Uuid) -> Result<Vec<Value>> {
-        a.authorize(school, "member")?;
-        self.0.resources(school, false).await
-    }
 }
 
 impl<R: Store> Service<R> {
@@ -29,18 +19,6 @@ impl<R: Store> Service<R> {
     }
     pub async fn bind(&self, a: &Actor, s: Uuid) -> Result<()> {
         self.0.bind(a, s).await
-    }
-
-    pub async fn click(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<()> {
-        a.authorize(s, "member")?;
-        self.0.click(s, id).await
-    }
-}
-
-impl<R: Store> Service<R> {
-    pub async fn global_resources(&self, a: &Actor) -> Result<Vec<Value>> {
-        a.platform()?;
-        self.0.resources(Uuid::nil(), true).await
     }
 }
 

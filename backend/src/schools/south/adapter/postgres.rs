@@ -56,19 +56,6 @@ impl Repository {
         tx.commit().await?;
         Ok(())
     }
-
-    pub async fn resources(&self, school: Uuid, operator: bool) -> Result<Vec<Value>> {
-        if !operator {
-            return crate::operations::south::adapter::postgres::effective_resources(
-                &self.0, school,
-            )
-            .await;
-        }
-        Ok(sqlx::query_scalar("SELECT to_jsonb(r) FROM school_resources r WHERE deleted_at IS NULL AND kind IN ('service','legal') AND (school_id=$1 OR school_id IS NULL) ORDER BY sort_order DESC,id").bind(school).fetch_all(&self.0).await?)
-    }
-    pub async fn click(&self, _school: Uuid, _id: Uuid) -> Result<()> {
-        Err(Error::Invalid("请使用运营中心广告事件接口上报点击".into()))
-    }
 }
 
 impl crate::schools::south::port::Store for Repository {
@@ -81,16 +68,9 @@ impl crate::schools::south::port::Store for Repository {
     async fn bind(&self, a: &Actor, school: Uuid) -> Result<()> {
         Repository::bind(self, a, school).await
     }
-
-    async fn resources(&self, school: Uuid, operator: bool) -> Result<Vec<Value>> {
-        Repository::resources(self, school, operator).await
-    }
-    async fn click(&self, school: Uuid, id: Uuid) -> Result<()> {
-        Repository::click(self, school, id).await
-    }
 }
 
-pub mod resources;
+pub mod artwork;
 
 pub mod permissions;
 pub mod preview;

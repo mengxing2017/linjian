@@ -1,10 +1,8 @@
+use crate::operations::domain::ResourceAction;
 use crate::{
     business::{Actor, Error, Result, require},
     operations::south::port::{Command, Store},
-    schools::{
-        domain::{ImageRef, ResourceAction},
-        south::adapter::postgres::preview,
-    },
+    schools::{domain::ImageRef, south::adapter::postgres::preview},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
@@ -81,7 +79,7 @@ fn needle(s: Option<&str>) -> String {
         .replace('%', "\\%")
         .replace('_', "\\_")
 }
-const RESOURCE_VIEW: &str = "SELECT to_jsonb(r)||jsonb_build_object('school_name',coalesce(s.name,'平台默认'),'needs_repair',(char_length(btrim(r.title)) NOT BETWEEN 1 AND 100 OR (r.kind='qrcode' AND char_length(r.content)>255) OR NOT EXISTS(SELECT 1 FROM operational_media m WHERE m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id)),'image_url',CASE WHEN r.image_ref IS NULL THEN NULL ELSE CASE WHEN r.school_id IS NULL THEN '/api/v1/platform/resource-artwork/'||(r.image_ref->>'id') ELSE '/api/v1/schools/'||r.school_id||'/operations-images/'||r.id END END) FROM school_resources r LEFT JOIN schools s ON s.id=r.school_id";
+const RESOURCE_VIEW: &str = "SELECT to_jsonb(r)||jsonb_build_object('school_name',coalesce(s.name,'平台默认'),'needs_repair',(char_length(btrim(r.title)) NOT BETWEEN 1 AND 100 OR (r.kind='qrcode' AND char_length(r.content)>255) OR NOT EXISTS(SELECT 1 FROM operational_media m WHERE m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id)),'image_url',CASE WHEN r.image_ref IS NULL THEN NULL ELSE CASE WHEN r.school_id IS NULL THEN '/api/v1/platform/resource-artwork/'||(r.image_ref->>'id') ELSE '/api/v1/schools/'||r.school_id||'/operations-images/'||r.id END END) FROM operation_resources r LEFT JOIN schools s ON s.id=r.school_id";
 async fn resource_get(
     tx: &mut Transaction<'_, Postgres>,
     s: Option<Uuid>,
@@ -136,7 +134,7 @@ async fn effective_resources_with<
     executor: E,
     s: Uuid,
 ) -> Result<Vec<Value>> {
-    let mut rows:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('image_url',CASE WHEN r.image_ref->>'kind'='asset' THEN '/api/v1/schools/'||($1::uuid)::text||'/resource-media/'||r.id ELSE NULL END,'action_available',CASE WHEN r.action->>'kind'='internal_page' AND r.action->>'page'='post' THEN EXISTS(SELECT 1 FROM posts p WHERE p.id::text=r.action->>'object_id' AND p.school_id=$1 AND p.visibility='visible' AND p.audit_status='approved') ELSE true END) FROM school_resources r WHERE r.deleted_at IS NULL AND r.kind IN ('banner','qrcode','service','legal') AND (r.kind NOT IN ('banner','qrcode') OR (char_length(btrim(r.title)) BETWEEN 1 AND 100 AND (r.kind<>'qrcode' OR char_length(r.content)<=255) AND EXISTS(SELECT 1 FROM operational_media m WHERE m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id))) AND r.active AND (r.starts_at IS NULL OR r.starts_at<=now()) AND (r.ends_at IS NULL OR r.ends_at>now()) AND (r.school_id=$1 OR (r.school_id IS NULL AND (r.kind='banner' OR NOT EXISTS(SELECT 1 FROM school_resources c WHERE c.school_id=$1 AND c.kind=r.kind AND c.deleted_at IS NULL AND c.active AND (c.kind NOT IN ('banner','qrcode') OR (char_length(btrim(c.title)) BETWEEN 1 AND 100 AND (c.kind<>'qrcode' OR char_length(c.content)<=255) AND EXISTS(SELECT 1 FROM operational_media cm WHERE cm.id::text=c.image_ref->>'id' AND cm.school_id IS NOT DISTINCT FROM c.school_id))) AND (c.starts_at IS NULL OR c.starts_at<=now()) AND (c.ends_at IS NULL OR c.ends_at>now()))))) ORDER BY (r.school_id IS NULL),r.sort_order DESC,r.id ASC").bind(s).fetch_all(executor).await?;
+    let mut rows:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('image_url',CASE WHEN r.image_ref->>'kind'='asset' THEN '/api/v1/schools/'||($1::uuid)::text||'/operation-media/'||r.id ELSE NULL END,'action_available',CASE WHEN r.action->>'kind'='internal_page' AND r.action->>'page'='post' THEN EXISTS(SELECT 1 FROM posts p WHERE p.id::text=r.action->>'object_id' AND p.school_id=$1 AND p.visibility='visible' AND p.audit_status='approved') ELSE true END) FROM operation_resources r WHERE r.deleted_at IS NULL AND r.kind IN ('banner','qrcode') AND (r.kind NOT IN ('banner','qrcode') OR (char_length(btrim(r.title)) BETWEEN 1 AND 100 AND (r.kind<>'qrcode' OR char_length(r.content)<=255) AND EXISTS(SELECT 1 FROM operational_media m WHERE m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id))) AND r.active AND (r.starts_at IS NULL OR r.starts_at<=now()) AND (r.ends_at IS NULL OR r.ends_at>now()) AND (r.school_id=$1 OR (r.school_id IS NULL AND (r.kind='banner' OR NOT EXISTS(SELECT 1 FROM operation_resources c WHERE c.school_id=$1 AND c.kind=r.kind AND c.deleted_at IS NULL AND c.active AND (c.kind NOT IN ('banner','qrcode') OR (char_length(btrim(c.title)) BETWEEN 1 AND 100 AND (c.kind<>'qrcode' OR char_length(c.content)<=255) AND EXISTS(SELECT 1 FROM operational_media cm WHERE cm.id::text=c.image_ref->>'id' AND cm.school_id IS NOT DISTINCT FROM c.school_id))) AND (c.starts_at IS NULL OR c.starts_at<=now()) AND (c.ends_at IS NULL OR c.ends_at>now()))))) ORDER BY (r.school_id IS NULL),r.sort_order DESC,r.id ASC").bind(s).fetch_all(executor).await?;
     let mut qr = false;
     let mut banners = 0;
     rows.retain(|r| {
@@ -200,7 +198,7 @@ impl Store for Repository {
             })
             .collect();
             for (asset, field) in assets {
-                crate::schools::south::port::resources::Store::prepare_contact_qr(
+                crate::schools::south::port::artwork::Store::prepare_contact_qr(
                     &repository,
                     a,
                     asset,
@@ -219,7 +217,7 @@ impl Store for Repository {
             Command::PostOptions { page, context } => {
                 if !matches!(
                     context.as_str(),
-                    "operation.banner.create" | "operation.banner.update" | "resource.school.write"
+                    "operation.banner.create" | "operation.banner.update"
                 ) {
                     return Err(Error::Forbidden);
                 }
@@ -320,15 +318,15 @@ impl Store for Repository {
                 check_action(&mut tx, s, &v.action).await?;
                 let id = id.unwrap_or_else(Uuid::now_v7);
                 if prior.is_some() {
-                    let n=sqlx::query("UPDATE school_resources SET title=$3,content=$4,image_ref=$5,action=$6,active=$7,sort_order=$8,starts_at=$9,ends_at=$10,popup_strategy=$11,popup_interval_days=$12,revision=revision+1 WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 AND revision=$13 AND deleted_at IS NULL").bind(id).bind(s).bind(&v.title).bind(&v.content).bind(json!({"kind":"asset","id":asset})).bind(json!(v.action)).bind(v.active).bind(v.sort_order).bind(v.starts_at).bind(v.ends_at).bind(&v.popup_strategy).bind(v.popup_interval_days).bind(v.revision).execute(&mut *tx).await?.rows_affected();
+                    let n=sqlx::query("UPDATE operation_resources SET title=$3,content=$4,image_ref=$5,action=$6,active=$7,sort_order=$8,starts_at=$9,ends_at=$10,popup_strategy=$11,popup_interval_days=$12,revision=revision+1 WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 AND revision=$13 AND deleted_at IS NULL").bind(id).bind(s).bind(&v.title).bind(&v.content).bind(json!({"kind":"asset","id":asset})).bind(json!(v.action)).bind(v.active).bind(v.sort_order).bind(v.starts_at).bind(v.ends_at).bind(&v.popup_strategy).bind(v.popup_interval_days).bind(v.revision).execute(&mut *tx).await?.rows_affected();
                     if n != 1 {
                         return Err(Error::Conflict);
                     }
                 } else {
-                    sqlx::query("INSERT INTO school_resources(id,school_id,kind,title,content,image_ref,action,active,sort_order,starts_at,ends_at,popup_strategy,popup_interval_days) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)").bind(id).bind(s).bind(&kind).bind(&v.title).bind(&v.content).bind(json!({"kind":"asset","id":asset})).bind(json!(v.action)).bind(v.active).bind(v.sort_order).bind(v.starts_at).bind(v.ends_at).bind(&v.popup_strategy).bind(v.popup_interval_days).execute(&mut *tx).await?;
+                    sqlx::query("INSERT INTO operation_resources(id,school_id,kind,title,content,image_ref,action,active,sort_order,starts_at,ends_at,popup_strategy,popup_interval_days) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)").bind(id).bind(s).bind(&kind).bind(&v.title).bind(&v.content).bind(json!({"kind":"asset","id":asset})).bind(json!(v.action)).bind(v.active).bind(v.sort_order).bind(v.starts_at).bind(v.ends_at).bind(&v.popup_strategy).bind(v.popup_interval_days).execute(&mut *tx).await?;
                 }
                 let current = resource_get(&mut tx, s, &kind, id).await?;
-                sqlx::query("INSERT INTO resource_publications(id,resource_id,school_id,actor_id,snapshot) VALUES($1,$2,$3,$4,$5)").bind(Uuid::now_v7()).bind(id).bind(s).bind(a.id).bind(&current).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO operation_resource_publications(id,resource_id,school_id,actor_id,snapshot) VALUES($1,$2,$3,$4,$5)").bind(Uuid::now_v7()).bind(id).bind(s).bind(a.id).bind(&current).execute(&mut *tx).await?;
                 audit(
                     &mut tx,
                     a,
@@ -351,7 +349,7 @@ impl Store for Repository {
                     ),
                 )
                 .await?;
-                let n=sqlx::query("UPDATE school_resources SET deleted_at=now(),revision=revision+1 WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 AND kind=$3 AND revision=$4 AND deleted_at IS NULL").bind(id).bind(s).bind(kind).bind(revision).execute(&mut *tx).await?.rows_affected();
+                let n=sqlx::query("UPDATE operation_resources SET deleted_at=now(),revision=revision+1 WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 AND kind=$3 AND revision=$4 AND deleted_at IS NULL").bind(id).bind(s).bind(kind).bind(revision).execute(&mut *tx).await?.rows_affected();
                 if n != 1 {
                     return Err(Error::Conflict);
                 }
@@ -512,7 +510,7 @@ impl Store for Repository {
                 json!({"id":"current","server_time":chrono::Utc::now(),"shortcuts":home["shortcuts"],"categories":home["categories"],"config_token":home["token"],"qrcode":rows.iter().find(|r|r["kind"]=="qrcode"),"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
             }
             Command::ResourceMedia(id) => {
-                let resource = sqlx::query("SELECT kind FROM school_resources WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2").bind(id).bind(s).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+                let resource = sqlx::query("SELECT kind FROM operation_resources WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2").bind(id).bind(s).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
                 let kind: String = resource.get("kind");
                 auth(
                     &mut tx,
@@ -524,7 +522,7 @@ impl Store for Repository {
                     ),
                 )
                 .await?;
-                let row=sqlx::query("SELECT m.id FROM school_resources r JOIN operational_media m ON m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id WHERE r.id=$1 AND r.deleted_at IS NULL AND (r.school_id=$2 OR r.school_id IS NULL)").bind(id).bind(school(s)?).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+                let row=sqlx::query("SELECT m.id FROM operation_resources r JOIN operational_media m ON m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id WHERE r.id=$1 AND r.deleted_at IS NULL AND (r.school_id=$2 OR r.school_id IS NULL)").bind(id).bind(school(s)?).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
                 {
                     let (mime, bytes) = crate::media::south::adapter::postgres::Repository(
                         self.0.clone(),

@@ -32,7 +32,7 @@ pub(super) async fn metric(
         }
         return Ok(json!({"id":value.event_id,"accepted":true}));
     }
-    let kind: String = sqlx::query_scalar("SELECT kind FROM school_resources WHERE id=$1")
+    let kind: String = sqlx::query_scalar("SELECT kind FROM operation_resources WHERE id=$1")
         .bind(value.resource_id)
         .fetch_optional(&mut **tx)
         .await?
@@ -111,7 +111,7 @@ pub(super) async fn metric(
             "clicks"
         };
         sqlx::query(&format!(
-            "UPDATE school_resources SET {column}={column}+1 WHERE id=$1"
+            "UPDATE operation_resources SET {column}={column}+1 WHERE id=$1"
         ))
         .bind(value.resource_id)
         .execute(&mut **tx)

@@ -1,27 +1,13 @@
-use crate::{
-    business::{Actor, Result},
-    schools::domain::ResourceInput,
-};
+use crate::business::{Actor, Result};
 use serde_json::Value;
 use std::future::Future;
 use uuid::Uuid;
-#[derive(Clone)]
-pub enum Command {
-    Preview(ResourceInput),
-    Confirm { preview_id: Uuid, digest: String },
-}
 pub trait Store: Clone + Send + Sync + 'static {
     fn prepare_contact_qr(
         &self,
         actor: &Actor,
         asset: Uuid,
         files: crate::media::south::adapter::filesystem::Files,
-    ) -> impl Future<Output = Result<Value>> + Send;
-    fn command(
-        &self,
-        a: &Actor,
-        s: Option<Uuid>,
-        v: Command,
     ) -> impl Future<Output = Result<Value>> + Send;
     fn upload(
         &self,

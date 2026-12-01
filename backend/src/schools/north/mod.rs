@@ -1,9 +1,9 @@
 pub mod local;
 pub mod remote;
 
-pub mod resources;
+pub mod artwork;
 
-pub mod resource_remote;
+pub mod artwork_remote;
 
 pub mod home_menu_remote;
 

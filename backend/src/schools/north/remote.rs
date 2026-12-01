@@ -149,39 +149,6 @@ async fn bind(
     Ok(completed())
 }
 
-async fn resources(
-    State(a): State<Application>,
-    actor: Actor,
-    Path(s): Path<Uuid>,
-) -> Result<ApiResponse> {
-    Ok(resource("resources", a.schools.resources(&actor, s).await?))
-}
-async fn published_resources(
-    State(a): State<Application>,
-    actor: Actor,
-    Path(s): Path<Uuid>,
-) -> Result<ApiResponse> {
-    Ok(resource(
-        "resources",
-        a.schools.published_resources(&actor, s).await?,
-    ))
-}
-async fn click(
-    State(a): State<Application>,
-    actor: Actor,
-    Path((s, id)): Path<(Uuid, Uuid)>,
-) -> Result<ApiResponse> {
-    a.schools.click(&actor, s, id).await?;
-    Ok(completed())
-}
-
-async fn global_resources(State(a): State<Application>, actor: Actor) -> Result<ApiResponse> {
-    Ok(resource(
-        "resources",
-        a.schools.global_resources(&actor).await?,
-    ))
-}
-
 pub fn router() -> Router<Application> {
     Router::new()
         .route(
@@ -194,7 +161,6 @@ pub fn router() -> Router<Application> {
                 .layer(axum::extract::DefaultBodyLimit::max(16_384))
                 .layer(axum::middleware::map_response(recommendation_headers)),
         )
-        .route("/api/v1/platform/resources", get(global_resources))
         .route("/api/v1/platform/schools", get(platform_list))
         .route(
             "/api/v1/school-directory/{school}/branding/{slot}",
@@ -204,10 +170,4 @@ pub fn router() -> Router<Application> {
         .route("/api/v1/school-directory", get(directory))
         .route("/api/v1/schools/{school}", get(detail).put(update))
         .route("/api/v1/schools/{school}/bind", post(bind))
-        .route("/api/v1/schools/{school}/resources", get(resources))
-        .route(
-            "/api/v1/schools/{school}/published-resources",
-            get(published_resources),
-        )
-        .route("/api/v1/schools/{school}/resources/{id}/click", post(click))
 }

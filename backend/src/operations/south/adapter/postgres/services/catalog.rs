@@ -6,7 +6,7 @@ pub(super) async fn select(
     at: DateTime<Utc>,
     preview: bool,
 ) -> Result<Vec<Value>> {
-    let rows: Vec<Value> = sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('override',coalesce(o.presentation,'{}'::jsonb),'override_revision',coalesce(o.revision,0),'category_name',c.name,'category_active',coalesce(c.active,true),'version_state',v.state,'target_config',v.config,'cooperation',CASE WHEN p.id IS NULL THEN NULL ELSE jsonb_build_object('name',p.name,'model',p.model,'disclosure',p.disclosure,'active',p.active AND partner.active,'starts_at',p.starts_at,'ends_at',p.ends_at,'school_ids',p.school_ids) END) FROM school_resources r LEFT JOIN school_shortcut_overrides o ON o.resource_id=r.id AND o.school_id=$1 LEFT JOIN operation_service_categories c ON c.id=r.category_id LEFT JOIN operation_target_versions v ON v.id=r.target_version_id LEFT JOIN operation_cooperations p ON p.id=r.cooperation_id LEFT JOIN operation_partners partner ON partner.id=p.partner_id WHERE r.kind='shortcut' AND r.deleted_at IS NULL AND (r.school_id IS NULL OR r.school_id=$1)").bind(scope).fetch_all(&mut **tx).await?;
+    let rows: Vec<Value> = sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('override',coalesce(o.presentation,'{}'::jsonb),'override_revision',coalesce(o.revision,0),'category_name',c.name,'category_active',coalesce(c.active,true),'version_state',v.state,'target_config',v.config,'cooperation',CASE WHEN p.id IS NULL THEN NULL ELSE jsonb_build_object('name',p.name,'model',p.model,'disclosure',p.disclosure,'active',p.active AND partner.active,'starts_at',p.starts_at,'ends_at',p.ends_at,'school_ids',p.school_ids) END) FROM operation_resources r LEFT JOIN school_shortcut_overrides o ON o.resource_id=r.id AND o.school_id=$1 LEFT JOIN operation_service_categories c ON c.id=r.category_id LEFT JOIN operation_target_versions v ON v.id=r.target_version_id LEFT JOIN operation_cooperations p ON p.id=r.cooperation_id LEFT JOIN operation_partners partner ON partner.id=p.partner_id WHERE r.kind='shortcut' AND r.deleted_at IS NULL AND (r.school_id IS NULL OR r.school_id=$1)").bind(scope).fetch_all(&mut **tx).await?;
     let mut result = Vec::new();
     for mut row in rows {
         let source_active = row["active"] == true;
@@ -329,7 +329,7 @@ pub(super) async fn media(
     selected(tx, scope, id).await?;
     let asset = if let Some(channel) = channel {
         let version: Uuid =
-            sqlx::query_scalar("SELECT target_version_id FROM school_resources WHERE id=$1")
+            sqlx::query_scalar("SELECT target_version_id FROM operation_resources WHERE id=$1")
                 .bind(id)
                 .fetch_one(&mut **tx)
                 .await?;
@@ -345,7 +345,7 @@ pub(super) async fn media(
             _ => return Err(Error::NotFound),
         }
     } else {
-        let reference:Value=sqlx::query_scalar("SELECT coalesce(o.presentation->'image_ref',r.image_ref) FROM school_resources r LEFT JOIN school_shortcut_overrides o ON o.resource_id=r.id AND o.school_id=$2 WHERE r.id=$1").bind(id).bind(scope).fetch_one(&mut **tx).await?;
+        let reference:Value=sqlx::query_scalar("SELECT coalesce(o.presentation->'image_ref',r.image_ref) FROM operation_resources r LEFT JOIN school_shortcut_overrides o ON o.resource_id=r.id AND o.school_id=$2 WHERE r.id=$1").bind(id).bind(scope).fetch_one(&mut **tx).await?;
         crate::business::uuid(&reference, "id")?
     };
     require(asset == expected_asset, "服务素材已变化")?;

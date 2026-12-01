@@ -131,7 +131,7 @@ pub(super) async fn save(
             validate_shortcut(tx, actor, scope, &value).await?;
             write_shortcut(tx, scope, object, &value).await?;
             let snapshot = get_manage(tx, scope, &entity, object).await?;
-            sqlx::query("INSERT INTO resource_publications(id,resource_id,school_id,actor_id,snapshot) VALUES($1,$2,$3,$4,$5)").bind(Uuid::now_v7()).bind(object).bind(scope).bind(actor.id).bind(snapshot).execute(&mut **tx).await?;
+            sqlx::query("INSERT INTO operation_resource_publications(id,resource_id,school_id,actor_id,snapshot) VALUES($1,$2,$3,$4,$5)").bind(Uuid::now_v7()).bind(object).bind(scope).bind(actor.id).bind(snapshot).execute(&mut **tx).await?;
         }
         "operation-service-targets" => {
             let config: TargetInput = decode(&input)?;
@@ -209,9 +209,9 @@ pub(super) async fn delete(
         return Err(Error::Conflict);
     }
     if entity == "home-shortcuts" {
-        sqlx::query("UPDATE school_resources SET deleted_at=now(),active=false,revision=revision+1 WHERE id=$1").bind(id).execute(&mut **tx).await?;
+        sqlx::query("UPDATE operation_resources SET deleted_at=now(),active=false,revision=revision+1 WHERE id=$1").bind(id).execute(&mut **tx).await?;
     } else {
-        let used: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM school_resources WHERE category_id=$1 AND deleted_at IS NULL)").bind(id).fetch_one(&mut **tx).await?;
+        let used: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM operation_resources WHERE category_id=$1 AND deleted_at IS NULL)").bind(id).fetch_one(&mut **tx).await?;
         require(!used, "分类仍被入口引用，请先移除引用或停用分类")?;
         sqlx::query("DELETE FROM operation_service_categories WHERE id=$1")
             .bind(id)

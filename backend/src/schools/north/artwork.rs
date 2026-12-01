@@ -1,9 +1,6 @@
 use crate::{
     business::{Actor, Error, Result, require},
-    schools::south::{
-        adapter::postgres::Repository,
-        port::resources::{Command, Store},
-    },
+    schools::south::{adapter::postgres::Repository, port::artwork::Store},
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -47,52 +44,15 @@ impl<R: Store> Service<R> {
         }
         Ok(value)
     }
-    pub async fn command(&self, a: &Actor, s: Option<Uuid>, v: Command) -> Result<Value> {
-        if let Command::Preview(input) = &v {
-            input.validate()?;
-        }
-        self.0.command(a, s, v).await
-    }
     pub async fn upload(
         &self,
-        a: &Actor,
-        s: Option<Uuid>,
-        b: Vec<u8>,
+        actor: &Actor,
+        school: Option<Uuid>,
+        bytes: Vec<u8>,
         files: crate::media::south::adapter::filesystem::Files,
     ) -> Result<Value> {
-        self.upload_scoped(a, s, b, files, "resource.school.write")
+        self.upload_scoped(actor, school, bytes, files, "operation.banner.create")
             .await
-    }
-    pub async fn qr(
-        &self,
-        a: &Actor,
-        s: Option<Uuid>,
-        url: &str,
-        files: crate::media::south::adapter::filesystem::Files,
-    ) -> Result<Value> {
-        require(
-            crate::schools::domain::https(url) && url.len() <= 2048,
-            "二维码内容须为 HTTPS 业务链接",
-        )?;
-        let code = qrcode::QrCode::new(url).map_err(|_| Error::Invalid("二维码内容过长".into()))?;
-        let image = code
-            .render::<image::Luma<u8>>()
-            .min_dimensions(384, 384)
-            .build();
-        let mut bytes = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageLuma8(image)
-            .write_to(&mut bytes, image::ImageFormat::Png)
-            .map_err(|_| Error::Unavailable)?;
-        files.validate_qr(bytes.get_ref().clone()).await?;
-        self.upload(a, s, bytes.into_inner(), files).await
-    }
-    pub async fn list(
-        &self,
-        a: &Actor,
-        s: Option<Uuid>,
-        page: crate::business::Page,
-    ) -> Result<Vec<Value>> {
-        self.list_scoped(a, s, page, "resource.school.read").await
     }
     pub async fn media(
         &self,
@@ -102,7 +62,7 @@ impl<R: Store> Service<R> {
         published: bool,
         files: crate::media::south::adapter::filesystem::Files,
     ) -> Result<(String, Vec<u8>)> {
-        self.media_scoped(a, s, id, published, files, "resource.school.read")
+        self.media_scoped(a, s, id, published, files, "operation.banner.read")
             .await
     }
 

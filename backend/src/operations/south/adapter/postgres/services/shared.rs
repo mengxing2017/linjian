@@ -80,7 +80,7 @@ pub(super) async fn manage_auth(
 
 pub(super) fn table(entity: &str) -> Result<&'static str> {
     match entity {
-        "home-shortcuts" => Ok("school_resources"),
+        "home-shortcuts" => Ok("operation_resources"),
         "operation-service-categories" => Ok("operation_service_categories"),
         "operation-service-targets" => Ok("operation_service_targets"),
         "operation-partners" => Ok("operation_partners"),

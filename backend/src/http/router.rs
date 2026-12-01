@@ -31,7 +31,7 @@ pub fn app_router(application: Application) -> Router {
 .merge(crate::legal_documents::north::remote::router())
 .merge(crate::schools::north::home_menu_remote::router())
 .merge(crate::schools::north::blocked_words_remote::router())
-.merge(crate::schools::north::resource_remote::router())
+.merge(crate::schools::north::artwork_remote::router())
 .merge(crate::community::north::remote::router())
 .merge(crate::community::north::remote::post_seed::router())
 .merge(crate::onboarding::north::remote::router())
