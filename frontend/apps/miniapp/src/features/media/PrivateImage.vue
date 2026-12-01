@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted, getCurrentInstance } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
-import { imagePath, releaseImages } from './files'
+import { imagePath, releaseImages, invalidateImage } from './files'
 import { onScopeChange } from '../school-context/context'
 const props = withDefaults(defineProps<{ school: string; source: string; sources?: string[]; gallery?: boolean; variant?: 'detail' | 'feed' }>(), { variant: 'detail' })
 const local = ref(''),
@@ -11,6 +11,7 @@ const owner = {}
 const instance = getCurrentInstance()
 let mounted = false
 let visible = true
+let previewing = false
 let observer: ReturnType<typeof uni.createIntersectionObserver> | undefined
 function disconnect() { observer?.disconnect(); observer = undefined }
 const stop = onScopeChange(() => {
@@ -30,8 +31,10 @@ onHide(() => {
   visible = false
   generation++
   disconnect()
+  if (!previewing) releaseImages(owner)
 })
 onShow(() => {
+  previewing = false
   if (visible) return
   visible = true
   schedule()
@@ -50,6 +53,10 @@ async function load() {
       error.value = true
     }
   }
+}
+function failed() {
+  invalidateImage(props.school, props.source, props.variant === 'feed' ? 'feed' : undefined)
+  error.value = true
 }
 function schedule() {
   generation++
@@ -78,24 +85,45 @@ async function preview() {
   if (!local.value || !visible) return
   const turn = generation
   try {
-    const sources = props.sources ?? [props.source]
-    const paths = await Promise.all(sources.map(source => imagePath(props.school, source, owner)))
-    if (turn === generation) uni.previewImage({ urls: paths, current: paths[sources.indexOf(props.source)] ?? paths[0] })
+    const path = await imagePath(props.school, props.source, owner, undefined, 'interaction')
+    if (turn === generation) {
+      previewing = true
+      await uni.previewImage({ urls: [path], current: path })
+    }
   } catch {
+    previewing = false
+    if (!visible) releaseImages(owner)
     if (turn === generation) uni.showToast({ title: '高清图加载失败，请重试', icon: 'none' })
+  }
+}
+async function previewAll() {
+  const turn = generation
+  if (!visible) return
+  try {
+    const paths = await Promise.all((props.sources ?? [props.source]).map(source => imagePath(props.school, source, owner, undefined, 'interaction')))
+    if (turn === generation) {
+      previewing = true
+      await uni.previewImage({ urls: paths, current: paths[(props.sources ?? []).indexOf(props.source)] ?? paths[0] })
+    }
+  } catch {
+    previewing = false
+    if (!visible) releaseImages(owner)
+    if (turn === generation) uni.showToast({ title: '组图加载失败，可点击图片查看单张原图', icon: 'none' })
   }
 }
 </script>
 <template>
   <view class="private-image-slot" :class="{ 'gallery-slot': gallery }">
-  <image v-if="local && !error" class="post-image" :class="{ 'feed-image': variant === 'feed' }" :src="local" :mode="variant === 'feed' || gallery ? 'aspectFill' : 'widthFix'" @error="error = true" @tap.stop="preview" />
+  <image v-if="local && !error" class="post-image" :class="{ 'feed-image': variant === 'feed' }" :src="local" aria-label="查看单张原图" :mode="variant === 'feed' || gallery ? 'aspectFill' : 'widthFix'" @error="failed" @tap.stop="preview" />
   <view v-else class="image-placeholder" :class="{ 'feed-placeholder': variant === 'feed' }" :role="error ? 'button' : undefined" :aria-label="error ? '图片加载失败，点击重试' : '图片加载中'" @tap.stop="error && load()">
     {{ error ? '图片加载失败，点击重试' : '图片加载中…' }}
   </view>
+  <button v-if="local && sources && sources.length > 1" class="all-images" size="mini" @tap.stop="previewAll">查看组图</button>
   </view>
 </template>
 <style scoped>
 .gallery-slot { position: relative; width: 100%; height: 0; padding-bottom: 100%; min-width: 0; overflow: hidden; border-radius: 12rpx; }
+.all-images { position: absolute; bottom: 0; right: 0; z-index: 1; font-size: 20rpx; padding: 0 8rpx; }
 .gallery-slot .post-image, .gallery-slot .image-placeholder { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; box-sizing: border-box; }
 .feed-image, .feed-placeholder {
   display: flex;
