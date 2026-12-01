@@ -15,8 +15,8 @@ export function feedExcerpt(value: string, limit = FEED_SUMMARY_LENGTH) {
 }
 
 export function feedSummary(summary: PostSummary): CommunityPost {
-  const { excerpt, cover, ...fields } = summary
-  return { ...fields, content: excerpt, images: cover ? [cover] : [] }
+  const { excerpt, image_previews, ...fields } = summary
+  return { ...fields, content: excerpt, images: image_previews.map(image => image.url), image_items: image_previews, image_asset_ids: image_previews.map(image => image.asset_id) }
 }
 
 export function feedPost(post: CommunityPost): CommunityPost {

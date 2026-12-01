@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { CommunityPost } from './api'
 import { postFeedCopy, postFeedStatus } from './post-feed-card'
 import AppIcon from '../../shared/AppIcon.vue'
-import PrivateImage from '../media/PrivateImage.vue'
+import PostGallery from '../media/PostGallery.vue'
 const props = defineProps<{ post: CommunityPost; school: string; mine?: boolean }>()
 const emit = defineEmits<{ open: [post: CommunityPost] }>()
 const copy = computed(() => postFeedCopy(props.post))
@@ -19,10 +19,8 @@ const copy = computed(() => postFeedCopy(props.post))
         <text v-if="copy.title" class="feed-title">{{ copy.title }}</text>
         <text class="feed-summary">{{ copy.summary }}</text>
       </view>
-      <view v-if="post.images[0]" class="feed-media">
-        <PrivateImage :school="school" :source="post.images[0]" variant="feed" />
-      </view>
     </view>
+    <PostGallery :school="school" :sources="post.images" feed />
     <view class="feed-counts">
       <text>
         <AppIcon name="like" :size="26" />

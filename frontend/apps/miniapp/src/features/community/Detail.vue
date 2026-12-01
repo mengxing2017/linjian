@@ -12,7 +12,7 @@ import { confirm, navigate, handlePageError } from '../../shared/use-page'
 import { createPostDetail } from './use-post-detail'
 import { postShare } from './sharing'
 import { invalidatePost, invalidatedPosts, clearPostInvalidations } from './post-invalidations'
-import PrivateImage from '../media/PrivateImage.vue'
+import PostGallery from '../media/PostGallery.vue'
 import PageStatus from '../../shared/PageStatus.vue'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 
@@ -177,7 +177,7 @@ defineExpose({
         </view>
         <text v-if="post.visibility !== 'visible'" class="muted">状态：{{ postVisibilityLabel(post.visibility) }}</text>
         <text class="body">{{ post.content }}</text>
-        <PrivateImage v-for="src in post.images" :key="src" :school="props.school" :source="src" />
+        <PostGallery :school="props.school" :sources="post.images" />
         <view class="row"><text v-for="tag in post.tags" :key="tag" class="tag">#{{ tag }}</text></view>
         <text class="muted">{{ post.audit_status === 'approved' ? '已通过审核' : post.audit_status === 'pending' ? '待审核' : '未通过审核' }}</text>
         <view class="row post-actions">

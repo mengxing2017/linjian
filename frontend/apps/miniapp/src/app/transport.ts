@@ -62,7 +62,7 @@ export function createUniTransport(base: string): Transport {
         data: request.body,
         responseType: request.binary ? 'arraybuffer' : 'text',
         dataType: 'text',
-        timeout: 15000,
+        timeout: request.timeoutMs ?? 15000,
         success(response) {
           if (revision !== credentials.revision) {
             reject(new Error('会话已更新'))

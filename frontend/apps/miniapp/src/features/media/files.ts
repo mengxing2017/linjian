@@ -43,5 +43,5 @@ export function imagePath(school: string, source: string, owner?: object, varian
 }
 
 export async function keepDraftImages(school: string, draft: string, sources: string[]) {
-  return mediaApi.lease(school, draft, sources.map(v => v.slice(v.lastIndexOf('/') + 1)))
+  return mediaApi.lease(school, draft, sources)
 }

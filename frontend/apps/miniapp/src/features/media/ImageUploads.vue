@@ -2,14 +2,14 @@
 import { nextTick, ref, watch } from 'vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import { uploadImage } from './files'
-import { uploadKey, type UploadPurpose } from './api'
+import { mediaApi, uploadKey, type UploadPurpose } from './api'
 import PrivateImage from './PrivateImage.vue'
 import { schoolContext, requireSchool, scopeKey, onScopeChange } from '../school-context/context'
 import { usePage } from '../../shared/use-page'
 import { onUnmounted } from 'vue'
 import { onHide } from '@dcloudio/uni-app'
 import { uploadBatch } from './upload-batch'
-const props = defineProps<{ modelValue: string[]; purpose: UploadPurpose; disabled?: boolean; beforeUpload?: () => Promise<boolean> }>()
+const props = defineProps<{ modelValue: string[]; assetIds?: boolean; purpose: UploadPurpose; disabled?: boolean; beforeUpload?: () => Promise<boolean> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string[]]; busy: [value: boolean]; pending: [value: number] }>()
 const failed = ref<{ path: string; key: string; message: string }[]>([])
 watch(() => failed.value.length, value => emit('pending', value), { immediate: true })
@@ -25,7 +25,8 @@ async function send(item: { path: string; key: string }, current: () => boolean)
   try {
     const v = await uploadImage(school, item.path, props.purpose, item.key)
     if (scope !== scopeKey() || !current()) return false
-    if (!props.modelValue.includes(v.url)) emit('update:modelValue', [...props.modelValue, v.url])
+    const value = props.assetIds ? v.id : v.url
+    if (!props.modelValue.includes(value)) emit('update:modelValue', [...props.modelValue, value])
     failed.value = failed.value.filter(v => v.key !== item.key)
     await nextTick()
     return true
@@ -75,7 +76,7 @@ function choose() {
 <template>
   <view class="image-grid">
     <view v-for="(src, i) in modelValue" :key="src">
-      <PrivateImage :school="schoolContext.id" :source="src" />
+      <PrivateImage :school="schoolContext.id" :source="assetIds ? mediaApi.source(schoolContext.id, src) : src" />
       <button size="mini" :disabled="busy || disabled" @tap="result = ''; emit('update:modelValue', modelValue.filter((_, n) => n !== i))"><AppIcon name="close" :size="28" />移除</button>
       <button v-if="i > 0" size="mini" :disabled="busy || disabled" @tap="emit('update:modelValue', [...modelValue.slice(0, i - 1), src, modelValue[i - 1]!, ...modelValue.slice(i + 1)])">前移</button>
     </view>
