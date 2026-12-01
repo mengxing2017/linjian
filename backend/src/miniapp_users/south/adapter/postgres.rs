@@ -41,12 +41,22 @@ pub async fn lock_user(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<(Option<Uuid>, String, i64)> {
-    let school: Option<Uuid> =
-        sqlx::query_scalar("SELECT bound_school_id FROM accounts WHERE id=$1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or(Error::NotFound)?;
+    lock_user_mode(tx, id, true).await
+}
+async fn lock_user_mode(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    write: bool,
+) -> Result<(Option<Uuid>, String, i64)> {
+    let school: Option<Uuid> = sqlx::query_scalar(if write {
+        "SELECT bound_school_id FROM accounts WHERE id=$1 FOR UPDATE"
+    } else {
+        "SELECT bound_school_id FROM accounts WHERE id=$1 FOR SHARE"
+    })
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(Error::NotFound)?;
     let lifecycle: String = sqlx::query_scalar("SELECT lifecycle_state FROM accounts WHERE id=$1")
         .bind(id)
         .fetch_one(&mut **tx)
@@ -54,12 +64,15 @@ pub async fn lock_user(
     if lifecycle != "active" {
         return Err(Error::Policy("account_cancelled"));
     }
-    let row =
-        sqlx::query("SELECT status,revision FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or(Error::NotFound)?;
+    let row = sqlx::query(if write {
+        "SELECT status,revision FROM miniapp_users WHERE account_id=$1 FOR UPDATE"
+    } else {
+        "SELECT status,revision FROM miniapp_users WHERE account_id=$1 FOR SHARE"
+    })
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(Error::NotFound)?;
     Ok((school, row.get("status"), row.get("revision")))
 }
 impl RegistrationStore for Repository {
@@ -363,20 +376,46 @@ pub async fn guard_write(
     a: &Actor,
     school: Uuid,
 ) -> Result<()> {
+    guard_mode(tx, a, school, true).await
+}
+pub async fn guard_read(tx: &mut Transaction<'_, Postgres>, a: &Actor, school: Uuid) -> Result<()> {
+    guard_mode(tx, a, school, false).await
+}
+async fn guard_mode(
+    tx: &mut Transaction<'_, Postgres>,
+    a: &Actor,
+    school: Uuid,
+    write: bool,
+) -> Result<()> {
     if a.is_admin_browser() {
         crate::schools::south::adapter::postgres::permissions::fence(tx, school, false).await?;
-        return crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school)
-            .await;
+        return lock_guard_school(tx, school, write).await;
     }
-    let (_, status, _) = lock_user(tx, a.id).await?;
+    let (_, status, _) = lock_user_mode(tx, a.id, write).await?;
     if status != "normal" {
         return Err(Error::MiniappBanned);
     }
-    crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school).await?;
+    lock_guard_school(tx, school, write).await?;
     let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions se JOIN accounts a ON a.id=se.account_id JOIN school_memberships m ON m.account_id=a.id JOIN schools s ON s.id=m.school_id WHERE se.token_hash=$1 AND se.kind='miniapp' AND a.id=$2 AND a.active AND linjian_session_valid(se) AND m.school_id=$3 AND m.role<>'revoked' AND s.active)").bind(&a.session_hash).bind(a.id).bind(school).fetch_one(&mut **tx).await?;
     if !valid {
         return Err(Error::Unauthorized);
     }
+    Ok(())
+}
+async fn lock_guard_school(
+    tx: &mut Transaction<'_, Postgres>,
+    school: Uuid,
+    write: bool,
+) -> Result<()> {
+    if write {
+        return crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school)
+            .await;
+    }
+    sqlx::query("SELECT id FROM schools WHERE id=$1 AND active FOR SHARE")
+        .bind(school)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(Error::SchoolUnavailable)?;
     Ok(())
 }
 
