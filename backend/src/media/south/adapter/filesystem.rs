@@ -29,6 +29,15 @@ pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 impl Files {
+    pub async fn validate_qr(&self, bytes: Vec<u8>) -> Result<()> {
+        let permit = self.decode.clone().acquire_owned().await.map_err(io)?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            crate::media::domain::qr::validate(&bytes)
+        })
+        .await
+        .map_err(io)?
+    }
     pub async fn site_logo(&self, bytes: Vec<u8>) -> Result<Vec<crate::site::logo::LogoImage>> {
         let permit = self.decode.clone().try_acquire_owned().map_err(io)?;
         let limits = self.config.upload.clone();

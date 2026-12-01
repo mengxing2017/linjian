@@ -1,6 +1,7 @@
 use crate::business::{Error, Result, require};
 use image::{AnimationDecoder, ImageDecoder, ImageReader, Limits};
 use std::io::Cursor;
+pub mod qr;
 pub fn validate(bytes: &[u8]) -> Result<(String, u32, u32)> {
     require(
         !bytes.is_empty() && bytes.len() <= 5 * 1024 * 1024,
