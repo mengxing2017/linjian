@@ -1,5 +1,7 @@
 import { requestBinary, requestCollection, requestResource } from '../../http/browser-client'
 import { uploadKey } from '../media/upload-key'
+import { createMediaClient } from '../media/client'
+import { client } from '../../http/browser-client'
 import { createSchoolsClient } from '../schools/client'
 import type { SourceOutboxView } from '../source-access/types'
 import { part, scope } from './paths'
@@ -17,6 +19,8 @@ import type {
   SetCommentVisibility,
 } from './types'
 const schoolClient = createSchoolsClient({ requestResource, requestCollection, requestBinary })
+const uploadKeys = new WeakMap<Blob, string>()
+const media = createMediaClient(client)
 export const workspace = {
   postManagement,
   deletePost: (school: string, post: Pick<Post, 'id' | 'revision'>) =>
@@ -54,8 +58,8 @@ export const workspace = {
     requestCollection<PostReview>(scope(s, 'post-reviews') + query, signal),
   review: (s: string, id: string, signal?: AbortSignal) =>
     requestResource<PostReview>(scope(s, `posts/${part(id)}/review`), 'GET', undefined, signal),
-  reviewImage: (s: string, id: string, signal?: AbortSignal) =>
-    requestBinary(scope(s, `media/${part(id)}`), signal),
+  reviewImage: (s: string, id: string, signal?: AbortSignal, variant?: 'feed') =>
+    requestBinary(scope(s, `media/${part(id)}`) + (variant ? '?variant=feed' : ''), signal),
   retryPreparation: (s: string, id: string, reason: string, revision: number) =>
     requestResource(scope(s, `source-outbox/${part(id)}/preparation-retries`), 'POST', {
       reason,
@@ -70,12 +74,10 @@ export const workspace = {
     ),
   mutate: <T = Row>(s: string, path: string, body?: unknown, method = 'POST') =>
     requestResource<T>(scope(s, path), method, body),
-  upload: (s: string, file: Blob) =>
-    requestResource<{
-      url: string
-    }>(
-      scope(s, 'media') + `?purpose=post_image&key=${encodeURIComponent(uploadKey())}`,
-      'POST',
-      file,
-    ),
+  async upload(s: string, file: Blob): Promise<{ url: string }> {
+    if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('图片须为非空文件且不能超过 5 MiB')
+    let key = uploadKeys.get(file)
+    if (!key) { key = uploadKey(); uploadKeys.set(file, key) }
+    return media.upload(s, await file.arrayBuffer(), 'post_image', key)
+  },
 }
