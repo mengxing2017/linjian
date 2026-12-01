@@ -1,0 +1,20 @@
+[
+  {
+    "status": 401,
+    "body": {
+      "errors": [{ "status": "401", "code": "user_not_found", "title": "Unauthorized", "detail": "用户不存在" }]
+    }
+  },
+  {
+    "status": 401,
+    "body": {
+      "errors": [{ "status": "401", "code": "invalid_credentials", "title": "Unauthorized", "detail": "用户名或密码错误" }]
+    }
+  },
+  {
+    "status": 403,
+    "body": {
+      "errors": [{ "status": "403", "code": "account_unavailable", "title": "Forbidden", "detail": "该账号无法登录，请联系管理员" }]
+    }
+  }
+]
