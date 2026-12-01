@@ -30,6 +30,8 @@ mod persistent_sessions_tests;
 mod phone_bindings_tests;
 #[path = "post_content/mod.rs"]
 mod post_content_tests;
+#[path = "post_deletion/mod.rs"]
+mod post_deletion_tests;
 #[path = "post_interactions/mod.rs"]
 mod post_interactions_tests;
 #[path = "post_search/mod.rs"]
