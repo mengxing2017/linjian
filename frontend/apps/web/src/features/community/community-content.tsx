@@ -5,8 +5,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSchools, useSchoolDirectory } from '../school-context'
 import { PaginationControls } from '../../shared/pagination-controls'
-import { workspace, product, type User, type Post } from './api'
-import { ResourceCard } from './resource-card'
+import { workspace, type User, type Post } from './api'
 import { PostCards } from './post-cards'
 import { PostComments } from './post-comments'
 import { PostEditor } from './post-editor'
@@ -71,11 +70,6 @@ export function CommunityContent({ user }: { user: User }) {
   const reactions = useQuery({
     queryKey: ['business', s, 'reactions'],
     queryFn: () => workspace.list(s, 'reactions'),
-    enabled: !!s,
-  })
-  const resources = useQuery({
-    queryKey: ['business', s, 'resources'],
-    queryFn: () => product.resources.list(s),
     enabled: !!s,
   })
   const notices = useQuery({
@@ -191,7 +185,6 @@ export function CommunityContent({ user }: { user: User }) {
             ['following', '关注动态'],
             ['publish', '发布'],
             ['notifications', '消息'],
-            ['resources', '校园服务'],
             ['profile', '个人信息'],
             ['feedback', '反馈'],
           ].map(([key, title]) => (
@@ -292,21 +285,6 @@ export function CommunityContent({ user }: { user: User }) {
             run={run}
           />
         )}
-        {['resources', 'legal'].includes(view) &&
-          resources.data
-            ?.filter((r) => r.kind !== 'blocked_word' && (view !== 'legal' || r.kind === 'legal'))
-            .map((r) => (
-              <ResourceCard
-                key={r.id}
-                school={s}
-                item={r}
-                onAction={
-                  r.kind === 'banner'
-                    ? () => workspace.mutate(s, `resources/${r.id}/click`)
-                    : undefined
-                }
-              />
-            ))}
         {view === 'profile' && (
           <ProfilePanel
             key={s}

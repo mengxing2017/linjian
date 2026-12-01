@@ -13,7 +13,6 @@ import { PlatformMessageAdvertisementReviews } from '../message-advertisements'
 import { SourceBindings, SourceConnections } from '../source-access'
 import { Accounts, Schools } from './platform'
 import { OperationResources, CustomerConfiguration, OperationFeedback, OperationServices, OperationReports, SchoolMarketing } from '../operations'
-import { GlobalResources } from './global-resources'
 import { BlockedWords } from './blocked-words'
 import { SiteSettings } from '../site-settings'
 import { MiniappRegistrationSettings } from '../miniapp-registration-settings'
@@ -126,8 +125,6 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
           return <Accounts key={tab} administrators user={user} schools={q.data ?? []} />
         case 'schools':
           return <Schools schools={q.data ?? []} loading={q.isPending} refresh={refresh} enter={enterSchool} />
-        case 'platform-resources':
-          return <GlobalResources />
         case 'platform-blocked-words':
           return <BlockedWords canEdit />
         case 'site-settings':

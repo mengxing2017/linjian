@@ -32,7 +32,7 @@ function CustomerForm({ initial, saved }: { initial: CustomerConfig; saved: () =
     setError('')
     try {
       for (const [field, id] of Object.entries({ service_asset_id: form.service_asset_id, join_asset_id: form.join_asset_id, business_asset_id: form.business_asset_id, fallback_asset_id: form.fallback_asset_id })) {
-        if (id && (form.enabled || id !== initial[field as keyof CustomerInput])) await product.resources.prepareContactQr(id)
+        if (id && (form.enabled || id !== initial[field as keyof CustomerInput])) await product.artwork.prepareContactQr(id)
       }
       await api.saveCustomer(form)
       setWritten(true)

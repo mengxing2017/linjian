@@ -5,23 +5,23 @@ import { CustomerConfiguration } from './customer'
 import { operationsApi, product } from './api'
 import type { CustomerConfig } from './api'
 
-vi.mock('./api', () => ({ operationsApi: { customer: vi.fn(), saveCustomer: vi.fn() }, product: { resources: { prepareContactQr: vi.fn().mockResolvedValue({ policy_version: 1 }) } } }))
+vi.mock('./api', () => ({ operationsApi: { customer: vi.fn(), saveCustomer: vi.fn() }, product: { artwork: { prepareContactQr: vi.fn().mockResolvedValue({ policy_version: 1 }) } } }))
 vi.mock('./media-picker', () => ({ MediaPicker: ({ label, onChange, onBusyChange }: { label: string; onChange: (id: string | null) => void; onBusyChange?: (busy: boolean) => void }) => <div><button onClick={() => onChange('image')}>{label}</button><button onClick={() => onBusyChange?.(true)}>上传{label}</button></div> }))
 
 const initial: CustomerConfig = { id: 'current', revision: 1, enabled: true, service_asset_id: null, join_asset_id: null, business_asset_id: null, fallback_asset_id: null, note: '原始提示' }
 beforeEach(() => {
-  vi.mocked(product.resources.prepareContactQr).mockReset().mockResolvedValue({ id: 'image', policy_version: 1 })
+  vi.mocked(product.artwork.prepareContactQr).mockReset().mockResolvedValue({ id: 'image', policy_version: 1 })
   vi.mocked(operationsApi.customer).mockReset().mockResolvedValue(initial)
   vi.mocked(operationsApi.saveCustomer).mockReset().mockResolvedValue({ ...initial, revision: 2 })
 })
 
 it('revalidates existing references and blocks save when a legacy QR is invalid', async () => {
   vi.mocked(operationsApi.customer).mockResolvedValue({ ...initial, fallback_asset_id: 'legacy' })
-  vi.mocked(product.resources.prepareContactQr).mockRejectedValueOnce(new Error('二维码图片不能超过 512 KiB'))
+  vi.mocked(product.artwork.prepareContactQr).mockRejectedValueOnce(new Error('二维码图片不能超过 512 KiB'))
   show()
   fireEvent.click(await screen.findByRole('button', { name: '保存配置' }))
   await screen.findByText('二维码图片不能超过 512 KiB')
-  expect(product.resources.prepareContactQr).toHaveBeenCalledWith('legacy')
+  expect(product.artwork.prepareContactQr).toHaveBeenCalledWith('legacy')
   expect(operationsApi.saveCustomer).not.toHaveBeenCalled()
 })
 
@@ -31,7 +31,7 @@ it('allows emergency disabling without preparing unchanged invalid references', 
   fireEvent.click(await screen.findByRole('switch'))
   fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
   await waitFor(() => expect(operationsApi.saveCustomer).toHaveBeenCalled())
-  expect(product.resources.prepareContactQr).not.toHaveBeenCalled()
+  expect(product.artwork.prepareContactQr).not.toHaveBeenCalled()
 })
 afterEach(cleanup)
 function show() {

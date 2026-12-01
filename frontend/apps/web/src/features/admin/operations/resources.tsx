@@ -4,15 +4,15 @@ import { PaginationControls } from '../../../shared/pagination-controls'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag } from 'antd'
-import { operationsApi as api, type Module, type Filters, type OperationResource, type OperationInput, type ResourceAction } from './api'
+import { operationsApi as api, type Module, type Filters, type OperationResource, type OperationInput, type BannerAction } from './api'
 import { MediaPicker } from './media-picker'
 import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
 const strategyLabels = { always: '每次进入都弹出', daily: '每天首次弹出', interval: '按间隔天数弹出' }
-const actionLabels = { none: '不跳转', internal_page: '打开站内页面', external_link: '复制外部链接', phone: '拨打电话', copy_text: '复制内容' }
+const actionLabels = { none: '不跳转', internal_page: '打开站内页面' }
 const localDate = (v: string | null) => v ? new Date(new Date(v).getTime() - new Date(v).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
 const time = (v: string | null) => v ? new Date(v).toLocaleString() : '不限制'
-function target(v: ResourceAction): string { switch (v.kind) { case 'none': return '—'; case 'internal_page': return v.page === 'post' ? `帖子：${v.object_id}` : ({ feed: '首页', resources: '校园服务', legal: '学校说明' }[v.page]); case 'external_link': return v.url; case 'phone': return v.number; case 'copy_text': return v.text } }
+function target(v: BannerAction): string { switch (v.kind) { case 'none': return '—'; case 'internal_page': return v.page === 'post' ? `帖子：${v.object_id}` : '首页' } }
 export function OperationResources({ school, platformAdmin, module }: { school?: string; platformAdmin: boolean; schoolAdmin: boolean; module: Module }) {
   const [scope, setScope] = useState(new URLSearchParams(window.location.search).get('scope') === 'platform' || !school ? 'platform' : 'school')
   const [filters, setFilters] = useState<Filters>({ page: 1, size: 20 })
@@ -108,7 +108,7 @@ function OperationEditor({ school, module, item, readOnly, onSaved }: { school?:
       ) : (
         <>
           <label className="form-wide">点击后去哪里<Select style={{width:'100%'}} popupMatchSelectWidth={false} value={action.kind === 'internal_page' && action.page === 'post' ? 'post' : action.kind} options={[{ value: 'none', label: '不跳转' }, { value: 'internal_page', label: '打开站内页面' }, ...(school ? [{ value: 'post', label: '打开帖子详情' }] : [])]} onChange={v => change({ action: v === 'none' ? { kind: 'none' } : v === 'post' ? { kind: 'internal_page', page: 'post', object_id: null } : { kind: 'internal_page', page: 'feed' } })} /></label>
-          {action.kind === 'internal_page' && action.page !== 'post' && <label className="form-wide">目标页面<Select aria-label="目标页面" style={{width:'100%'}} value={action.page} options={[{ value: 'feed', label: '首页' }, { value: 'resources', label: '校园服务' }, { value: 'legal', label: '学校说明' }]} onChange={page => change({ action: { kind: 'internal_page', page } })} /></label>}
+          {action.kind === 'internal_page' && action.page !== 'post' && <label className="form-wide">目标页面<Select aria-label="目标页面" style={{width:'100%'}} value={action.page} options={[{ value: 'feed', label: '首页' }]} onChange={page => change({ action: { kind: 'internal_page', page } })} /></label>}
           {action.kind === 'internal_page' && action.page === 'post' && <label className="form-wide">目标帖子<Select showSearch filterOption={false} aria-label="目标帖子" style={{width:'100%'}} popupMatchSelectWidth={false} placeholder="搜索本校已审核帖子" value={action.object_id ?? undefined} onSearch={setPostSearch} loading={posts.isFetching} options={posts.data?.items.map(v => ({ value: v.id, label: String(v.display_label) }))} onChange={object_id => change({ action: { ...action, object_id } })} /></label>}
         </>
       )}

@@ -24,7 +24,6 @@ export const pageHelp: Record<string, string> = {
   'school-marketing': 'operation-services',
   'customer-config': 'operator/moderation#display-resources',
   feedback: 'operator/moderation',
-  resources: 'operator/moderation#display-resources',
   'blocked-words': 'operator/moderation#blocked-words',
   'platform-blocked-words': 'platform-admin/audit-and-resources',
   'miniapp-users': 'school-admin/settings-and-members#miniapp-users',
@@ -37,7 +36,6 @@ export const pageHelp: Record<string, string> = {
   administrators: 'platform-admin/accounts-and-schools',
   'site-settings': 'platform-admin/site-settings',
   'miniapp-registration-settings': 'miniapp-users',
-  'platform-resources': 'platform-admin/audit-and-resources',
 }
 export const helpHref = (active: string) =>
   pageHelp[active] ? `/docs/guide/${pageHelp[active]}` : '/docs/guide/'

@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Community from './index'
-import { identity, product, workspace } from './api'
+import { identity, workspace } from './api'
 
 vi.mock('../school-context/api', async () => ({ schoolsApi: (await import('./api')).workspace }))
 vi.mock('../identity', () => ({
@@ -16,7 +16,6 @@ vi.mock('../identity', () => ({
 vi.mock('./api', async original => ({
   ...await original<typeof import('./api')>(),
   identity: { profile: vi.fn() },
-  product: { resources: { list: vi.fn().mockResolvedValue([]) } },
   workspace: {
     schools: vi.fn(),
     directory: vi.fn(),
@@ -28,7 +27,6 @@ vi.mock('./api', async original => ({
   },
 }))
 beforeEach(() => {
-  vi.mocked(product.resources.list).mockResolvedValue([])
   vi.mocked(workspace.schools).mockResolvedValue([
     { id: 's', name: '测试学校', ...schoolDefaults, revision: 1, config: {} },
   ])

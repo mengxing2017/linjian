@@ -8,7 +8,6 @@ import { Members } from './members'
 import { Outbox } from './outbox'
 import { SchoolForm } from './school-profile'
 import { HomeMenu } from './home-menu'
-import { SchoolResources } from './school-resources'
 import { BlockedWords } from './blocked-words'
 import { SchoolMessageAdvertisement } from '../message-advertisements'
 
@@ -28,7 +27,6 @@ export function SchoolWorkspacePage({ view, school, platformAdmin, schoolAdmin, 
     case 'posts': return <ContentModeration publisherId={publisherId} publisher={publisher} platformAdmin={platformAdmin} school={school} canEditModes={can('school.review_settings.update')} refresh={refresh} />
     case 'home-menu': return <HomeMenu key={school.id} school={school.id} canEdit={can('school.home_menu.write')} />
     case 'cases': return <Cases school={school.id} refresh={refresh} />
-    case 'resources': return <SchoolResources school={school} canEdit={can('resource.school.write')} refresh={refresh} />
     case 'blocked-words': return <BlockedWords key={school.id} school={school.id} schoolName={school.name} canEdit={can('school.blocked_word.write')} platformAdmin={platformAdmin} />
     case 'audit': return platformAdmin ? <AuditLog school={school.id} /> : <Alert type="warning" title="无权访问此页面" />
     case 'source-outbox': return <Outbox school={school.id} />

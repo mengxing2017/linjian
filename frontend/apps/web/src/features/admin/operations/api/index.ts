@@ -22,5 +22,7 @@ export type {
   Module,
 } from '@linjian/api-contract/operations'
 export { product, workspace } from '@linjian/api-contract/business'
-export type { ResourceAction, ImageRef } from '@linjian/api-contract/business'
+export type { ImageRef } from '@linjian/api-contract/business'
 export { serviceApi, operationsApi } from './client'
+
+export type { BannerAction } from '@linjian/api-contract/operations'

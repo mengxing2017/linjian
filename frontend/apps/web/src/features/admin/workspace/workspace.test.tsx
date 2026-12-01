@@ -6,17 +6,17 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Workspace } from './index'
-import { identity, workspace, product } from './api'
+import { identity, workspace } from './api'
 vi.mock('../../school-context/api', async () => ({ schoolsApi: (await import('./api')).workspace }))
 vi.mock('../../identity/api', async () => ({ identity: (await import('./api')).identity, subscribeUnauthorized: () => () => {} }))
 const permissions = vi.hoisted(() => ({ mine: vi.fn(), catalog: vi.fn(), members: vi.fn(), candidates: vi.fn(), detail: vi.fn(), save: vi.fn(), action: vi.fn(), recommendation: vi.fn() }))
-vi.mock('./api', () => ({ browserClient: {}, createSchoolPermissionsClient: () => permissions, product:{resources:{artwork:vi.fn().mockResolvedValue([])}}, identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
+vi.mock('./api', () => ({ browserClient: {}, createSchoolPermissionsClient: () => permissions, identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
 class TestResizeObserver { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal('ResizeObserver', TestResizeObserver)
 configure({ asyncUtilTimeout: 5000 })
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 import {beforeEach} from 'vitest'
-beforeEach(()=>{permissions.mine.mockImplementation(async (school:string)=>{const {user}=await identity.session();const role=user.grants.find(g=>g.school_id===school)?.role??'';return {effective_permissions:rolePermissions(role)}});permissions.catalog.mockResolvedValue({...permissionCatalog,editable:true,uneditable_reason:''});permissions.members.mockResolvedValue({items:[]});permissions.candidates.mockResolvedValue({items:[]});vi.mocked(workspace.postManagement.list).mockImplementation(async (s,f={},signal)=>{const result=await workspace.list(s,'posts','?'+new URLSearchParams({'page[number]':String(f.page??1)}),signal); return {...result,items:[],order_revision:1}});vi.mocked(workspace.cases).mockImplementation((s,q,signal)=>workspace.list(s,'cases',q,signal) as ReturnType<typeof workspace.cases>);vi.mocked(workspace.schoolProfiles.detail).mockImplementation(async id => (await workspace.schools()).find(s => s.id === id)!);vi.mocked(workspace.reviews).mockImplementation((s,q,signal)=>workspace.list(s,'posts',q,signal) as ReturnType<typeof workspace.reviews>);vi.mocked(product.resources.artwork).mockResolvedValue({items:[]});vi.mocked(workspace.schoolProfiles.platform).mockImplementation(async(filters={})=>{const all=await workspace.schools();const filtered=all.filter(s=>!filters.search||s.name.includes(filters.search));const n=filters.page??1;return {items:filtered.slice((n-1)*10,n*10),page:{number:n,size:10,has_more:n*10<filtered.length}}})})
+beforeEach(()=>{permissions.mine.mockImplementation(async (school:string)=>{const {user}=await identity.session();const role=user.grants.find(g=>g.school_id===school)?.role??'';return {effective_permissions:rolePermissions(role)}});permissions.catalog.mockResolvedValue({...permissionCatalog,editable:true,uneditable_reason:''});permissions.members.mockResolvedValue({items:[]});permissions.candidates.mockResolvedValue({items:[]});vi.mocked(workspace.postManagement.list).mockImplementation(async (s,f={},signal)=>{const result=await workspace.list(s,'posts','?'+new URLSearchParams({'page[number]':String(f.page??1)}),signal); return {...result,items:[],order_revision:1}});vi.mocked(workspace.cases).mockImplementation((s,q,signal)=>workspace.list(s,'cases',q,signal) as ReturnType<typeof workspace.cases>);vi.mocked(workspace.schoolProfiles.detail).mockImplementation(async id => (await workspace.schools()).find(s => s.id === id)!);vi.mocked(workspace.reviews).mockImplementation((s,q,signal)=>workspace.list(s,'posts',q,signal) as ReturnType<typeof workspace.reviews>);vi.mocked(workspace.schoolProfiles.platform).mockImplementation(async(filters={})=>{const all=await workspace.schools();const filtered=all.filter(s=>!filters.search||s.name.includes(filters.search));const n=filters.page??1;return {items:filtered.slice((n-1)*10,n*10),page:{number:n,size:10,has_more:n*10<filtered.length}}})})
 Object.defineProperty(window, 'matchMedia', { writable: true, value: (query: string) => ({ matches: false, media: query, onchange: null, addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() }) })
 it('restores the selected school and business page from its URL', async () => {
   vi.mocked(identity.session).mockResolvedValue({csrf:'csrf',user:{id:'u',username:'admin',display_name:'管理员',platform_admin:true,bound_school_id:null,grants:[]}})
@@ -216,20 +216,6 @@ it('resolves a school report with its current revision', async () => {
   }))
 })
 
-it('keeps platform default resources read-only while allowing edits to school-owned resources', async () => {
-  showManagement('resources', false, 'admin')
-  vi.mocked(workspace.list).mockResolvedValue({ items: [
-    { id: 'global-resource', title: '平台默认资源', active: true, school_id: null },
-    { id: 'school-resource', title: '本校资源', active: true, school_id: 'school' },
-  ] })
-  const globalRow = within((await screen.findByText('平台默认资源', { exact: true })).closest('tr')!)
-  const schoolRow = within(screen.getByText('本校资源', { exact: true }).closest('tr')!)
-  expect(globalRow.queryByRole('button', { name: /^编\s*辑$/ })).toBeNull()
-  expect(schoolRow.getByRole('button', { name: /^编\s*辑$/ })).toBeTruthy()
-  fireEvent.click(globalRow.getByRole('button', { name: /详\s*情/ }))
-  expect(within(await screen.findByRole('dialog')).queryByRole('button', { name: /^编\s*辑$/ })).toBeNull()
-  expect(workspace.mutate).not.toHaveBeenCalled()
-})
 
 it('shows audit details without mutation actions', async () => {
   showManagement('audit', true)

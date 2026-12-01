@@ -11,7 +11,7 @@ import { formatDate } from '../../../shared/format-date'
 import { label } from '../../../shared/label'
 import { stateLabel } from './state-label'
 
-type ListResource = 'comments' | 'cases' | 'resources' | 'audit'
+type ListResource = 'comments' | 'cases' | 'audit'
 export interface RecordDetailProps<T extends Row = Row> {
   record: T
   close: () => void

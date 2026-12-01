@@ -5,7 +5,7 @@
 - `workspace-shell.tsx`：导航、URL 兼容、学校选择、访问权限及工作区缓存刷新。
 - `school-workspace-page.tsx`：已授权学校页面的显式分发；新增业务页面在此接入，不将导航键强转为 API 资源名。
 - `content-moderation.tsx`：审核模式和帖子、评论页签；具体审核分别由 `post-reviews.tsx`、`comment-reviews.tsx` 处理。
-- `cases.tsx`、`school-resources.tsx`、`global-resources.tsx`、`audit-log.tsx`：举报处理、学校展示资源、平台默认资源及操作审计。
+- `cases.tsx`、`audit-log.tsx`：举报处理及操作审计。运营广告、二维码和服务入口由 operations feature 维护。
 - `record-list.tsx`：共用查询、搜索、分页、详情容器及基础展示。通过列和详情插槽复用，不根据业务资源名切换审核、编辑或举报处理逻辑。
 - `state-label.ts`：状态文案。所有业务请求和 contract 类型通过 `api/index.ts` 引入。
 

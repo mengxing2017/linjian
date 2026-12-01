@@ -15,8 +15,6 @@ it('exposes complete forum management without sending capabilities', () => {
     expect.arrayContaining([
       'posts',
       'cases',
-      'resources',
-      'platform-resources',
       'members',
       'settings',
       'schools',
@@ -33,7 +31,7 @@ it('exposes complete forum management without sending capabilities', () => {
     ),
   ).toEqual({
     statistics: ['statistics', 'statistics-content', 'statistics-registration', 'statistics-activity', 'statistics-schools'],
-    forum: ['posts', 'home-menu', 'cases', 'resources', 'platform-resources', 'blocked-words', 'platform-blocked-words'],
+    forum: ['posts', 'home-menu', 'cases', 'blocked-words', 'platform-blocked-words'],
     operations: ['group-qrcodes','home-banners','home-shortcuts','service-targets','operation-reports','marketing-slots','school-marketing','customer-config','feedback'],
     school: ['message-advertisements', 'message-advertisement-reviews', 'schools', 'miniapp-users', 'school-changes', 'members', 'settings'],
     source: ['source-connections', 'source-bindings', 'source-outbox'],
