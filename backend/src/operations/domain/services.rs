@@ -1,6 +1,7 @@
+use super::ResourceAction;
 use crate::{
     business::{Page, Result, require, text},
-    schools::domain::{ImageRef, ResourceAction},
+    schools::domain::ImageRef,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};

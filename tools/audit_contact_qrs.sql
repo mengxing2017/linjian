@@ -39,7 +39,7 @@ CROSS JOIN LATERAL (VALUES
 
 SELECT r.school_id, r.id AS resource_id, r.active, r.revision,
        f.id AS asset_id, f.size_bytes, f.width, f.height, f.mime_type, f.state
-FROM school_resources r
+FROM operation_resources r
 LEFT JOIN file_assets f ON f.id::text = r.image_ref->>'id'
 WHERE r.kind = 'qrcode' AND r.deleted_at IS NULL
 ORDER BY r.school_id NULLS FIRST, r.id;

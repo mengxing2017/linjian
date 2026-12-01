@@ -1,10 +1,12 @@
 use crate::{
     business::{Page, Result, require, text},
-    schools::domain::{ImageRef, ResourceAction},
+    schools::domain::ImageRef,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+mod action;
+pub use action::ResourceAction;
 pub mod services;
 
 #[derive(Clone, Default, Deserialize)]
@@ -64,12 +66,9 @@ impl Query {
             "反馈类型无效",
         )?;
         require(
-            self.action.as_deref().is_none_or(|s| {
-                matches!(
-                    s,
-                    "" | "none" | "internal_page" | "external_link" | "phone" | "copy_text"
-                )
-            }),
+            self.action
+                .as_deref()
+                .is_none_or(|s| matches!(s, "" | "none" | "internal_page")),
             "跳转类型无效",
         )?;
         require(
@@ -132,15 +131,6 @@ impl ResourceInput {
             "结束展示时间必须晚于开始",
         )?;
         self.action.validate()?;
-        if kind == "banner" {
-            require(
-                matches!(
-                    self.action,
-                    ResourceAction::None {} | ResourceAction::InternalPage { .. }
-                ),
-                "首页广告仅支持本站页面或不跳转",
-            )?;
-        }
         if kind == "qrcode" {
             require(
                 matches!(self.action, ResourceAction::None {}),

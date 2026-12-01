@@ -53,7 +53,7 @@ impl Repository {
         bytes: Vec<u8>,
         key: Uuid,
     ) -> Result<Value> {
-        self.upload_scoped(a, school, purpose, bytes, key, "resource.school.write")
+        self.upload_scoped(a, school, purpose, bytes, key, "operation.banner.create")
             .await
     }
     pub async fn upload_scoped(
