@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { RegistrationBlocks } from './registration-blocks'
 import { DatePicker } from '../../../shared/date-picker'
 import { UserAvatar } from './user-avatar'
 import { useState } from 'react'
@@ -47,7 +48,7 @@ export function MiniappUsers({
     setFilters((old) => ({ ...old, ...v, page: 1 }))
   }
   async function save() {
-    if (!detail.data || !action || !reason.trim()) return
+      if (!detail.data || !action || !reason.trim() || (detail.data.lifecycle_state && detail.data.lifecycle_state !== 'active')) return
     setBusy(true)
     setError('')
     try {
@@ -81,7 +82,8 @@ export function MiniappUsers({
   const titles = { status: '变更用户状态', mobile: '纠正手机号', school: '纠正所属学校' }
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>
-      <p>用户由微信小程序注册。封禁仅作用于小程序，不影响后台登录身份，也不会自动下架历史帖子。</p>
+      {platformAdmin && <RegistrationBlocks accountId={selected} />}
+      <p>用户由微信小程序注册。封禁会撤销小程序会话并禁止同一微信重新注册；不影响后台登录身份，也不会自动下架历史帖子。解封账号不会自动解除注册禁令。</p>
       {(error || q.error || detail.error) && (
         <Alert type="error" title={error || q.error?.message || detail.error?.message} />
       )}
@@ -188,6 +190,7 @@ export function MiniappUsers({
           columns={[
             { title: '头像', width: 80, dataIndex: 'avatar_url', render: (v) => <UserAvatar url={v} /> },
             { title: '昵称', width: 160, dataIndex: 'nickname' },
+            { title: '生命周期', width: 110, dataIndex: 'lifecycle_state', render: value => value === 'closing' ? '注销处理中' : value === 'cancelled' ? '已注销' : '使用中' },
             { title: '账号类型', width: 110, render: (_, row) => row.account_kind === 'simulated' ? <Tag>模拟作者</Tag> : '普通账号' },
             { title: '手机号', width: 160, dataIndex: 'mobile', render: (v) => v || '未填写' },
             { title: '微信手机号认证', width: 150, dataIndex: 'phone_status', render: (value) => value === 'verified' ? '已验证' : value === 'revoked' ? '已撤回' : '未验证' },
@@ -269,7 +272,7 @@ export function MiniappUsers({
               ]}
             />
             <Space wrap>
-              {(schoolAdmin || platformAdmin) && (
+              {(schoolAdmin || platformAdmin) && (!detail.data.lifecycle_state || detail.data.lifecycle_state === 'active') && (
                 <Button
                   danger={detail.data.status === 'normal'}
                   onClick={() => {
@@ -280,7 +283,7 @@ export function MiniappUsers({
                   {detail.data.status === 'normal' ? '封禁用户' : '解除封禁'}
                 </Button>
               )}
-              {platformAdmin && (
+              {platformAdmin && (!detail.data.lifecycle_state || detail.data.lifecycle_state === 'active') && (
                 <>
                   {onViewSchoolChanges && <Button onClick={() => onViewSchoolChanges(detail.data!.id)}>查看换校申请</Button>}
                   <Button
@@ -313,7 +316,7 @@ export function MiniappUsers({
             ))}
             {action && (
               <Card size="small" title={titles[action]} className="user-action-panel">
-                {action === 'status' && <p>解封后须重新登录；封禁不会自动下架用户的历史内容。</p>}
+                {action === 'status' && <p>封禁将同步禁止同一微信身份重新注册，注销也不能绕过；解封后须重新登录，且不会自动解除注册禁令。封禁不会自动下架历史内容。</p>}
                 {action === 'mobile' && <p>这里只纠正历史联系号码，不改变微信手机号认证状态，也不授予普通用户发布资格。</p>}
                 {action === 'mobile' && (
                   <Input
