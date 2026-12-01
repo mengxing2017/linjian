@@ -2,6 +2,9 @@ use crate::business::{Error, Result, require};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
@@ -65,68 +68,100 @@ impl Policy {
                     .review_holidays
                     .iter()
                     .any(|date| self.review_workdays.contains(date)),
-            "审核工作日或节假日日历配置无效",
+            "review_working_days must be between 1 and 365; review_holidays and review_workdays must contain at most 3660 dates each and must not overlap",
         )?;
         require(
             !self.version.trim().is_empty()
                 && !self.notice.trim().is_empty()
                 && !self.review_guidance.trim().is_empty(),
-            "换校告知及审核规则未配置",
+            "version, notice and review_guidance must not be empty",
         )?;
         require(
-            self.private_root.is_absolute() && self.digest_key.len() >= 32,
-            "私有目录或幂等摘要密钥无效",
+            self.private_root.is_absolute(),
+            "private_root must be an absolute directory",
+        )?;
+        require(
+            self.digest_key.len() >= 32,
+            "digest_key must contain at least 32 bytes",
         )?;
         require(
             (1..=5 * 1024 * 1024).contains(&self.max_file_bytes)
                 && (1..=24_000_000).contains(&self.max_pixels),
-            "材料大小/像素限制无效",
+            "max_file_bytes must be between 1 and 5242880; max_pixels must be between 1 and 24000000",
         )?;
         require(
             (1..=10).contains(&self.max_documents)
                 && self.max_unbound_documents >= self.max_documents as i64
                 && self.max_unbound_documents <= 100,
-            "材料配额无效",
+            "max_documents must be between 1 and 10; max_unbound_documents must be at least max_documents and at most 100",
         )?;
         require(
             self.max_total_bytes >= self.max_file_bytes as i64
                 && self.max_total_bytes <= 50 * 1024 * 1024,
-            "材料总大小无效",
+            "max_total_bytes must be at least max_file_bytes and at most 52428800",
         )?;
-        for seconds in [
-            self.min_submission_seconds,
-            self.temporary_seconds,
-            self.document_retention_seconds,
-            self.personal_retention_seconds,
-            self.audit_retention_seconds,
+        for (name, seconds) in [
+            ("min_submission_seconds", self.min_submission_seconds),
+            ("temporary_seconds", self.temporary_seconds),
+            (
+                "document_retention_seconds",
+                self.document_retention_seconds,
+            ),
+            (
+                "personal_retention_seconds",
+                self.personal_retention_seconds,
+            ),
+            ("audit_retention_seconds", self.audit_retention_seconds),
         ] {
-            require((1..=315_360_000).contains(&seconds), "换校期限配置无效")?;
+            require(
+                (1..=315_360_000).contains(&seconds),
+                &format!("{name} must be between 1 and 315360000 seconds"),
+            )?;
         }
         require(
             self.audit_retention_seconds
                 >= self
                     .document_retention_seconds
                     .max(self.personal_retention_seconds),
-            "审计保留期限不能短于审核材料与声明字段期限",
+            "audit_retention_seconds must not be shorter than document_retention_seconds or personal_retention_seconds",
         )
         .and_then(|()| {
             require(
                 (1..=3600).contains(&self.cleanup_interval_seconds),
-                "清理周期必须在 1 至 3600 秒之间",
+                "cleanup_interval_seconds must be between 1 and 3600",
             )
         })
     }
     pub fn from_env() -> Result<Option<Self>> {
-        let path = match std::env::var("LINJIAN_SCHOOL_CHANGE_POLICY_FILE") {
-            Ok(path) if !path.trim().is_empty() => path,
-            Ok(_) | Err(std::env::VarError::NotPresent) => return Ok(None),
-            Err(_) => return Err(Error::Invalid("换校策略文件路径无效".into())),
+        let path = match crate::config::optional_env("LINJIAN_SCHOOL_CHANGE_POLICY_FILE")
+            .map_err(Error::Configuration)?
+        {
+            Some(path) if !path.trim().is_empty() => path,
+            _ => return Ok(None),
         };
-        let bytes = std::fs::read(path).map_err(|_| Error::Unavailable)?;
-        let policy: Self = serde_json::from_slice(&bytes)
-            .map_err(|_| Error::Invalid("换校策略文件无效".into()))?;
-        policy.validate()?;
-        Ok(Some(policy))
+        Self::from_file(std::path::Path::new(&path)).map(Some)
+    }
+
+    pub(crate) fn from_file(path: &std::path::Path) -> Result<Self> {
+        let context = |message: String| {
+            Error::Configuration(format!(
+                "LINJIAN_SCHOOL_CHANGE_POLICY_FILE at {}: {message}",
+                path.display()
+            ))
+        };
+        let bytes = std::fs::read(path).map_err(|error| context(format!("read file: {error}")))?;
+        let policy: Self = serde_json::from_slice(&bytes).map_err(|error| {
+            context(format!(
+                "invalid policy JSON ({:?}) at line {}, column {}; check field names and types",
+                error.classify(),
+                error.line(),
+                error.column()
+            ))
+        })?;
+        policy
+            .validate()
+            .map_err(|error| context(error.to_string()))?;
+        Ok(policy)
     }
 }
 

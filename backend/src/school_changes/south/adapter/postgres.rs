@@ -19,7 +19,9 @@ pub struct Settings {
 }
 impl Settings {
     pub fn new(policy: Policy, public: &Files) -> Result<Self> {
-        policy.validate()?;
+        policy
+            .validate()
+            .map_err(|error| Error::Configuration(format!("school change policy: {error}")))?;
         let files = super::private_files::open(&policy, public)?;
         Ok(Self {
             policy: Arc::new(policy),

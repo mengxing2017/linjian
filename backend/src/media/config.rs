@@ -139,19 +139,64 @@ impl Config {
     pub fn validate(&self) -> Result<(), String> {
         let u = &self.upload;
         let l = &self.lifecycle;
-        if !self.storage.filesystem_root.is_absolute()
-            || !(1..=5 * 1024 * 1024).contains(&u.max_image_bytes)
-            || !(1..=8192).contains(&u.max_width)
-            || !(1..=8192).contains(&u.max_height)
-            || !(1..=24_000_000).contains(&u.max_pixels)
-            || !(1..=16).contains(&u.decode_concurrency)
-            || !(1..=168).contains(&l.unbound_ttl_hours)
-            || !(1..=720).contains(&l.artwork_unbound_ttl_hours)
-            || !(1..=90).contains(&l.draft_lease_days)
-            || !(1..=168).contains(&l.orphan_grace_hours)
-            || !(1..=1000).contains(&l.cleanup_batch_size)
-        {
-            return Err("invalid media storage settings".into());
+        if !self.storage.filesystem_root.is_absolute() {
+            return Err("LINJIAN_MEDIA_ROOT must be an absolute directory".into());
+        }
+        for (name, valid, range) in [
+            (
+                "LINJIAN_MEDIA_MAX_IMAGE_BYTES",
+                (1..=5 * 1024 * 1024).contains(&u.max_image_bytes),
+                "1 and 5242880",
+            ),
+            (
+                "LINJIAN_MEDIA_MAX_WIDTH",
+                (1..=8192).contains(&u.max_width),
+                "1 and 8192",
+            ),
+            (
+                "LINJIAN_MEDIA_MAX_HEIGHT",
+                (1..=8192).contains(&u.max_height),
+                "1 and 8192",
+            ),
+            (
+                "LINJIAN_MEDIA_MAX_PIXELS",
+                (1..=24_000_000).contains(&u.max_pixels),
+                "1 and 24000000",
+            ),
+            (
+                "LINJIAN_MEDIA_DECODE_CONCURRENCY",
+                (1..=16).contains(&u.decode_concurrency),
+                "1 and 16",
+            ),
+            (
+                "LINJIAN_MEDIA_UNBOUND_TTL_HOURS",
+                (1..=168).contains(&l.unbound_ttl_hours),
+                "1 and 168",
+            ),
+            (
+                "LINJIAN_MEDIA_ARTWORK_UNBOUND_TTL_HOURS",
+                (1..=720).contains(&l.artwork_unbound_ttl_hours),
+                "1 and 720",
+            ),
+            (
+                "LINJIAN_MEDIA_DRAFT_LEASE_DAYS",
+                (1..=90).contains(&l.draft_lease_days),
+                "1 and 90",
+            ),
+            (
+                "LINJIAN_MEDIA_ORPHAN_GRACE_HOURS",
+                (1..=168).contains(&l.orphan_grace_hours),
+                "1 and 168",
+            ),
+            (
+                "LINJIAN_MEDIA_CLEANUP_BATCH_SIZE",
+                (1..=1000).contains(&l.cleanup_batch_size),
+                "1 and 1000",
+            ),
+        ] {
+            if !valid {
+                return Err(format!("{name} must be between {range}"));
+            }
         }
         Ok(())
     }
@@ -168,6 +213,25 @@ mod tests {
                 .map(|(_, v)| (*v).into()))
         })
     }
+    #[test]
+    fn range_errors_identify_the_media_setting() {
+        for name in [
+            "LINJIAN_MEDIA_MAX_IMAGE_BYTES",
+            "LINJIAN_MEDIA_MAX_WIDTH",
+            "LINJIAN_MEDIA_MAX_HEIGHT",
+            "LINJIAN_MEDIA_MAX_PIXELS",
+            "LINJIAN_MEDIA_DECODE_CONCURRENCY",
+            "LINJIAN_MEDIA_UNBOUND_TTL_HOURS",
+            "LINJIAN_MEDIA_ARTWORK_UNBOUND_TTL_HOURS",
+            "LINJIAN_MEDIA_DRAFT_LEASE_DAYS",
+            "LINJIAN_MEDIA_ORPHAN_GRACE_HOURS",
+            "LINJIAN_MEDIA_CLEANUP_BATCH_SIZE",
+        ] {
+            let error = parse("/tmp/linjian-media", &[(name, "0")]).unwrap_err();
+            assert!(error.contains(name), "{error}");
+        }
+    }
+
     #[test]
     fn environment_overrides_defaults_in_both_runtime_modes() {
         assert_eq!(

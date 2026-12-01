@@ -67,9 +67,8 @@ impl Files {
             .map_err(io)?
     }
     pub fn open(config: Config) -> Result<Self> {
-        Self::open_for_startup(config).map_err(io)
+        Self::open_for_startup(config).map_err(|error| Error::Configuration(error.to_string()))
     }
-    /// Keep filesystem diagnostics for startup; business callers retain the generic error.
     pub(crate) fn open_for_startup(config: Config) -> std::io::Result<Self> {
         let context = |operation: &'static str| {
             let path = config.storage.filesystem_root.clone();
@@ -398,7 +397,7 @@ mod tests {
         );
         assert!(matches!(
             Files::open(Config::local(root.clone())),
-            Err(Error::Unavailable)
+            Err(Error::Configuration(message)) if message.contains("parse .linjian-store UUID")
         ));
         std::fs::remove_dir_all(root).unwrap();
     }
