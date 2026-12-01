@@ -5,6 +5,19 @@ import {Outbox} from './outbox'
 import {workspace} from './api'
 vi.mock('./api',()=>({workspace:{list:vi.fn(),replaySource:vi.fn(),retryPreparation:vi.fn(),outboxDetail:vi.fn()}}))
 afterEach(()=>{cleanup();vi.resetAllMocks()})
+
+it('confirms a source replay without claiming delivery when the following read fails', async () => {
+ vi.mocked(workspace.list).mockResolvedValueOnce({ items: [{ id: 'event', recoverable: true, delivery_state: 'blocked' }] }).mockRejectedValue(new Error('读取不可用'))
+ vi.mocked(workspace.replaySource).mockResolvedValue(null)
+ render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Outbox school="school" /></QueryClientProvider>)
+ fireEvent.click(await screen.findByRole('button', { name: '重试同一事件' }))
+ fireEvent.change(screen.getByLabelText('恢复原因'), { target: { value: '已修复配置' } })
+ fireEvent.click(screen.getByRole('button', { name: '重新调度原事件' }))
+ await screen.findByText('来源重推请求已提交，列表刷新失败，请刷新查看')
+ expect(screen.getByText('来源重推请求已提交')).toBeTruthy()
+ expect(screen.queryByText('发送成功')).toBeNull()
+ expect(workspace.replaySource).toHaveBeenCalledTimes(1)
+})
 it('requires a recovery reason and retains event identity on retry failure',async()=>{
  vi.mocked(workspace.list).mockResolvedValue({items:[{id:'event-1',post_id:'post-1',sequence:2,event_type:'content.upsert',attempts:1,delivery_state:'blocked',recoverable:true,receipt_status:'received',receipt_summary:{sending:null},created_at:'2026-11-08T00:00:00Z'}]})
  vi.mocked(workspace.replaySource).mockRejectedValue(new Error('重试暂不可用'))

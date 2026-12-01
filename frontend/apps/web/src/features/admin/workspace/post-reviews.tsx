@@ -1,6 +1,6 @@
 import { useSchoolPermission } from './permissions-context'
 import { ReviewImage } from './review-image'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -19,6 +19,8 @@ import { workspace, type PostReview } from './api'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { formatDate } from '../../../shared/format-date'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 
 const states = { pending: '待审核', approved: '已通过', rejected: '已拒绝' }
 
@@ -42,6 +44,9 @@ export function ReviewDetail({
   management?: boolean
 }) {
   const can = useSchoolPermission()
+  const capture = useOperationScope(`${school}:${id}`)
+  const pending = useRef(false)
+  const [written, setWritten] = useState(false)
   const [reason, setReason] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -62,9 +67,22 @@ export function ReviewDetail({
   })
   const post = q.data
   const imagesReady = !!post && post.images.every((_, i) => loaded[i])
-  const disabled = busy || q.isFetching || !!q.error || !post || conflict
+  const disabled = written || busy || q.isFetching || !!q.error || !post || conflict
+  async function finish() {
+    const active = capture()
+    if (await refreshAfterWrite(saved, () => { if (active()) setError('操作已完成，列表刷新失败，请重试刷新') }) && active()) close()
+  }
+  async function retryRefresh() {
+    if (pending.current) return
+    const active = capture()
+    pending.current = true; setBusy(true); setError('')
+    try { await finish() }
+    finally { pending.current = false; if (active()) setBusy(false) }
+  }
   async function act(decision: string) {
-    if (!post || disabled || (decision === 'approved' && !imagesReady)) return
+    if (!post || disabled || pending.current || (decision === 'approved' && !imagesReady)) return
+    const active = capture()
+    pending.current = true
     setBusy(true)
     setError('')
     try {
@@ -74,14 +92,17 @@ export function ReviewDetail({
         reason,
         ...(decision === 'approved' ? { review_digest: post.review_digest } : {}),
       })
+      if (!active()) return
+      setWritten(true)
       notifySuccess(decision === 'approved' ? '已通过审核' : decision === 'rejected' ? '已驳回内容' : '已撤销审核')
-      await saved()
-      close()
+      await finish()
     } catch (e) {
+      if (!active()) return
       setError((e as Error).message)
       if (e && typeof e === 'object' && 'status' in e && e.status === 409) setConflict(true)
     } finally {
-      setBusy(false)
+      pending.current = false
+      if (active()) setBusy(false)
     }
   }
   async function reload() {
@@ -94,26 +115,32 @@ export function ReviewDetail({
     }
   }
   async function visibility(value: 'visible' | 'hidden' | 'deleted', isTop?: boolean) {
-    if (!post || disabled) return
+    if (!post || disabled || pending.current) return
+    const active = capture()
+    pending.current = true
     setBusy(true)
     setError('')
     try {
       if (value === 'deleted') await workspace.postManagement.delete(school,id,post.revision)
       else if (isTop !== undefined) await workspace.postManagement.pin(school,id,post.revision,isTop)
       else await workspace.postManagement.status(school,id,post.revision,value)
+      if (!active()) return
+      setWritten(true)
       notifySuccess('展示状态已更新')
-      await saved()
-      close()
+      await finish()
     } catch (e) {
+      if (!active()) return
       setError((e as Error).message)
       if (e && typeof e === 'object' && 'status' in e && e.status === 409) setConflict(true)
     } finally {
-      setBusy(false)
+      pending.current = false
+      if (active()) setBusy(false)
     }
   }
   return (
     <Drawer open title="全文审核" size="large" onClose={close}>
-      {(error || q.error) && <Alert type="error" title={error || q.error?.message} />}
+      {(error || q.error) && <Alert type={written ? 'warning' : 'error'} title={error || q.error?.message} />}
+      {written && <Button loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button>}
       {conflict && (
         <Alert type="warning" title="内容已变更，审核说明已保留。请重新加载并核对全文后再提交。" />
       )}

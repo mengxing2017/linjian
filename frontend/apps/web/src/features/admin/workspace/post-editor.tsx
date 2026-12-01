@@ -4,6 +4,7 @@ import { Alert, Button, Drawer, Form, Image, Input, Modal, Select, Space, Upload
 import { workspace, normalizePostContent, postFieldError, postImageAssetIds, type PostContentInput } from './api'
 import { ReviewImage } from './review-image'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 
 type EditorContent = Omit<PostContentInput, 'image_asset_ids'> & { images: string[] }
@@ -32,11 +33,27 @@ function ContentForm({
   const images = Form.useWatch('images', form) ?? initial.images
   const capture = useOperationScope(`${school}:${id ?? 'new'}`)
   const uploadPending = useRef(false)
+  const pending = useRef(false)
+  const [written, setWritten] = useState(false)
   const [busy, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
     [error, setError] = useState(''),
     [conflict, setConflict] = useState(false)
+  async function finish() {
+    const active = capture()
+    if (await refreshAfterWrite(saved, () => { if (active()) setError('帖子已保存，列表刷新失败，请重试刷新') }) && active()) close()
+  }
+  async function retryRefresh() {
+    if (pending.current) return
+    const active = capture()
+    pending.current = true; setBusy(true); setError('')
+    try { await finish() }
+    finally { pending.current = false; if (active()) setBusy(false) }
+  }
   async function submit(values: EditorContent) {
+    if (pending.current || written || blocked || conflict || uploading) return
+    const active = capture()
+    pending.current = true
     setBusy(true)
     setError('')
     try {
@@ -50,15 +67,18 @@ function ContentForm({
       if (id)
         await workspace.postManagement.update(school, id, { ...input, revision: initial.revision! })
       else await workspace.postManagement.create(school, input)
+      if (!active()) return
+      setWritten(true)
       notifySuccess(id ? '帖子已保存' : '帖子已创建')
       onDirtyChange?.(false)
-      await saved()
-      close()
+      await finish()
     } catch (e) {
+      if (!active()) return
       setError((e as Error).message)
       if (e && typeof e === 'object' && 'status' in e && e.status === 409) setConflict(true)
     } finally {
-      setBusy(false)
+      pending.current = false
+      if (active()) setBusy(false)
     }
   }
   return (
@@ -161,7 +181,8 @@ function ContentForm({
       </Upload>
       <p>上传单张最大 5 MiB，自动压缩为不超过 1 MiB 的静态 JPEG；动图转为静态，透明背景转为白色。</p>
       <div className="form-actions form-actions-sticky">
-        {error && <Alert type="error" title={error} />}
+        {error && <Alert type={written ? 'warning' : 'error'} title={error} />}
+        {written && <Button loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button>}
         {conflict && (
           <Alert
             type="warning"
@@ -173,7 +194,7 @@ function ContentForm({
           type="primary"
           htmlType="submit"
           loading={busy}
-          disabled={blocked || conflict || uploading}
+          disabled={blocked || conflict || uploading || written}
         >
           保存帖子
         </Button>

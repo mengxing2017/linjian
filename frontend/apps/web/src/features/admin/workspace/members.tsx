@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Checkbox, Drawer, Input, Modal, Radio, Select, Space, Table, Tag, Typography } from 'antd'
 import { browserClient, createSchoolPermissionsClient, type ManagementMember, type MemberPermissions, type PermissionOverride, type School } from './api'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 
 const permissionsApi = createSchoolPermissionsClient(browserClient)
 const roleLabel = (role: string) => ({ admin: '学校管理员', operator: '运营', member: '仅基础关系', revoked: '已撤销', unassigned: '未授权' }[role] ?? role)
@@ -14,6 +16,8 @@ const shortcuts = [
 
 export function Members({ school, platformAdmin, currentUserId, refresh }: { school: School; platformAdmin: boolean; currentUserId?: string; refresh: () => Promise<void> }) {
   const opening = useRef(0)
+  const pending = useRef(false)
+  const capture = useOperationScope(`${currentUserId}:${school.id}`)
   const cache = useQueryClient()
   const [dialogs, contextHolder] = Modal.useModal()
   const [search, setSearch] = useState('')
@@ -53,12 +57,14 @@ export function Members({ school, platformAdmin, currentUserId, refresh }: { sch
     setOverrides(previous => [...previous.filter(item => item.permission_key !== key), ...(effect === 'inherit' ? [] : [{ permission_key: key, effect: effect as 'allow' | 'deny' }])])
   }
   async function save(action?: 'remove_management' | 'revoke') {
-    if (!target || !catalog.data || busy || !reason.trim()) return
+    if (!target || !catalog.data || busy || pending.current || !reason.trim()) return
+    const active = capture()
     const added = effective.filter(key => !target.effective_permissions.includes(key))
     const removed = target.effective_permissions.filter(key => !effective.includes(key))
     const label = (key: string) => definitions.find(definition => definition.key === key)?.name ?? key
     const confirmed = await dialogs.confirm({ okText: '确认保存', cancelText: '继续核对', title: action ? '确认取消后台职责或撤销关系？' : '确认角色与权限变更？', content: <Space orientation="vertical"><div>目标：{target.display_name} · {school.name}</div><div>角色：{roleLabel(target.role)} → {action ? roleLabel(action === 'revoke' ? 'revoked' : 'member') : roleLabel(role)}</div><div>新增：{action ? '无' : added.map(label).join('、') || '无'}</div><div>失去：{(action ? target.effective_permissions : removed).map(label).join('、') || '无'}</div><div>原因：{reason}</div><Alert type="warning" title="请核对删除、处置、发布、审核设置及授权权等高风险变化；学校可能没有可用本地管理员，平台可重新授权恢复。" /></Space> })
-    if (!confirmed) return
+    if (!confirmed || !active() || pending.current) return
+    pending.current = true
     setBusy(true); setError('')
     try {
       const base = { catalog_version: catalog.data.catalog_version, expected_revision: target.revision, reason: reason.trim() }
@@ -66,14 +72,19 @@ export function Members({ school, platformAdmin, currentUserId, refresh }: { sch
       else if (editable) await permissionsApi.save(school.id, target.id, { ...base, role, overrides })
       else if (canRecommend) await permissionsApi.recommendation(school.id, target.id, { ...base, effect: overrides.find(item => item.permission_key === 'post.recommend')?.effect ?? 'inherit' })
       else return
+      if (!active()) return
+      notifySuccess('成员授权已更新')
       setTarget(undefined)
-      await cache.invalidateQueries({ queryKey: ['linjian'] })
-      await cache.invalidateQueries({ queryKey: ['business'] })
-      await refresh(); notifySuccess('成员授权已更新')
+      await refreshAfterWrite(() => Promise.all([
+        cache.invalidateQueries({ queryKey: ['linjian'] }),
+        cache.invalidateQueries({ queryKey: ['business'] }),
+        refresh(),
+      ]), () => { if (active()) setError('成员授权已更新，列表刷新失败，请刷新查看') })
     } catch (failure) {
+      if (!active()) return
       setError((failure as Error).message)
       if ((failure as { status?: number }).status === 409) setConflict(true)
-    } finally { setBusy(false) }
+    } finally { pending.current = false; if (active()) setBusy(false) }
   }
   async function reloadConflict() {
     if (!target || busy) return
@@ -96,6 +107,10 @@ export function Members({ school, platformAdmin, currentUserId, refresh }: { sch
     <Typography.Title level={4}>{school.name} · 学校成员与权限</Typography.Title>
     <Alert type="info" title="本页仅管理后台职责与学校业务权限；小程序用户请前往用户管理。" />
     {(error || records.error || catalog.error) && <Alert type="error" title={error || records.error?.message || catalog.error?.message} />}
+    {error.includes('刷新失败') && <Button onClick={() => {
+      const active = capture()
+      void refreshAfterWrite(() => Promise.all([records.refetch(), mine.refetch(), catalog.refetch(), refresh()]), () => { if (active()) setError('成员授权已更新，列表刷新失败，请刷新查看') }).then(ok => { if (ok && active()) setError('') })
+    }}>重试刷新</Button>}
     <Space wrap>
       <Input.Search aria-label="搜索后台成员" value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} placeholder="姓名或账号" />
       <Select aria-label="角色筛选" allowClear placeholder="有效后台成员" value={roleFilter} onChange={value => { setRoleFilter(value); setPage(1) }} options={['admin', 'operator', 'member', 'revoked'].map(value => ({ value, label: roleLabel(value) }))} style={{ width: 180 }} />

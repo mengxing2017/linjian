@@ -204,15 +204,15 @@ export function Accounts({
               { name: 'password', title: '初始密码（至少12个字符）', type: 'password', wide: true },
             ]}
             submit="创建后台账号"
+            success="后台账号已创建"
             onSave={async (v) => {
               await identity.create({
                 username: v.username,
                 display_name: v.display_name,
                 password: v.password,
               })
-              await refresh()
-              setCreating(false)
             }}
+            onSaved={async () => { await refresh(); setCreating(false) }}
           />
         </Drawer>
       )}
@@ -252,6 +252,7 @@ export function Accounts({
           {action === 'edit' && !administrators && (
             <Editor
               key={`${account.id}:edit`}
+              success="账号资料已更新"
               fields={[
                 { name: 'display_name', title: '昵称', value: value(account, 'display_name') },
                 {
@@ -266,8 +267,8 @@ export function Accounts({
                   display_name: v.display_name,
                   active: v.active === 'true',
                 })
-                await refresh()
               }}
+              onSaved={refresh}
             />
           )}
           {action === 'password' && (
@@ -280,8 +281,11 @@ export function Accounts({
                 key={`${account.id}:password`}
                 fields={[{ name: 'password', title: '新密码（至少12个字符）', type: 'password' }]}
                 submit="确认重置密码"
+                success={account.id === user.id ? '密码已重置，请重新登录' : '密码已重置'}
                 onSave={async (v) => {
                   await identity.reset(account.id, v.password)
+                }}
+                onSaved={async () => {
                   if (account.id === user.id) {
                     await cache.cancelQueries()
                     cache.removeQueries({ predicate: (query) => query.queryKey[0] !== 'session' })

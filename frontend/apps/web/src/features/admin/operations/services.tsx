@@ -10,6 +10,7 @@ import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { useEffect } from 'react'
 import { notifySuccess } from '../../../shared/notify'
 import { useOperationScope } from '../../../shared/use-operation-scope'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 type RecordValue = Record<string, unknown> & { id?: string; revision?: number }
 const names: Record<ServiceEntity, string> = { 'home-shortcuts': '服务入口', 'operation-service-categories': '服务分类', 'operation-service-targets': '服务目标', 'operation-partners': '合作方', 'operation-cooperations': '合作项目', 'marketing-slots': '官方营销位' }
 const message = (error: unknown) => error instanceof Error ? error.message : '操作失败'
@@ -22,14 +23,34 @@ export function OperationServices({ school, mode = 'shortcuts' }: { school?: str
   const query = useQuery({ queryKey: ['linjian', 'operation-services', school, entity, page, search], queryFn: ({ signal }) => serviceApi.list(school, entity, { page, size: 20, search }, signal) })
   const rows = (query.data?.items ?? []) as unknown as RecordValue[]
   const capture = useOperationScope(`${school}:${entity}`)
+  const decisionPending = useRef(false)
+  const [needsRefresh, setNeedsRefresh] = useState(false)
+  async function reload() {
+    const active = capture()
+    const refreshed = await refreshAfterWrite(() => query.refetch(), () => { if (active()) setError('列表刷新失败，请刷新查看') })
+    if (active() && refreshed) { setNeedsRefresh(false); setError('') }
+  }
+  useEffect(() => { setNeedsRefresh(false); setError('') }, [school, entity])
   async function decide(row: RecordValue,version: TargetVersion, decision: 'submit' | 'approve' | 'reject' | 'withdraw') {
-    try { const reason = globalThis.prompt('填写审核或撤回理由'); if (!reason?.trim() || !row.id || row.revision===undefined) return; await serviceApi.decision(row.id, row.revision, version.id, version.revision, decision, reason); await query.refetch() } catch (cause) { setError(message(cause)) }
+    if (decisionPending.current || needsRefresh) return
+    const reason = globalThis.prompt('填写审核或撤回理由')
+    if (!reason?.trim() || !row.id || row.revision === undefined) return
+    const active = capture()
+    decisionPending.current = true; setError('')
+    try {
+      await serviceApi.decision(row.id, row.revision, version.id, version.revision, decision, reason)
+      if (!active()) return
+      const success = { submit: '服务目标已提交审核', approve: '服务目标已批准', reject: '服务目标已驳回', withdraw: '服务目标已撤回' }[decision]
+      notifySuccess(success)
+      await refreshAfterWrite(() => query.refetch(), () => { if (active()) { setNeedsRefresh(true); setError(`${success}，列表刷新失败，请刷新查看`) } })
+    } catch (cause) { if (active()) setError(message(cause)) }
+    finally { decisionPending.current = false }
   }
   return <section><h2>{mode === 'targets' ? '服务目标与合作' : mode === 'marketing' ? '官方营销位' : '首页与更多服务'}</h2>
     <Tabs activeKey={entity} items={entities.map(key => ({ key, label: names[key] }))} onChange={key => { setEntity(key as ServiceEntity); setPage(1); setSearch('') }} />
     <Space wrap><Input.Search aria-label="搜索服务配置" placeholder="搜索" value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} />
       {(platformEntity || can(`operation.${group}.create`)) && <Button type="primary" onClick={() => { setEditing(undefined); setOpen(true) }}>新增{names[entity]}</Button>}
-      <Button onClick={() => { setError(''); void query.refetch() }}>刷新</Button>
+      <Button onClick={() => void reload()}>刷新</Button>
     </Space>
     {(error || query.error) && <Alert type="error" title={error || query.error?.message} />}
     <Table<RecordValue> rowKey={row => String(row.id)} dataSource={rows.slice(0, 20)} loading={query.isFetching} pagination={false} expandable={entity==='operation-service-targets'?{expandedRowRender:row=><TargetHistory versions={row.versions as TargetVersion[]}/>} : undefined} columns={[
@@ -72,6 +93,7 @@ function initial(entity: ServiceEntity, item?: RecordValue): RecordValue {
   }
 }
 function ServiceEditor({ school, entity, item, readOnly, saved }: { school?: string; entity: ServiceEntity; item?: RecordValue; readOnly: boolean; saved: () => Promise<void> }) {
+  const [written, setWritten] = useState(false)
   const can=useSchoolPermission()
   const [form, setForm] = useState<RecordValue>(() => initial(entity, item)), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [previewSchool,setPreviewSchool]=useState(school??''),[previewAt,setPreviewAt]=useState(''),[previewRows,setPreviewRows]=useState<EffectiveService[]>(),[uploading,setUploading]=useState(false)
@@ -85,15 +107,16 @@ function ServiceEditor({ school, entity, item, readOnly, saved }: { school?: str
   const patch = (value: Record<string, unknown>) => { setDirty(true); setPreviewRows(undefined); setForm(previous => ({ ...previous, ...value })) }
   const text = (key: string, label: string, multiline = false) => <label key={key}>{label}{multiline ? <Input.TextArea aria-label={label} value={String(form[key] ?? '')} maxLength={2000} onChange={event => patch({ [key]: event.target.value })} /> : <Input aria-label={label} value={String(form[key] ?? '')} maxLength={2000} onChange={event => patch({ [key]: event.target.value })} />}</label>
   async function save() {
-    if (pending.current || readOnly || busy || uploading) return
+    if (pending.current || written || readOnly || busy || uploading) return
     const active = capture()
     pending.current = true; setBusy(true); setError('')
     try {
       await serviceApi.save(school, entity, form as unknown as EntityInputs[ServiceEntity], item?.id)
       if (!active()) return
+      setWritten(true)
       setDirty(false)
       notifySuccess(entity === 'operation-service-targets' && item?.id ? '服务目标新版本已保存' : `${names[entity]}${item?.id ? '已保存' : '已创建'}`)
-      await saved()
+      await refreshAfterWrite(saved, () => { if (active()) setError('配置已保存，列表刷新失败，请关闭编辑并刷新查看') })
     } catch (cause) { if (active()) setError(message(cause)) }
     finally { if (active()) { pending.current = false; setBusy(false) } }
   }
@@ -125,10 +148,11 @@ function ServiceEditor({ school, entity, item, readOnly, saved }: { school?: str
     {'active' in form && <label>启用<Switch checked={Boolean(form.active)} onChange={value=>patch({active:value})} /></label>}
     {'sort_order' in form && <label>排序<InputNumber value={Number(form.sort_order)} precision={0} onChange={value=>patch({sort_order:value ?? 0})} /></label>}
     {['starts_at','ends_at'].filter(key=>key in form).map(key=><label key={key}>{key==='starts_at'?'开始时间':'结束时间'}<LocalDateTimePicker value={form[key] ? localTime(String(form[key])) : ''} onChange={value=>patch({[key]:value?new Date(value).toISOString():null})} /></label>)}
-  </div></fieldset>{error && <Alert type="error" title={error} />}
+  </div></fieldset>{error && <Alert type={written ? 'warning' : 'error'} title={error} />}
     {!readOnly && can('operation.shortcut.preview') && entity==='home-shortcuts'&&<Space wrap><label>预览学校<Select style={{minWidth:180}} value={previewSchool||undefined} disabled={!!school} options={schools.data?.map(value=>({value:value.id,label:value.name}))} onChange={setPreviewSchool}/></label><LocalDateTimePicker value={previewAt} onChange={setPreviewAt}/><Button disabled={!previewSchool||busy||uploading} onClick={()=>void preview()}>预览未保存配置</Button></Space>}
     {previewRows&&<Table<EffectiveService> rowKey="id" dataSource={previewRows} pagination={false} columns={[{title:'预览顺序',dataIndex:'title'},{title:'状态',render:(_,row)=>row.hidden_reason??'有效'}]}/>}
-    {!readOnly && <Button type="primary" loading={busy} disabled={uploading} onClick={()=>void save()}>保存</Button>}</Space>
+    {!readOnly && <Button type="primary" loading={busy} disabled={written || uploading} onClick={()=>void save()}>保存</Button>}
+    {written && error && <Button onClick={() => void refreshAfterWrite(saved, () => setError('配置已保存，列表刷新失败，请关闭编辑并刷新查看'))}>重试刷新</Button>}</Space>
 }
 function TargetHistory({versions}:{versions:TargetVersion[]}) {
   return <Space orientation="vertical" className="full-width">{versions.map((version,index)=><details key={version.id}><summary>版本 {version.version_number} · {version.state} · {version.content_digest}</summary>
@@ -167,7 +191,27 @@ function SchoolServices({school}:{school:string}) {
     while(more){const next=await serviceApi.preview(school,{page:++page,size:100,at:at?new Date(at).toISOString():undefined});if(next.token!==result.token)throw new Error('配置已变化，请刷新');items.push(...next.items);more=next.has_more;if(items.length>1000)throw new Error('排序集合超过一千项，请缩减配置')}
     return {...result,items}
   }})
-  async function run(action:()=>Promise<unknown>){try{await action();await query.refetch()}catch(cause){setError(message(cause))}}
+  const actionPending = useRef(false)
+  const [needsRefresh, setNeedsRefresh] = useState(false)
+  useEffect(() => { setNeedsRefresh(false); setError('') }, [school])
+  async function reload() {
+    const active = captureSchool()
+    const refreshed = await refreshAfterWrite(() => query.refetch(), () => { if (active()) setError('服务配置已变更，列表刷新失败，请刷新查看') })
+    if (active() && refreshed) { setNeedsRefresh(false); setError('') }
+  }
+  async function run(action: () => Promise<unknown>, success: string) {
+    if (actionPending.current || pending.current || needsRefresh) return
+    const active = captureSchool()
+    actionPending.current = true; setError('')
+    try {
+      await action()
+      if (!active()) return
+      notifySuccess(success)
+      setSelected([])
+      await refreshAfterWrite(() => query.refetch(), () => { if (active()) { setNeedsRefresh(true); setError(`${success}，列表刷新失败，请刷新查看`) } })
+    } catch (cause) { if (active()) setError(message(cause)) }
+    finally { actionPending.current = false }
+  }
   const options=useQuery({queryKey:['linjian','school-override-options',school],queryFn:()=>serviceApi.options(school)})
   const rows=query.data?.items??[]
   async function saveOverride() {
@@ -184,18 +228,18 @@ function SchoolServices({school}:{school:string}) {
     } catch (cause) { if (active()) setError(message(cause)) }
     finally { pending.current = false; if (activeSchool()) setSaving(false) }
   }
-  function batch(active:boolean){const items=rows.filter(row=>selected.includes(row.id)).map(row=>({id:row.id,revision:row.school_id?row.revision:row.override_revision,active}));if(!items.length||!query.data)return;void run(async()=>{await serviceApi.batch(school,'batch-status',query.data!.token,items);setSelected([])})}
-  function reorder(target:string){if(!dragged||dragged===target||!query.data)return;const ordered=[...rows],from=ordered.findIndex(row=>row.id===dragged),to=ordered.findIndex(row=>row.id===target);if(from<0||to<0)return;const [item]=ordered.splice(from,1);ordered.splice(to,0,item);void run(()=>serviceApi.batch(school,'order',query.data!.token,ordered.map(row=>({id:row.id,revision:row.school_id?row.revision:row.override_revision}))));setDragged('')}
+  function batch(active:boolean){const items=rows.filter(row=>selected.includes(row.id)).map(row=>({id:row.id,revision:row.school_id?row.revision:row.override_revision,active}));if(!items.length||!query.data)return;void run(()=>serviceApi.batch(school,'batch-status',query.data!.token,items), '服务展示状态已更新')}
+  function reorder(target:string){if(!dragged||dragged===target||!query.data)return;const ordered=[...rows],from=ordered.findIndex(row=>row.id===dragged),to=ordered.findIndex(row=>row.id===target);if(from<0||to<0)return;const [item]=ordered.splice(from,1);ordered.splice(to,0,item);void run(()=>serviceApi.batch(school,'order',query.data!.token,ordered.map(row=>({id:row.id,revision:row.school_id?row.revision:row.override_revision}))), '服务排序已保存');setDragged('')}
   return <section><h3>学校服务排序与预览</h3><LocalDateTimePicker value={at} onChange={setAt} /><p>拖动列表项调整显示顺序。本校设置只影响展示，不会修改服务跳转目标或必须展示的说明。预览不会计入曝光。</p>
     {(error||query.error)&&<Alert type="error" title={error||query.error?.message} />}
-    {error.includes('刷新失败') && <Button onClick={() => { setError(''); void query.refetch() }}>重试刷新</Button>}
+    {error.includes('刷新失败') && <Button onClick={() => void reload()}>重试刷新</Button>}
     {can('operation.shortcut.update')&&<Space><Button disabled={!selected.length} onClick={()=>batch(true)}>批量启用</Button><Button disabled={!selected.length} onClick={()=>batch(false)}>批量隐藏</Button></Space>}
     <Table<EffectiveService> rowKey="id" dataSource={rows} pagination={false} rowSelection={can('operation.shortcut.update')?{selectedRowKeys:selected,onChange:keys=>setSelected(keys.map(String))}:undefined} onRow={row=>({draggable:can('operation.shortcut.update'),onDragStart:()=>setDragged(row.id),onDragOver:event=>event.preventDefault(),onDrop:()=>reorder(row.id)})} columns={[
       {title:'入口',dataIndex:'title'},{title:'来源',render:(_,row)=>row.school_id?'本校':'平台默认'},{title:'预览状态',render:(_,row)=>row.hidden_reason??'有效'},
       {title:'操作',fixed:'right',render:(_,row)=>can('operation.shortcut.update')&&<Space>
-        <Button onClick={()=>void run(()=>serviceApi.batch(school,'batch-status',query.data!.token,[{id:row.id,revision:row.school_id?row.revision:row.override_revision,active:row.hidden_reason==='入口已停用'}]))}>启用/隐藏</Button>
+        <Button onClick={()=>void run(()=>serviceApi.batch(school,'batch-status',query.data!.token,[{id:row.id,revision:row.school_id?row.revision:row.override_revision,active:row.hidden_reason==='入口已停用'}]), '服务展示状态已更新')}>启用/隐藏</Button>
         {!row.school_id&&<Button onClick={()=>{setEditing(row);setPresentation({})}}>自定义本校展示</Button>}
-        {!row.school_id&&row.override_revision>0&&<Button onClick={()=>void run(()=>serviceApi.reset(school,row.id,row.override_revision))}>恢复默认</Button>}
+        {!row.school_id&&row.override_revision>0&&<Button onClick={()=>void run(()=>serviceApi.reset(school,row.id,row.override_revision), '服务展示已恢复默认')}>恢复默认</Button>}
       </Space>},
     ]}/>
     {editing&&<Drawer open title="本校展示设置" onClose={()=>setEditing(undefined)}><p>未修改的字段使用平台默认内容。清空副标题或角标后，该内容将不显示；点击“使用平台默认”可恢复。标题不能为空。</p><fieldset disabled={saving} style={{ border: 0 }}><Space orientation="vertical" className="full-width">

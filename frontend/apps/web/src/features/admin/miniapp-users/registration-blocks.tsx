@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Input, Space, Table, Tag } from 'antd'
 import { registrationBlockApi } from './api/client'
 import type { RegistrationBlock } from './api/contract'
+import { notifySuccess } from '../../../shared/notify'
+import { useOperationScope } from '../../../shared/use-operation-scope'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 
 export function RegistrationBlocks({ accountId }: { accountId?: string }) {
   const queryClient = useQueryClient()
@@ -11,25 +14,38 @@ export function RegistrationBlocks({ accountId }: { accountId?: string }) {
   const [reason, setReason] = useState(''), [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState(''), [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const locked = useRef(false)
+  const capture = useOperationScope(`${accountId}:${opened}`)
   useEffect(() => { setReason(''); setPassword(''); setConfirmation(''); setError('') }, [accountId, opened])
   const query = useQuery({ queryKey: ['linjian', 'registration-blocks', page], queryFn: () => registrationBlockApi.registrationBlocks(page), enabled: opened })
   const reviews = useQuery({ queryKey: ['linjian', 'cancellation-reviews', page], queryFn: () => registrationBlockApi.cancellationReviews(page), enabled: opened })
   async function run(block?: RegistrationBlock) {
+    if (locked.current || (!block && !accountId) || !reason.trim() || !password || confirmation.trim() !== (block ? '确认解除禁令' : '确认禁止注册')) return
+    const active = capture()
+    locked.current = true
     setBusy(true); setError('')
     try {
       if (block) await registrationBlockApi.revokeRegistrationBlock(block.id, block.revision, reason.trim(), password)
       else if (accountId) await registrationBlockApi.createRegistrationBlock(accountId, reason.trim(), password)
+      if (!active()) return
+      notifySuccess(block ? '微信身份注册禁令已解除' : '微信身份注册禁令已创建')
       setReason(''); setPassword(''); setConfirmation('')
-      await query.refetch()
-      await queryClient.invalidateQueries({ queryKey: ['linjian', 'miniapp-users'] })
-      await queryClient.invalidateQueries({ queryKey: ['linjian', 'miniapp-user'] })
-    } catch (failure) { setError(failure instanceof Error ? failure.message : '操作失败') }
-    finally { setBusy(false); setPassword('') }
+      await refreshAfterWrite(() => Promise.all([
+        query.refetch(),
+        queryClient.invalidateQueries({ queryKey: ['linjian', 'miniapp-users'] }),
+        queryClient.invalidateQueries({ queryKey: ['linjian', 'miniapp-user'] }),
+      ]), () => { if (active()) setError('禁令操作已完成，列表刷新失败，请刷新查看') })
+    } catch (failure) { if (active()) setError(failure instanceof Error ? failure.message : '操作失败') }
+    finally { locked.current = false; setBusy(false); if (active()) setPassword('') }
   }
   return <Card size="small" title="微信身份注册禁令（平台）" extra={<Button onClick={() => setOpened(!opened)}>{opened ? '收起' : '管理禁令'}</Button>}>
     <p>账号封禁自动禁止同一微信身份重新注册；注销不会解除禁令。解封原账号与解除注册禁令是两个独立操作。</p>
     {opened && <Space orientation="vertical" style={{ width: '100%' }}>
       {(error || query.error) && <Alert type="error" title={error || query.error?.message} />}
+      {error.includes('刷新失败') && <Button onClick={() => {
+        const active = capture()
+        void refreshAfterWrite(() => query.refetch(), () => { if (active()) setError('禁令操作已完成，列表刷新失败，请刷新查看') }).then(ok => { if (ok && active()) setError('') })
+      }}>重试刷新</Button>}
       <Input.TextArea aria-label="禁令操作原因" placeholder="必填：处置原因与证据编号，或解除理由" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
       <Input.Password aria-label="当前管理员密码" placeholder="操作前验证当前管理员密码" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
       <Input aria-label="禁令最终确认" placeholder="新增输入：确认禁止注册；解除输入：确认解除禁令" value={confirmation} onChange={event => setConfirmation(event.target.value)} />

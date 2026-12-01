@@ -20,11 +20,24 @@ beforeEach(() => {
   api.candidates.mockResolvedValue({items:[]})
 })
 afterEach(cleanup)
-async function open(platform = true) {
-  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><Members school={{...schoolDefaults,id:'school',name:'测试校',revision:1,config:{}}} platformAdmin={platform} currentUserId="root" refresh={async()=>{}} /></QueryClientProvider>)
+async function open(platform = true, refresh: () => Promise<void> = async () => {}) {
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><Members school={{...schoolDefaults,id:'school',name:'测试校',revision:1,config:{}}} platformAdmin={platform} currentUserId="root" refresh={refresh} /></QueryClientProvider>)
   fireEvent.click(await screen.findByRole('button',{name:'查看 / 配置权限'}))
   return screen.findByRole('dialog')
 }
+it('confirms authorization before refreshing and retries only the failed read', async () => {
+  const refresh = vi.fn().mockRejectedValueOnce(new Error('列表不可用')).mockResolvedValue(undefined)
+  await open(true, refresh)
+  fireEvent.change(screen.getByRole('textbox', { name: '授权变更原因' }), { target: { value: '核验职责' } })
+  fireEvent.click(screen.getByRole('button', { name: '预览差异并保存' }))
+  fireEvent.click(await screen.findByRole('button', { name: '确认保存' }))
+  await screen.findByText('成员授权已更新')
+  await screen.findByText('成员授权已更新，列表刷新失败，请刷新查看')
+  expect(screen.queryByRole('textbox', { name: '授权变更原因' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '重试刷新' }))
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
+  expect(api.save).toHaveBeenCalledTimes(1)
+})
 it('renders all catalogue leaves, mutually exclusive overrides and dependency validation', async () => {
   await open()
   expect(screen.getAllByRole('checkbox').filter(input => input.getAttribute('aria-label')?.endsWith('单独允许'))).toHaveLength(59)

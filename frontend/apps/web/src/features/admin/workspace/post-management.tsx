@@ -15,6 +15,8 @@ import { PostRowActions } from './post-actions'
 import { PostRecommendation, recommendationStates } from './post-recommendation'
 import { movePost } from './post-sort'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 export function PostManagement({
   school,
   platformAdmin,
@@ -27,6 +29,8 @@ export function PostManagement({
   publisherId?: string
 }) {
   const can = useSchoolPermission()
+  const capture = useOperationScope(school)
+  const actionPending = useRef(false)
   const [seeding, setSeeding] = useState(false)
   const [seedBlocking, setSeedBlocking] = useState(false)
   const [filter, setFilter] = useState<PostManagementFilter>({ page: 1 }),
@@ -72,12 +76,16 @@ export function PostManagement({
     ])
   }
   async function act(action: () => Promise<unknown>) {
-    if (busy) return
+    if (busy || actionPending.current) return
+    const active = capture()
+    actionPending.current = true
     setBusy(true)
     setError('')
     try {
       await action()
-      await saved()
+      if (!active()) return
+      notifySuccess('帖子状态已更新')
+      if (!await refreshAfterWrite(saved, () => { if (active()) setError('帖子状态已更新，列表刷新失败，请刷新查看') }) || !active()) return
       if (
         cache.getQueryData<{ items: PostManagementView[] }>([
           'linjian',
@@ -89,10 +97,12 @@ export function PostManagement({
       )
         setFilter((old) => ({ ...old, page: page - 1 }))
     } catch (e) {
+      if (!active()) return
       setError((e as Error).message)
       await q.refetch()
     } finally {
-      setBusy(false)
+      actionPending.current = false
+      if (active()) setBusy(false)
     }
   }
   function beginSort(is_top: boolean) {
@@ -104,7 +114,9 @@ export function PostManagement({
     setError('')
   }
   async function saveOrder() {
-    if (!q.data || !draft || orderConflict) return
+    if (!q.data || !draft || orderConflict || actionPending.current) return
+    const active = capture()
+    actionPending.current = true
     setBusy(true)
     setError('')
     try {
@@ -116,15 +128,18 @@ export function PostManagement({
         original: q.data.items.map(({ id, revision }) => ({ id, revision })),
         ordered_ids: draft.map((r) => r.id),
       })
+      if (!active()) return
       setDraft(undefined)
       notifySuccess('帖子排序已保存')
-      await saved()
+      await refreshAfterWrite(saved, () => { if (active()) setError('帖子排序已保存，列表刷新失败，请刷新查看') })
     } catch (e) {
+      if (!active()) return
       setError((e as Error).message)
       setDraft(undefined)
       setOrderConflict(true)
     } finally {
-      setBusy(false)
+      actionPending.current = false
+      if (active()) setBusy(false)
     }
   }
   const disabled = busy || q.isFetching || !!q.error

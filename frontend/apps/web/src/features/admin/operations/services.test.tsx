@@ -5,8 +5,8 @@ import { PermissionFixture } from '../../../test/permissions'
 import { OperationServices } from './services'
 import { OperationReports } from './reports'
 import { SchoolMarketing } from './marketing'
-import { serviceApi, type OperationReport } from './api'
-vi.mock('./api',()=>({serviceApi:{list:vi.fn(),options:vi.fn(),preview:vi.fn(),save:vi.fn(),override:vi.fn(),report:vi.fn(),marketingSettings:vi.fn(),marketingSetting:vi.fn()}}))
+import { serviceApi, type OperationReport, type TargetVersion } from './api'
+vi.mock('./api',()=>({serviceApi:{list:vi.fn(),options:vi.fn(),preview:vi.fn(),save:vi.fn(),override:vi.fn(),report:vi.fn(),marketingSettings:vi.fn(),marketingSetting:vi.fn(),decision:vi.fn(),batch:vi.fn(),reset:vi.fn()}}))
 vi.mock('./media-picker',()=>({MediaPicker:({onBusyChange}:{onBusyChange?:(busy:boolean)=>void})=> <div>本校服务素材<button onClick={()=>onBusyChange?.(true)}>模拟图片上传</button></div>}))
 vi.mock('../../school-context',()=>({useSchools:()=>({data:[{id:'school',name:'学校'}]})}))
 class Resize { observe(){} unobserve(){} disconnect(){} }
@@ -20,6 +20,36 @@ beforeEach(()=>{
   vi.mocked(serviceApi.marketingSettings).mockResolvedValue({id:'current',items:[{id:'slot',name:'学校官方单元',format:'custom',available:true,enabled:false,revision:0}]})
 })
 afterEach(cleanup)
+afterEach(() => vi.restoreAllMocks())
+
+it.each([
+  ['draft', '提交审核', 'submit', '服务目标已提交审核'],
+  ['pending', '批准', 'approve', '服务目标已批准'],
+  ['pending', '驳回', 'reject', '服务目标已驳回'],
+  ['approved', '撤回', 'withdraw', '服务目标已撤回'],
+] as const)('confirms the %s target action without accepting a duplicate decision', async (state, label, decision, success) => {
+  const version: TargetVersion = { id: 'version', target_id: 'target', revision: 2, version_number: 1, content_digest: 'digest', state, reviews: [], config: { revision: 1, name: '测试服务', provider: '', purpose: '', disclosure: '', contact: '', complaint: '', authorization: '', qualification: '', channels: [] } }
+  const entry = { id: 'target', revision: 1, versions: [version] }
+  vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [entry] })
+  vi.spyOn(globalThis, 'prompt').mockReturnValue('核验完成')
+  show(<OperationServices mode="targets" />, 'admin')
+  const submit = await screen.findByRole('button', { name: new RegExp(label.split('').join('\\s*')) })
+  fireEvent.click(submit); fireEvent.click(submit)
+  await screen.findByText(success)
+  expect(serviceApi.decision).toHaveBeenCalledExactlyOnceWith('target', 1, 'version', 2, decision, '核验完成')
+})
+
+it('confirms school service visibility changes and resetting the override', async () => {
+  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 1, revision: 1, subtitle: '', badge: '', image_url: '/icon', category_id: null, category_name: null, featured: true, sort_order: 0, cooperation_id: null, starts_at: null, ends_at: null, action: { kind: 'none' }, channels: [], disclosure: null, cooperation: null }], featured: [], categories: [], has_more: false, preview: true })
+  show(<OperationServices school="school" />, 'admin')
+  fireEvent.click(await screen.findByRole('button', { name: '启用/隐藏' }))
+  await screen.findByText('服务展示状态已更新')
+  expect(serviceApi.batch).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(serviceApi.preview).toHaveBeenCalledTimes(2))
+  fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
+  await screen.findByText('服务展示已恢复默认')
+  expect(serviceApi.reset).toHaveBeenCalledExactlyOnceWith('school', 'default', 1)
+})
 function show(node:React.ReactNode,role='operator'){render(<PermissionFixture role={role}><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{node}</QueryClientProvider></PermissionFixture>)}
 it('keeps school operators read-only without hiding the new service capability',async()=>{
   show(<OperationServices school="school"/>)

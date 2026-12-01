@@ -8,6 +8,19 @@ import {schoolDefaults} from '../../../test/school'
 vi.mock('./api',()=>({workspace:{schoolProfiles:{create:vi.fn(),update:vi.fn(),detail:vi.fn(),platform:vi.fn(),branding:vi.fn(),artwork:vi.fn()}}}))
 afterEach(()=>{cleanup();vi.clearAllMocks()})
 const school:School={...schoolDefaults,id:'school',name:'示例学校',revision:3,config:{post_audit_mode:'manual',comment_audit_mode:'manual'}}
+
+it('retains the accepted school receipt and retries refreshing without a second update', async () => {
+ const saved = vi.fn().mockRejectedValueOnce(new Error('列表读取失败')).mockResolvedValue(undefined)
+ vi.mocked(workspace.schoolProfiles.update).mockResolvedValue({ ...school, revision: 4 })
+ render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SchoolForm school={school} platform onSaved={saved} /></QueryClientProvider>)
+ fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+ await screen.findByText('学校资料已保存，后续刷新失败，请重试刷新')
+ expect(screen.getByRole('button', { name: '保存资料' })).toHaveProperty('disabled', true)
+ fireEvent.click(screen.getByRole('button', { name: '重试刷新' }))
+ await waitFor(() => expect(saved).toHaveBeenCalledTimes(2))
+ expect(workspace.schoolProfiles.update).toHaveBeenCalledTimes(1)
+ expect(saved).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 4 }))
+})
 function mount(platform:boolean,existing?:School){render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><SchoolForm school={existing} platform={platform} onSaved={async()=>{}}/></QueryClientProvider>)}
 it('creates with basics only and keeps theme defaults in the payload',async()=>{
  mount(true)

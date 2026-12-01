@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { QuestionCircleOutlined } from '@ant-design/icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Form, Select, Space, Tooltip } from 'antd'
 import { workspace, type School } from './api'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 
 const options = [
   { value: 'manual', label: '人工审核' },
@@ -38,7 +40,7 @@ export function AuditModes({ school, canEdit }: { school: School; canEdit: boole
           canEdit={canEdit}
           onSaved={() => notifySuccess('审核模式已保存')}
           reload={async () => {
-            await q.refetch()
+            await q.refetch({ throwOnError: true })
           }}
         />
       )}
@@ -57,10 +59,13 @@ function ModeForm({
   onSaved: () => void
 }) {
   const cache = useQueryClient()
+  const capture = useOperationScope(school.id)
+  const pending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
-  const disabled = !canEdit || school.status !== 'normal' || busy || conflict
+  const [written, setWritten] = useState(false)
+  const disabled = written || !canEdit || school.status !== 'normal' || busy || conflict
   return (
     <Form
       layout="inline"
@@ -71,7 +76,9 @@ function ModeForm({
         },
       }}
       onFinish={async (values: { config: School['config'] }) => {
-        if (disabled) return
+        if (disabled || pending.current) return
+        const active = capture()
+        pending.current = true
         setBusy(true)
         setError('')
         try {
@@ -80,16 +87,22 @@ function ModeForm({
             revision: school.revision,
             config: values.config,
           })
-          await cache.invalidateQueries({ queryKey: ['schools'] })
-          await cache.invalidateQueries({ queryKey: ['linjian', 'school-management'] })
-          await cache.invalidateQueries({ queryKey: ['linjian', 'post-reviews', school.id] })
-          await reload()
+          if (!active()) return
+          setWritten(true)
           onSaved()
+          await refreshAfterWrite(async () => {
+            await cache.invalidateQueries({ queryKey: ['schools'] })
+            await cache.invalidateQueries({ queryKey: ['linjian', 'school-management'] })
+            await cache.invalidateQueries({ queryKey: ['linjian', 'post-reviews', school.id] })
+            await reload()
+          }, () => { if (active()) setError('审核模式已保存，列表刷新失败，请重新加载审核模式') })
         } catch (e) {
+          if (!active()) return
           setError((e as Error).message)
           if (e && typeof e === 'object' && 'status' in e && e.status === 409) setConflict(true)
         } finally {
-          setBusy(false)
+          pending.current = false
+          if (active()) setBusy(false)
         }
       }}
     >
@@ -100,7 +113,8 @@ function ModeForm({
       >
         <Button type="text" icon={<QuestionCircleOutlined />} aria-label="审核模式说明" />
       </Tooltip>
-      {error && <Alert type="error" title={error} />}
+      {error && <Alert type={written ? 'warning' : 'error'} title={error} />}
+      {written && error && <Button onClick={() => void refreshAfterWrite(reload, () => setError('审核模式已保存，列表刷新失败，请重新加载审核模式'))}>重新加载审核模式</Button>}
       {conflict && (
         <Space>
           <Alert type="warning" title="学校配置已变更，选择已保留，请重新加载后核对。" />

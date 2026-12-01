@@ -282,3 +282,17 @@ it('hides pagination for a single batch and its only page of posts', async () =>
   expect(screen.queryByText('第 1 页')).toBeNull()
   expect(screen.queryByRole('button', { name: /上一页|下一页/ })).toBeNull()
 })
+
+it('confirms batch revocation even when refreshing the accepted result fails', async () => {
+  vi.mocked(postSeed.list).mockResolvedValue({ items: [committed], page: { number: 1, size: 20, has_more: false } })
+  const saved = show()
+  saved.mockRejectedValue(new Error('列表不可用'))
+  fireEvent.click(screen.getByRole('tab', { name: '批次管理' }))
+  fireEvent.click(await screen.findByRole('button', { name: /查\s*看/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '撤销整批' }))
+  fireEvent.change(screen.getByRole('textbox', { name: '撤销原因' }), { target: { value: '确认撤销' } })
+  fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+  await screen.findByText('批次已撤销，相关帖子已下架')
+  await screen.findByText('批次已撤销，列表刷新失败，请刷新查看')
+  expect(postSeed.revoke).toHaveBeenCalledTimes(1)
+})

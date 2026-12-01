@@ -1,10 +1,12 @@
 import { DatePicker } from '../../../shared/date-picker'
 import dayjs from 'dayjs'
 import { parseDate } from '../../../shared/format-date'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Button, ColorPicker, Form, Input, InputNumber, Select } from 'antd'
 import { FormFeedback } from '../../../shared/form-feedback'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 
 interface Field {
   name: string
@@ -20,29 +22,55 @@ interface Field {
 export function Editor({
   fields,
   onSave,
+  onSaved,
+  success = '已保存',
   submit = '保存',
   columns = false,
 }: {
   fields: Field[]
   onSave: (v: Record<string, string>) => Promise<unknown>
+  onSaved?: () => Promise<unknown>
+  success?: string
   submit?: string
   columns?: boolean
 }) {
   const formName = useId()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [written, setWritten] = useState(false)
+  const pending = useRef(false)
+  const capture = useOperationScope(formName)
+  async function refresh() {
+    if (!onSaved) return true
+    const active = capture()
+    return refreshAfterWrite(onSaved, () => { if (active()) setError(`${success}，后续刷新失败，请重试刷新`) })
+  }
+  async function retryRefresh() {
+    if (pending.current) return
+    const active = capture()
+    pending.current = true; setBusy(true); setError('')
+    try { if (await refresh() && active()) setWritten(false) }
+    finally { pending.current = false; if (active()) setBusy(false) }
+  }
   async function save(values: Record<string, string>) {
+    if (pending.current || written) return
+    const active = capture()
+    pending.current = true
     setBusy(true)
     setError('')
     try {
       await onSave(
         Object.fromEntries(fields.map((field) => [field.name, String(values[field.name] ?? '')])),
       )
-      notifySuccess('已保存')
+      if (!active()) return
+      setWritten(true)
+      notifySuccess(success)
+      if (await refresh() && active()) setWritten(false)
     } catch (error) {
-      setError((error as Error).message)
+      if (active()) setError(error instanceof Error ? error.message : '保存失败，请重试')
     } finally {
-      setBusy(false)
+      pending.current = false
+      if (active()) setBusy(false)
     }
   }
   return (
@@ -51,7 +79,7 @@ export function Editor({
       layout="vertical"
       onFinish={save}
       className={columns ? 'business-form form-grid' : 'business-form'}
-      disabled={busy}
+      disabled={busy || written}
       initialValues={Object.fromEntries(fields.map((field) => [field.name, field.value]))}
     >
       {fields.map((field) => (
@@ -93,7 +121,8 @@ export function Editor({
       ))}
       <div className="form-actions form-actions-sticky">
         <FormFeedback
-          feedback={error ? { type: 'error', message: error } : null}
+          feedback={error ? { type: written ? 'warning' : 'error', message: error } : null}
+          action={written && onSaved ? <Button disabled={false} loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button> : undefined}
         />
         <Button type="primary" htmlType="submit" loading={busy}>
           {busy ? '正在保存…' : submit}

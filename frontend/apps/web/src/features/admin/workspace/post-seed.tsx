@@ -8,6 +8,9 @@ import { fromBeijingInput, toBeijingInput } from '../../../shared/beijing-time'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { useSchoolPermission } from './permissions-context'
 import { SeedAuthorSelect } from './seed-author-select'
+import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 
 function blank(index: number) {
   return {
@@ -54,6 +57,8 @@ export function PostSeed({
 }) {
   const can = useSchoolPermission()
   const cache = useQueryClient()
+  const capture = useOperationScope(school)
+  const actionPending = useRef(false)
   const [name, setName] = useState('校园运营发帖')
   const [rows, setRows] = useState<SeedRow[]>([blank(1)])
   const [authors, setAuthors] = useState<SeedPreviewInput['authors']>([{ key: 'author-1' }])
@@ -107,14 +112,18 @@ export function PostSeed({
     )
   }
   async function act(action: () => Promise<unknown>) {
+    if (actionPending.current) return
+    const active = capture()
+    actionPending.current = true
     setBusy(true)
     setError('')
     try {
       await action()
     } catch (failure) {
-      setError((failure as Error).message)
+      if (active()) setError(failure instanceof Error ? failure.message : '操作失败')
     } finally {
-      setBusy(false)
+      actionPending.current = false
+      if (active()) setBusy(false)
     }
   }
   async function refresh() {
@@ -520,9 +529,12 @@ export function PostSeed({
         onOk={() =>
           void act(async () => {
             if (detail.data) {
+              const active = capture()
               await postSeed.revoke(school, detail.data.id, detail.data.revision, reason)
+              if (!active()) return
+              notifySuccess('批次已撤销，相关帖子已下架')
               setRevoking(false)
-              await refresh()
+              await refreshAfterWrite(refresh, () => { if (active()) setError('批次已撤销，列表刷新失败，请刷新查看') })
             }
           })
         }

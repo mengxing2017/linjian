@@ -1,7 +1,7 @@
 import { useSchoolPermission } from './permissions-context'
 import { MediaPicker } from '../operations/media-picker'
 import { AuditModeFields } from './audit-modes'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -25,6 +25,8 @@ import { RegionField } from '../../../shared/region-field'
 import { formatCoordinates } from '../../../shared/format-coordinates'
 import { CoordinatesField } from '../../../shared/coordinates-field'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 import { FormFeedback } from '../../../shared/form-feedback'
 import {
   codesFromNames,
@@ -150,6 +152,10 @@ export function SchoolForm({
   const can = useSchoolPermission()
   const canProfile = platform || can('school.profile.update')
   const canPolicy = platform || can('school.review_settings.update')
+  const capture = useOperationScope(school?.id ?? 'new')
+  const pending = useRef(false)
+  const [receipt, setReceipt] = useState<School>()
+  useEffect(() => { setReceipt(undefined) }, [school?.id, school?.revision])
   const [form] = Form.useForm<SchoolFormValues>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -164,7 +170,7 @@ export function SchoolForm({
   const logo = Form.useWatch('logo_asset_id', form),
     header = Form.useWatch('header_bg_asset_id', form)
   const feedback = error
-    ? { type: 'error' as const, message: error }
+    ? { type: receipt ? 'warning' as const : 'error' as const, message: error }
     : conflict
       ? {
           type: 'warning' as const,
@@ -172,10 +178,13 @@ export function SchoolForm({
         }
       : null
   async function save(v: SchoolFormValues) {
+    if (pending.current || receipt) return
     if (v.latitude == null || v.longitude == null) {
       setError('学校经纬度必填，不能清空')
       return
     }
+    const active = capture()
+    pending.current = true
     setBusy(true)
     setError('')
     try {
@@ -194,15 +203,26 @@ export function SchoolForm({
       const result = school
         ? await workspace.schoolProfiles.update(school.id, body)
         : await workspace.schoolProfiles.create(body)
+      if (!active()) return
+      setReceipt(result)
       notifySuccess(school ? '学校资料已保存' : '学校已创建')
       onDirtyChange?.(false)
-      await onSaved(result)
+      await refreshAfterWrite(() => onSaved(result), () => { if (active()) setError('学校资料已保存，后续刷新失败，请重试刷新') })
     } catch (e) {
+      if (!active()) return
       setError((e as Error).message)
       if (e && typeof e === 'object' && 'status' in e && e.status === 409) setConflict(true)
     } finally {
-      setBusy(false)
+      pending.current = false
+      if (active()) setBusy(false)
     }
+  }
+  async function retryRefresh() {
+    if (!receipt || pending.current) return
+    const active = capture()
+    pending.current = true; setBusy(true); setError('')
+    try { await refreshAfterWrite(() => onSaved(receipt), () => { if (active()) setError('学校资料已保存，后续刷新失败，请重试刷新') }) }
+    finally { pending.current = false; if (active()) setBusy(false) }
   }
   async function reload() {
     if (!school) return
@@ -371,9 +391,9 @@ export function SchoolForm({
       <div className="form-actions form-actions-sticky">
         <FormFeedback
           feedback={feedback}
-          action={conflict ? <Button onClick={() => void reload()}>重新加载资料</Button> : undefined}
+          action={receipt ? <Button disabled={false} loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button> : conflict ? <Button onClick={() => void reload()}>重新加载资料</Button> : undefined}
         />
-        <Button type="primary" htmlType="submit" loading={busy} disabled={conflict || busy || (!canProfile && !canPolicy)}>
+        <Button type="primary" htmlType="submit" loading={busy} disabled={!!receipt || conflict || busy || (!canProfile && !canPolicy)}>
           {school ? (busy ? '正在保存…' : '保存资料') : busy ? '正在创建…' : '创建学校'}
         </Button>
       </div>

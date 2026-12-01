@@ -7,6 +7,8 @@ import { Alert, Button, Card, Drawer, Input, Popconfirm, Select, Space, Switch, 
 import { browserClient, createBlockedWordsClient, requestMultipart, type BlockedWord, type BlockedWordImport } from './api'
 import { actionColumn } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 
 export function BlockedWords({ school, schoolName, canEdit, platformAdmin = false }: { school?: string; schoolName?: string; canEdit: boolean; platformAdmin?: boolean }) {
   const [params] = useSearchParams()
@@ -31,14 +33,26 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
   const reorderable = !global && (school ? can('school.blocked_word.reorder') : platformAdmin)
   const importable = !global && (school ? can('school.blocked_word.import') : platformAdmin)
   const items = q.data?.items ?? []
-  async function run(action: () => Promise<unknown>) { setBusy(true); setError(''); try { await action(); await q.refetch() } catch (e) { setError(e instanceof Error ? e.message : '操作失败') } finally { setBusy(false) } }
+  const capture = useOperationScope(`${school}:${global}`)
+  async function run(action: () => Promise<unknown>, success: string) {
+    if (busy) return
+    const active = capture()
+    setBusy(true); setError('')
+    try {
+      await action()
+      if (!active()) return
+      notifySuccess(success)
+      await refreshAfterWrite(() => q.refetch(), () => { if (active()) setError(`${success}，列表刷新失败，请刷新查看`) })
+    } catch (failure) { if (active()) setError(failure instanceof Error ? failure.message : '操作失败') }
+    finally { if (active()) setBusy(false) }
+  }
   async function runDrawer(action: () => Promise<unknown>) { setBusy(true); setDrawerError(''); try { await action() } catch (e) { setDrawerError(e instanceof Error ? e.message : '操作失败') } finally { setBusy(false) } }
   function edit(item?: BlockedWord) { setDrawerError(''); setEditing(item ?? null); setWord(item?.word ?? ''); setRemark(item?.remark ?? ''); setActive(item?.active ?? true) }
   function move(id: string, target: string) {
     const ids = items.map(v => v.id), from = ids.indexOf(id), to = ids.indexOf(target)
     if (from < 0 || to < 0 || from === to || !q.data) return
     ids.splice(from, 1); ids.splice(to, 0, id)
-    void run(() => api.order(school, ids, q.data!.order_revision))
+    void run(() => api.order(school, ids, q.data!.order_revision), '屏蔽词排序已保存')
   }
   return <section>
     <Alert showIcon type="info" title={school
@@ -60,7 +74,7 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
       })} columns={[
         {title:'屏蔽词', width: 200,dataIndex:'word'}, {title:'备注', width: 320,dataIndex:'remark'},
         {title:'状态', width: 100,render:(_,r)=><Tag color={r.active?'success':'default'}>{r.active?'启用':'停用'}</Tag>},
-        actionColumn<BlockedWord>({ width: ordering ? 260 : 140, render: (r) => (editable || deletable || reorderable) && <Space size={4}><Button disabled={!editable} type="link" aria-label={`编辑 ${r.word}`} onClick={() => edit(r)}>编辑</Button><Popconfirm disabled={!deletable} title="确定删除？" onConfirm={() => run(() => api.remove(school, r.id, r.revision))}><Button disabled={!deletable} type="link" danger aria-label={`删除 ${r.word}`}>删除</Button></Popconfirm>
+        actionColumn<BlockedWord>({ width: ordering ? 260 : 140, render: (r) => (editable || deletable || reorderable) && <Space size={4}><Button disabled={!editable} type="link" aria-label={`编辑 ${r.word}`} onClick={() => edit(r)}>编辑</Button><Popconfirm disabled={!deletable} title="确定删除？" onConfirm={() => run(() => api.remove(school, r.id, r.revision), '屏蔽词已删除')}><Button disabled={!deletable} type="link" danger aria-label={`删除 ${r.word}`}>删除</Button></Popconfirm>
           {ordering && <><Button size="small" aria-label={`上移 ${r.word}`} disabled={items[0]?.id === r.id} onClick={() => move(r.id, items[items.indexOf(r) - 1].id)}>上移</Button><Button size="small" aria-label={`下移 ${r.word}`} disabled={items.at(-1)?.id === r.id} onClick={() => move(r.id, items[items.indexOf(r) + 1].id)}>下移</Button></>}</Space> }),
       ]} />
       {ordering ? <p>拖动行调整顺序，也可使用上移、下移按钮。</p> : <PaginationControls page={page} more={q.data?.has_more} busy={q.isFetching || busy} subject="屏蔽词" change={setPage}/>}

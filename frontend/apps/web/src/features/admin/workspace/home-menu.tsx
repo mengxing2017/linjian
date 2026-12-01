@@ -5,11 +5,14 @@ import { Alert, Button, Drawer, Input, Modal, Select, Space, Switch, Table, Uplo
 import { browserClient, createHomeMenuClient, type HomeMenuTag, type HomeMenuSettings, type TagInput, type HomeMenuImport, type HomeMenuQuery, requestMultipart } from './api'
 import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 const menuOptions = [{value:'shown',label:'显示'},{value:'hot',label:'显示并作为热门标签'},{value:'hidden',label:'隐藏'}]
 const enableOptions = [{value:'enabled',label:'启用'},{value:'pending',label:'待审核'},{value:'disabled',label:'停用'}]
 const empty: TagInput = {name:'',menu_status:'shown',enable_status:'enabled'}
 function download(data: ArrayBuffer, name: string){const url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
 export function HomeMenu({school,canEdit}:{school:string;canEdit:boolean}) {
+ const capture = useOperationScope(school)
  const can = useSchoolPermission()
  const canSettings = can('school.home_menu.settings.update'), canDelete = can('school.home_menu.delete'), canReorder = can('school.home_menu.reorder'), canImport = can('school.home_menu.import')
  const api = createHomeMenuClient(browserClient)
@@ -18,7 +21,7 @@ export function HomeMenu({school,canEdit}:{school:string;canEdit:boolean}) {
  const [drawerError,setDrawerError]=useState('')
  const [query,setQuery]=useState<HomeMenuQuery>({page:1}),[more,setMore]=useState(false),[preview,setPreview]=useState<HomeMenuImport>(),[drag,setDrag]=useState<number>()
  const [editing,setEditing]=useState<HomeMenuTag|null>(),[form,setForm]=useState<TagInput>(empty),[search,setSearch]=useState(''),[ordering,setOrdering]=useState(false),[draft,setDraft]=useState<HomeMenuTag[]>([])
- async function load(){const [v, page]=await Promise.all([api.getSettings(school),api.search(school,query)]);setRows(page.tags);setMore(page.page.has_more);setSettings(v)}
+ async function load(){const active=capture();const [v, page]=await Promise.all([api.getSettings(school),api.search(school,query)]);if(active()){setRows(page.tags);setMore(page.page.has_more);setSettings(v)}}
  useEffect(()=>{let active=true;setLoading(true);setMore(false);setRows([]);setSettings(undefined);setError('');setOrdering(false);Promise.all([api.getSettings(school),api.search(school,query)]).then(([v,page])=>{if(active){setRows(page.tags);setMore(page.page.has_more);setSettings(v)}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[school,query])
  async function run(f:()=>Promise<void>){setBusy(true);setError('');try{await f()}catch(e){setError(e instanceof Error?e.message:'操作失败')}finally{setBusy(false)}}
  async function runDrawer(f:()=>Promise<void>){setBusy(true);setDrawerError('');try{await f()}catch(e){setDrawerError(e instanceof Error?e.message:'操作失败')}finally{setBusy(false)}}
@@ -31,7 +34,7 @@ export function HomeMenu({school,canEdit}:{school:string;canEdit:boolean}) {
  <Table className="linjian-data-table" tableLayout="fixed" rowKey="id" dataSource={rows} pagination={false} scroll={{ x: canEdit ? 1050 : 900 }} columns={[
  {title:'名称', width: 200,dataIndex:'name'}, {title:'菜单状态', width: 200,render:(_,v)=>menuOptions.find(x=>x.value===v.menu_status)?.label}, {title:'来源', width: 120,render:(_,v)=>v.source_type==='admin'?'后台配置':'用户创建'}, {title:'是否启用', width: 120,render:(_,v)=>enableOptions.find(x=>x.value===v.enable_status)?.label}, {title:'排序', width: 80,dataIndex:'sort_order'}, {title:'创建时间', width: 180,dataIndex:'created_at'}, ...(canEdit||canDelete?[actionColumn<HomeMenuTag>({ width: 150, render: (v) => <RowActions label={v.name} actions={[
    { key: 'edit', disabled: !canEdit, label: '编辑', onClick: () => edit(v) },
-   { key: 'delete', disabled: !canDelete, label: '删除', danger: true, onClick: () => Modal.confirm({ title: `删除“${v.name}”？`, content: '历史帖子标签保留，删除不会改写帖子。', onOk: () => run(async () => { await api.remove(school, v.id, v.revision); await load() }) }) },
+   { key: 'delete', disabled: !canDelete, label: '删除', danger: true, onClick: () => { const active=capture(); Modal.confirm({ title: `删除“${v.name}”？`, content: '历史帖子标签保留，删除不会改写帖子。', onOk: () => run(async () => { if(!active())return;await api.remove(school, v.id, v.revision);if(!active())return;notifySuccess('标签已删除');await refreshAfterWrite(load,()=>{if(active())setError('标签已删除，列表刷新失败，请刷新查看')}) }) }) } },
  ]} /> })]:[])
  ]}/><PaginationControls page={query.page??1} more={more} busy={busy || loading} subject="标签" change={page=>setQuery({...query,page})}/></>:<><p>排序模式包含本校全部标签。使用上移、下移调整顺序。</p>{draft.map((v,i)=><div key={v.id} draggable onDragStart={()=>setDrag(i)} onDragOver={e=>e.preventDefault()} onDrop={()=>{if(drag!==undefined){const next=[...draft];const [item]=next.splice(drag,1);next.splice(i,0,item);setDraft(next);setDrag(undefined)}}}>{v.name} <Button disabled={i===0} onClick={()=>move(i,-1)}>上移</Button><Button disabled={i===draft.length-1} onClick={()=>move(i,1)}>下移</Button></div>)}<Space><Button onClick={()=>setOrdering(false)}>取消</Button><Button disabled={!canReorder} type="primary" loading={busy} onClick={()=>void run(async()=>{await api.order(school,draft.map(v=>v.id),settings!.catalog_revision);await load();setOrdering(false);notifySuccess('标签排序已保存')})}>保存排序</Button></Space></>}
   <Drawer open={!!preview} size="large" title="导入预览" onClose={()=>setPreview(undefined)} footer={<Space orientation="vertical" className="full-width">{drawerError&&<Alert type="error" title={drawerError}/>}<Space><Button onClick={()=>setPreview(undefined)}>取消</Button><Button type="primary" disabled={!canImport || !preview || !!preview.errors.length || !preview.rows.length} loading={busy} onClick={()=>void runDrawer(async()=>{await api.commit(school,preview!.id,preview!.digest);setPreview(undefined);await load();notifySuccess('标签导入完成')})}>确认导入</Button></Space></Space>}>

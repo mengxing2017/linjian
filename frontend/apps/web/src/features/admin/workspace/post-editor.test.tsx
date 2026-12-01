@@ -10,6 +10,20 @@ vi.mock('./api', async original => ({
 }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
+it('keeps the accepted post locked while retrying only a failed list refresh', async () => {
+  const { saved, close } = show()
+  saved.mockRejectedValueOnce(new Error('列表不可用'))
+  fireEvent.change(screen.getByLabelText('正文'), { target: { value: '只创建一次' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存帖子' }))
+  await screen.findByText('帖子已保存，列表刷新失败，请重试刷新')
+  expect(screen.getByRole('button', { name: '保存帖子' })).toHaveProperty('disabled', true)
+  expect(close).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '重试刷新' }))
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1))
+  expect(workspace.postManagement.create).toHaveBeenCalledTimes(1)
+  expect(saved).toHaveBeenCalledTimes(2)
+})
+
 function show(id?: string) {
   const saved = vi.fn().mockResolvedValue(undefined)
   const close = vi.fn()

@@ -1,13 +1,15 @@
 import { useSchoolPermission } from '../workspace/permissions-context'
 import { LocalDateTimePicker } from '../../../shared/date-picker'
 import { PaginationControls } from '../../../shared/pagination-controls'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag } from 'antd'
 import { operationsApi as api, type Module, type Filters, type OperationResource, type OperationInput, type BannerAction } from './api'
 import { MediaPicker } from './media-picker'
 import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 const strategyLabels = { always: '每次进入都弹出', daily: '每天首次弹出', interval: '按间隔天数弹出' }
 const actionLabels = { none: '不跳转', internal_page: '打开站内页面' }
 const localDate = (v: string | null) => v ? new Date(new Date(v).getTime() - new Date(v).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
@@ -19,6 +21,8 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
   const [editing, setEditing] = useState<OperationResource>(), [open, setOpen] = useState(false)
   const [error, setError] = useState('')
   const defaults = scope === 'platform', selected = defaults && platformAdmin ? undefined : school
+  const capture = useOperationScope(`${selected}:${module}:${scope}`)
+  const deleting = useRef(false)
   const can = useSchoolPermission()
   const prefix = module === 'group-qrcodes' ? 'operation.qrcode' : 'operation.banner'
   const canEdit = defaults ? platformAdmin : can(`${prefix}.update`)
@@ -26,6 +30,20 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
   const canDelete = defaults ? platformAdmin : can(`${prefix}.delete`)
   const q = useQuery({ queryKey: ['linjian', 'operations', module, selected, scope, filters], queryFn: ({ signal }) => api.list(selected, module, { ...filters, defaults: defaults && !platformAdmin }, signal), enabled: platformAdmin || !!school })
   const title = module === 'group-qrcodes' ? '群二维码' : '首页广告位'
+  function removeResource(resource: OperationResource) {
+    const active = capture()
+    Modal.confirm({ title: `确认删除“${resource.title}”？`, content: '删除后立即停止展示，历史统计保留。', onOk: async () => {
+      if (!active() || deleting.current) return
+      deleting.current = true; setError('')
+      try {
+        await api.remove(selected, module, resource.id, resource.revision)
+        if (!active()) return
+        notifySuccess('运营资源已删除')
+        await refreshAfterWrite(() => q.refetch(), () => { if (active()) setError('运营资源已删除，列表刷新失败，请刷新查看') })
+      } catch (failure) { if (active()) setError(failure instanceof Error ? failure.message : '删除失败'); throw failure }
+      finally { deleting.current = false }
+    } })
+  }
   function change(v: Partial<Filters>) { setFilters({ ...filters, ...v, page: 1 }) }
   return <section><h2>{title}</h2>
     <Space wrap>
@@ -52,16 +70,19 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
       ...(module === 'home-banners' ? [{ title: '曝光量', width: 100, dataIndex: 'views' }, { title: '点击量', width: 100, dataIndex: 'clicks' }] : []),
       actionColumn<OperationResource>({ width: 140, render: (r) => <RowActions label={r.title} actions={[
         { key: 'edit', label: canEdit ? '编辑' : '查看', onClick: () => { setEditing(r); setOpen(true) } },
-        ...(canDelete ? [{ key: 'delete', label: '删除', danger: true, onClick: () => Modal.confirm({ title: `确认删除“${r.title}”？`, content: '删除后立即停止展示，历史统计保留。', onOk: async () => { try { await api.remove(selected, module, r.id, r.revision); await q.refetch() } catch (e) { setError(e instanceof Error ? e.message : '删除失败'); throw e } } }) }] : []),
+        ...(canDelete ? [{ key: 'delete', label: '删除', danger: true, onClick: () => removeResource(r) }] : []),
       ]} /> }),
     ]} />
     <PaginationControls page={filters.page ?? 1} more={q.data?.page?.has_more} busy={q.isFetching} subject="运营资源" change={page => setFilters({ ...filters, page })} />
     {open && <Drawer open size="large" title={canEdit ? editing ? '编辑' : '添加' : '查看'} onClose={() => setOpen(false)}>
-      <OperationEditor key={`${selected}:${editing?.id ?? 'new'}`} school={selected} module={module} item={editing} readOnly={editing ? !canEdit : !canCreate} onSaved={async () => { await q.refetch(); setOpen(false) }} />
+      <OperationEditor key={`${selected}:${editing?.id ?? 'new'}`} school={selected} module={module} item={editing} readOnly={editing ? !canEdit : !canCreate} onSaved={async () => { await q.refetch({ throwOnError: true }); setOpen(false) }} />
     </Drawer>}
   </section>
 }
 function OperationEditor({ school, module, item, readOnly, onSaved }: { school?: string; module: Module; item?: OperationResource; readOnly: boolean; onSaved: () => Promise<void> }) {
+  const capture = useOperationScope(`${school}:${module}:${item?.id ?? 'new'}`)
+  const pending = useRef(false)
+  const [written, setWritten] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [form, setForm] = useState<OperationInput>({ revision: item?.revision ?? 0, title: item?.title ?? '', content: item?.content ?? '', image_ref: item?.image_ref ?? { kind: 'asset', id: '' }, action: module === 'group-qrcodes' ? {kind:'none'} : item?.action ?? { kind: 'none' }, active: item?.active ?? true, sort_order: item?.sort_order ?? 0, starts_at: item?.starts_at ?? null, ends_at: item?.ends_at ?? null, popup_strategy: item?.popup_strategy ?? 'daily', popup_interval_days: item?.popup_interval_days ?? 1 })
   const [preview, setPreview] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [postSearch, setPostSearch] = useState('')
@@ -75,22 +96,34 @@ function OperationEditor({ school, module, item, readOnly, onSaved }: { school?:
     if (action.kind === 'internal_page' && action.page === 'post' && !action.object_id) throw new Error('请选择目标帖子')
   }
   function save() {
+    if (pending.current || written || readOnly) return
+    const active = capture()
     try {
       validate()
     } catch (e) {
       setError((e as Error).message)
       return
     }
+    pending.current = true
     setBusy(true)
     setError('')
     void api
       .save(school, module, form, item?.id)
       .then(async () => {
+        if (!active()) return
+        setWritten(true)
         notifySuccess(item ? '运营资源已保存' : '运营资源已创建')
-        await onSaved()
+        await refreshAfterWrite(onSaved, () => { if (active()) setError('运营资源已保存，列表刷新失败，请重试刷新') })
       })
-      .catch((e) => setError(e instanceof Error ? e.message : '保存失败'))
-      .finally(() => setBusy(false))
+      .catch((e) => { if (active()) setError(e instanceof Error ? e.message : '保存失败') })
+      .finally(() => { pending.current = false; if (active()) setBusy(false) })
+  }
+  async function retryRefresh() {
+    if (pending.current) return
+    const active = capture()
+    pending.current = true; setBusy(true); setError('')
+    try { await refreshAfterWrite(onSaved, () => { if (active()) setError('运营资源已保存，列表刷新失败，请重试刷新') }) }
+    finally { pending.current = false; if (active()) setBusy(false) }
   }
   return <Space orientation="vertical" className="full-width">
     <fieldset disabled={readOnly || busy} style={{ border: 0, padding: 0 }}><div className="form-grid">
@@ -122,11 +155,12 @@ function OperationEditor({ school, module, item, readOnly, onSaved }: { school?:
       </div>
     </div></fieldset>
     {!readOnly && <div className="form-actions form-actions-sticky">
-      {error && <Alert type="error" title={error} />}
+      {error && <Alert type={written ? 'warning' : 'error'} title={error} />}
+      {written && <Button loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button>}
       {preview ? <Alert type="info" title={`预览：${form.title}`} description={`${form.active ? '正常' : '隐藏'}；${time(form.starts_at)} 至 ${time(form.ends_at)}；${qr ? strategyLabels[form.popup_strategy] : target(action)}。预览不会保存，可直接保存。`} /> : null}
       <Space>
         <Button disabled={busy} onClick={() => { try { validate(); setError(''); setPreview(true) } catch (e) { setError((e as Error).message) } }}>预览效果</Button>
-        <Button type="primary" loading={busy} onClick={save}>保存</Button>
+        <Button type="primary" loading={busy} disabled={written} onClick={save}>保存</Button>
       </Space>
     </div>}
   </Space>

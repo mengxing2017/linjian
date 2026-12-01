@@ -1,18 +1,36 @@
 import { LocalDateTimePicker } from '../../../shared/date-picker'
 import { PaginationControls } from '../../../shared/pagination-controls'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Image, Input, Modal, Select, Space, Table } from 'antd'
 import { operationsApi as api, type Feedback, type Filters } from './api'
 import { actionColumn, RowActions } from '../../../shared/row-actions'
+import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 const types = { product_suggestion: '产品建议', bug_report: 'bug反馈', other: '其他建议' }
 const states = { open: '待处理', resolved: '已处理', dismissed: '已驳回' }
 export function OperationFeedback({ school, canDelete }: { school: string; canDelete: boolean }) {
+  const capture = useOperationScope(school)
+  const pending = useRef(false)
   const [filters, setFilters] = useState<Filters>({ page: 1, size: 20 }), [selected, setSelected] = useState<Feedback>(), [error, setError] = useState('')
   const q = useQuery({ queryKey: ['linjian', 'operations-feedback', school, filters], queryFn: ({ signal }) => api.feedback(school, filters, signal) })
   useEffect(() => { const id = new URLSearchParams(window.location.search).get('feedback'); if (id) void api.feedbackDetail(school, id).then(setSelected).catch(e => setError(e.message)) }, [school])
   function change(v: Partial<Filters>) { setFilters({ ...filters, ...v, page: 1 }) }
-  function remove(v: Feedback) { Modal.confirm({ title: '确认删除此反馈？', content: '删除后将不再显示，操作会记录审计。', onOk: async () => { try { await api.deleteFeedback(school, v.id, v.revision); setSelected(undefined); await q.refetch() } catch (e) { setError(e instanceof Error ? e.message : '删除失败'); throw e } } }) }
+  function remove(value: Feedback) {
+    const active = capture()
+    Modal.confirm({ title: '确认删除此反馈？', content: '删除后将不再显示，操作会记录审计。', onOk: async () => {
+      if (!active() || pending.current) return
+      pending.current = true; setError('')
+      try {
+        await api.deleteFeedback(school, value.id, value.revision)
+        if (!active()) return
+        notifySuccess('反馈已删除'); setSelected(undefined)
+        await refreshAfterWrite(() => q.refetch(), () => { if (active()) setError('反馈已删除，列表刷新失败，请刷新查看') })
+      } catch (failure) { if (active()) setError(failure instanceof Error ? failure.message : '删除失败'); throw failure }
+      finally { pending.current = false }
+    } })
+  }
   return <section><h2>投诉反馈</h2><Space wrap>
     <Input aria-label="正文查询" placeholder="问题和建议" value={filters.search ?? ''} onChange={e => change({ search: e.target.value })} />
     <Input aria-label="联系方式查询" placeholder="联系方式" value={filters.contact ?? ''} onChange={e => change({ contact: e.target.value })} />

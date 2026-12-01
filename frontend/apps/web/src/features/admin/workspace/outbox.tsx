@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Descriptions, Drawer, Input, Modal, Select, Space, Table, Typography } from 'antd'
 import { workspace, type Row } from './api'
 import { formatDate } from '../../../shared/format-date'
 import { PaginationControls } from '../../../shared/pagination-controls'
+import { notifySuccess } from '../../../shared/notify'
+import { useOperationScope } from '../../../shared/use-operation-scope'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 const states: Record<string, string> = { received: '已受理' }
 const localStates: Record<string, string> = {
   waiting_binding: '待绑定',
@@ -42,6 +45,8 @@ export function Outbox({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   const [terminating, setTerminating] = useState(false)
+  const capture = useOperationScope(school)
+  const locked = useRef(false)
   const [preparationRevision, setPreparationRevision] = useState<number>()
   const [filter, setFilter] = useState<string>(),
     [selected, setSelected] = useState<string | undefined>(initialEvent),
@@ -64,7 +69,10 @@ export function Outbox({
     enabled: !!selected,
   })
   async function replay() {
-    if (!retry || !reason.trim()) return
+    if (!retry || !reason.trim() || locked.current) return
+    const active = capture()
+    const success = terminating ? '来源记录已终止' : preparationRevision !== undefined ? '准备重试请求已提交' : '来源重推请求已提交'
+    locked.current = true
     setBusy(true)
     setError('')
     try {
@@ -72,15 +80,20 @@ export function Outbox({
       else if (preparationRevision !== undefined)
         await workspace.retryPreparation(school, retry, reason.trim(), preparationRevision)
       else await workspace.replaySource(school, retry, reason.trim())
+      if (!active()) return
+      notifySuccess(success)
       setRetry(undefined)
       setTerminating(false)
+      setPreparationRevision(undefined)
       setReason('')
-      await q.refetch()
-      if (selected) await detail.refetch()
+      await refreshAfterWrite(() => Promise.all([q.refetch(), ...(selected ? [detail.refetch()] : [])]), () => {
+        if (active()) setError(`${success}，列表刷新失败，请刷新查看`)
+      })
     } catch (e) {
-      setError((e as Error).message)
+      if (active()) setError(e instanceof Error ? e.message : '操作失败，请核对来源状态')
     } finally {
-      setBusy(false)
+      locked.current = false
+      if (active()) setBusy(false)
     }
   }
   const detailBody = (

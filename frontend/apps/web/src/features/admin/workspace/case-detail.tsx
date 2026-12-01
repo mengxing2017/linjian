@@ -1,5 +1,5 @@
 import { useSchoolPermission } from './permissions-context'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Alert, Button, Descriptions, Form, Input, Select, Space } from 'antd'
 import { workspace, ApiError, type CaseManagementView, type ResolveCaseInput } from './api'
 import type { RecordDetailProps } from './record-list'
@@ -7,6 +7,8 @@ import { CaseStateTag } from './case-columns'
 import { ReviewImage } from './review-image'
 import { formatDate } from '../../../shared/format-date'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 
 export function CaseDetail({ school, record, reload, refresh }: RecordDetailProps<CaseManagementView> & { school: string; refresh: () => Promise<void> }) {
   const can = useSchoolPermission()
@@ -14,18 +16,30 @@ export function CaseDetail({ school, record, reload, refresh }: RecordDetailProp
   const [busy, setBusy] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [error, setError] = useState('')
+  const [resolvedRevision, setResolvedRevision] = useState<number>()
+  const written = resolvedRevision === record.revision
+  const pending = useRef(false)
+  const capture = useOperationScope(`${school}:${record.id}`)
+  const refreshResult = () => {
+    const active = capture()
+    return refreshAfterWrite(async () => { await refresh(); return reload() }, () => { if (active()) setError('案件已处理，结果刷新失败，请重试刷新') })
+  }
   const save = async (values: Omit<ResolveCaseInput, 'revision'>) => {
-    if (busy || conflict) return
+    if (pending.current || written || busy || conflict) return
+    const active = capture()
+    pending.current = true
     setBusy(true); setError('')
     try {
       await workspace.resolveCase(school, record.id, { ...values, revision: record.revision })
+      if (!active()) return
+      setResolvedRevision(record.revision)
       notifySuccess('案件已处理')
-      await refresh()
-      await reload()
+      await refreshResult()
     } catch (cause) {
+      if (!active()) return
       if (cause instanceof ApiError && cause.status === 409) setConflict(true)
       setError(cause instanceof Error ? cause.message : '处理失败')
-    } finally { setBusy(false) }
+    } finally { pending.current = false; if (active()) setBusy(false) }
   }
   return <>
     <Descriptions title="基本信息" column={1} bordered items={[
@@ -44,15 +58,16 @@ export function CaseDetail({ school, record, reload, refresh }: RecordDetailProp
       {record.contact && <p>联系方式：{record.contact}</p>}
       <Space wrap>{record.images.map((source, index) => <ReviewImage key={source} school={school} source={source} index={index} attachmentLabel="反馈附件" />)}</Space>
       {record.resolution && <><h3>处理说明</h3><p className="review-full-text">{record.resolution}</p></>}
-      {error && <Alert type="error" title={error} />}
+      {error && <Alert type={written ? 'warning' : 'error'} title={error} />}
       {conflict && <Alert type="warning" title="案件已发生变化，草稿已保留，请重新加载后再处理" action={<Button loading={busy} onClick={async () => {
         setBusy(true)
         try { if (await reload()) { setConflict(false); setError('') } } finally { setBusy(false) }
       }}>重新加载案件</Button>} />}
-      {can('content.case.resolve') && record.state === 'open' && <Form form={form} layout="vertical" onFinish={save} disabled={busy || conflict}>
+      {written && <Button loading={busy} onClick={() => void refreshResult()}>重试刷新</Button>}
+      {can('content.case.resolve') && record.state === 'open' && <Form form={form} layout="vertical" onFinish={save} disabled={written || busy || conflict}>
         <Form.Item name="resolution" label="处理说明" rules={[{ required: true, whitespace: true, message: '请填写处理说明' }, { max: 2000 }]}><Input.TextArea rows={4} maxLength={2000} /></Form.Item>
         <Form.Item name="state" label="处理结果" rules={[{ required: true, message: '请选择处理结果' }]}><Select style={{ width: '100%' }} options={[{ value: 'resolved', label: '已处理' }, { value: 'dismissed', label: '已驳回' }]} /></Form.Item>
-        <Button type="primary" htmlType="submit" loading={busy} disabled={busy || conflict}>保存</Button>
+        <Button type="primary" htmlType="submit" loading={busy} disabled={written || busy || conflict}>保存</Button>
       </Form>}
     </section>
   </>
