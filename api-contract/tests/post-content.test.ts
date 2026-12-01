@@ -24,11 +24,11 @@ it('allows omitted titles but requires meaningful body text using scalar limits'
 it('uses distinct creation and complete-update commands without generating a title', async () => {
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: fixture })
   const client = createCommunityClient(createClient(transport))
-  const created = await client.create('school', { content: ' 正文 ', images: [], tags: [] })
+  const created = await client.create('school', { content: ' 正文 ', image_asset_ids: [], tags: [] })
   expect(created.title).toBe('')
   expect(transport.mock.calls[0][0]).toMatchObject({ method: 'POST' })
-  expect(JSON.parse(transport.mock.calls[0][0].body).data.attributes).toEqual({ title: '', content: '正文', images: [], tags: [] })
-  await client.update('school', 'post', { title: '', content: '新正文', images: [], tags: [], revision: 3 })
+  expect(JSON.parse(transport.mock.calls[0][0].body).data.attributes).toEqual({ title: '', content: '正文', image_asset_ids: [], tags: [] })
+  await client.update('school', 'post', { title: '', content: '新正文', image_asset_ids: [], tags: [], revision: 3 })
   expect(transport.mock.calls[1][0]).toMatchObject({ method: 'PUT', path: '/api/v1/schools/school/posts/post' })
   expect(JSON.parse(transport.mock.calls[1][0].body).data.attributes).toMatchObject({ title: '', revision: 3 })
 })
@@ -45,6 +45,6 @@ it('preserves candidate IDs and original-name snapshots in JSON:API create and u
 it('surfaces the tag validation error instead of retrying without tags', async () => {
   const transport = vi.fn().mockResolvedValue({ status: 422, headers: { 'content-type': 'application/vnd.api+json' }, body: tagError })
   const client = createCommunityClient(createClient(transport))
-  await expect(client.create('school', { content: '正文', images: [], tags: ['自定义'] })).rejects.toMatchObject({ status: 422, code: 'validation', message: tagError.errors[0].detail })
+  await expect(client.create('school', { content: '正文', image_asset_ids: [], tags: ['自定义'] })).rejects.toMatchObject({ status: 422, code: 'validation', message: tagError.errors[0].detail })
   expect(transport).toHaveBeenCalledOnce()
 })
