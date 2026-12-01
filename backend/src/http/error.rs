@@ -62,7 +62,32 @@ pub async fn normalize_errors(
 }
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        let retry_after = if let Self::CaptchaRateLimited(seconds) = &self {
+            Some(*seconds)
+        } else {
+            None
+        };
         let (status, code, message) = match self {
+            Self::CaptchaRequired => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "captcha_required",
+                "请填写验证码".into(),
+            ),
+            Self::CaptchaInvalid => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "captcha_invalid",
+                "验证码错误或已失效，请重新输入".into(),
+            ),
+            Self::CaptchaExpired => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "captcha_expired",
+                "验证码已过期，请重新输入".into(),
+            ),
+            Self::CaptchaRateLimited(_) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "请求过于频繁，请稍后重试".into(),
+            ),
             Self::LoginUserNotFound => (
                 StatusCode::UNAUTHORIZED,
                 "user_not_found",
@@ -207,6 +232,13 @@ impl IntoResponse for Error {
                 )
             }
         };
-        response(status, code, &message)
+        let mut response = response(status, code, &message);
+        if let Some(seconds) = retry_after {
+            response.headers_mut().insert(
+                axum::http::header::RETRY_AFTER,
+                seconds.to_string().parse().expect("retry seconds"),
+            );
+        }
+        response
     }
 }

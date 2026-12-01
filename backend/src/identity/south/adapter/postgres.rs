@@ -28,9 +28,9 @@ impl Repository {
         }))
     }
     pub async fn throttle(&self, username: &str) -> Result<()> {
-        let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM login_attempts WHERE username=$1 AND failures>=10 AND reset_at>now())").bind(username).fetch_one(&self.0).await?;
-        if blocked {
-            Err(Error::RateLimited)
+        let retry: Option<i64> = sqlx::query_scalar("SELECT GREATEST(1,ceil(extract(epoch FROM reset_at-clock_timestamp())))::bigint FROM login_attempts WHERE username=$1 AND failures>=10 AND reset_at>now()").bind(username).fetch_optional(&self.0).await?;
+        if let Some(seconds) = retry {
+            Err(Error::CaptchaRateLimited(seconds as u64))
         } else {
             Ok(())
         }
