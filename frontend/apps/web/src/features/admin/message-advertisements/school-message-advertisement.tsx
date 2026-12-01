@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Popconfirm, Space, Table, Typography } from 'antd'
 import { useOperationScope } from '../../../shared/use-operation-scope'
+import { notifySuccess } from '../../../shared/notify'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { RowActions, actionColumn } from '../../../shared/row-actions'
 import { AdvertisementEditor } from './advertisement-editor'
@@ -61,7 +62,7 @@ function SchoolAdvertisementForm({ school, canManage }: { school: string; canMan
     }).catch(failure => { if (!controller.signal.aborted) setError(String(failure)) })
     return () => controller.abort()
   }, [school, config, page])
-  async function run(action: () => Promise<MessageAdvertisement>) {
+  async function run(action: () => Promise<MessageAdvertisement>, success: string) {
     if (!canManage || locked.current || conflict || refreshing) return
     const active = capture()
     if (!active()) return
@@ -73,6 +74,7 @@ function SchoolAdvertisementForm({ school, canManage }: { school: string; canMan
       setContent(result.deleted_at ? '' : result.candidate?.content ?? result.current_revision?.content ?? '')
       setSelected(null); setPage(1)
       if (result.deleted_at) { setHistory([]); setMore(false) }
+      notifySuccess(success)
     } catch (failure) {
       if (active()) { setError(String(failure)); if (failure && typeof failure === 'object' && 'status' in failure && failure.status === 409) setConflict(true) }
     } finally { if (active()) { locked.current = false; setBusy(false) } }
@@ -90,10 +92,10 @@ function SchoolAdvertisementForm({ school, canManage }: { school: string; canMan
     <Card title={candidate ? `候选文案 · ${advertisementStatusLabels[candidate.status]}` : '新增或编辑候选文案'}>
       <AdvertisementEditor content={content} disabled={disabled || candidate?.status === 'pending'} onChange={setContent} />
       {canManage && <Space wrap style={{ marginTop: 16 }}>
-        {candidate?.status !== 'pending' && <Button disabled={disabled || !!advertisementContentError(content) || (!!config && content === original)} loading={busy} onClick={() => void run(() => config ? messageAdvertisements.saveDraft(school, config, content) : messageAdvertisements.create(school, content))}>保存草稿</Button>}
-        {config && candidate?.status === 'draft' && <Button type="primary" disabled={disabled || content !== candidate.content} onClick={() => void run(() => messageAdvertisements.submit(school, config, candidate))}>提交平台审核</Button>}
-        {config && candidate && <Button disabled={disabled} onClick={() => void run(() => messageAdvertisements.withdraw(school, config, candidate))}>撤回候选文案</Button>}
-        {config && <Popconfirm title="确认删除本校广告？" description="内容已确定或已受理的消息不会撤回，后续新生成的消息不再追加广告。" disabled={disabled} onConfirm={() => run(() => messageAdvertisements.remove(school, config))}>
+        {candidate?.status !== 'pending' && <Button disabled={disabled || !!advertisementContentError(content) || (!!config && content === original)} loading={busy} onClick={() => void run(() => config ? messageAdvertisements.saveDraft(school, config, content) : messageAdvertisements.create(school, content), '广告草稿已保存')}>保存草稿</Button>}
+        {config && candidate?.status === 'draft' && <Button type="primary" disabled={disabled || content !== candidate.content} onClick={() => void run(() => messageAdvertisements.submit(school, config, candidate), '广告已提交平台审核')}>提交平台审核</Button>}
+        {config && candidate && <Button disabled={disabled} onClick={() => void run(() => messageAdvertisements.withdraw(school, config, candidate), '候选文案已撤回')}>撤回候选文案</Button>}
+        {config && <Popconfirm title="确认删除本校广告？" description="内容已确定或已受理的消息不会撤回，后续新生成的消息不再追加广告。" disabled={disabled} onConfirm={() => run(() => messageAdvertisements.remove(school, config), '广告已删除')}>
           <Button danger disabled={disabled}>删除广告</Button>
         </Popconfirm>}
       </Space>}

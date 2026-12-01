@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Descriptions, Input, Select, Space, Table } from 'antd'
 import { schoolChanges, type SchoolChangeRequest, type SchoolChangeStatus, type SchoolChangeSummary } from './api'
 import { DocumentPreview } from './document-preview'
+import { notifySuccess } from '../../../shared/notify'
 
 const labels: Record<SchoolChangeStatus, string> = { pending: '待审', approved: '已通过', rejected: '已驳回', cancelled: '已撤回', invalidated: '已失效' }
 const blockerLabels: Record<string, string> = { account_unavailable: '账号不可用', school_unavailable: '目标学校停用', source_changed: '来源学校已变化', role_conflict: '存在学校管理角色', document_unavailable: '暂时无法查看材料', target_member_revoked: '申请人在目标学校的成员资格已被撤销，请先核实是否允许其重新加入', relationship_required: '旧申请未声明在读或新生关系，请告知申请人撤回重提' }
@@ -51,7 +52,10 @@ export function SchoolChanges({ reviewerId, accountId }: { reviewerId: string; a
     setBusy(true); setError(''); setPreview('')
     try {
       const result = await (approve ? schoolChanges.approve(detail, reason.trim()) : schoolChanges.reject(detail, reason.trim()))
-      if (mounted.current && turn === serial.current) { setDetail(result); setReason(''); setReload(value => value + 1) }
+      if (mounted.current && turn === serial.current) {
+        notifySuccess(result.status === 'approved' ? '申请已批准，学校归属已变更' : result.status === 'rejected' ? '申请已驳回' : `申请状态：${labels[result.status]}`)
+        setDetail(result); setReason(''); setReload(value => value + 1)
+      }
     } catch (failure) {
       if (mounted.current && turn === serial.current) {
         setError(failure instanceof Error ? failure.message : '处理失败，请刷新核对结果')

@@ -13,6 +13,18 @@ const request: SchoolChangeRequest = {
   student_relationship: 'new_student',
 }
 afterEach(() => { cleanup(); vi.resetAllMocks() })
+
+it('confirms approval even when refreshing removes the request from the pending queue', async () => {
+  await mount()
+  vi.mocked(schoolChanges.approve).mockResolvedValue({ ...request, status: 'approved' })
+  vi.mocked(schoolChanges.list).mockResolvedValue({ items: [], page: { number: 1, size: 30, has_more: false } })
+  fireEvent.change(screen.getByLabelText('审核结论或驳回原因'), { target: { value: '已核验' } })
+  fireEvent.click(screen.getByRole('button', { name: '批准并换校' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'OK' }))
+  await screen.findByText('申请已批准，学校归属已变更')
+  await waitFor(() => expect(screen.queryByLabelText('审核结论或驳回原因')).toBeNull())
+  expect(schoolChanges.approve).toHaveBeenCalledTimes(1)
+})
 async function mount(overrides: Partial<SchoolChangeRequest> = {}, reviewerId = 'reviewer', accountId?: string) {
   vi.mocked(schoolChanges.list).mockResolvedValue({ items: [request], page: { number: 1, size: 30, has_more: false } })
   vi.mocked(schoolChanges.detail).mockResolvedValue({ ...request, ...overrides })

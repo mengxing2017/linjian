@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Input, Popconfirm, Select, Space, Table, Typography } from 'antd'
 import { useSchools } from '../../school-context'
 import { useOperationScope } from '../../../shared/use-operation-scope'
+import { notifySuccess } from '../../../shared/notify'
 import { RowActions, actionColumn } from '../../../shared/row-actions'
 import { messageAdvertisements, advertisementStatusLabels, type AdvertisementRevision, type AdvertisementStatus } from './api'
 
@@ -71,7 +72,10 @@ export function AdvertisementReviewDetail({ revision, onClose, onDone }: { revis
     try {
       if (action === 'remove') await messageAdvertisements.removePlatform(detail.configuration, reason)
       else await messageAdvertisements.decide(detail, action, reason)
-      if (active()) onDone()
+      if (active()) {
+        notifySuccess(action === 'approve' ? '广告审核已通过' : action === 'reject' ? '广告已驳回' : '广告已下架')
+        onDone()
+      }
     } catch (failure) {
       if (active()) { setError(String(failure)); if (failure && typeof failure === 'object' && 'status' in failure && failure.status === 409) setStale(true) }
     } finally { if (active()) { locked.current = false; setBusy(false) } }

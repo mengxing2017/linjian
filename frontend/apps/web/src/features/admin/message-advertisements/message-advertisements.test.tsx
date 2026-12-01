@@ -27,6 +27,27 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
+it('confirms draft saving without claiming that the advertisement has been approved', async () => {
+  vi.mocked(messageAdvertisements.saveDraft).mockResolvedValue(fixture())
+  render(<SchoolMessageAdvertisement school="school-a" canManage />)
+  await screen.findByText('通过时间：2026-11-24T00:00:00Z')
+  fireEvent.change(screen.getByLabelText('广告文案'), { target: { value: '【广告】新草稿' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+  await screen.findByText('广告草稿已保存')
+  expect(screen.queryByText('广告审核已通过')).toBeNull()
+  expect(messageAdvertisements.saveDraft).toHaveBeenCalledTimes(1)
+})
+
+it('confirms the platform decision before closing its detail', async () => {
+  const done = vi.fn()
+  render(<AdvertisementReviewDetail revision="candidate" onClose={vi.fn()} onDone={done} />)
+  await screen.findByText('【广告】候选新文案')
+  fireEvent.click(screen.getByRole('button', { name: '通过审核' }))
+  await screen.findByText('广告审核已通过')
+  expect(done).toHaveBeenCalledTimes(1)
+  expect(messageAdvertisements.decide).toHaveBeenCalledTimes(1)
+})
+
 it('keeps school read-only access separate from management', async () => {
   render(<SchoolMessageAdvertisement school="school-a" canManage={false} />)
   await screen.findByText('通过时间：2026-11-24T00:00:00Z')
@@ -89,6 +110,7 @@ it('does not let a completed old-school mutation clear the next school form', as
   fireEvent.change(screen.getByLabelText('广告文案'), { target: { value: '【广告】新校输入' } })
   resolve(fixture())
   await waitFor(() => expect((screen.getByLabelText('广告文案') as HTMLTextAreaElement).value).toBe('【广告】新校输入'))
+  expect(screen.queryByText('广告草稿已保存')).toBeNull()
 })
 
 it('keeps review conflicts visible without silently approving a new version', async () => {
