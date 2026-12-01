@@ -10,6 +10,10 @@ async fn summaries_match_the_contract_without_changing_full_posts() {
     .unwrap();
     let mut post = fixture["data"]["attributes"].clone();
     post["id"] = fixture["data"]["id"].clone();
+    post["liked"] = json!(false);
+    post["can_interact"] = json!(true);
+    post["can_share"] = json!(true);
+    post["phone_verification_required"] = json!(false);
     let original = post.clone();
     let summary = public_post::summary(post).unwrap();
     let response = collection(

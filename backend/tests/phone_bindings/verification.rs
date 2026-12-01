@@ -148,6 +148,18 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     let root_post: Uuid = root_post["id"].as_str().unwrap().parse().unwrap();
     approve_post(&pool, &actor, root_post).await;
     assert!(app.community.detail(&mini, school, root_post).await.is_ok());
+    let summaries = app
+        .community
+        .post_summaries(&mini, school, Default::default())
+        .await
+        .unwrap();
+    let summary = summaries
+        .iter()
+        .find(|item| item["id"] == root_post.to_string())
+        .unwrap();
+    assert_eq!(summary["phone_verification_required"], true);
+    assert_eq!(summary["can_interact"], true);
+    assert_eq!(summary["can_share"], true);
     assert!(
         app.community
             .interaction_state(&mini, school, root_post)

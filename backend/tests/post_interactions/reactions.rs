@@ -142,6 +142,30 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         .unwrap();
     assert_eq!(state.like_count, 1);
     assert!(state.liked);
+    let summaries = app
+        .community
+        .post_summaries(&member, school, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(summaries[0]["liked"], true);
+    assert_eq!(summaries[0]["like_count"], 1);
+    assert_eq!(summaries[0]["comment_count"], 2);
+    assert_eq!(summaries[0]["can_interact"], true);
+    assert_eq!(summaries[0]["can_share"], true);
+    assert_eq!(summaries[0]["phone_verification_required"], false);
+    let other_viewer = app
+        .community
+        .post_summaries(&actor, school, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(other_viewer[0]["liked"], false);
+    assert_eq!(other_viewer[0]["like_count"], 1);
+    assert!(
+        app.community
+            .post_summaries(&member, other, Default::default())
+            .await
+            .is_err()
+    );
     let notifications: i64 =
         sqlx::query_scalar("SELECT count(*) FROM notifications WHERE kind='like' AND object_id=$1")
             .bind(post)
@@ -175,6 +199,28 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
             .unwrap();
     assert_eq!(notifications, 2);
     let router = linjian_api::http::app_router(app.clone());
+    let summary_response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/schools/{school}/post-summaries"))
+                .header("Authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(summary_response.status(), StatusCode::OK);
+    assert_eq!(
+        summary_response.headers()["cache-control"],
+        "private, no-store"
+    );
+    let summary_body = to_bytes(summary_response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let summary_document: Value = serde_json::from_slice(&summary_body).unwrap();
+    assert_eq!(summary_document["data"][0]["attributes"]["liked"], true);
+    assert_eq!(summary_document["data"][0]["attributes"]["can_share"], true);
     let response = router
         .clone()
         .oneshot(
@@ -230,6 +276,17 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         .await
         .unwrap();
     assert!(!state.can_interact && !state.can_share);
+    let summaries = app
+        .community
+        .post_summaries(&member, school, Default::default())
+        .await
+        .unwrap();
+    let pending_summary = summaries
+        .iter()
+        .find(|item| item["id"] == own.to_string())
+        .unwrap();
+    assert_eq!(pending_summary["can_interact"], false);
+    assert_eq!(pending_summary["can_share"], false);
     let hidden_parent = Uuid::new_v4();
     sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status,visibility) VALUES($1,$2,$3,$4,'隐藏评论','approved','hidden')").bind(hidden_parent).bind(school).bind(post).bind(user).execute(&pool).await.unwrap();
     assert!(matches!(
