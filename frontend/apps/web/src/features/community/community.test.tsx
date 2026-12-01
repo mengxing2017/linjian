@@ -38,7 +38,7 @@ beforeEach(() => {
     page: { number: 1, size: 20, has_more: false },
   })
   vi.mocked(workspace.mutate).mockResolvedValue({})
-  vi.mocked(workspace.upload).mockResolvedValue({ url: '/image.png' })
+  vi.mocked(workspace.upload).mockResolvedValue({ url: '/api/v1/schools/s/media/40000000-0000-0000-0000-000000000001' })
   vi.mocked(workspace.comments).mockResolvedValue({ items: [] })
 })
 afterEach(() => {
@@ -66,14 +66,14 @@ it('submits body-only posts without opening the optional title field', async () 
   fireEvent.change(screen.getByLabelText('正文'), { target: { value: '随手写下的想法 👩‍💻' } })
   fireEvent.click(screen.getByRole('button', { name: '提交审核' }))
   await waitFor(() => expect(workspace.mutate).toHaveBeenCalledWith('s', 'posts', {
-    title: '', content: '随手写下的想法 👩‍💻', images: [], tags: [], revision: undefined,
+    title: '', content: '随手写下的想法 👩‍💻', image_asset_ids: [], tags: [], revision: undefined,
   }, 'POST'))
 })
 
 it.each(['feed', 'detail'])('renders body-only posts once with a usable entry in %s', async view => {
   const post = {
     id: 'post', school_id: 's', author_id: 'u', title: '', display_label: '正文内容',
-    content: '正文内容', images: [], tags: [], audit_status: 'approved' as const,
+    content: '正文内容', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved' as const,
     visibility: 'visible' as const, revision: 1,
     display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00',
   }
@@ -93,7 +93,7 @@ it.each(['feed', 'mine', 'detail'])(
       author_id: 'u',
       title: '我的帖子', display_label: '我的帖子',
       content: '正文',
-      images: [],
+      images: [], image_items: [], image_asset_ids: [],
       tags: [],
       audit_status: 'approved' as const,
       visibility: 'visible' as const,
@@ -146,7 +146,7 @@ it('uploads through the contract and submits managed form values with image URLs
         title: '校园通知',
         content: '通知正文',
         tags: ['校园', '通知'],
-        images: ['/image.png'],
+        image_asset_ids: ['40000000-0000-0000-0000-000000000001'],
       }),
       'POST',
     ),
@@ -208,7 +208,7 @@ it('keeps feedback completion when refresh fails and retries reads without a sec
 })
 
 it('returns from detail feedback to the current school community list', async () => {
-  vi.mocked(workspace.getPost).mockResolvedValue({ id: 'post', school_id: 's', author_id: 'other', title: '详情', display_label: '详情', content: '正文', images: [], tags: [], audit_status: 'approved', visibility: 'visible', revision: 1, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00' })
+  vi.mocked(workspace.getPost).mockResolvedValue({ id: 'post', school_id: 's', author_id: 'other', title: '详情', display_label: '详情', content: '正文', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved', visibility: 'visible', revision: 1, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00' })
   show('/community/s/posts/post')
   fireEvent.click(await screen.findByRole('button', { name: /^反\s*馈$/ }))
   fireEvent.change(screen.getByLabelText('意见反馈'), { target: { value: '详情反馈' } })
@@ -296,7 +296,7 @@ it('preserves comment input across service switches and clears it after submissi
     author_id: 'author',
     title: '帖子标题', display_label: '帖子标题',
     content: '帖子正文',
-    images: [],
+    images: [], image_items: [], image_asset_ids: [],
     tags: [],
     audit_status: 'approved',
     visibility: 'visible',

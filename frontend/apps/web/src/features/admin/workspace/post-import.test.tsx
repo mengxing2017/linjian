@@ -27,7 +27,7 @@ const preview: PostImportPreview = {
   school_id: 'school',
   revision: 1,
   digest: 'digest',
-  rows: [{ row: 2, post: { title: '导入帖子', content: '正文', images: [], tags: [] } }],
+  rows: [{ row: 2, post: { title: '导入帖子', content: '正文', image_asset_ids: [], tags: [] } }],
   row_labels: ['导入帖子'],
   errors: [],
   state: 'preview',

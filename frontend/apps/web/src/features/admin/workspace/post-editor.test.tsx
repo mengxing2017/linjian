@@ -25,7 +25,7 @@ it('creates a body-only post without expanding the optional title', async () => 
   fireEvent.change(screen.getByLabelText('正文'), { target: { value: ' 后台直接表达 ' } })
   fireEvent.click(screen.getByRole('button', { name: '保存帖子' }))
   await waitFor(() => expect(workspace.postManagement.create).toHaveBeenCalledWith('school', {
-    title: '', content: '后台直接表达', images: [], tags: [],
+    title: '', content: '后台直接表达', image_asset_ids: [], tags: [],
   }))
 })
 
@@ -38,7 +38,7 @@ it('clears an existing title explicitly while retaining the current revision and
   fireEvent.click(screen.getByRole('button', { name: '移除标题' }))
   fireEvent.click(screen.getByRole('button', { name: '保存帖子' }))
   await waitFor(() => expect(workspace.postManagement.update).toHaveBeenCalledWith('school', 'post', {
-    title: '', content: '原正文', images: [], tags: [], revision: 7,
+    title: '', content: '原正文', image_asset_ids: [], tags: [], revision: 7,
   }))
 })
 
