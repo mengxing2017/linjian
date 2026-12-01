@@ -2,9 +2,9 @@ import { computed, ref, shallowRef } from 'vue'
 import type { Display } from './api'
 
 export const contactEntries = [
-  { kind: 'service', title: '平台客服' },
-  { kind: 'join', title: '我要加盟' },
-  { kind: 'business', title: '商务合作' },
+  { kind: 'service', title: '平台客服', description: '账号、功能使用及问题反馈咨询' },
+  { kind: 'join', title: '我要加盟', description: '校园合作与加盟咨询' },
+  { kind: 'business', title: '商务合作', description: '品牌推广与商务合作咨询' },
 ] as const
 export type ContactKind = typeof contactEntries[number]['kind']
 export type ContactContext =
@@ -32,6 +32,11 @@ export function createCustomerContacts(env: Environment) {
   const path = ref('')
   const imageError = ref('')
   const title = computed(() => contactEntries.find(entry => entry.kind === selected.value)?.title ?? '')
+  const description = computed(() => contactEntries.find(entry => entry.kind === selected.value)?.description ?? '')
+  const sourceNote = computed(() => {
+    const source = selected.value && config.value?.contact_sources?.[selected.value]
+    return source === 'fallback' ? `当前使用平台统一联系方式，添加后请备注：${title.value}` : source === 'dedicated' ? `${title.value}专用联系方式` : ''
+  })
   let visible = false
   let disposed = false
   let generation = 0
@@ -100,6 +105,7 @@ export function createCustomerContacts(env: Environment) {
         const source = result.customer[entry.kind]
         return source !== undefined && source !== null && typeof source !== 'string'
       })) throw new Error('平台服务配置格式错误')
+      if (result.customer.contact_sources && contactEntries.some(entry => !['dedicated', 'fallback', 'unavailable'].includes(result.customer.contact_sources?.[entry.kind] ?? ''))) throw new Error('平台服务配置格式错误')
       config.value = result.customer
       state.value = result.customer.enabled ? 'ready' : 'disabled'
     } catch (cause) {
@@ -123,7 +129,7 @@ export function createCustomerContacts(env: Environment) {
     if (selected.value === kind && imageState.value === 'loading') return
     close()
     const source = config.value?.[kind]
-    if (!source) { env.notify('暂未配置联系方式'); return }
+    if (!source) { env.notify(`${contactEntries.find(entry => entry.kind === kind)?.title}暂未配置联系方式`); return }
     selected.value = kind
     imageState.value = 'loading'
     const turn = generation
@@ -176,5 +182,5 @@ export function createCustomerContacts(env: Environment) {
     disposed = true
   }
 
-  return { state, config, error, failureStage, selected, imageState, path, imageError, title, prepare, show, retry, open, retryImage, close, preview, reset, hide, dispose }
+  return { state, config, error, failureStage, selected, imageState, path, imageError, title, description, sourceNote, prepare, show, retry, open, retryImage, close, preview, reset, hide, dispose }
 }
