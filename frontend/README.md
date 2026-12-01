@@ -47,6 +47,18 @@ Web 默认 `http://localhost:5173`，通过 Vite 代理请求 `LINJIAN_DEV_API_U
 
 ## 接口与边界
 
+### 小程序图片调度与观测
+
+私有图片共享并发 2 的下载预算，按交互、可见、背景排序，等待任务每 2 秒老化防止饥饿；默认 15 秒预算包含排队与网络阶段。图片请求按学校/登录 scope、source、变体去重，只有最后一个消费者离开才取消在途请求，解码失败会失效本地文件再重取。首次下载在后台清理前次进程留下的本功能 `.img` 文件，不删除草稿或其他用途文件。
+
+首页帖子、运营与快捷服务独立加载，Banner/快捷图逐张显示；群码在需要自动弹出或手动点击时下载，服务渠道码在点击时下载。平台服务配置按显式 scope 合并并短期复用 15 秒，强制刷新绕过已完成缓存，过期点击重新校验配置；缓存响应补偿 `server_time`，不延长资源有效期。平台联系码以图片 `load/error` 判定实际显示状态。
+
+点击帖子图片优先打开单张原图；“查看组图”是独立入口，可继续打开完整的原生多图预览，不预下载同帖其余原图阻塞单图操作。
+
+`apps/miniapp/src/shared/performance.ts` 导出 `performanceSnapshot()` / `clearPerformanceSamples()`，最多保存 128 条匿名样本，供调试接入使用：`download_queue` 是排队，`download_network` 是实际请求，`download_total` 包含排队，另有 `image_write`、`file_cache`。缓存样本区分本地命中与在途共享；不记录 URL、用户、学校、图片、token 或请求正文。样本不是持久日志或线上测速结果，真机 `image load` 与帧率仍需用开发工具采集。
+
+### 契约与权限
+
 帖子详情互动使用只读 `GET /api/v1/schools/{school}/posts/{id}/interaction-state` 同步计数和本人状态，点赞、收藏、关注与评论刷新不重新请求带浏览计数的详情。社区读取的点赞数、评论数为必填字段，缺失按协议错误处理，不兼容旧响应。评论包含回复，公开计数仅包含已通过、可见、未删除记录，待审提交不直接加数。
 
 小程序仅开放用户主动好友/群分享，使用中性标题和本地静态封面，不外发私有图片或帖子标题；分享不授予学校权限。默认封面生成源为 `apps/miniapp/tools/build-share-cover.mjs`，修改后运行 `node frontend/apps/miniapp/tools/build-share-cover.mjs`（仓库根目录）更新 PNG。朋友圈、码/海报和复制链接不在本期开放，真机验证与发布验收仍须独立完成。
