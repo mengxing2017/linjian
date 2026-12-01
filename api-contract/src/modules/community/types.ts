@@ -1,3 +1,4 @@
+import type { PostImage } from '../media/types'
 import type { Post, Row } from '../business/types'
 export type { Post, Row } from '../business/types'
 export interface CommunityPost extends Post {
@@ -11,6 +12,8 @@ export interface PostSummary extends Pick<CommunityPost,
   'published_at_text' | 'like_count' | 'comment_count'> {
   excerpt: string
   cover: string | null
+  image_previews: PostImage[]
+  image_count: number
 }
 export interface PostInteractionState {
   id: string

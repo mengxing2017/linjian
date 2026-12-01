@@ -5,6 +5,7 @@ import { uploadKey } from './upload-key'
 
 export function createMediaClient(client: Client) {
   return {
+    source: (school: string, asset: string) => `${schoolPath(school)}/media/${encodeURIComponent(asset)}`,
     upload: (school: string, bytes: ArrayBuffer, purpose: UploadPurpose, key = uploadKey()) =>
       client.requestResource<UploadedMedia>(
         `${schoolPath(school)}/media?purpose=${purpose}&key=${encodeURIComponent(key)}`,

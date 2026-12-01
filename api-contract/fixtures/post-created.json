@@ -15,7 +15,9 @@
       "revision": 1,
       "display_published_at": "2026-10-21T00:00:00+00:00",
       "published_at_text": "2026-10-21 08:00",
-      "display_label": "Campus"
+      "display_label": "Campus",
+      "image_asset_ids": [],
+      "image_items": []
     }
   }
 }

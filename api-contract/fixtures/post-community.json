@@ -17,7 +17,9 @@
       "published_at_text": "2026-11-21 08:00",
       "like_count": 0,
       "comment_count": 0,
-      "display_label": "校园讨论"
+      "display_label": "校园讨论",
+      "image_items": [],
+      "image_asset_ids": []
     }
   }
 }

@@ -13,7 +13,7 @@
           "post": {
             "title": "导入标题",
             "content": "导入正文",
-            "images": [],
+            "image_asset_ids": [],
             "tags": [
               "校园"
             ]

@@ -21,3 +21,5 @@ export type {
 } from './types'
 export { normalizePostContent, postFieldError } from './post-content'
 export { normalizePostSearch } from './post-search'
+
+export { postImageAssetIds } from './post-content'

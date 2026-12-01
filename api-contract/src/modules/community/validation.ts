@@ -1,12 +1,32 @@
-import { decodeResource, invalidDocument, type ResourceObject } from '../../http/protocol'
+import { decodeResource, invalidDocument, object, type ResourceObject } from '../../http/protocol'
+import type { PostImage } from '../media/types'
 import type { CommunityPost, PostInteractionState, PostSummary } from './types'
 function count(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
+function imageItems(value: unknown, school: string): value is PostImage[] {
+  if (!Array.isArray(value) || value.length > 9) return false
+  return new Set(value.map(image => object(image) ? image.asset_id : undefined)).size === value.length &&
+    value.every((image, position) => object(image) && image.position === position &&
+      typeof image.asset_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(image.asset_id) &&
+      image.url === `/api/v1/schools/${encodeURIComponent(school)}/media/${image.asset_id}` &&
+      image.thumbnail_url === `${image.url}?variant=feed` &&
+      count(image.width) && Number(image.width) > 0 && Number(image.width) <= 8192 &&
+      count(image.height) && Number(image.height) > 0 && Number(image.height) <= 8192 &&
+      Number(image.width) * Number(image.height) <= 24000000 &&
+      count(image.size_bytes) && Number(image.size_bytes) > 0 && Number(image.size_bytes) <= 5242880 &&
+      ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(String(image.mime_type)))
+}
 export function readPost(resource: ResourceObject, school: string, id?: string): CommunityPost {
   const value = decodeResource(resource)
+  const images = value.image_items
   if (
     resource.type !== 'posts' ||
+    !imageItems(images, school) ||
+    !Array.isArray(value.images) || value.images.length !== images.length ||
+    value.images.some((source, position) => source !== images[position]?.url) ||
+    !Array.isArray(value.image_asset_ids) || value.image_asset_ids.length !== images.length ||
+    value.image_asset_ids.some((asset, position) => asset !== images[position]?.asset_id) ||
     value.school_id !== school ||
     (id !== undefined && value.id !== id) ||
     typeof value.title !== 'string' ||
@@ -23,6 +43,9 @@ export function readPostSummary(resource: ResourceObject, school: string): PostS
     resource.type !== 'post-summaries' || value.school_id !== school ||
     typeof value.excerpt !== 'string' || Array.from(value.excerpt).length > 241 ||
     !(value.cover === null || typeof value.cover === 'string') ||
+    !imageItems(value.image_previews, school) ||
+    value.image_count !== value.image_previews.length ||
+    value.cover !== (value.image_previews[0]?.url ?? null) ||
     typeof value.title !== 'string' || typeof value.author_id !== 'string' ||
     typeof value.author_name !== 'string' || typeof value.published_at_text !== 'string' ||
     typeof value.display_published_at !== 'string' ||

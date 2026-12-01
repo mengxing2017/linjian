@@ -1,7 +1,7 @@
 export interface PostContent {
   title: string
   content: string
-  images: string[]
+  image_asset_ids: string[]
   tags: string[]
   candidate_tag_ids?: string[]
 }
@@ -33,4 +33,14 @@ export function normalizePostContent(input: { title?: string; content: string })
     if (error) throw new Error(error)
   }
   return { title: trimText(title), content: trimText(input.content) }
+}
+
+export function postImageAssetIds(school: string, sources: string[]): string[] {
+  const prefix = `/api/v1/schools/${encodeURIComponent(school)}/media/`
+  return sources.map(source => {
+    const asset = source.startsWith(prefix) ? source.slice(prefix.length) : ''
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(asset))
+      throw new Error('图片必须属于当前学校')
+    return asset
+  })
 }

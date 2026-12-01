@@ -1,3 +1,4 @@
+import type { PostImage } from '../media/types'
 export type Json = string | number | boolean | null | Json[] | {
     [key: string]: Json;
 };
@@ -43,6 +44,8 @@ export interface Post extends Row {
     display_label: string;
     content: string;
     images: string[];
+    image_asset_ids: string[];
+    image_items: PostImage[];
     tags: string[];
     audit_status: 'pending' | 'approved' | 'rejected';
     visibility: 'visible' | 'hidden' | 'offline' | 'deleted';
