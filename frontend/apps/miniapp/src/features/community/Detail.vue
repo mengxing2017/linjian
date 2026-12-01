@@ -23,7 +23,7 @@ const key = () => `${invalidationScope()}:${props.school}:${props.id}`
 const notify = (title: string) => uni.showToast({ title, icon: 'none' })
 const detail = createPostDetail({
   api: communityApi, school: () => props.school, id: () => props.id, key,
-  invalidate: kind => invalidatePost(invalidationScope(), props.school, props.id, false, kind === 'follow' ? post.value?.author_id : undefined),
+  invalidate: kind => invalidatePost(invalidationScope(), props.school, props.id, false, kind === 'follow' ? post.value?.author_id ?? undefined : undefined),
   failure: cause => {
     if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
     return handlePageError(cause)

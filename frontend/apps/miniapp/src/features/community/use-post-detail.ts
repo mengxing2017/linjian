@@ -158,7 +158,7 @@ export function createPostDetail(env: Environment) {
     return write('reaction', () => env.api.react(env.school(), env.id(), kind, desired), undefined, false, kind === 'like' && desired)
   }
   function follow() {
-    if (!post.value) return Promise.resolve()
+    if (!post.value?.author_id) return Promise.resolve()
     const author = post.value.author_id
     const desired = !interaction.value?.author_followed
     return write('follow', () => env.api.follow(env.school(), author, desired))
