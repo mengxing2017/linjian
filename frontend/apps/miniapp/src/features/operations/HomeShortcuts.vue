@@ -30,13 +30,13 @@ async function show() {
     const data = await serviceApi.catalog(school)
     if (!active || scope !== scopeKey() || turn !== generation) return
     offset = Date.parse(data.server_time) - Date.now(); items.value = data.featured.slice(0, 3); hasServices.value = data.items.length > 0
-    const loadedPaths = await mapConcurrent(items.value, async item => {
+    await mapConcurrent(items.value, async item => {
       try {
-        return [item.id, await imagePath(school, item.image_url, imageOwner)] as const
+        const path = await imagePath(school, item.image_url, imageOwner)
+        if (active && scope === scopeKey() && turn === generation) paths.value = { ...paths.value, [item.id]: path }
       } catch { return undefined }
     }, () => active && scope === scopeKey() && turn === generation)
     if (!active || scope !== scopeKey() || turn !== generation) return
-    paths.value = Object.fromEntries(loadedPaths.filter(item => item !== undefined))
   } catch { if (turn === generation) items.value = [] }
 }
 async function loaded(item: EffectiveService) {
