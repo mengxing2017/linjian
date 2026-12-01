@@ -472,15 +472,15 @@ async fn forum_migration_auth_and_outbox() {
     let bytes = {
         let mut b = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(2, 2)
-            .write_to(&mut b, image::ImageFormat::Png)
+            .write_to(&mut b, image::ImageFormat::Jpeg)
             .unwrap();
         b.into_inner()
     };
     let media_id = Uuid::new_v4();
     let files = linjian_api::media::south::adapter::filesystem::Files::default();
     files.write(media_id, bytes.clone()).await.unwrap();
-    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at) VALUES($1,$2,$3,'post_image',$4,'image/png',$5,2,2,$6,'ready',$1,now()+interval '1 day')").bind(media_id).bind(school).bind(user).bind(files.store_id).bind(bytes.len() as i64).bind(linjian_api::media::south::adapter::filesystem::digest(&bytes)).execute(&source).await.unwrap();
-    sqlx::query("INSERT INTO media_assets(id,school_id,owner_id,mime_type,size_bytes) VALUES($1,$2,$3,'image/png',$4)").bind(media_id).bind(school).bind(user).bind(bytes.len() as i64).execute(&source).await.unwrap();
+    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,upload_sha256,processing_version,state,idempotency_key,expires_at) VALUES($1,$2,$3,'post_image',$4,'image/jpeg',$5,2,2,$6,$6,'post_jpeg_v1','ready',$1,now()+interval '1 day')").bind(media_id).bind(school).bind(user).bind(files.store_id).bind(bytes.len() as i64).bind(linjian_api::media::south::adapter::filesystem::digest(&bytes)).execute(&source).await.unwrap();
+    sqlx::query("INSERT INTO media_assets(id,school_id,owner_id,mime_type,size_bytes) VALUES($1,$2,$3,'image/jpeg',$4)").bind(media_id).bind(school).bind(user).bind(bytes.len() as i64).execute(&source).await.unwrap();
     let snapshot = migration::export(&source, &Default::default())
         .await
         .unwrap();

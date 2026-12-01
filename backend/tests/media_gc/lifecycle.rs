@@ -212,14 +212,24 @@ async fn binary_upload_http_supports_both_sessions_and_recovers_interrupted_asse
             assert_eq!(status, StatusCode::OK, "{document}");
             ids.push(document["data"]["id"].clone());
             assert_eq!(document["data"]["attributes"]["width"], 2);
+            assert_eq!(document["data"]["attributes"]["mime_type"], "image/jpeg");
+            assert!(
+                document["data"]["attributes"]["size_bytes"]
+                    .as_u64()
+                    .unwrap()
+                    <= 1024 * 1024
+            );
         }
         assert_eq!(ids[0], ids[1]);
     }
     let asset = Uuid::new_v4();
     let key = Uuid::new_v4();
-    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at) VALUES($1,$2,$3,'post_image',$4,'image/png',$5,2,2,$6,'uploading',$7,now()+interval '1 day')")
+    let processed =
+        linjian_api::media::domain::post_image::prepare(&bytes, 8192, 8192, 24_000_000).unwrap();
+    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,upload_sha256,processing_version) VALUES($1,$2,$3,'post_image',$4,'image/jpeg',$5,2,2,$6,'uploading',$7,now()+interval '1 day',$8,'post_jpeg_v1')")
         .bind(asset).bind(fixture.school).bind(fixture.actor.id).bind(fixture.app.media.0.1.store_id)
-        .bind(bytes.len() as i64).bind(linjian_api::media::south::adapter::filesystem::digest(&bytes)).bind(key)
+        .bind(processed.bytes.len() as i64).bind(linjian_api::media::south::adapter::filesystem::digest(&processed.bytes)).bind(key)
+        .bind(linjian_api::media::south::adapter::filesystem::digest(&bytes))
         .execute(&fixture.pool).await.unwrap();
     std::fs::write(fixture.root.join(format!("{asset}.tmp")), b"partial").unwrap();
     let recovered = fixture
@@ -235,6 +245,36 @@ async fn binary_upload_http_supports_both_sessions_and_recovers_interrupted_asse
         .await
         .unwrap();
     assert_eq!(recovered["id"], asset.to_string());
+    let (mime, stored) = fixture
+        .app
+        .media
+        .get(&fixture.actor, fixture.school, asset)
+        .await
+        .unwrap();
+    assert_eq!(mime, "image/jpeg");
+    assert_eq!(stored, processed.bytes);
+    assert_ne!(stored, bytes);
+    let metadata: Value = sqlx::query_scalar("SELECT to_jsonb(f) FROM file_assets f WHERE id=$1")
+        .bind(asset)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        metadata["upload_sha256"],
+        linjian_api::media::south::adapter::filesystem::digest(&bytes)
+    );
+    assert_eq!(
+        metadata["sha256"],
+        linjian_api::media::south::adapter::filesystem::digest(&stored)
+    );
+    assert_eq!(metadata["size_bytes"], stored.len() as i64);
+    let secondary: (String, i64) =
+        sqlx::query_as("SELECT mime_type,size_bytes FROM media_assets WHERE id=$1")
+            .bind(asset)
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    assert_eq!(secondary, (mime, stored.len() as i64));
     assert!(
         fixture
             .app
@@ -271,6 +311,123 @@ async fn binary_upload_http_supports_both_sessions_and_recovers_interrupted_asse
             .await,
         Err(linjian_api::business::Error::Conflict)
     ));
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn post_upload_caps_storage_metadata_and_enforces_processing() {
+    use linjian_api::media::{domain::post_image, south::adapter::filesystem::digest};
+    let fixture = Fixture::new().await;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(8, 6)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let mut bytes = png.into_inner();
+    bytes.resize(post_image::MAX_UPLOAD_BYTES, 0);
+    let key = Uuid::new_v4();
+    let uploaded = fixture
+        .app
+        .media
+        .put(
+            &fixture.actor,
+            fixture.school,
+            "post_image",
+            bytes.clone(),
+            key,
+        )
+        .await
+        .unwrap();
+    let id: Uuid = uploaded["id"].as_str().unwrap().parse().unwrap();
+    let (mime, stored) = fixture
+        .app
+        .media
+        .get(&fixture.actor, fixture.school, id)
+        .await
+        .unwrap();
+    assert_eq!(mime, "image/jpeg");
+    assert!(stored.len() <= post_image::MAX_STORED_BYTES);
+    assert_eq!(uploaded["size_bytes"], stored.len() as i64);
+    assert_eq!(
+        (uploaded["width"].as_u64(), uploaded["height"].as_u64()),
+        (Some(8), Some(6))
+    );
+    let row: Value = sqlx::query_scalar("SELECT to_jsonb(f) FROM file_assets f WHERE id=$1")
+        .bind(id)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(row["sha256"], digest(&stored));
+    assert_eq!(row["upload_sha256"], digest(&bytes));
+    assert_eq!(row["processing_version"], post_image::PROCESSING_VERSION);
+    assert_eq!(
+        std::fs::read_dir(&fixture.root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "blob"))
+            .count(),
+        1
+    );
+    let mut changed = bytes.clone();
+    *changed.last_mut().unwrap() = 1;
+    assert!(matches!(
+        fixture
+            .app
+            .media
+            .put(&fixture.actor, fixture.school, "post_image", changed, key)
+            .await,
+        Err(linjian_api::business::Error::Conflict)
+    ));
+    bytes.push(0);
+    let response = linjian_api::http::app_router(fixture.app.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/api/v1/schools/{}/media?purpose=post_image&key={}",
+                    fixture.school,
+                    Uuid::new_v4()
+                ))
+                .header("Content-Type", "application/octet-stream")
+                .header("Cookie", format!("linjian_session={}", fixture.token))
+                .header("Origin", "http://localhost:5173")
+                .header("X-CSRF-Token", &fixture.actor.csrf)
+                .body(Body::from(bytes.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let error: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+    assert_eq!(error["errors"][0]["code"], "payload_too_large");
+    assert!(
+        sqlx::query("UPDATE file_assets SET size_bytes=1048577 WHERE id=$1")
+            .bind(id)
+            .execute(&fixture.pool)
+            .await
+            .is_err()
+    );
+    for invalid in [
+        "upload_sha256=NULL",
+        "upload_sha256='invalid'",
+        "processing_version=NULL",
+        "processing_version='unknown'",
+        "mime_type='image/png'",
+        "size_bytes=0",
+    ] {
+        assert!(
+            sqlx::query(&format!("UPDATE file_assets SET {invalid} WHERE id=$1"))
+                .bind(id)
+                .execute(&fixture.pool)
+                .await
+                .is_err(),
+            "invalid post asset metadata must be rejected: {invalid}"
+        );
+    }
     fixture.close().await;
 }
 
@@ -586,7 +743,7 @@ async fn draft_expiry_and_immutable_history_protect_files() {
         "snapshot protection grants no read access"
     );
     let mut snapshot = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
-    assert_eq!(snapshot.schema_version, 9);
+    assert_eq!(snapshot.schema_version, 10);
     let target_name = format!("forum_gc_restore_{}", Uuid::new_v4().simple());
     let target = isolated(&f.admin, &target_name).await;
     database::migrate(&target).await.unwrap();
@@ -598,7 +755,7 @@ async fn draft_expiry_and_immutable_history_protect_files() {
             .await
             .is_err()
     );
-    snapshot.schema_version = 9;
+    snapshot.schema_version = 10;
     migration::import(&target, &snapshot, false, &target_files)
         .await
         .unwrap();
