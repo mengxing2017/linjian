@@ -90,6 +90,13 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
         .await
         .unwrap();
     assert_eq!(applied as usize, database::MIGRATOR.iter().count());
+    assert_eq!(
+        database::MIGRATOR
+            .iter()
+            .map(|migration| migration.version)
+            .collect::<Vec<_>>(),
+        (1..=10).collect::<Vec<_>>()
+    );
     let router = linjian_api::http::app_router(bootstrap::build_application(
         pool.clone(),
         bootstrap::Options::local(),

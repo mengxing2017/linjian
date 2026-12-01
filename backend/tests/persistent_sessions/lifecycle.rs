@@ -474,23 +474,13 @@ async fn persistent_sessions_enforce_idle_absolute_expiry_logout_bans_and_http_b
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn persistent_session_migration_removes_old_sessions_and_rejects_unlinked_miniapp_sessions() {
+async fn persistent_session_baseline_rejects_unlinked_sessions_and_preserves_data_on_repeat() {
     let admin = PgPool::connect(&std::env::var("LINJIAN_TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
     let schema = format!("session_migration_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &schema).await;
-    let previous = sqlx::migrate::Migrator {
-        migrations: std::borrow::Cow::Owned(
-            database::MIGRATOR
-                .iter()
-                .filter(|migration| migration.version < 18)
-                .cloned()
-                .collect(),
-        ),
-        ..sqlx::migrate::Migrator::DEFAULT
-    };
-    previous.run(&pool).await.unwrap();
+    database::migrate(&pool).await.unwrap();
     let account = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO accounts(id,username,display_name) VALUES($1,'migration-user','迁移测试')",
@@ -499,7 +489,7 @@ async fn persistent_session_migration_removes_old_sessions_and_rejects_unlinked_
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO sessions(token_hash,account_id,csrf,expires_at,kind,login_origin) VALUES('old-miniapp',$1,'csrf',now()+interval '8 hours','miniapp',NULL),('browser',$1,'csrf',now()+interval '8 hours','admin_browser','https://admin.example.com')")
+    sqlx::query("INSERT INTO sessions(token_hash,account_id,csrf,expires_at,kind,login_origin) VALUES('browser',$1,'csrf',now()+interval '8 hours','admin_browser','https://admin.example.com')")
         .bind(account).execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO miniapp_onboarding_attempts(token_hash,app_id,openid) VALUES('old-onboarding','app','openid')")
         .execute(&pool).await.unwrap();
@@ -514,7 +504,7 @@ async fn persistent_session_migration_removes_old_sessions_and_rejects_unlinked_
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(attempts, 0);
+    assert_eq!(attempts, 1);
     let error = sqlx::query("INSERT INTO sessions(token_hash,account_id,csrf,expires_at,kind) VALUES('unlinked',$1,'csrf',now()+interval '2 hours','miniapp')")
         .bind(account).execute(&pool).await.unwrap_err();
     assert_eq!(

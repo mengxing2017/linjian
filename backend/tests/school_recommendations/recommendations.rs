@@ -304,78 +304,55 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn school_coordinates_migrations_require_complete_coordinates() {
+async fn baseline_requires_coordinates_and_rejects_checksum_mismatches() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
     .await
     .unwrap();
-    for omit_coordinates_migration in [false, true] {
-        let schema = format!("school_coordinates_upgrade_{}", Uuid::new_v4().simple());
-        let pool = isolated(&admin, &schema).await;
-        let previous = sqlx::migrate::Migrator {
-            migrations: std::borrow::Cow::Owned(
-                database::MIGRATOR
-                    .iter()
-                    .filter(|migration| {
-                        migration.version < 20
-                            && (!omit_coordinates_migration || migration.version != 14)
-                    })
-                    .cloned()
-                    .collect(),
-            ),
-            ..sqlx::migrate::Migrator::DEFAULT
-        };
-        previous.run(&pool).await.unwrap();
-        database::migrate(&pool).await.unwrap();
-        database::migrate(&pool).await.unwrap();
-        let recorded: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM _sqlx_migrations WHERE version=14 AND success)",
-        )
-        .fetch_one(&pool)
+    let schema = format!("school_coordinates_baseline_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &schema).await;
+    database::migrate(&pool).await.unwrap();
+    database::migrate(&pool).await.unwrap();
+    assert!(
+        sqlx::query("INSERT INTO schools(id,name) VALUES(gen_random_uuid(),'缺少坐标')")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    let school = Uuid::now_v7();
+    sqlx::query("INSERT INTO schools(id,name,latitude,longitude) VALUES($1,'完整坐标',0,0)")
+        .bind(school)
+        .execute(&pool)
         .await
         .unwrap();
-        assert!(recorded);
-        assert!(
-            sqlx::query("INSERT INTO schools(id,name) VALUES(gen_random_uuid(),'缺少坐标')")
-                .execute(&pool)
-                .await
-                .is_err()
-        );
-        let school = Uuid::now_v7();
-        sqlx::query("INSERT INTO schools(id,name,latitude,longitude) VALUES($1,'完整坐标',0,0)")
+    assert!(
+        sqlx::query("UPDATE schools SET latitude=NULL WHERE id=$1")
             .bind(school)
             .execute(&pool)
             .await
-            .unwrap();
-        assert!(
-            sqlx::query("UPDATE schools SET latitude=NULL WHERE id=$1")
-                .bind(school)
-                .execute(&pool)
-                .await
-                .is_err()
-        );
-        assert!(
-            sqlx::query("UPDATE schools SET longitude=NULL WHERE id=$1")
-                .bind(school)
-                .execute(&pool)
-                .await
-                .is_err()
-        );
-        sqlx::query("UPDATE _sqlx_migrations SET checksum=decode('00','hex') WHERE version=14")
+            .is_err()
+    );
+    assert!(
+        sqlx::query("UPDATE schools SET longitude=NULL WHERE id=$1")
+            .bind(school)
             .execute(&pool)
             .await
-            .unwrap();
-        assert!(matches!(
-            database::migrate(&pool).await,
-            Err(sqlx::migrate::MigrateError::VersionMismatch(14))
-        ));
-        pool.close().await;
-        sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
-            .execute(&admin)
-            .await
-            .unwrap();
-    }
+            .is_err()
+    );
+    sqlx::query("UPDATE _sqlx_migrations SET checksum=decode('00','hex') WHERE version=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        database::migrate(&pool).await,
+        Err(sqlx::migrate::MigrateError::VersionMismatch(1))
+    ));
+    pool.close().await;
+    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+        .execute(&admin)
+        .await
+        .unwrap();
     admin.close().await;
 }
 
