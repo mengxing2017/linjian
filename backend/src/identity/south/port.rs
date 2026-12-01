@@ -67,4 +67,5 @@ pub trait Store: Clone + Send + Sync + 'static {
         name: &str,
     ) -> impl std::future::Future<Output = Result<Value>> + Send;
 }
+pub mod captcha;
 pub mod lifecycle;
