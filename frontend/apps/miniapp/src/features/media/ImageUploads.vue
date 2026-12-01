@@ -9,31 +9,48 @@ import { usePage } from '../../shared/use-page'
 import { onUnmounted } from 'vue'
 import { onHide } from '@dcloudio/uni-app'
 import { uploadBatch } from './upload-batch'
+import { createPostImagePreparation, type UploadImageItem } from './post-image'
 const props = defineProps<{ modelValue: string[]; assetIds?: boolean; purpose: UploadPurpose; disabled?: boolean; beforeUpload?: () => Promise<boolean> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string[]]; busy: [value: boolean]; pending: [value: number] }>()
 const failed = ref<{ path: string; key: string; message: string }[]>([])
 watch(() => failed.value.length, value => emit('pending', value), { immediate: true })
 const result = ref('')
+const stage = ref('')
+const preparation = createPostImagePreparation()
 let lifetime = 0
-onHide(() => { lifetime++; result.value = '' })
-const { busy, error, run } = usePage(() => { failed.value = []; result.value = ''; emit('busy', false) })
+onHide(() => {
+  lifetime++; result.value = ''; stage.value = ''; preparation.clear()
+  failed.value = failed.value.map(item => ({ ...item, key: uploadKey() }))
+})
+const { busy, error, run } = usePage(() => { preparation.clear(); failed.value = []; result.value = ''; stage.value = ''; emit('busy', false) })
 watch(busy, v => emit('busy', v))
 const stop = onScopeChange(() => { failed.value = []; result.value = '' })
-onUnmounted(() => { stop(); emit('busy', false); emit('pending', 0) })
-async function send(item: { path: string; key: string }, current: () => boolean) {
+onUnmounted(() => { preparation.clear(); stop(); emit('busy', false); emit('pending', 0) })
+function removeFailed(item: UploadImageItem) {
+  preparation.release(item.key)
+  failed.value = failed.value.filter(value => value.key !== item.key)
+}
+async function send(item: UploadImageItem, current: () => boolean, position: number) {
   const scope = scopeKey(), school = schoolContext.id
+  const active = () => scope === scopeKey() && current()
+  const previousKey = item.key
   try {
-    const v = await uploadImage(school, item.path, props.purpose, item.key)
+    stage.value = `正在压缩第 ${position} 张图片…`
+    const path = props.purpose === 'post_image' ? await preparation.prepare(item, active) : item.path
+    if (!active()) return false
+    stage.value = `正在上传第 ${position} 张图片…`
+    const v = await uploadImage(school, path, props.purpose, item.key, active)
     if (scope !== scopeKey() || !current()) return false
     const value = props.assetIds ? v.id : v.url
     if (!props.modelValue.includes(value)) emit('update:modelValue', [...props.modelValue, value])
-    failed.value = failed.value.filter(v => v.key !== item.key)
+    preparation.release(item.key)
+    failed.value = failed.value.filter(v => v.key !== item.key && v.key !== previousKey)
     await nextTick()
     return true
   } catch (e) {
     if (scope !== scopeKey() || !current()) return false
     const message = e instanceof Error ? e.message : '上传失败'
-    failed.value = [...failed.value.filter(v => v.key !== item.key), { ...item, message }]
+    failed.value = [...failed.value.filter(v => v.key !== item.key && v.key !== previousKey), { ...item, message }]
     return false
   }
 }
@@ -44,7 +61,9 @@ async function batch(items: { path: string; key: string }[], current: () => bool
     return
   }
   if (!current()) return
-  const summary = await uploadBatch(items, item => send(item, current), current)
+  let position = 0
+  const summary = await uploadBatch(items, item => send(item, current, ++position), current)
+  if (current()) stage.value = ''
   if (current()) result.value = summary ?? ''
 }
 function retry(item: { path: string; key: string }) {
@@ -83,12 +102,13 @@ function choose() {
     <view v-for="item in failed" :key="item.key">
       <text>{{ item.message }}</text>
       <button size="mini" :disabled="busy || disabled" @tap="retry(item)">重试此图片</button>
-      <button size="mini" :disabled="busy || disabled" @tap="result = ''; failed = failed.filter(v => v.key !== item.key)">移除失败项</button>
+      <button size="mini" :disabled="busy || disabled" @tap="result = ''; removeFailed(item)">移除失败项</button>
     </view>
   </view>
   <button :disabled="busy || disabled || modelValue.length + failed.length >= 9" @tap="choose"><AppIcon name="camera" />选择图片（{{ modelValue.length }}/9）</button>
-  <text v-if="busy">图片上传中…</text>
+  <text v-if="busy">{{ stage || '图片处理中…' }}</text>
   <text v-if="result">{{ result }}</text>
   <text v-if="error">{{ error }}</text>
-  <text class="muted">支持 PNG/JPEG/GIF/WebP，最大 5 MiB。上传后提交表单生效。</text>
+  <text v-if="purpose === 'post_image'" class="muted">图片将自动压缩为单张不超过 1 MiB 的静态 JPEG；上传最大 5 MiB，动图转为静态，透明背景转为白色。上传后提交表单生效。</text>
+  <text v-else class="muted">支持 PNG/JPEG/GIF/WebP，最大 5 MiB。上传后提交表单生效。</text>
 </template>
