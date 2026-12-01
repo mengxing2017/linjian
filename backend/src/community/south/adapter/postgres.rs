@@ -154,7 +154,7 @@ impl Repository {
         let current: Value = sqlx::query_scalar(if comment {
             "SELECT to_jsonb(c) FROM comments c WHERE school_id=$1 AND id=$2 AND NOT deleted FOR UPDATE"
         } else {
-            "SELECT to_jsonb(p) FROM posts p WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' FOR UPDATE"
+            "SELECT linjian_post_document(p) FROM posts p WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' FOR UPDATE"
         }).bind(s).bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
         if current["revision"].as_i64() != Some(v.revision) {
             return Err(Error::Conflict);
@@ -201,7 +201,7 @@ impl Repository {
             sqlx::query_scalar("UPDATE comments SET audit_status=$3,decision_revision=revision+1,revision=revision+1 WHERE school_id=$1 AND id=$2 AND revision=$4 AND NOT deleted RETURNING to_jsonb(comments)")
                 .bind(s).bind(id).bind(&v.decision).bind(v.revision).fetch_one(&mut *tx).await?
         } else {
-            sqlx::query_scalar("UPDATE posts SET audit_status=$3,approved_snapshot_id=$5,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 AND revision=$4 AND visibility<>'deleted' RETURNING to_jsonb(posts)")
+            sqlx::query_scalar("UPDATE posts SET audit_status=$3,approved_snapshot_id=$5,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 AND revision=$4 AND visibility<>'deleted' RETURNING linjian_post_document(posts)")
                 .bind(s).bind(id).bind(&v.decision).bind(v.revision).bind(snapshot).fetch_one(&mut *tx).await?
         };
         if comment && v.decision == "approved" && current["audit_status"] != "approved" {
@@ -265,7 +265,7 @@ impl Repository {
             .require_active(s)
             .await?;
         let (l, o) = p.fetch_bounds()?;
-        let rows: Vec<Value> = sqlx::query_scalar("SELECT to_jsonb(c)||jsonb_build_object('author_name',coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name),'_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) THEN jsonb_build_object('title',p.title,'content',p.content,'images',p.images) ELSE NULL END)||CASE WHEN $3 THEN forum_decision_details(c.school_id,c.id,'comment',c.decision_revision,c.audit_status) ELSE '{}'::jsonb END FROM comments c JOIN posts p ON p.id=c.post_id JOIN accounts a ON a.id=c.author_id WHERE c.school_id=$1 AND ($2::uuid IS NULL OR c.post_id=$2) AND NOT c.deleted AND ($3 OR (p.visibility='visible' AND p.audit_status='approved' AND c.visibility='visible' AND (c.audit_status='approved' OR c.author_id=$4))) AND ($9::text IS NULL OR $9='' OR c.visibility=$9) AND ($5::text IS NULL OR $5='' OR c.audit_status=$5) AND (c.content ILIKE $8 OR (p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) AND (p.title ILIKE $8 OR p.content ILIKE $8))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7").bind(s).bind(id).bind(a.is_admin_browser() && a.has_permission(s,"content.comment.read")).bind(a.id).bind(p.status).bind(l).bind(o).bind(format!("%{}%",p.search.unwrap_or_default())).bind(p.visibility).fetch_all(&self.0).await?;
+        let rows: Vec<Value> = sqlx::query_scalar("SELECT to_jsonb(c)||jsonb_build_object('author_name',coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name),'_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)||CASE WHEN $3 THEN forum_decision_details(c.school_id,c.id,'comment',c.decision_revision,c.audit_status) ELSE '{}'::jsonb END FROM comments c JOIN posts p ON p.id=c.post_id JOIN accounts a ON a.id=c.author_id WHERE c.school_id=$1 AND ($2::uuid IS NULL OR c.post_id=$2) AND NOT c.deleted AND ($3 OR (p.visibility='visible' AND p.audit_status='approved' AND c.visibility='visible' AND (c.audit_status='approved' OR c.author_id=$4))) AND ($9::text IS NULL OR $9='' OR c.visibility=$9) AND ($5::text IS NULL OR $5='' OR c.audit_status=$5) AND (c.content ILIKE $8 OR (p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) AND (p.title ILIKE $8 OR p.content ILIKE $8))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7").bind(s).bind(id).bind(a.is_admin_browser() && a.has_permission(s,"content.comment.read")).bind(a.id).bind(p.status).bind(l).bind(o).bind(format!("%{}%",p.search.unwrap_or_default())).bind(p.visibility).fetch_all(&self.0).await?;
         Ok(rows
             .into_iter()
             .map(crate::community::domain::post_text::project_reference)

@@ -15,7 +15,7 @@ pub struct PostInput {
     pub title: String,
     pub content: String,
     #[serde(default)]
-    pub images: Vec<String>,
+    pub image_asset_ids: Vec<Uuid>,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -30,25 +30,48 @@ impl PostInput {
         Ok(self)
     }
 
-    pub fn validate(&self, school: Uuid) -> Result<()> {
+    pub fn validate(&self, _school: Uuid) -> Result<()> {
         post_text::normalize_title(&self.title)?;
         post_text::normalize_content(&self.content)?;
         require(
-            self.images.len() <= 9 && self.tags.len() <= 10 && self.candidate_tag_ids.len() <= 10,
+            self.image_asset_ids.len() <= 9
+                && self.tags.len() <= 10
+                && self.candidate_tag_ids.len() <= 10,
             "图片或标签过多",
         )?;
-        for image in &self.images {
-            require(
-                image.starts_with(&format!("/api/v1/schools/{school}/media/")),
-                "图片必须属于当前学校",
-            )?;
-        }
+        let unique: std::collections::HashSet<_> = self.image_asset_ids.iter().collect();
+        require(unique.len() == self.image_asset_ids.len(), "图片不能重复")?;
         for tag in &self.tags {
             text(tag, 1, 50)?;
         }
         Ok(())
     }
 }
+#[cfg(test)]
+mod post_image_selection_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn post_commands_accept_only_unique_asset_ids() {
+        let asset = Uuid::new_v4();
+        let input: PostInput =
+            serde_json::from_value(json!({"title":"","content":"正文","image_asset_ids":[asset]}))
+                .unwrap();
+        assert!(input.validate(Uuid::new_v4()).is_ok());
+        let repeated: PostInput = serde_json::from_value(
+            json!({"title":"","content":"正文","image_asset_ids":[asset,asset]}),
+        )
+        .unwrap();
+        assert!(repeated.validate(Uuid::new_v4()).is_err());
+        assert!(
+            serde_json::from_value::<PostInput>(json!({"title":"","content":"正文","images":[]}))
+                .is_err()
+        );
+        assert!(serde_json::from_value::<PostInput>(json!({"title":"","content":"正文","image_asset_ids":["https://external.test/photo.png"]})).is_err());
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreatePostInput {
@@ -56,7 +79,7 @@ pub struct CreatePostInput {
     pub title: String,
     pub content: String,
     #[serde(default)]
-    pub images: Vec<String>,
+    pub image_asset_ids: Vec<Uuid>,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
@@ -67,7 +90,7 @@ impl From<CreatePostInput> for PostInput {
         Self {
             title: input.title,
             content: input.content,
-            images: input.images,
+            image_asset_ids: input.image_asset_ids,
             tags: input.tags,
             candidate_tag_ids: input.candidate_tag_ids,
             revision: None,
@@ -80,7 +103,7 @@ pub struct UpdatePostInput {
     pub title: String,
     pub content: String,
     #[serde(default)]
-    pub images: Vec<String>,
+    pub image_asset_ids: Vec<Uuid>,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
@@ -94,7 +117,7 @@ impl TryFrom<UpdatePostInput> for PostInput {
         Ok(Self {
             title: input.title,
             content: input.content,
-            images: input.images,
+            image_asset_ids: input.image_asset_ids,
             tags: input.tags,
             candidate_tag_ids: input.candidate_tag_ids,
             revision: Some(input.revision),

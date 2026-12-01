@@ -31,7 +31,7 @@ impl SeedRow {
             title: self.title.clone(),
             content: self.content.clone(),
             tags: self.tags.clone(),
-            images: vec![],
+            image_asset_ids: vec![],
             candidate_tag_ids: vec![],
             revision: None,
         }

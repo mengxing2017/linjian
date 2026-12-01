@@ -249,7 +249,7 @@ impl Store for Repository {
                 .find(|author| author.key == row.author_key)
                 .ok_or(Error::Conflict)?;
             let id = Uuid::now_v7();
-            let item:Value=sqlx::query_scalar("INSERT INTO posts(id,school_id,author_id,title,content,tags,created_via,source_projection,seed_batch_id,display_published_at) VALUES($1,$2,$3,$4,$5,$6,'seed','message_v1',$7,$8) RETURNING to_jsonb(posts)")
+            let item:Value=sqlx::query_scalar("INSERT INTO posts(id,school_id,author_id,title,content,tags,created_via,source_projection,seed_batch_id,display_published_at) VALUES($1,$2,$3,$4,$5,$6,'seed','message_v1',$7,$8) RETURNING linjian_post_document(posts)")
                 .bind(id).bind(school).bind(author.id).bind(row.title.trim()).bind(row.content.trim()).bind(json!(row.tags)).bind(batch).bind(row.display_published_at).fetch_one(&mut *tx).await?;
             decisions::automatically_approve(
                 &mut tx,
@@ -335,7 +335,7 @@ impl Store for Repository {
                 .bind(school).bind(format!("%{}%",query.search.unwrap_or_default())).bind(limit).bind(offset).fetch_all(&mut *tx).await?),
             "items"=>{
                 let id=batch.ok_or(Error::NotFound)?; lock_batch(&mut tx,school,id).await?;
-                json!(sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',p.id,'row_number',i.row_number,'title',p.title,'content',p.content,'images',p.images,'author_id',p.author_id,'author_nickname',u.nickname,'audit_status',p.audit_status,'visibility',p.visibility,'created_at',p.created_at,'display_published_at',p.display_published_at) FROM post_seed_items i JOIN posts p ON p.id=i.post_id JOIN miniapp_users u ON u.account_id=p.author_id WHERE i.school_id=$1 AND i.batch_id=$2 ORDER BY i.row_number LIMIT $3 OFFSET $4")
+                json!(sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',p.id,'row_number',i.row_number,'title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id),'author_id',p.author_id,'author_nickname',u.nickname,'audit_status',p.audit_status,'visibility',p.visibility,'created_at',p.created_at,'display_published_at',p.display_published_at) FROM post_seed_items i JOIN posts p ON p.id=i.post_id JOIN miniapp_users u ON u.account_id=p.author_id WHERE i.school_id=$1 AND i.batch_id=$2 ORDER BY i.row_number LIMIT $3 OFFSET $4")
                     .bind(school).bind(id).bind(limit).bind(offset).fetch_all(&mut *tx).await?.into_iter().map(|row| { let mut row = crate::community::domain::post_text::project(row); row.as_object_mut().unwrap().remove("content"); row.as_object_mut().unwrap().remove("images"); row }).collect::<Vec<_>>())
             },
             _=>if let Some(id)=batch { batch_view(&mut tx,school,id).await? } else {

@@ -38,12 +38,11 @@ async fn validate_content(
         )?;
         candidate_names.push(name);
     }
-    for path in &input.images {
-        let id = path
-            .rsplit('/')
-            .next()
-            .and_then(|v| v.parse::<Uuid>().ok())
-            .ok_or_else(|| Error::Invalid("图片地址无效".into()))?;
+    let mut assets = input.image_asset_ids.clone();
+    assets.sort();
+    sqlx::query("SELECT id FROM file_assets WHERE id=ANY($1) OR id IN (SELECT asset_id FROM post_images WHERE post_id=$2) ORDER BY id FOR UPDATE")
+        .bind(&assets).bind(current_post).fetch_all(&mut **tx).await?;
+    for id in &input.image_asset_ids {
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM file_assets f WHERE f.id=$2 AND f.school_id=$1 AND f.purpose='post_image' AND f.state='ready' AND (f.owner_id=$3 OR EXISTS(SELECT 1 FROM file_asset_references r WHERE r.asset_id=f.id AND r.object_type='posts' AND r.object_id=$4)) AND ((NOT f.ever_bound AND f.expires_at>now()) OR EXISTS(SELECT 1 FROM file_asset_references r WHERE r.asset_id=f.id) OR EXISTS(SELECT 1 FROM file_asset_leases l WHERE l.asset_id=f.id AND l.owner_id=$3 AND l.expires_at>now())))"
         ).bind(school).bind(id).bind(actor.id).bind(current_post).fetch_one(&mut **tx).await?;
@@ -77,9 +76,12 @@ pub(super) async fn create(
     }
     let policy = decisions::policy(tx, s, false).await?;
     let id = Uuid::now_v7();
-    let item=sqlx::query_scalar("INSERT INTO posts(id,school_id,author_id,title,content,images,tags,audit_status,created_via,source_projection) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9) RETURNING to_jsonb(posts)")
- .bind(id).bind(s).bind(a.id).bind(v.title.trim()).bind(v.content.trim()).bind(json!(v.images)).bind(json!(v.tags))
- .bind(if a.is_admin_browser() {"web"} else {"miniapp"}).bind("message_v1").fetch_one(&mut **tx).await?;
+    sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content,image_digest,tags,audit_status,created_via,source_projection) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9)")
+ .bind(id).bind(s).bind(a.id).bind(v.title.trim()).bind(v.content.trim()).bind(image_key(&v.image_asset_ids)).bind(json!(v.tags))
+ .bind(if a.is_admin_browser() {"web"} else {"miniapp"}).bind("message_v1").execute(&mut **tx).await?;
+    replace_images(tx, s, id, &v.image_asset_ids).await?;
+    let item: Value = sqlx::query_scalar("UPDATE posts SET image_digest=image_digest WHERE id=$1 RETURNING linjian_post_document(posts)")
+        .bind(id).fetch_one(&mut **tx).await?;
     let item = decisions::automatically_approve(tx, item, policy).await?;
     crate::audit::record(
         tx,
@@ -100,7 +102,7 @@ pub(super) async fn update(
     v: PostInput,
 ) -> Result<Value> {
     let v = v.normalized()?;
-    let current:Value=sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE school_id=$1 AND id=$2 AND revision=$3 AND visibility<>'deleted' AND (author_id=$4 OR $5) FOR UPDATE")
+    let current:Value=sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE school_id=$1 AND id=$2 AND revision=$3 AND visibility<>'deleted' AND (author_id=$4 OR $5) FOR UPDATE")
  .bind(s).bind(id).bind(v.revision.unwrap_or(0)).bind(a.id).bind(a.has_permission(s,"content.post.edit")).fetch_optional(&mut **tx).await?.ok_or(Error::Conflict)?;
     let candidates = validate_content(tx, s, a, Some(id), &v).await?;
     if !a.is_admin_browser() {
@@ -110,14 +112,15 @@ pub(super) async fn update(
     }
     if current["title"] == v.title.trim()
         && current["content"] == v.content.trim()
-        && current["images"] == json!(v.images)
+        && current["image_asset_ids"] == json!(v.image_asset_ids)
         && current["tags"] == json!(v.tags)
     {
         return Ok(current);
     }
     let policy = decisions::policy(tx, s, false).await?;
-    let item=sqlx::query_scalar("UPDATE posts SET title=$3,content=$4,images=$5,tags=$6,audit_status='pending',revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING to_jsonb(posts)")
- .bind(s).bind(id).bind(v.title.trim()).bind(v.content.trim()).bind(json!(v.images)).bind(json!(v.tags)).fetch_one(&mut **tx).await?;
+    replace_images(tx, s, id, &v.image_asset_ids).await?;
+    let item=sqlx::query_scalar("UPDATE posts SET title=$3,content=$4,image_digest=$5,tags=$6,audit_status='pending',revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING linjian_post_document(posts)")
+ .bind(s).bind(id).bind(v.title.trim()).bind(v.content.trim()).bind(image_key(&v.image_asset_ids)).bind(json!(v.tags)).fetch_one(&mut **tx).await?;
     let item = decisions::automatically_approve(tx, item, policy).await?;
     crate::audit::record(
         tx,
@@ -129,4 +132,25 @@ pub(super) async fn update(
     )
     .await?;
     Ok(item)
+}
+
+fn image_key(ids: &[Uuid]) -> String {
+    ids.iter()
+        .map(Uuid::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+async fn replace_images(
+    tx: &mut Transaction<'_, Postgres>,
+    school: Uuid,
+    post: Uuid,
+    ids: &[Uuid],
+) -> Result<()> {
+    sqlx::query("DELETE FROM post_images WHERE post_id=$1")
+        .bind(post)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("INSERT INTO post_images(school_id,post_id,asset_id,position) SELECT $1,$2,asset,(ordinal-1)::smallint FROM unnest($3::uuid[]) WITH ORDINALITY AS selected(asset,ordinal)")
+        .bind(school).bind(post).bind(ids).execute(&mut **tx).await?;
+    Ok(())
 }

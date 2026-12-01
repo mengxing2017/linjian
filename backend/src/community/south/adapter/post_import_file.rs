@@ -299,7 +299,14 @@ pub fn parse(
                 title: cell("标题").into(),
                 content: cell("正文").into(),
                 tags: array("标签名称")?,
-                images: array("图集")?,
+                image_asset_ids: array("图集")?
+                    .into_iter()
+                    .map(|value| {
+                        value.parse::<uuid::Uuid>().map_err(|_| {
+                            crate::business::Error::Invalid("图集必须填写资产 ID".into())
+                        })
+                    })
+                    .collect::<crate::business::Result<_>>()?,
                 candidate_tag_ids: Vec::new(),
                 revision: None,
             };

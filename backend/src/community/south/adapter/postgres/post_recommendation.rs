@@ -36,7 +36,7 @@ async fn record(conn: &mut PgConnection, s: Uuid, post: Uuid, id: Uuid) -> Resul
     serde_json::to_value(view).map_err(|_| Error::Unavailable)
 }
 async fn eligibility(tx: &mut Transaction<'_, Postgres>, s: Uuid, id: Uuid) -> Result<Value> {
-    let row:Value=sqlx::query_scalar("SELECT to_jsonb(p)||jsonb_build_object('school_name',s.name,'summary',snap.summary,'evidence_valid',forum_post_has_publication_evidence(p)) FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN forum_publication_snapshots snap ON snap.id=p.approved_snapshot_id WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted' FOR UPDATE OF p")
+    let row:Value=sqlx::query_scalar("SELECT linjian_post_document(p)||jsonb_build_object('school_name',s.name,'summary',snap.summary,'evidence_valid',forum_post_has_publication_evidence(p)) FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN forum_publication_snapshots snap ON snap.id=p.approved_snapshot_id WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted' FOR UPDATE OF p")
         .bind(s).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     Ok(row)
 }

@@ -121,7 +121,7 @@ pub(super) async fn automatically_approve(
     )
     .await?;
     let snapshot = snapshot(tx, &current, event, None, Some(policy.revision)).await?;
-    let item = sqlx::query_scalar("UPDATE posts SET audit_status='approved',approved_snapshot_id=$2,revision=revision+1 WHERE id=$1 RETURNING to_jsonb(posts)")
+    let item = sqlx::query_scalar("UPDATE posts SET audit_status='approved',approved_snapshot_id=$2,revision=revision+1 WHERE id=$1 RETURNING linjian_post_document(posts)")
         .bind(uuid(&current,"id")?).bind(snapshot).fetch_one(&mut **tx).await?;
     // The decision actor is the system policy; the posting user remains the author.
     sqlx::query("INSERT INTO audit_events(id,school_id,actor_id,action,object_id,detail,request_id) VALUES($1,$2,NULL,'moderation.automatic',$3,$4,'system-policy')")

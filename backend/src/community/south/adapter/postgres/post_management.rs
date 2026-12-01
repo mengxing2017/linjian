@@ -28,7 +28,7 @@ pub(super) async fn guard(
     }
     crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, s).await
 }
-const VIEW: &str = "jsonb_build_object('id',p.id,'school_id',p.school_id,'school_name',s.name,'author_id',p.author_id,'author_nickname',coalesce(nullif(btrim(u.nickname),''),nullif(btrim(a.display_name),''),'未知用户'),'title',p.title,'content',p.content,'images',p.images,'tags',p.tags,'created_at',p.created_at,'audit_status',p.audit_status,'visibility',p.visibility,'revision',p.revision,'content_revision',p.content_revision,'is_top',p.is_top,'cover_image',p.images->>0,'created_via',p.created_via,'author_kind',a.account_kind,'seed_batch_id',p.seed_batch_id,'created_by',(SELECT created_by FROM post_seed_batches WHERE id=p.seed_batch_id),'display_published_at',p.display_published_at,'source_summary',(SELECT jsonb_build_object('id',o.id,'state',CASE WHEN o.delivery_state='accepted' THEN 'accepted' WHEN o.delivery_state='cancelled' THEN 'cancelled' WHEN o.delivery_state IN ('blocked','waiting_binding','waiting_configuration','paused') OR prep.state='blocked' THEN 'blocked' WHEN o.request_body IS NULL THEN 'preparing' ELSE 'processing' END,'created_at',o.created_at) FROM forum_outbox o LEFT JOIN forum_publication_preparations prep ON prep.event_id=o.id WHERE o.school_id=p.school_id AND o.post_id=p.id ORDER BY o.created_at DESC,o.id DESC LIMIT 1))||forum_decision_details(p.school_id,p.id,'post',p.content_revision,p.audit_status)";
+const VIEW: &str = "jsonb_build_object('id',p.id,'school_id',p.school_id,'school_name',s.name,'author_id',p.author_id,'author_nickname',coalesce(nullif(btrim(u.nickname),''),nullif(btrim(a.display_name),''),'未知用户'),'title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id),'tags',p.tags,'created_at',p.created_at,'audit_status',p.audit_status,'visibility',p.visibility,'revision',p.revision,'content_revision',p.content_revision,'is_top',p.is_top,'cover_image',linjian_post_image_urls(p.id)->>0,'created_via',p.created_via,'author_kind',a.account_kind,'seed_batch_id',p.seed_batch_id,'created_by',(SELECT created_by FROM post_seed_batches WHERE id=p.seed_batch_id),'display_published_at',p.display_published_at,'source_summary',(SELECT jsonb_build_object('id',o.id,'state',CASE WHEN o.delivery_state='accepted' THEN 'accepted' WHEN o.delivery_state='cancelled' THEN 'cancelled' WHEN o.delivery_state IN ('blocked','waiting_binding','waiting_configuration','paused') OR prep.state='blocked' THEN 'blocked' WHEN o.request_body IS NULL THEN 'preparing' ELSE 'processing' END,'created_at',o.created_at) FROM forum_outbox o LEFT JOIN forum_publication_preparations prep ON prep.event_id=o.id WHERE o.school_id=p.school_id AND o.post_id=p.id ORDER BY o.created_at DESC,o.id DESC LIMIT 1))||forum_decision_details(p.school_id,p.id,'post',p.content_revision,p.audit_status)";
 const JOIN: &str = " FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN accounts a ON a.id=p.author_id LEFT JOIN miniapp_users u ON u.account_id=p.author_id ";
 fn decode(row: Value) -> Result<PostManagementView> {
     let mut row = crate::community::domain::post_text::project(row);
@@ -86,7 +86,7 @@ pub(super) async fn locked(
     revision: i64,
 ) -> Result<Value> {
     require(revision > 0, "版本号无效")?;
-    let current:Value=sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' FOR UPDATE")
+    let current:Value=sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' FOR UPDATE")
  .bind(s).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     if current["revision"].as_i64() != Some(revision) {
         return Err(Error::Conflict);
@@ -113,7 +113,7 @@ pub(super) async fn change(
     if previous["visibility"] == status && previous["is_top"] == pin {
         return Ok(previous);
     }
-    let current:Value=sqlx::query_scalar("UPDATE posts SET visibility=$3,is_top=$4,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING to_jsonb(posts)")
+    let current:Value=sqlx::query_scalar("UPDATE posts SET visibility=$3,is_top=$4,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING linjian_post_document(posts)")
  .bind(s).bind(id).bind(status).bind(pin).fetch_one(&mut **tx).await?;
     let action = if status == "deleted" {
         "post.delete"

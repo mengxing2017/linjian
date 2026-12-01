@@ -26,7 +26,6 @@ impl<R: Store> Service<R> {
         for row in rows.drain(..) {
             let result = async {
                 row.post.validate(s)?;
-                self.0.validate_media(s, &row.post.images).await?;
                 self.0
                     .check_words(s, &format!("{} {}", row.post.title, row.post.content))
                     .await

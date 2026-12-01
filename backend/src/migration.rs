@@ -21,6 +21,7 @@ pub const TABLES: &[&str] = &[
     "miniapp_identities",
     "post_seed_batches",
     "posts",
+    "post_images",
     "post_seed_items",
     "comments",
     "post_reactions",
@@ -29,6 +30,7 @@ pub const TABLES: &[&str] = &[
     "notifications",
     "moderation_events",
     "forum_publication_snapshots",
+    "publication_snapshot_images",
     "source_connections",
     "source_connection_versions",
     "school_source_bindings",
@@ -130,7 +132,7 @@ pub async fn export(
     tx.commit().await?;
     lock.release().await?;
     Ok(Snapshot {
-        schema_version: 8,
+        schema_version: 9,
         digest: digest(&tables),
         tables,
         files: payloads,
@@ -143,7 +145,7 @@ pub async fn import(
     files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<Value> {
     require(
-        snapshot.schema_version == 8 && snapshot.digest == digest(&snapshot.tables),
+        snapshot.schema_version == 9 && snapshot.digest == digest(&snapshot.tables),
         "快照版本或摘要不匹配",
     )?;
     require(
@@ -230,6 +232,8 @@ pub async fn import(
         ("posts", "forum_post_publication_guard"),
         ("moderation_events", "forum_decision_guard"),
         ("forum_publication_snapshots", "forum_new_snapshot_guard"),
+        ("forum_publication_snapshots", "aaa_snapshot_images"),
+        ("publication_snapshot_images", "snapshot_images_immutable"),
     ] {
         sqlx::query(&format!("ALTER TABLE {table} DISABLE TRIGGER {trigger}"))
             .execute(&mut *tx)
@@ -262,6 +266,8 @@ pub async fn import(
         ("posts", "forum_post_publication_guard"),
         ("moderation_events", "forum_decision_guard"),
         ("forum_publication_snapshots", "forum_new_snapshot_guard"),
+        ("forum_publication_snapshots", "aaa_snapshot_images"),
+        ("publication_snapshot_images", "snapshot_images_immutable"),
     ] {
         sqlx::query(&format!("ALTER TABLE {table} ENABLE TRIGGER {trigger}"))
             .execute(&mut *tx)

@@ -46,7 +46,6 @@ impl<R: Store> Service<R> {
         a.authorize(s, "member")?;
         let v = v.normalized()?;
         v.validate(s)?;
-        self.0.validate_media(s, &v.images).await?;
         self.0
             .check_words(s, &format!("{} {}", v.title, v.content))
             .await?;

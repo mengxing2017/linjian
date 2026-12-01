@@ -34,5 +34,5 @@ WITH candidates AS MATERIALIZED (
 )
 SELECT selected.id, selected.school_id,
     row_number() OVER (ORDER BY score DESC, selected.display_published_at DESC, selected.id ASC) AS rank,
-    post.title, post.content, jsonb_array_length(post.images)>0 AS has_images, like_count, comment_count
+    post.title, post.content, EXISTS(SELECT 1 FROM post_images image WHERE image.post_id=post.id) AS has_images, like_count, comment_count
 FROM selected JOIN posts post ON post.id=selected.id AND post.school_id=selected.school_id ORDER BY rank

@@ -13,7 +13,7 @@ const REPORTER: &str =
     "coalesce(nullif(btrim(u.nickname),''),nullif(btrim(a.display_name),''),'未知用户')";
 fn projection() -> String {
     format!(
-        "to_jsonb(c)||jsonb_build_object('title',{TITLE},'reporter_name',{REPORTER},'school_name',s.name,'_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($3,$1,'content.post.read') OR (p.audit_status='approved' AND p.visibility='visible')) THEN jsonb_build_object('title',p.title,'content',p.content,'images',p.images) ELSE NULL END)"
+        "to_jsonb(c)||jsonb_build_object('title',{TITLE},'reporter_name',{REPORTER},'school_name',s.name,'_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($3,$1,'content.post.read') OR (p.audit_status='approved' AND p.visibility='visible')) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)"
     )
 }
 async fn management(

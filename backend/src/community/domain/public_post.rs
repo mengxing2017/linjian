@@ -15,7 +15,15 @@ pub fn summary(mut value: Value) -> Result<Value> {
         .unwrap_or(Value::Null);
     let fields = value.as_object_mut().ok_or(Error::Unavailable)?;
     fields.remove("content");
-    fields.remove("images");
+    let image_count = fields
+        .remove("images")
+        .and_then(|images| images.as_array().map(Vec::len))
+        .unwrap_or(0);
+    fields.insert("image_count".into(), image_count.into());
+    if let Some(items) = fields.remove("image_items") {
+        fields.insert("image_previews".into(), items);
+    }
+    fields.remove("image_asset_ids");
     fields.insert("excerpt".into(), excerpt.into());
     fields.insert("cover".into(), cover);
     Ok(value)
@@ -41,6 +49,8 @@ pub fn project(value: Value) -> Result<Value> {
         "display_label",
         "content",
         "images",
+        "image_items",
+        "image_asset_ids",
         "tags",
         "audit_status",
         "visibility",

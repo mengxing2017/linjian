@@ -15,7 +15,7 @@ fn decode(row: Value) -> Result<PostImportPreview> {
             crate::community::domain::post_text::display_label(
                 &row.post.title,
                 &row.post.content,
-                !row.post.images.is_empty(),
+                !row.post.image_asset_ids.is_empty(),
             )
         })
         .collect();
