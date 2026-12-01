@@ -99,7 +99,10 @@ fn corrupted_or_symlinked_keys_are_rejected_without_rotation() {
     let policy = defaults(&public).unwrap();
     let path = policy.private_root.join(".linjian-school-change-key");
     std::fs::write(&path, "invalid").unwrap();
-    assert!(defaults(&public).is_err());
+    let error = defaults(&public).unwrap_err().to_string();
+    assert!(error.contains(&path.display().to_string()));
+    assert!(error.contains("validate digest key file"));
+    assert!(error.contains("64 hexadecimal"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "invalid");
     std::fs::remove_file(&path).unwrap();
     let outside = public.config.storage.filesystem_root.join("outside-key");

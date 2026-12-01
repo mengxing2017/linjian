@@ -4,6 +4,23 @@ use axum::{
 };
 use linjian_api::{bootstrap, http};
 use tower::ServiceExt;
+
+#[tokio::test]
+async fn configuration_errors_do_not_expose_server_details_in_http_responses() {
+    use axum::response::IntoResponse;
+    let error = linjian_api::business::Error::Configuration(
+        "LINJIAN_SCHOOL_CHANGE_POLICY_FILE at /private/policy.json: read file: permission denied"
+            .into(),
+    );
+    assert!(error.to_string().contains("permission denied"));
+    let response = error.into_response();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    let text = std::str::from_utf8(&body).unwrap();
+    assert!(!text.contains("LINJIAN_"));
+    assert!(!text.contains("/private/"));
+    assert!(text.contains("unavailable"));
+}
 #[test]
 fn report_input_requires_a_post_and_rejects_unknown_fields() {
     use linjian_api::community::domain::case::ReportInput;
