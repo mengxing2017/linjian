@@ -8,3 +8,31 @@ BEGIN
  IF EXISTS(SELECT 1 FROM pg_constraint WHERE connamespace=current_schema()::regnamespace AND NOT convalidated) THEN RAISE EXCEPTION 'unvalidated baseline constraint'; END IF;
  IF EXISTS(SELECT 1 FROM accounts) OR EXISTS(SELECT 1 FROM schools) OR EXISTS(SELECT 1 FROM posts) OR EXISTS(SELECT 1 FROM forum_outbox) THEN RAISE EXCEPTION 'unexpected business seed data'; END IF;
 END $$;
+
+DO $$
+DECLARE resource_kind text; page text;
+BEGIN
+ IF to_regclass('school_resources') IS NOT NULL OR to_regclass('resource_publications') IS NOT NULL THEN
+  RAISE EXCEPTION 'retired resource tables still exist';
+ END IF;
+ IF to_regclass('operation_resources') IS NULL OR to_regclass('operation_resource_publications') IS NULL THEN
+  RAISE EXCEPTION 'missing operation resource tables';
+ END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(forum_permission_catalog()) permission WHERE permission->>'key' LIKE 'resource.school.%') THEN
+  RAISE EXCEPTION 'retired resource permissions still exist';
+ END IF;
+ FOR resource_kind IN SELECT unnest(ARRAY['service','legal','tag','blocked_word']) LOOP
+  BEGIN
+   INSERT INTO operation_resources(id,kind,title) VALUES(gen_random_uuid(),resource_kind,'invalid');
+   RAISE EXCEPTION 'retired kind accepted: %', resource_kind;
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+ END LOOP;
+ FOR page IN SELECT unnest(ARRAY['resources','legal']) LOOP
+  BEGIN
+   INSERT INTO operation_resources(id,kind,title,action) VALUES(gen_random_uuid(),'banner','invalid',jsonb_build_object('kind','internal_page','page',page));
+   RAISE EXCEPTION 'retired page accepted: %', page;
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+ END LOOP;
+END $$;

@@ -78,7 +78,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .unwrap()
         .parse()
         .unwrap();
-    let media = linjian_api::schools::north::resources::Service(
+    let media = linjian_api::schools::north::artwork::Service(
         linjian_api::schools::south::adapter::postgres::Repository(pool.clone()),
     );
     let outside: Uuid = app
@@ -560,7 +560,7 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
         .unwrap()
         .parse()
         .unwrap();
-    let media = linjian_api::schools::north::resources::Service(
+    let media = linjian_api::schools::north::artwork::Service(
         linjian_api::schools::south::adapter::postgres::Repository(pool.clone()),
     );
     let mut png = std::io::Cursor::new(Vec::new());
@@ -647,10 +647,12 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
             .any(|row| row["title"] == "未保存草稿")
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM school_resources WHERE kind='shortcut'")
-            .fetch_one(&pool)
-            .await
-            .unwrap(),
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM operation_resources WHERE kind='shortcut'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
         3
     );
     assert_eq!(
@@ -703,7 +705,7 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
         0
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT revision FROM school_resources WHERE id=$1")
+        sqlx::query_scalar::<_, i64>("SELECT revision FROM operation_resources WHERE id=$1")
             .bind(first_id)
             .fetch_one(&pool)
             .await

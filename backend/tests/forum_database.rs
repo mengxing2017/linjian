@@ -90,6 +90,50 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
         .await
         .unwrap();
     assert_eq!(applied as usize, database::MIGRATOR.iter().count());
+    let router = linjian_api::http::app_router(bootstrap::build_application(
+        pool.clone(),
+        bootstrap::Options::local(),
+    ));
+    let school = Uuid::new_v4();
+    for (method, path) in [
+        ("GET", "/api/v1/platform/resources".to_owned()),
+        ("GET", format!("/api/v1/schools/{school}/resources")),
+        (
+            "GET",
+            format!("/api/v1/schools/{school}/published-resources"),
+        ),
+        ("POST", "/api/v1/platform/resource-previews".to_owned()),
+        ("POST", "/api/v1/platform/resource-publications".to_owned()),
+        (
+            "POST",
+            format!("/api/v1/schools/{school}/resource-previews"),
+        ),
+        (
+            "POST",
+            format!("/api/v1/schools/{school}/resource-publications"),
+        ),
+        (
+            "POST",
+            format!("/api/v1/schools/{school}/resources/{school}/click"),
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(&path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/vnd.api+json"
+        );
+    }
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
         .execute(&admin)
@@ -1809,7 +1853,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
         .await
         .unwrap();
     let resource_operations =
-        linjian_api::schools::north::resources::Service(Repository(pool.clone()));
+        linjian_api::schools::north::artwork::Service(Repository(pool.clone()));
     let repo = Repository(pool.clone());
     let school=repo.save_school(&actor,None,json!({"name":"示例大学","short_name":"示大","province":"广东省","city":"广州市","area":"天河区","latitude":0,"longitude":0,"theme_primary":"#abc"})).await.unwrap();
     let id = school.id;
@@ -4242,7 +4286,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .unwrap()
         .parse()
         .unwrap();
-    let media = linjian_api::schools::north::resources::Service(
+    let media = linjian_api::schools::north::artwork::Service(
         linjian_api::schools::south::adapter::postgres::Repository(pool.clone()),
     );
     let mut png = std::io::Cursor::new(Vec::new());
@@ -4336,6 +4380,42 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     assert_eq!(display["banners"][0]["id"], banner["id"]);
     assert_eq!(display["banners"][1]["id"], platform["id"]);
     assert_eq!(display["qrcode"]["id"], qr["id"]);
+    let image_path = display["banners"][0]["image_url"].as_str().unwrap();
+    assert_eq!(
+        image_path,
+        format!("/api/v1/schools/{s}/operation-media/{id}")
+    );
+    let artwork_router = linjian_api::http::app_router(app.clone());
+    for (path, status) in [
+        (image_path.to_owned(), StatusCode::OK),
+        (
+            format!("/api/v1/schools/{other}/operation-media/{id}"),
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let response = artwork_router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header("Cookie", format!("linjian_session={token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+    let response = artwork_router
+        .oneshot(
+            Request::builder()
+                .uri(image_path)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let event_id = Uuid::new_v4();
     let cycle = Uuid::new_v4();
     let occurred_at = chrono::Utc::now();
@@ -4396,7 +4476,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     a.unwrap();
     b.unwrap();
     let counts: (i64, i64, i64) =
-        sqlx::query_as("SELECT views,clicks,revision FROM school_resources WHERE id=$1")
+        sqlx::query_as("SELECT views,clicks,revision FROM operation_resources WHERE id=$1")
             .bind(id)
             .fetch_one(&pool)
             .await
@@ -4521,7 +4601,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
                 None,
                 oversized,
                 Default::default(),
-                "resource.school.write",
+                "operation.banner.create",
                 Some("customer_contact_qr")
             )
             .await

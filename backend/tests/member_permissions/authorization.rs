@@ -54,6 +54,12 @@ async fn catalog_description_migration_preserves_authorization_definitions() {
         .unwrap();
     assert_eq!(after, expected);
     let mut expected_after = before.clone();
+    expected_after.as_array_mut().unwrap().retain(|permission| {
+        !matches!(
+            permission["key"].as_str(),
+            Some("resource.school.read" | "resource.school.write")
+        )
+    });
     let changed_keys = [
         "post.recommend",
         "statistics.school.read",
@@ -183,7 +189,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .await
         .unwrap();
     assert_eq!(catalog["permissions"], sql_catalog);
-    assert_eq!(catalog["permissions"].as_array().unwrap().len(), 61);
+    assert_eq!(catalog["permissions"].as_array().unwrap().len(), 59);
     assert!(!root.has_permission(school, "unknown.permission"));
     let candidate_query = MemberQuery {
         search: Some("permissions-operator".into()),
@@ -514,18 +520,19 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .authenticate(&operator_token, SessionKind::AdminBrowser)
         .await
         .unwrap();
-    let resources = linjian_api::schools::north::resources::Service(profiles.clone());
+    let resources = linjian_api::schools::north::artwork::Service(profiles.clone());
     let mut png = std::io::Cursor::new(Vec::new());
     image::DynamicImage::new_rgb8(2, 2)
         .write_to(&mut png, image::ImageFormat::Png)
         .unwrap();
     assert!(
         resources
-            .upload(
+            .upload_scoped(
                 &creator,
                 Some(school),
                 png.get_ref().clone(),
-                Default::default()
+                Default::default(),
+                "school.profile.update"
             )
             .await
             .is_err()
@@ -559,7 +566,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
                 &creator,
                 Some(school),
                 Default::default(),
-                "resource.school.read"
+                "school.profile.read"
             )
             .await
             .is_err()
