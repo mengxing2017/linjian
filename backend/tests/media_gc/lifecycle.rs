@@ -1,0 +1,750 @@
+use crate::{
+    Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
+    bootstrap, database, isolated, json, migration, phone_bindings_tests, to_bytes,
+};
+use linjian_api::{
+    business::{Actor, SessionKind},
+    media::{
+        config::Config,
+        south::adapter::{filesystem::Files, lifecycle::FileLock},
+    },
+};
+use std::path::PathBuf;
+
+struct Fixture {
+    admin: PgPool,
+    pool: PgPool,
+    schema: String,
+    root: PathBuf,
+    app: bootstrap::Application,
+    actor: Actor,
+    token: String,
+    school: Uuid,
+}
+impl Fixture {
+    async fn new() -> Self {
+        let admin = PgPool::connect(
+            &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
+        )
+        .await
+        .unwrap();
+        let schema = format!("forum_gc_{}", Uuid::new_v4().simple());
+        let pool = isolated(&admin, &schema).await;
+        database::migrate(&pool).await.unwrap();
+        let root = std::env::temp_dir().join(&schema);
+        let files = Files::open(Config::local(root.clone())).unwrap();
+        let options = bootstrap::Options {
+            files,
+            ..bootstrap::Options::local()
+        };
+        let app = bootstrap::build_application(pool.clone(), options);
+        let account = app
+            .identity
+            .bootstrap("root", "清理测试", "test-password-at-least-12", true)
+            .await
+            .unwrap();
+        let (token, actor) = app
+            .identity
+            .0
+            .session(
+                account,
+                SessionKind::AdminBrowser,
+                Some("http://localhost:5173"),
+            )
+            .await
+            .unwrap();
+        let school = app
+            .schools
+            .create(&actor, "清理测试校", 23.1, 113.3)
+            .await
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        Self {
+            admin,
+            pool,
+            schema,
+            root,
+            app,
+            actor,
+            token,
+            school,
+        }
+    }
+    async fn upload(&self) -> (Uuid, String) {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let value = self
+            .app
+            .media
+            .put(
+                &self.actor,
+                self.school,
+                "post_image",
+                png.into_inner(),
+                Uuid::new_v4(),
+            )
+            .await
+            .unwrap();
+        (
+            value["id"].as_str().unwrap().parse().unwrap(),
+            value["url"].as_str().unwrap().into(),
+        )
+    }
+    async fn post(&self, url: &str) -> Value {
+        self.app.community.post(&self.actor,self.school,None,serde_json::from_value(json!({"title":"清理业务测试","content":"图片引用与删除","image_asset_ids":[url.rsplit('/').next().unwrap().parse::<Uuid>().unwrap()],"tags":["校园"]})).unwrap()).await.unwrap()
+    }
+    async fn delete(&self, post: &Value) {
+        self.app
+            .community
+            .management_delete(
+                &self.actor,
+                self.school,
+                post["id"].as_str().unwrap().parse().unwrap(),
+                post["revision"].as_i64().unwrap(),
+            )
+            .await
+            .unwrap();
+    }
+    async fn refs(&self, id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM file_asset_references WHERE asset_id=$1")
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+    async fn due(&self, id: Uuid) {
+        sqlx::query("UPDATE file_assets SET gc_after=now()-interval '1 second',retry_at=now()-interval '1 second' WHERE id=$1").bind(id).execute(&self.pool).await.unwrap();
+    }
+    async fn state(&self, id: Uuid) -> String {
+        sqlx::query_scalar("SELECT state FROM file_assets WHERE id=$1")
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+    async fn cleanup_until(&self, id: Uuid, state: &str) {
+        // Other integration tests may briefly hold the database-wide snapshot lock.
+        for _ in 0..100 {
+            self.app.media.0.cleanup().await.unwrap();
+            if self.state(id).await == state {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("asset {id} failed to reach {state}");
+    }
+    async fn close(self) {
+        self.pool.close().await;
+        sqlx::query(&format!("DROP SCHEMA {} CASCADE", self.schema))
+            .execute(&self.admin)
+            .await
+            .unwrap();
+        self.admin.close().await;
+        std::fs::remove_dir_all(self.root).unwrap();
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn binary_upload_http_supports_both_sessions_and_recovers_interrupted_assets() {
+    let fixture = Fixture::new().await;
+    let account = linjian_api::miniapp_users::north::local::register(
+        &linjian_api::miniapp_users::south::adapter::postgres::Repository(fixture.pool.clone()),
+        "image-test-app",
+        "image-test-openid",
+    )
+    .await
+    .unwrap();
+    fixture
+        .app
+        .schools
+        .grant(&fixture.actor, fixture.school, account, "member")
+        .await
+        .unwrap();
+    let (mini_token, _) = fixture
+        .app
+        .identity
+        .0
+        .session(account, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    phone_bindings_tests::verify_fixture_phone(&fixture.pool, account).await;
+    let router = linjian_api::http::app_router(fixture.app.clone());
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(2, 2)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let bytes = png.into_inner();
+    for mini in [false, true] {
+        let key = Uuid::new_v4();
+        let path = format!(
+            "/api/v1/schools/{}/media?purpose=post_image&key={key}",
+            fixture.school
+        );
+        let mut ids = Vec::new();
+        for _attempt in 0..2 {
+            let request = Request::builder()
+                .method("POST")
+                .uri(&path)
+                .header("Content-Type", "application/octet-stream");
+            let request = if mini {
+                request.header("Authorization", format!("Bearer {mini_token}"))
+            } else {
+                request
+                    .header("Cookie", format!("linjian_session={}", fixture.token))
+                    .header("Origin", "http://localhost:5173")
+                    .header("X-CSRF-Token", &fixture.actor.csrf)
+            };
+            let response = router
+                .clone()
+                .oneshot(request.body(Body::from(bytes.clone())).unwrap())
+                .await
+                .unwrap();
+            let status = response.status();
+            let document: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap())
+                    .unwrap();
+            assert_eq!(status, StatusCode::OK, "{document}");
+            ids.push(document["data"]["id"].clone());
+            assert_eq!(document["data"]["attributes"]["width"], 2);
+        }
+        assert_eq!(ids[0], ids[1]);
+    }
+    let asset = Uuid::new_v4();
+    let key = Uuid::new_v4();
+    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at) VALUES($1,$2,$3,'post_image',$4,'image/png',$5,2,2,$6,'uploading',$7,now()+interval '1 day')")
+        .bind(asset).bind(fixture.school).bind(fixture.actor.id).bind(fixture.app.media.0.1.store_id)
+        .bind(bytes.len() as i64).bind(linjian_api::media::south::adapter::filesystem::digest(&bytes)).bind(key)
+        .execute(&fixture.pool).await.unwrap();
+    std::fs::write(fixture.root.join(format!("{asset}.tmp")), b"partial").unwrap();
+    let recovered = fixture
+        .app
+        .media
+        .put(
+            &fixture.actor,
+            fixture.school,
+            "post_image",
+            bytes.clone(),
+            key,
+        )
+        .await
+        .unwrap();
+    assert_eq!(recovered["id"], asset.to_string());
+    assert!(
+        fixture
+            .app
+            .media
+            .get(&fixture.actor, fixture.school, asset)
+            .await
+            .is_ok()
+    );
+    let concurrent_key = Uuid::new_v4();
+    let (left, right) = tokio::join!(
+        fixture.app.media.put(
+            &fixture.actor,
+            fixture.school,
+            "post_image",
+            bytes.clone(),
+            concurrent_key
+        ),
+        fixture.app.media.put(
+            &fixture.actor,
+            fixture.school,
+            "post_image",
+            bytes.clone(),
+            concurrent_key
+        ),
+    );
+    assert_eq!(left.unwrap()["id"], right.unwrap()["id"]);
+    let mut changed = bytes;
+    changed.extend_from_slice(b"changed");
+    assert!(matches!(
+        fixture
+            .app
+            .media
+            .put(&fixture.actor, fixture.school, "post_image", changed, key)
+            .await,
+        Err(linjian_api::business::Error::Conflict)
+    ));
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn ordered_assets_reorder_invalidates_review_and_preserves_snapshot_files() {
+    let fixture = Fixture::new().await;
+    let (first, first_url) = fixture.upload().await;
+    let (second, _) = fixture.upload().await;
+    let post = fixture.app.community.post(&fixture.actor, fixture.school, None,
+        serde_json::from_value(json!({"title":"图片顺序","content":"正文","image_asset_ids":[first,second],"tags":[]})).unwrap()).await.unwrap();
+    let post_id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(post["images"][0], first_url);
+    assert_eq!(post["image_items"][1]["asset_id"], second.to_string());
+    let approved = approve_post(&fixture.pool, &fixture.actor, post_id).await;
+    let revision = approved["revision"].as_i64().unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT content_revision FROM posts WHERE id=$1")
+        .bind(post_id)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    let changed = fixture.app.community.post(&fixture.actor, fixture.school, Some(post_id),
+        serde_json::from_value(json!({"title":"图片顺序","content":"正文","image_asset_ids":[second,first],"tags":[],"revision":revision})).unwrap()).await.unwrap();
+    assert_eq!(changed["audit_status"], "pending");
+    let after: i64 = sqlx::query_scalar("SELECT content_revision FROM posts WHERE id=$1")
+        .bind(post_id)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(after, before + 1);
+    let frozen: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT asset_id FROM publication_snapshot_images WHERE post_id=$1 ORDER BY position",
+    )
+    .bind(post_id)
+    .fetch_all(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(frozen, vec![first, second]);
+    assert!(
+        sqlx::query("DELETE FROM publication_snapshot_images WHERE post_id=$1")
+            .bind(post_id)
+            .execute(&fixture.pool)
+            .await
+            .is_err()
+    );
+    let mut invalid = fixture.pool.begin().await.unwrap();
+    sqlx::query("UPDATE post_images SET position=8 WHERE post_id=$1 AND position=0")
+        .bind(post_id)
+        .execute(&mut *invalid)
+        .await
+        .unwrap();
+    assert!(invalid.commit().await.is_err());
+    let target = fixture
+        .app
+        .community
+        .post(
+            &fixture.actor,
+            fixture.school,
+            None,
+            serde_json::from_value(
+                json!({"title":"另一个帖子","content":"正文","image_asset_ids":[],"tags":[]}),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let target_id: Uuid = target["id"].as_str().unwrap().parse().unwrap();
+    let mut invalid = fixture.pool.begin().await.unwrap();
+    sqlx::query("UPDATE post_images SET post_id=$2 WHERE post_id=$1")
+        .bind(post_id)
+        .bind(target_id)
+        .execute(&mut *invalid)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE posts SET image_digest=linjian_post_image_key(id) WHERE id=$1")
+        .bind(target_id)
+        .execute(&mut *invalid)
+        .await
+        .unwrap();
+    assert!(invalid.commit().await.is_err());
+    let unchanged = fixture.app.community.post(&fixture.actor, fixture.school, Some(post_id),
+        serde_json::from_value(json!({"title":"图片顺序","content":"正文","image_asset_ids":[second,first],"tags":[],"revision":changed["revision"]})).unwrap()).await.unwrap();
+    assert_eq!(unchanged["revision"], changed["revision"]);
+    assert!(fixture.app.community.post(&fixture.actor, fixture.school, Some(post_id),
+        serde_json::from_value(json!({"title":"图片顺序","content":"正文","image_asset_ids":[first,first],"tags":[],"revision":changed["revision"]})).unwrap()).await.is_err());
+    fixture.delete(&changed).await;
+    assert_eq!(fixture.refs(first).await, 1);
+    assert_eq!(fixture.refs(second).await, 1);
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn deletion_sharing_grace_and_no_preview_resurrection() {
+    let f = Fixture::new().await;
+    let (id, url) = f.upload().await;
+    assert!(f.app.media.get(&f.actor, f.school, id).await.is_ok());
+    let (mime, thumbnail) = f
+        .app
+        .media
+        .feed_thumbnail(&f.actor, f.school, id)
+        .await
+        .unwrap();
+    assert_eq!(mime, "image/jpeg");
+    assert_eq!(
+        image::guess_format(&thumbnail).unwrap(),
+        image::ImageFormat::Jpeg
+    );
+    assert!(
+        f.app
+            .media
+            .feed_thumbnail(&f.actor, Uuid::new_v4(), id)
+            .await
+            .is_err()
+    );
+    let a = f.post(&url).await;
+    let b = f.post(&url).await;
+    assert_eq!(f.refs(id).await, 2);
+    assert!(
+        f.app
+            .community
+            .management_delete(
+                &f.actor,
+                f.school,
+                a["id"].as_str().unwrap().parse().unwrap(),
+                9999
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(f.refs(id).await, 2);
+    sqlx::raw_sql("CREATE FUNCTION reject_gc_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test audit failure'; END $$; CREATE TRIGGER reject_gc_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_gc_audit()")
+        .execute(&f.pool).await.unwrap();
+    assert!(
+        f.app
+            .community
+            .management_delete(
+                &f.actor,
+                f.school,
+                a["id"].as_str().unwrap().parse().unwrap(),
+                a["revision"].as_i64().unwrap()
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        f.refs(id).await,
+        2,
+        "audit failure must roll back reference removal"
+    );
+    sqlx::query("DROP TRIGGER reject_gc_audit ON audit_events")
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    f.delete(&a).await;
+    assert_eq!(f.refs(id).await, 1);
+    f.app.media.0.cleanup().await.unwrap();
+    assert!(f.root.join(format!("{id}.blob")).is_file());
+    f.delete(&b).await;
+    assert_eq!(f.refs(id).await, 0);
+    let grace: bool = sqlx::query_scalar(
+        "SELECT ever_bound AND gc_after>now()+interval '23 hours' FROM file_assets WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert!(grace);
+    assert!(f.app.media.get(&f.actor, f.school, id).await.is_err());
+    assert!(
+        f.app
+            .media
+            .feed_thumbnail(&f.actor, f.school, id)
+            .await
+            .is_err()
+    );
+    assert!(
+        f.app
+            .media
+            .0
+            .lease(&f.actor, f.school, Uuid::new_v4(), vec![id])
+            .await
+            .is_err()
+    );
+    assert!(
+        f.app
+            .community
+            .post(
+                &f.actor,
+                f.school,
+                None,
+                serde_json::from_value(
+                    json!({"title":"不可复活","content":"旧图片","image_asset_ids":[url.rsplit('/').next().unwrap().parse::<Uuid>().unwrap()],"tags":[]})
+                )
+                .unwrap()
+            )
+            .await
+            .is_err()
+    );
+    let before: Value =
+        sqlx::query_scalar("SELECT to_jsonb(gc_after) FROM file_assets WHERE id=$1")
+            .bind(id)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE posts SET browse=browse+1 WHERE id=$1")
+        .bind(a["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    f.app.media.0.cleanup().await.unwrap();
+    let after: Value = sqlx::query_scalar("SELECT to_jsonb(gc_after) FROM file_assets WHERE id=$1")
+        .bind(id)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+    assert_eq!(f.refs(id).await, 0);
+    f.due(id).await;
+    f.cleanup_until(id, "deleted").await;
+    assert!(!f.root.join(format!("{id}.blob")).exists());
+    let (status_id, status_url) = f.upload().await;
+    let post = f.post(&status_url).await;
+    let pid = post["id"].as_str().unwrap().parse().unwrap();
+    let hidden = f
+        .app
+        .community
+        .management_status(
+            &f.actor,
+            f.school,
+            pid,
+            serde_json::from_value(
+                json!({"revision":post["revision"],"visibility":"hidden","reason":""}),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(f.refs(status_id).await, 1);
+    f.app
+        .community
+        .management_delete(&f.actor, f.school, pid, hidden.post.revision)
+        .await
+        .unwrap();
+    assert_eq!(f.refs(status_id).await, 0);
+    f.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn draft_expiry_and_immutable_history_protect_files() {
+    let f = Fixture::new().await;
+    let (id, url) = f.upload().await;
+    let post = f.post(&url).await;
+    let draft = Uuid::new_v4();
+    f.app
+        .media
+        .0
+        .lease(&f.actor, f.school, draft, vec![id])
+        .await
+        .unwrap();
+    f.delete(&post).await;
+    assert!(f.app.media.get(&f.actor, f.school, id).await.is_ok());
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT gc_after IS NULL FROM file_assets WHERE id=$1")
+            .bind(id)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap()
+    );
+    let reuse = f.post(&url).await;
+    f.delete(&reuse).await;
+    sqlx::query(
+        "UPDATE file_asset_leases SET expires_at=now()-interval '1 second' WHERE asset_id=$1",
+    )
+    .bind(id)
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT gc_after>now()+interval '23 hours' FROM file_assets WHERE id=$1"
+        )
+        .bind(id)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap()
+    );
+    assert!(f.app.media.get(&f.actor, f.school, id).await.is_err());
+    f.due(id).await;
+    f.cleanup_until(id, "deleted").await;
+
+    let (historic, url) = f.upload().await;
+    let post = f.post(&url).await;
+    let approved = approve_post(
+        &f.pool,
+        &f.actor,
+        post["id"].as_str().unwrap().parse().unwrap(),
+    )
+    .await;
+    f.delete(&approved).await;
+    assert_eq!(
+        f.refs(historic).await,
+        1,
+        "immutable snapshot must keep its reference"
+    );
+    f.due(historic).await;
+    f.app.media.0.cleanup().await.unwrap();
+    assert_eq!(f.state(historic).await, "ready");
+    assert!(f.root.join(format!("{historic}.blob")).is_file());
+    assert!(
+        f.app.media.get(&f.actor, f.school, historic).await.is_err(),
+        "snapshot protection grants no read access"
+    );
+    let mut snapshot = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
+    assert_eq!(snapshot.schema_version, 9);
+    let target_name = format!("forum_gc_restore_{}", Uuid::new_v4().simple());
+    let target = isolated(&f.admin, &target_name).await;
+    database::migrate(&target).await.unwrap();
+    let target_root = f.root.join("restored");
+    let target_files = Files::open(Config::local(target_root)).unwrap();
+    snapshot.schema_version = 7;
+    assert!(
+        migration::import(&target, &snapshot, false, &target_files)
+            .await
+            .is_err()
+    );
+    snapshot.schema_version = 9;
+    migration::import(&target, &snapshot, false, &target_files)
+        .await
+        .unwrap();
+    let again = migration::export(&target, &target_files).await.unwrap();
+    assert_eq!(snapshot.digest, again.digest);
+    assert_eq!(snapshot.files, again.files);
+    target.close().await;
+    sqlx::query(&format!("DROP SCHEMA {target_name} CASCADE"))
+        .execute(&f.admin)
+        .await
+        .unwrap();
+    f.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn durable_retry_missing_file_and_backup_coordination() {
+    let f = Fixture::new().await;
+    let (id, _) = f.upload().await;
+    f.due(id).await;
+    let shared = FileLock::shared(&f.pool).await.unwrap();
+    f.app.media.0.cleanup().await.unwrap();
+    assert_eq!(f.state(id).await, "ready");
+    shared.release().await.unwrap();
+    let blob = f.root.join(format!("{id}.blob"));
+    std::fs::remove_file(&blob).unwrap();
+    std::fs::create_dir(&blob).unwrap(); // unlink fails: task must remain durable.
+    f.cleanup_until(id, "pending_delete").await;
+    assert!(
+        f.app
+            .media
+            .0
+            .lease(&f.actor, f.school, Uuid::new_v4(), vec![id])
+            .await
+            .is_err()
+    );
+    std::fs::remove_dir(&blob).unwrap();
+    f.due(id).await;
+    f.cleanup_until(id, "deleted").await; // absent file is idempotent success.
+    let (id, _) = f.upload().await;
+    f.due(id).await;
+    let mut tx = f.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM file_assets WHERE id=$1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    f.app.media.0.cleanup().await.unwrap(); // SKIP LOCKED cannot claim it.
+    assert_eq!(f.state(id).await, "ready");
+    sqlx::query("INSERT INTO file_asset_leases VALUES($1,$2,$3,now()+interval '1 day')")
+        .bind(id)
+        .bind(f.actor.id)
+        .bind(Uuid::new_v4())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    f.app.media.0.cleanup().await.unwrap();
+    assert_eq!(f.state(id).await, "ready");
+    assert!(blob.parent().unwrap().join(format!("{id}.blob")).is_file());
+    // A cancelled/failed exporter closes its detached connection, releasing its lock.
+    drop(FileLock::shared(&f.pool).await.unwrap());
+    let mut acquired = false;
+    for _ in 0..100 {
+        if let Some(lock) = FileLock::try_exclusive(&f.pool).await.unwrap() {
+            lock.release().await.unwrap();
+            acquired = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(acquired);
+    f.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn lease_waiting_on_last_release_cannot_revive_asset() {
+    let f = Fixture::new().await;
+    let (id, url) = f.upload().await;
+    let post = f.post(&url).await;
+    let mut tx = f.pool.begin().await.unwrap();
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM file_assets WHERE id=$1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let media = f.app.media.clone();
+    let actor = f.actor.clone();
+    let school = f.school;
+    let lease = tokio::spawn(async move {
+        media
+            .0
+            .lease(&actor, school, Uuid::new_v4(), vec![id])
+            .await
+    });
+    let mut waiting = false;
+    for _ in 0..100 {
+        waiting = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))",
+        )
+        .bind(blocker)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(waiting, "renewal must reach the asset lock before release");
+    sqlx::query("UPDATE posts SET visibility='deleted' WHERE id=$1")
+        .bind(post["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        lease.await.unwrap().is_err(),
+        "waiting renewal must recheck the committed release"
+    );
+    assert_eq!(f.refs(id).await, 0);
+    assert_eq!(f.state(id).await, "ready");
+    assert!(f.app.media.get(&f.actor, f.school, id).await.is_err());
+    // If cleanup claims first, waiting renewals also fail after seeing pending_delete.
+    let (pending, _) = f.upload().await;
+    let mut tx = f.pool.begin().await.unwrap();
+    sqlx::query("UPDATE file_assets SET state='pending_delete' WHERE id=$1")
+        .bind(pending)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let media = f.app.media.clone();
+    let actor = f.actor.clone();
+    let lease = tokio::spawn(async move {
+        media
+            .0
+            .lease(&actor, school, Uuid::new_v4(), vec![pending])
+            .await
+    });
+    tx.commit().await.unwrap();
+    assert!(lease.await.unwrap().is_err());
+    f.cleanup_until(pending, "deleted").await;
+    f.close().await;
+}

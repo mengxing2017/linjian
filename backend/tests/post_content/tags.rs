@@ -1,5 +1,11 @@
-use super::*;
-use linjian_api::{business::Error, schools::south::adapter::postgres::Repository};
+use crate::{
+    PgPool, SchoolFixtures, Uuid, bootstrap, database, isolated, json, phone_bindings_tests,
+};
+use linjian_api::{
+    business::{Error, SessionKind},
+    community::domain::PostInput,
+    schools::south::adapter::postgres::Repository,
+};
 
 fn input(tags: &[&str], ids: &[Uuid], revision: Option<i64>) -> PostInput {
     serde_json::from_value(json!({
