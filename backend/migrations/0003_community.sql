@@ -28,7 +28,7 @@ CREATE TABLE blocked_words (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT blocked_words_remark_check CHECK ((char_length(remark) <= 255)),
-    CONSTRAINT blocked_words_word_check CHECK ((((char_length(word) >= 1) AND (char_length(word) <= 100)) AND (word = btrim(word)))),
+    CONSTRAINT blocked_words_word_check CHECK (((char_length(word) >= 1) AND (char_length(word) <= 100) AND (word = btrim(word)))),
     CONSTRAINT blocked_words_pkey PRIMARY KEY (id)
 );
 
@@ -63,6 +63,7 @@ CREATE TABLE cases (
     CONSTRAINT cases_handling_metadata CHECK ((((handled_at IS NULL) = (handled_by IS NULL)) AND ((state <> 'open'::text) OR (handled_at IS NULL)))),
     CONSTRAINT cases_kind_check CHECK ((kind = ANY (ARRAY['report'::text, 'feedback'::text]))),
     CONSTRAINT cases_state_check CHECK ((state = ANY (ARRAY['open'::text, 'resolved'::text, 'dismissed'::text]))),
+    CONSTRAINT feedback_type_required CHECK (((kind <> 'feedback'::text) OR ((feedback_type IS NOT NULL) AND (feedback_type = ANY (ARRAY['product_suggestion'::text, 'bug_report'::text, 'other'::text]))))),
     CONSTRAINT cases_pkey PRIMARY KEY (id)
 );
 
@@ -129,7 +130,7 @@ CREATE TABLE moderation_events (
     policy_revision bigint,
     policy_mode text,
     review_digest text,
-    CONSTRAINT moderation_evidence CHECK (((decision_source = 'legacy'::text) OR ((decision_source = 'human'::text) AND (actor_id IS NOT NULL) AND COALESCE((content_revision > 0), false)) OR ((decision_source = 'automatic'::text) AND (actor_id IS NULL) AND (decision = 'approved'::text) AND COALESCE(((content_revision > 0) AND (policy_revision > 0) AND (policy_mode = 'auto'::text)), false) AND (review_digest IS NOT NULL)))),
+    CONSTRAINT moderation_evidence CHECK ((((decision_source = 'human'::text) AND (actor_id IS NOT NULL) AND COALESCE((content_revision > 0), false)) OR ((decision_source = 'automatic'::text) AND (actor_id IS NULL) AND (decision = 'approved'::text) AND COALESCE(((content_revision > 0) AND (policy_revision > 0) AND (policy_mode = 'auto'::text)), false) AND (review_digest IS NOT NULL)))),
     CONSTRAINT moderation_events_pkey PRIMARY KEY (id)
 );
 
@@ -232,16 +233,14 @@ CREATE TABLE posts (
     author_id uuid NOT NULL,
     title text NOT NULL,
     content text NOT NULL,
-    images jsonb DEFAULT '[]'::jsonb NOT NULL,
     tags jsonb DEFAULT '[]'::jsonb NOT NULL,
     audit_status text DEFAULT 'pending'::text NOT NULL,
     visibility text DEFAULT 'visible'::text NOT NULL,
-    top_sort integer DEFAULT 0 NOT NULL,
     browse bigint DEFAULT 0 NOT NULL,
     revision bigint DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_via text DEFAULT 'legacy'::text NOT NULL,
+    created_via text NOT NULL,
     content_revision bigint DEFAULT 1 NOT NULL,
     approved_snapshot_id uuid,
     source_projection text DEFAULT 'message_v1'::text NOT NULL,
@@ -249,10 +248,11 @@ CREATE TABLE posts (
     sort_order bigint DEFAULT 0 NOT NULL,
     seed_batch_id uuid,
     display_published_at timestamp with time zone DEFAULT now() NOT NULL,
+    image_digest text DEFAULT ''::text NOT NULL,
     CONSTRAINT posts_audit_status_check CHECK ((audit_status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text]))),
     CONSTRAINT posts_check CHECK (((created_via = 'seed'::text) = (seed_batch_id IS NOT NULL))),
     CONSTRAINT posts_content_revision_check CHECK ((content_revision > 0)),
-    CONSTRAINT posts_created_via_check CHECK ((created_via = ANY (ARRAY['legacy'::text, 'web'::text, 'miniapp'::text, 'seed'::text]))),
+    CONSTRAINT posts_created_via_check CHECK ((created_via = ANY (ARRAY['web'::text, 'miniapp'::text, 'seed'::text]))),
     CONSTRAINT posts_source_projection_check CHECK ((source_projection = 'message_v1'::text)),
     CONSTRAINT posts_visibility_check CHECK ((visibility = ANY (ARRAY['visible'::text, 'hidden'::text, 'offline'::text, 'deleted'::text]))),
     CONSTRAINT posts_pkey PRIMARY KEY (id),
@@ -260,8 +260,6 @@ CREATE TABLE posts (
 );
 
 CREATE INDEX post_display_feed ON posts USING btree (school_id, is_top DESC, sort_order DESC, display_published_at DESC, id);
-
-CREATE INDEX post_feed ON posts USING btree (school_id, audit_status, visibility, top_sort DESC, created_at DESC, id);
 
 CREATE INDEX post_hot_public_window ON posts USING btree (school_id, display_published_at DESC, id) INCLUDE (title) WHERE ((audit_status = 'approved'::text) AND (visibility = 'visible'::text));
 
@@ -301,8 +299,39 @@ CREATE TABLE forum_publication_snapshots (
     policy_revision bigint,
     CONSTRAINT forum_publication_snapshots_content_format_check CHECK ((content_format = 'plain'::text)),
     CONSTRAINT forum_publication_snapshots_summary_algorithm_check CHECK ((summary_algorithm = 'plain-v1'::text)),
-    CONSTRAINT publication_decision_source CHECK (((decision_source = 'legacy'::text) OR ((decision_source = 'human'::text) AND (moderator_id IS NOT NULL)) OR ((decision_source = 'automatic'::text) AND (moderator_id IS NULL) AND COALESCE((policy_revision > 0), false)))),
+    CONSTRAINT publication_decision_source CHECK ((((decision_source = 'human'::text) AND (moderator_id IS NOT NULL)) OR ((decision_source = 'automatic'::text) AND (moderator_id IS NULL) AND COALESCE((policy_revision > 0), false)))),
     CONSTRAINT forum_publication_snapshots_pkey PRIMARY KEY (id),
     CONSTRAINT forum_publication_snapshots_post_id_approved_post_revision_key UNIQUE (post_id, approved_post_revision),
     CONSTRAINT forum_publication_snapshots_school_id_post_id_id_key UNIQUE (school_id, post_id, id)
 );
+
+CREATE TABLE post_images (
+    school_id uuid NOT NULL,
+    post_id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    purpose text DEFAULT 'post_image'::text NOT NULL,
+    CONSTRAINT post_images_position_check CHECK ((("position" >= 0) AND ("position" <= 8))),
+    CONSTRAINT post_images_purpose_check CHECK ((purpose = 'post_image'::text)),
+    CONSTRAINT post_images_pkey PRIMARY KEY (school_id, post_id, "position"),
+    CONSTRAINT post_images_school_id_post_id_asset_id_key UNIQUE (school_id, post_id, asset_id)
+);
+
+CREATE INDEX post_images_asset ON post_images USING btree (asset_id, post_id);
+
+CREATE INDEX post_images_post ON post_images USING btree (post_id, "position") INCLUDE (asset_id, school_id);
+
+CREATE TABLE publication_snapshot_images (
+    school_id uuid NOT NULL,
+    post_id uuid NOT NULL,
+    snapshot_id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    purpose text DEFAULT 'post_image'::text NOT NULL,
+    CONSTRAINT publication_snapshot_images_position_check CHECK ((("position" >= 0) AND ("position" <= 8))),
+    CONSTRAINT publication_snapshot_images_purpose_check CHECK ((purpose = 'post_image'::text)),
+    CONSTRAINT publication_snapshot_images_pkey PRIMARY KEY (snapshot_id, "position"),
+    CONSTRAINT publication_snapshot_images_snapshot_id_asset_id_key UNIQUE (snapshot_id, asset_id)
+);
+
+CREATE INDEX publication_snapshot_images_asset ON publication_snapshot_images USING btree (asset_id, snapshot_id);

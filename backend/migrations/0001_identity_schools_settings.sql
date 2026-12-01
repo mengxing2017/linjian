@@ -1,10 +1,3 @@
-CREATE SEQUENCE legacy_public_id
-    START WITH 1000000000000
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
 CREATE TABLE accounts (
     id uuid NOT NULL,
     username text NOT NULL,
@@ -17,7 +10,11 @@ CREATE TABLE accounts (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     avatar_url text DEFAULT ''::text NOT NULL,
     account_kind text DEFAULT 'ordinary'::text NOT NULL,
+    lifecycle_state text DEFAULT 'active'::text NOT NULL,
+    closing_at timestamp with time zone,
+    cancelled_at timestamp with time zone,
     CONSTRAINT accounts_account_kind_check CHECK ((account_kind = ANY (ARRAY['ordinary'::text, 'simulated'::text]))),
+    CONSTRAINT accounts_lifecycle_state_check CHECK ((lifecycle_state = ANY (ARRAY['active'::text, 'closing'::text, 'cancelled'::text]))),
     CONSTRAINT simulated_credentials CHECK (((account_kind <> 'simulated'::text) OR ((bound_school_id IS NOT NULL) AND (password_hash IS NULL) AND (NOT platform_admin) AND (wx_openid IS NULL)))),
     CONSTRAINT accounts_pkey PRIMARY KEY (id),
     CONSTRAINT accounts_username_key UNIQUE (username),
@@ -25,6 +22,8 @@ CREATE TABLE accounts (
 );
 
 CREATE INDEX accounts_bound_school ON accounts USING btree (bound_school_id, id);
+
+CREATE INDEX accounts_lifecycle ON accounts USING btree (lifecycle_state, id) WHERE (lifecycle_state <> 'active'::text);
 
 CREATE TABLE application_metadata (
     singleton boolean DEFAULT true NOT NULL,
@@ -52,22 +51,6 @@ CREATE TABLE audit_events (
 CREATE INDEX audit_scope ON audit_events USING btree (school_id, created_at DESC);
 
 CREATE INDEX site_audit_history ON audit_events USING btree (action, object_id, created_at DESC);
-
-CREATE TABLE legacy_aliases (
-    kind text NOT NULL,
-    target_id uuid NOT NULL,
-    public_id bigint DEFAULT nextval('legacy_public_id'::regclass) NOT NULL,
-    CONSTRAINT legacy_aliases_kind_public_id_key UNIQUE (kind, public_id),
-    CONSTRAINT legacy_aliases_pkey PRIMARY KEY (kind, target_id)
-);
-
-CREATE TABLE legacy_id_map (
-    source_table text NOT NULL,
-    legacy_id text NOT NULL,
-    target_id uuid NOT NULL,
-    batch_id uuid NOT NULL,
-    CONSTRAINT legacy_id_map_pkey PRIMARY KEY (source_table, legacy_id)
-);
 
 CREATE TABLE login_attempts (
     username text NOT NULL,
@@ -137,8 +120,8 @@ CREATE TABLE schools (
     province text DEFAULT ''::text NOT NULL,
     city text DEFAULT ''::text NOT NULL,
     area text DEFAULT ''::text NOT NULL,
-    latitude numeric(9,6),
-    longitude numeric(9,6),
+    latitude numeric(9,6) NOT NULL,
+    longitude numeric(9,6) NOT NULL,
     logo_asset_id uuid,
     header_bg_asset_id uuid,
     theme_primary text DEFAULT '#6A5AF9'::text NOT NULL,
@@ -169,12 +152,16 @@ CREATE TABLE sessions (
     last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
     kind text NOT NULL,
     login_origin text,
+    family_id uuid,
     CONSTRAINT sessions_client_origin CHECK ((((kind = 'admin_browser'::text) AND (login_origin IS NOT NULL) AND (length(login_origin) > 0)) OR ((kind = 'miniapp'::text) AND (login_origin IS NULL)))),
+    CONSTRAINT sessions_family_kind CHECK ((((kind = 'miniapp'::text) AND (family_id IS NOT NULL)) OR ((kind = 'admin_browser'::text) AND (family_id IS NULL)))),
     CONSTRAINT sessions_kind_check CHECK ((kind = ANY (ARRAY['admin_browser'::text, 'miniapp'::text]))),
     CONSTRAINT sessions_pkey PRIMARY KEY (token_hash)
 );
 
 CREATE INDEX sessions_expiry ON sessions USING btree (expires_at);
+
+CREATE INDEX sessions_family ON sessions USING btree (family_id) WHERE (family_id IS NOT NULL);
 
 CREATE TABLE site_settings (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -194,6 +181,7 @@ CREATE TABLE site_settings (
     updated_by uuid,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     logo_asset_id uuid,
+    miniapp_login_background_asset_id uuid,
     CONSTRAINT site_settings_check CHECK (((police_number IS NULL) = (police_url IS NULL))),
     CONSTRAINT site_settings_check1 CHECK ((((copyright_owner IS NULL) AND (copyright_start_year IS NULL) AND (copyright_end_mode IS NULL) AND (copyright_end_year IS NULL) AND (copyright_notice IS NULL)) OR ((copyright_owner IS NOT NULL) AND (copyright_start_year IS NOT NULL) AND (copyright_end_mode IS NOT NULL)))),
     CONSTRAINT site_settings_check2 CHECK (((copyright_end_mode IS DISTINCT FROM 'fixed'::text) OR (copyright_end_year IS NOT NULL))),
@@ -207,7 +195,7 @@ CREATE TABLE site_settings (
     CONSTRAINT site_settings_icp_number_check CHECK (((icp_number IS NULL) OR ((char_length(btrim(icp_number)) >= 1) AND (char_length(btrim(icp_number)) <= 64)))),
     CONSTRAINT site_settings_login_intro_check CHECK (((login_intro IS NULL) OR ((char_length(btrim(login_intro)) >= 1) AND (char_length(btrim(login_intro)) <= 100)))),
     CONSTRAINT site_settings_police_number_check CHECK (((police_number IS NULL) OR ((char_length(btrim(police_number)) >= 1) AND (char_length(btrim(police_number)) <= 64)))),
-    CONSTRAINT site_settings_police_url_check CHECK (((police_url IS NULL) OR (((char_length(police_url) >= 1) AND (char_length(police_url) <= 2048)) AND (police_url ~~ 'https://%'::text)))),
+    CONSTRAINT site_settings_police_url_check CHECK (((police_url IS NULL) OR ((char_length(police_url) >= 1) AND (char_length(police_url) <= 2048) AND (police_url ~~ 'https://%'::text)))),
     CONSTRAINT site_settings_revision_check CHECK ((revision >= 0)),
     CONSTRAINT site_settings_singleton_check CHECK (singleton),
     CONSTRAINT site_settings_site_name_check CHECK (((site_name IS NULL) OR ((char_length(btrim(site_name)) >= 1) AND (char_length(btrim(site_name)) <= 30)))),
@@ -216,4 +204,63 @@ CREATE TABLE site_settings (
     CONSTRAINT site_settings_singleton_key UNIQUE (singleton)
 );
 
-ALTER SEQUENCE legacy_public_id OWNED BY legacy_aliases.public_id;
+CREATE TABLE legal_document_catalog (
+    id boolean DEFAULT true NOT NULL,
+    revision bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT legal_document_catalog_id_check CHECK (id),
+    CONSTRAINT legal_document_catalog_pkey PRIMARY KEY (id)
+);
+
+CREATE TABLE legal_documents (
+    kind text NOT NULL,
+    revision bigint DEFAULT 0 NOT NULL,
+    content text,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid,
+    CONSTRAINT legal_documents_content_check CHECK (((char_length(content) >= 1) AND (char_length(content) <= 50000))),
+    CONSTRAINT legal_documents_kind_check CHECK ((kind = ANY (ARRAY['user_agreement'::text, 'privacy_policy'::text]))),
+    CONSTRAINT legal_documents_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT legal_documents_pkey PRIMARY KEY (kind)
+);
+
+CREATE TABLE legal_document_revisions (
+    kind text NOT NULL,
+    revision bigint NOT NULL,
+    content text,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid NOT NULL,
+    CONSTRAINT legal_document_revisions_pkey PRIMARY KEY (kind, revision)
+);
+
+CREATE TABLE account_cancellation_challenges (
+    token_hash text NOT NULL,
+    account_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone DEFAULT (now() + '00:05:00'::interval) NOT NULL,
+    consumed_at timestamp with time zone,
+    receipt_expires_at timestamp with time zone DEFAULT (now() + '24:00:00'::interval) NOT NULL,
+    CONSTRAINT account_cancellation_challenges_pkey PRIMARY KEY (token_hash)
+);
+
+CREATE TABLE account_cancellation_requests (
+    id uuid NOT NULL,
+    account_id uuid NOT NULL,
+    request_key uuid NOT NULL,
+    notice_version text NOT NULL,
+    phase text DEFAULT 'processing'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    completed_at timestamp with time zone,
+    CONSTRAINT account_cancellation_requests_phase_check CHECK ((phase = ANY (ARRAY['processing'::text, 'manual_review'::text, 'completed'::text]))),
+    CONSTRAINT account_cancellation_requests_account_id_key UNIQUE (account_id),
+    CONSTRAINT account_cancellation_requests_account_id_request_key_key UNIQUE (account_id, request_key),
+    CONSTRAINT account_cancellation_requests_pkey PRIMARY KEY (id)
+);
+
+CREATE TABLE account_cancellation_jobs (
+    request_id uuid NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    next_retry_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_error_code text,
+    completed_at timestamp with time zone,
+    CONSTRAINT account_cancellation_jobs_pkey PRIMARY KEY (request_id)
+);

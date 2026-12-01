@@ -190,16 +190,6 @@ CREATE TABLE operation_target_versions (
 
 CREATE UNIQUE INDEX service_target_one_approved ON operation_target_versions USING btree (target_id) WHERE (state = 'approved'::text);
 
-CREATE TABLE resource_publications (
-    id uuid NOT NULL,
-    resource_id uuid NOT NULL,
-    school_id uuid,
-    actor_id uuid NOT NULL,
-    snapshot jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT resource_publications_pkey PRIMARY KEY (id)
-);
-
 CREATE TABLE school_marketing_settings (
     id uuid NOT NULL,
     school_id uuid NOT NULL,
@@ -210,7 +200,17 @@ CREATE TABLE school_marketing_settings (
     CONSTRAINT school_marketing_settings_school_id_slot_id_key UNIQUE (school_id, slot_id)
 );
 
-CREATE TABLE school_resources (
+CREATE TABLE school_shortcut_overrides (
+    id uuid NOT NULL,
+    school_id uuid NOT NULL,
+    resource_id uuid NOT NULL,
+    presentation jsonb NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    CONSTRAINT school_shortcut_overrides_pkey PRIMARY KEY (id),
+    CONSTRAINT school_shortcut_overrides_school_id_resource_id_key UNIQUE (school_id, resource_id)
+);
+
+CREATE TABLE operation_resources (
     id uuid NOT NULL,
     school_id uuid,
     kind text NOT NULL,
@@ -236,23 +236,24 @@ CREATE TABLE school_resources (
     target_version_id uuid,
     CONSTRAINT banner_target_boundary CHECK (((kind <> 'banner'::text) OR ((target_version_id IS NULL) AND (cooperation_id IS NULL)))),
     CONSTRAINT operation_action_boundary CHECK (COALESCE((((kind <> 'banner'::text) OR ((action ->> 'kind'::text) = ANY (ARRAY['none'::text, 'internal_page'::text]))) AND ((kind <> 'qrcode'::text) OR ((action ->> 'kind'::text) = 'none'::text)) AND ((kind <> 'shortcut'::text) OR ((action ->> 'kind'::text) = ANY (ARRAY['none'::text, 'internal_page'::text, 'target_channel'::text])))), false)),
-    CONSTRAINT school_resources_check CHECK (((ends_at IS NULL) OR (starts_at IS NULL) OR (ends_at > starts_at))),
-    CONSTRAINT school_resources_kind_check CHECK ((kind = ANY (ARRAY['banner'::text, 'qrcode'::text, 'service'::text, 'legal'::text, 'tag'::text, 'blocked_word'::text, 'shortcut'::text]))),
-    CONSTRAINT school_resources_popup_interval_days_check CHECK (((popup_interval_days >= 1) AND (popup_interval_days <= 365))),
-    CONSTRAINT school_resources_popup_strategy_check CHECK ((popup_strategy = ANY (ARRAY['always'::text, 'daily'::text, 'interval'::text]))),
-    CONSTRAINT school_resources_views_check CHECK ((views >= 0)),
+    CONSTRAINT operation_internal_page CHECK (COALESCE((((action ->> 'kind'::text) <> 'internal_page'::text) OR ((action ->> 'page'::text) = ANY (ARRAY['feed'::text, 'post'::text]))), false)),
+    CONSTRAINT operation_resources_check CHECK (((ends_at IS NULL) OR (starts_at IS NULL) OR (ends_at > starts_at))),
+    CONSTRAINT operation_resources_kind_check CHECK ((kind = ANY (ARRAY['banner'::text, 'qrcode'::text, 'shortcut'::text]))),
+    CONSTRAINT operation_resources_popup_interval_days_check CHECK (((popup_interval_days >= 1) AND (popup_interval_days <= 365))),
+    CONSTRAINT operation_resources_popup_strategy_check CHECK ((popup_strategy = ANY (ARRAY['always'::text, 'daily'::text, 'interval'::text]))),
+    CONSTRAINT operation_resources_views_check CHECK ((views >= 0)),
     CONSTRAINT shortcut_target_reference CHECK (COALESCE(((kind <> 'shortcut'::text) OR ((((action ->> 'kind'::text) = 'target_channel'::text) AND (target_version_id IS NOT NULL) AND ((target_version_id)::text = (action ->> 'version_id'::text))) OR (((action ->> 'kind'::text) = ANY (ARRAY['none'::text, 'internal_page'::text])) AND (target_version_id IS NULL)))), false)),
-    CONSTRAINT school_resources_pkey PRIMARY KEY (id)
+    CONSTRAINT operation_resources_pkey PRIMARY KEY (id)
 );
 
-CREATE INDEX operations_resource_scope ON school_resources USING btree (school_id, kind, sort_order DESC, id) WHERE (deleted_at IS NULL);
+CREATE INDEX operation_resources_scope ON operation_resources USING btree (school_id, kind, sort_order DESC, id) WHERE (deleted_at IS NULL);
 
-CREATE TABLE school_shortcut_overrides (
+CREATE TABLE operation_resource_publications (
     id uuid NOT NULL,
-    school_id uuid NOT NULL,
     resource_id uuid NOT NULL,
-    presentation jsonb NOT NULL,
-    revision bigint DEFAULT 1 NOT NULL,
-    CONSTRAINT school_shortcut_overrides_pkey PRIMARY KEY (id),
-    CONSTRAINT school_shortcut_overrides_school_id_resource_id_key UNIQUE (school_id, resource_id)
+    school_id uuid,
+    actor_id uuid NOT NULL,
+    snapshot jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT operation_resource_publications_pkey PRIMARY KEY (id)
 );

@@ -39,6 +39,7 @@ CREATE TABLE forum_outbox (
     CONSTRAINT forum_outbox_trigger_type_check CHECK ((trigger_type = ANY (ARRAY['review_publication'::text, 'manual_recommendation'::text]))),
     CONSTRAINT forum_prepared_before_delivery CHECK (((delivery_state <> ALL (ARRAY['ready'::text, 'in_flight'::text, 'retry_wait'::text, 'accepted'::text])) OR (request_body IS NOT NULL))),
     CONSTRAINT forum_received_receipt CHECK (((receipt_status IS NULL) OR (receipt_status = 'received'::text))),
+    CONSTRAINT forum_outbox_advertisement_school_key UNIQUE (id, school_id),
     CONSTRAINT forum_outbox_pkey PRIMARY KEY (id)
 );
 
@@ -200,3 +201,91 @@ CREATE TABLE source_imported_posts (
     batch_id uuid NOT NULL,
     CONSTRAINT source_imported_posts_pkey PRIMARY KEY (post_id)
 );
+
+CREATE TABLE school_message_advertisements (
+    id uuid NOT NULL,
+    school_id uuid NOT NULL,
+    current_revision_id uuid,
+    version bigint DEFAULT 1 NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    deleted_at timestamp with time zone,
+    deleted_by uuid,
+    deletion_kind text,
+    deletion_reason text,
+    CONSTRAINT school_message_advertisements_check CHECK ((((deleted_at IS NULL) AND (deleted_by IS NULL) AND (deletion_kind IS NULL) AND (deletion_reason IS NULL)) OR ((deleted_at IS NOT NULL) AND (deleted_by IS NOT NULL) AND (deletion_kind IS NOT NULL) AND (current_revision_id IS NULL) AND ((deletion_kind = 'school_delete'::text) OR ((COALESCE(length(btrim(deletion_reason)), 0) >= 1) AND (COALESCE(length(btrim(deletion_reason)), 0) <= 500)))))),
+    CONSTRAINT school_message_advertisements_deletion_kind_check CHECK ((deletion_kind = ANY (ARRAY['school_delete'::text, 'platform_remove'::text]))),
+    CONSTRAINT school_message_advertisements_version_check CHECK ((version > 0)),
+    CONSTRAINT school_message_advertisements_id_school_id_key UNIQUE (id, school_id),
+    CONSTRAINT school_message_advertisements_pkey PRIMARY KEY (id)
+);
+
+CREATE UNIQUE INDEX school_message_advertisements_one_current ON school_message_advertisements USING btree (school_id) WHERE (deleted_at IS NULL);
+
+CREATE TABLE school_message_advertisement_revisions (
+    id uuid NOT NULL,
+    advertisement_id uuid NOT NULL,
+    school_id uuid NOT NULL,
+    number bigint NOT NULL,
+    content text NOT NULL,
+    status text DEFAULT 'draft'::text NOT NULL,
+    version bigint DEFAULT 1 NOT NULL,
+    normalization_version text DEFAULT 'plain-text-v1'::text NOT NULL,
+    review_digest text,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    submitted_by uuid,
+    submitted_at timestamp with time zone,
+    CONSTRAINT school_message_advertisement_revisi_normalization_version_check CHECK ((normalization_version = 'plain-text-v1'::text)),
+    CONSTRAINT school_message_advertisement_revisions_check CHECK ((((status = ANY (ARRAY['draft'::text, 'withdrawn'::text])) AND (review_digest IS NULL) AND (submitted_by IS NULL) AND (submitted_at IS NULL)) OR ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'withdrawn'::text])) AND (review_digest IS NOT NULL) AND (review_digest ~ '^[0-9a-f]{64}$'::text) AND (submitted_by IS NOT NULL) AND (submitted_at IS NOT NULL)))),
+    CONSTRAINT school_message_advertisement_revisions_number_check CHECK ((number > 0)),
+    CONSTRAINT school_message_advertisement_revisions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'pending'::text, 'approved'::text, 'rejected'::text, 'withdrawn'::text]))),
+    CONSTRAINT school_message_advertisement_revisions_version_check CHECK ((version > 0)),
+    CONSTRAINT school_message_advertisement__id_advertisement_id_school_id_key UNIQUE (id, advertisement_id, school_id),
+    CONSTRAINT school_message_advertisement_revisi_advertisement_id_number_key UNIQUE (advertisement_id, number),
+    CONSTRAINT school_message_advertisement_revisions_pkey PRIMARY KEY (id)
+);
+
+CREATE UNIQUE INDEX school_message_advertisement_one_candidate ON school_message_advertisement_revisions USING btree (advertisement_id) WHERE (status = ANY (ARRAY['draft'::text, 'pending'::text]));
+
+CREATE INDEX school_message_advertisement_review_queue ON school_message_advertisement_revisions USING btree (status, COALESCE(submitted_at, created_at) DESC, id DESC);
+
+CREATE TABLE school_message_advertisement_decisions (
+    id uuid NOT NULL,
+    revision_id uuid NOT NULL,
+    advertisement_id uuid NOT NULL,
+    school_id uuid NOT NULL,
+    decision text NOT NULL,
+    reason text NOT NULL,
+    reviewer_id uuid NOT NULL,
+    reviewed_at timestamp with time zone DEFAULT now() NOT NULL,
+    review_digest text NOT NULL,
+    CONSTRAINT school_message_advertisement_decisions_check CHECK (((length(reason) <= 500) AND ((decision = 'approve'::text) OR (length(btrim(reason)) > 0)))),
+    CONSTRAINT school_message_advertisement_decisions_decision_check CHECK ((decision = ANY (ARRAY['approve'::text, 'reject'::text]))),
+    CONSTRAINT school_message_advertisement_decisions_review_digest_check CHECK ((review_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT school_message_advertisement_decisions_pkey PRIMARY KEY (id),
+    CONSTRAINT school_message_advertisement_decisions_revision_id_key UNIQUE (revision_id)
+);
+
+CREATE TABLE forum_message_advertisement_snapshots (
+    event_id uuid NOT NULL,
+    school_id uuid NOT NULL,
+    advertisement_id uuid,
+    revision_id uuid,
+    content text,
+    result text NOT NULL,
+    base_length integer NOT NULL,
+    final_length integer NOT NULL,
+    composition_version text NOT NULL,
+    frozen_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT forum_message_advertisement_snapshots_base_length_check CHECK (((base_length >= 1) AND (base_length <= 200))),
+    CONSTRAINT forum_message_advertisement_snapshots_check CHECK ((((result = 'no_approved_advertisement'::text) AND (advertisement_id IS NULL) AND (revision_id IS NULL) AND (content IS NULL) AND (base_length = final_length)) OR ((result = 'applied'::text) AND (advertisement_id IS NOT NULL) AND (revision_id IS NOT NULL) AND (content IS NOT NULL) AND (final_length = ((base_length + 1) + length(content)))) OR ((result = 'message_budget_exceeded'::text) AND (advertisement_id IS NOT NULL) AND (revision_id IS NOT NULL) AND (content IS NOT NULL) AND (((base_length + 1) + length(content)) > 200) AND (base_length = final_length)))),
+    CONSTRAINT forum_message_advertisement_snapshots_composition_version_check CHECK ((composition_version = 'summary-20-ad-tail-v1'::text)),
+    CONSTRAINT forum_message_advertisement_snapshots_final_length_check CHECK (((final_length >= 1) AND (final_length <= 200))),
+    CONSTRAINT forum_message_advertisement_snapshots_result_check CHECK ((result = ANY (ARRAY['applied'::text, 'no_approved_advertisement'::text, 'message_budget_exceeded'::text]))),
+    CONSTRAINT forum_message_advertisement_snapshots_pkey PRIMARY KEY (event_id)
+);
+
+CREATE INDEX forum_message_advertisement_school_history ON forum_message_advertisement_snapshots USING btree (school_id, frozen_at DESC, event_id);

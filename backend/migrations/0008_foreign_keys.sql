@@ -1,3 +1,12 @@
+ALTER TABLE ONLY account_cancellation_challenges
+    ADD CONSTRAINT account_cancellation_challenges_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id);
+
+ALTER TABLE ONLY account_cancellation_jobs
+    ADD CONSTRAINT account_cancellation_jobs_request_id_fkey FOREIGN KEY (request_id) REFERENCES account_cancellation_requests(id);
+
+ALTER TABLE ONLY account_cancellation_requests
+    ADD CONSTRAINT account_cancellation_requests_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id);
+
 ALTER TABLE ONLY accounts
     ADD CONSTRAINT accounts_bound_school_id_fkey FOREIGN KEY (bound_school_id) REFERENCES schools(id) DEFERRABLE;
 
@@ -11,7 +20,7 @@ ALTER TABLE ONLY operation_metric_events
     ADD CONSTRAINT banner_metric_events_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id) DEFERRABLE;
 
 ALTER TABLE ONLY operation_metric_events
-    ADD CONSTRAINT banner_metric_events_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES school_resources(id) DEFERRABLE;
+    ADD CONSTRAINT banner_metric_events_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES operation_resources(id) DEFERRABLE;
 
 ALTER TABLE ONLY operation_metric_events
     ADD CONSTRAINT banner_metric_events_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
@@ -58,6 +67,9 @@ ALTER TABLE ONLY comments
 ALTER TABLE ONLY comments
     ADD CONSTRAINT comments_school_id_post_id_fkey FOREIGN KEY (school_id, post_id) REFERENCES posts(school_id, id) DEFERRABLE;
 
+ALTER TABLE ONLY contact_qr_validations
+    ADD CONSTRAINT contact_qr_validations_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES file_assets(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY customer_config
     ADD CONSTRAINT customer_config_business_asset_id_fkey FOREIGN KEY (business_asset_id) REFERENCES operational_media(id) DEFERRABLE;
 
@@ -96,6 +108,12 @@ ALTER TABLE ONLY follows
 
 ALTER TABLE ONLY follows
     ADD CONSTRAINT follows_target_id_fkey FOREIGN KEY (target_id) REFERENCES accounts(id) DEFERRABLE;
+
+ALTER TABLE ONLY forum_message_advertisement_snapshots
+    ADD CONSTRAINT forum_message_advertisement_s_revision_id_advertisement_id_fkey FOREIGN KEY (revision_id, advertisement_id, school_id) REFERENCES school_message_advertisement_revisions(id, advertisement_id, school_id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY forum_message_advertisement_snapshots
+    ADD CONSTRAINT forum_message_advertisement_snapshots_event_id_school_id_fkey FOREIGN KEY (event_id, school_id) REFERENCES forum_outbox(id, school_id) DEFERRABLE INITIALLY DEFERRED;
 
 ALTER TABLE ONLY forum_outbox
     ADD CONSTRAINT forum_outbox_binding_version_fkey FOREIGN KEY (binding_version) REFERENCES school_source_binding_versions(id) DEFERRABLE;
@@ -172,6 +190,15 @@ ALTER TABLE ONLY home_menu_settings
 ALTER TABLE ONLY home_menu_tags
     ADD CONSTRAINT home_menu_tags_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
 
+ALTER TABLE ONLY legal_document_revisions
+    ADD CONSTRAINT legal_document_revisions_kind_fkey FOREIGN KEY (kind) REFERENCES legal_documents(kind);
+
+ALTER TABLE ONLY legal_document_revisions
+    ADD CONSTRAINT legal_document_revisions_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES accounts(id);
+
+ALTER TABLE ONLY legal_documents
+    ADD CONSTRAINT legal_documents_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES accounts(id);
+
 ALTER TABLE ONLY marketing_events
     ADD CONSTRAINT marketing_events_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id);
 
@@ -180,15 +207,6 @@ ALTER TABLE ONLY marketing_events
 
 ALTER TABLE ONLY marketing_events
     ADD CONSTRAINT marketing_events_slot_id_fkey FOREIGN KEY (slot_id) REFERENCES marketing_slots(id);
-
-ALTER TABLE ONLY media_access_tokens
-    ADD CONSTRAINT media_access_tokens_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES media_assets(id) DEFERRABLE;
-
-ALTER TABLE ONLY media_access_tokens
-    ADD CONSTRAINT media_access_tokens_post_id_fkey FOREIGN KEY (post_id) REFERENCES posts(id) DEFERRABLE;
-
-ALTER TABLE ONLY media_access_tokens
-    ADD CONSTRAINT media_access_tokens_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
 
 ALTER TABLE ONLY media_assets
     ADD CONSTRAINT media_assets_id_fkey FOREIGN KEY (id) REFERENCES file_assets(id) DEFERRABLE;
@@ -207,6 +225,33 @@ ALTER TABLE ONLY miniapp_avatar_assets
 
 ALTER TABLE ONLY miniapp_identities
     ADD CONSTRAINT miniapp_identities_account_id_fkey FOREIGN KEY (account_id) REFERENCES miniapp_users(account_id) DEFERRABLE;
+
+ALTER TABLE ONLY miniapp_legal_acceptances
+    ADD CONSTRAINT miniapp_legal_acceptances_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id);
+
+ALTER TABLE ONLY miniapp_legal_acceptances
+    ADD CONSTRAINT miniapp_legal_acceptances_kind_revision_fkey FOREIGN KEY (kind, revision) REFERENCES legal_document_revisions(kind, revision);
+
+ALTER TABLE ONLY miniapp_onboarding
+    ADD CONSTRAINT miniapp_onboarding_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id);
+
+ALTER TABLE ONLY miniapp_onboarding_attempts
+    ADD CONSTRAINT miniapp_onboarding_attempts_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id);
+
+ALTER TABLE ONLY miniapp_onboarding_attempts
+    ADD CONSTRAINT miniapp_onboarding_attempts_completion_school_fkey FOREIGN KEY (completion_school) REFERENCES schools(id);
+
+ALTER TABLE ONLY miniapp_phone_binding_requests
+    ADD CONSTRAINT miniapp_phone_binding_requests_account_id_fkey FOREIGN KEY (account_id) REFERENCES miniapp_users(account_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY miniapp_phone_bindings
+    ADD CONSTRAINT miniapp_phone_bindings_account_id_fkey FOREIGN KEY (account_id) REFERENCES miniapp_users(account_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY miniapp_refresh_tokens
+    ADD CONSTRAINT miniapp_refresh_tokens_family_id_fkey FOREIGN KEY (family_id) REFERENCES miniapp_session_families(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY miniapp_registration_block_keys
+    ADD CONSTRAINT miniapp_registration_block_keys_block_id_fkey FOREIGN KEY (block_id) REFERENCES miniapp_registration_blocks(id);
 
 ALTER TABLE ONLY miniapp_registration_settings
     ADD CONSTRAINT miniapp_registration_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES accounts(id) ON DELETE SET NULL;
@@ -238,6 +283,12 @@ ALTER TABLE ONLY miniapp_school_change_requests
 ALTER TABLE ONLY miniapp_school_change_requests
     ADD CONSTRAINT miniapp_school_change_requests_to_school_id_fkey FOREIGN KEY (to_school_id) REFERENCES schools(id);
 
+ALTER TABLE ONLY miniapp_session_families
+    ADD CONSTRAINT miniapp_session_families_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id);
+
+ALTER TABLE ONLY miniapp_session_families
+    ADD CONSTRAINT miniapp_session_families_replacement_id_account_id_fkey FOREIGN KEY (replacement_id, account_id) REFERENCES miniapp_session_families(id, account_id);
+
 ALTER TABLE ONLY miniapp_users
     ADD CONSTRAINT miniapp_users_account_id_avatar_asset_id_fkey FOREIGN KEY (account_id, avatar_asset_id) REFERENCES miniapp_avatar_assets(owner_id, id) DEFERRABLE;
 
@@ -266,7 +317,7 @@ ALTER TABLE ONLY operation_cooperations
     ADD CONSTRAINT operation_cooperations_partner_id_fkey FOREIGN KEY (partner_id) REFERENCES operation_partners(id);
 
 ALTER TABLE ONLY operation_daily_metrics
-    ADD CONSTRAINT operation_daily_metrics_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES school_resources(id);
+    ADD CONSTRAINT operation_daily_metrics_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES operation_resources(id);
 
 ALTER TABLE ONLY operation_daily_metrics
     ADD CONSTRAINT operation_daily_metrics_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id);
@@ -279,6 +330,27 @@ ALTER TABLE ONLY operation_report_snapshots
 
 ALTER TABLE ONLY operation_report_snapshots
     ADD CONSTRAINT operation_report_snapshots_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id);
+
+ALTER TABLE ONLY operation_resource_publications
+    ADD CONSTRAINT operation_resource_publications_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES accounts(id) DEFERRABLE;
+
+ALTER TABLE ONLY operation_resource_publications
+    ADD CONSTRAINT operation_resource_publications_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES operation_resources(id) DEFERRABLE;
+
+ALTER TABLE ONLY operation_resource_publications
+    ADD CONSTRAINT operation_resource_publications_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
+
+ALTER TABLE ONLY operation_resources
+    ADD CONSTRAINT operation_resources_category_id_fkey FOREIGN KEY (category_id) REFERENCES operation_service_categories(id);
+
+ALTER TABLE ONLY operation_resources
+    ADD CONSTRAINT operation_resources_cooperation_id_fkey FOREIGN KEY (cooperation_id) REFERENCES operation_cooperations(id);
+
+ALTER TABLE ONLY operation_resources
+    ADD CONSTRAINT operation_resources_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
+
+ALTER TABLE ONLY operation_resources
+    ADD CONSTRAINT operation_resources_target_version_id_fkey FOREIGN KEY (target_version_id) REFERENCES operation_target_versions(id);
 
 ALTER TABLE ONLY operation_service_categories
     ADD CONSTRAINT operation_service_categories_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id);
@@ -306,6 +378,12 @@ ALTER TABLE ONLY operational_media
 
 ALTER TABLE ONLY operational_media
     ADD CONSTRAINT operational_media_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
+
+ALTER TABLE ONLY post_images
+    ADD CONSTRAINT post_images_school_id_asset_id_purpose_fkey FOREIGN KEY (school_id, asset_id, purpose) REFERENCES file_assets(school_id, id, purpose) DEFERRABLE;
+
+ALTER TABLE ONLY post_images
+    ADD CONSTRAINT post_images_school_id_post_id_fkey FOREIGN KEY (school_id, post_id) REFERENCES posts(school_id, id) DEFERRABLE INITIALLY DEFERRED;
 
 ALTER TABLE ONLY post_import_jobs
     ADD CONSTRAINT post_import_jobs_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES accounts(id) DEFERRABLE;
@@ -358,14 +436,11 @@ ALTER TABLE ONLY product_previews
 ALTER TABLE ONLY product_previews
     ADD CONSTRAINT product_previews_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
 
-ALTER TABLE ONLY resource_publications
-    ADD CONSTRAINT resource_publications_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES accounts(id) DEFERRABLE;
+ALTER TABLE ONLY publication_snapshot_images
+    ADD CONSTRAINT publication_snapshot_images_school_id_asset_id_purpose_fkey FOREIGN KEY (school_id, asset_id, purpose) REFERENCES file_assets(school_id, id, purpose) DEFERRABLE;
 
-ALTER TABLE ONLY resource_publications
-    ADD CONSTRAINT resource_publications_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES school_resources(id) DEFERRABLE;
-
-ALTER TABLE ONLY resource_publications
-    ADD CONSTRAINT resource_publications_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
+ALTER TABLE ONLY publication_snapshot_images
+    ADD CONSTRAINT publication_snapshot_images_school_id_post_id_snapshot_id_fkey FOREIGN KEY (school_id, post_id, snapshot_id) REFERENCES forum_publication_snapshots(school_id, post_id, id) DEFERRABLE;
 
 ALTER TABLE ONLY school_authorization_guards
     ADD CONSTRAINT school_authorization_guards_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id);
@@ -397,20 +472,35 @@ ALTER TABLE ONLY school_memberships
 ALTER TABLE ONLY school_memberships
     ADD CONSTRAINT school_memberships_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
 
-ALTER TABLE ONLY school_resources
-    ADD CONSTRAINT school_resources_category_id_fkey FOREIGN KEY (category_id) REFERENCES operation_service_categories(id);
+ALTER TABLE ONLY school_message_advertisement_decisions
+    ADD CONSTRAINT school_message_advertisement__revision_id_advertisement_id_fkey FOREIGN KEY (revision_id, advertisement_id, school_id) REFERENCES school_message_advertisement_revisions(id, advertisement_id, school_id) DEFERRABLE INITIALLY DEFERRED;
 
-ALTER TABLE ONLY school_resources
-    ADD CONSTRAINT school_resources_cooperation_id_fkey FOREIGN KEY (cooperation_id) REFERENCES operation_cooperations(id);
+ALTER TABLE ONLY school_message_advertisements
+    ADD CONSTRAINT school_message_advertisement_current_fk FOREIGN KEY (current_revision_id, id, school_id) REFERENCES school_message_advertisement_revisions(id, advertisement_id, school_id) DEFERRABLE INITIALLY DEFERRED;
 
-ALTER TABLE ONLY school_resources
-    ADD CONSTRAINT school_resources_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
+ALTER TABLE ONLY school_message_advertisement_decisions
+    ADD CONSTRAINT school_message_advertisement_decisions_reviewer_id_fkey FOREIGN KEY (reviewer_id) REFERENCES accounts(id) DEFERRABLE INITIALLY DEFERRED;
 
-ALTER TABLE ONLY school_resources
-    ADD CONSTRAINT school_resources_target_version_id_fkey FOREIGN KEY (target_version_id) REFERENCES operation_target_versions(id);
+ALTER TABLE ONLY school_message_advertisement_revisions
+    ADD CONSTRAINT school_message_advertisement_re_advertisement_id_school_id_fkey FOREIGN KEY (advertisement_id, school_id) REFERENCES school_message_advertisements(id, school_id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY school_message_advertisement_revisions
+    ADD CONSTRAINT school_message_advertisement_revisions_created_by_fkey FOREIGN KEY (created_by) REFERENCES accounts(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY school_message_advertisement_revisions
+    ADD CONSTRAINT school_message_advertisement_revisions_submitted_by_fkey FOREIGN KEY (submitted_by) REFERENCES accounts(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY school_message_advertisements
+    ADD CONSTRAINT school_message_advertisements_created_by_fkey FOREIGN KEY (created_by) REFERENCES accounts(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY school_message_advertisements
+    ADD CONSTRAINT school_message_advertisements_deleted_by_fkey FOREIGN KEY (deleted_by) REFERENCES accounts(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY school_message_advertisements
+    ADD CONSTRAINT school_message_advertisements_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE INITIALLY DEFERRED;
 
 ALTER TABLE ONLY school_shortcut_overrides
-    ADD CONSTRAINT school_shortcut_overrides_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES school_resources(id);
+    ADD CONSTRAINT school_shortcut_overrides_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES operation_resources(id);
 
 ALTER TABLE ONLY school_shortcut_overrides
     ADD CONSTRAINT school_shortcut_overrides_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id);
@@ -445,8 +535,26 @@ ALTER TABLE ONLY schools
 ALTER TABLE ONLY sessions
     ADD CONSTRAINT sessions_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id) DEFERRABLE;
 
+ALTER TABLE ONLY sessions
+    ADD CONSTRAINT sessions_family_account FOREIGN KEY (family_id, account_id) REFERENCES miniapp_session_families(id, account_id);
+
+ALTER TABLE ONLY site_logo_preparations
+    ADD CONSTRAINT site_logo_preparations_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES file_assets(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY site_logo_preparations
+    ADD CONSTRAINT site_logo_preparations_large_hash_large_variant_fkey FOREIGN KEY (large_hash, large_variant) REFERENCES site_logo_variants(hash, variant);
+
+ALTER TABLE ONLY site_logo_preparations
+    ADD CONSTRAINT site_logo_preparations_miniapp_hash_miniapp_variant_fkey FOREIGN KEY (miniapp_hash, miniapp_variant) REFERENCES site_logo_variants(hash, variant);
+
+ALTER TABLE ONLY site_logo_preparations
+    ADD CONSTRAINT site_logo_preparations_web_hash_web_variant_fkey FOREIGN KEY (web_hash, web_variant) REFERENCES site_logo_variants(hash, variant);
+
 ALTER TABLE ONLY site_settings
     ADD CONSTRAINT site_settings_logo_asset_id_fkey FOREIGN KEY (logo_asset_id) REFERENCES operational_media(id);
+
+ALTER TABLE ONLY site_settings
+    ADD CONSTRAINT site_settings_miniapp_login_background_asset_id_fkey FOREIGN KEY (miniapp_login_background_asset_id) REFERENCES operational_media(id);
 
 ALTER TABLE ONLY site_settings
     ADD CONSTRAINT site_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES accounts(id);

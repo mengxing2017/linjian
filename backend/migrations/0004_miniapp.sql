@@ -243,3 +243,134 @@ CREATE TABLE miniapp_users (
 CREATE INDEX miniapp_users_created ON miniapp_users USING btree (created_at DESC, account_id DESC);
 
 CREATE INDEX miniapp_users_nickname_lookup ON miniapp_users USING btree (nickname);
+
+CREATE TABLE miniapp_phone_bindings (
+    account_id uuid NOT NULL,
+    status text NOT NULL,
+    phone_ciphertext bytea,
+    key_version text,
+    country_code text,
+    phone_last4 text,
+    app_id text,
+    verified_at timestamp with time zone,
+    notice_version text,
+    revision bigint NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT miniapp_phone_bindings_check CHECK (((status <> 'verified'::text) OR ((phone_ciphertext IS NOT NULL) AND (octet_length(phone_ciphertext) > 28) AND (key_version IS NOT NULL) AND (country_code IS NOT NULL) AND (country_code = '86'::text) AND (phone_last4 IS NOT NULL) AND (phone_last4 ~ '^[0-9]{4}$'::text) AND (app_id IS NOT NULL) AND (verified_at IS NOT NULL) AND (notice_version IS NOT NULL)))),
+    CONSTRAINT miniapp_phone_bindings_check1 CHECK (((status <> 'revoked'::text) OR ((phone_ciphertext IS NULL) AND (key_version IS NULL) AND (country_code IS NULL) AND (phone_last4 IS NULL) AND (app_id IS NULL) AND (verified_at IS NULL) AND (notice_version IS NULL)))),
+    CONSTRAINT miniapp_phone_bindings_revision_check CHECK ((revision > 0)),
+    CONSTRAINT miniapp_phone_bindings_status_check CHECK ((status = ANY (ARRAY['verified'::text, 'revoked'::text]))),
+    CONSTRAINT miniapp_phone_bindings_pkey PRIMARY KEY (account_id)
+);
+
+CREATE TABLE miniapp_phone_binding_requests (
+    account_id uuid NOT NULL,
+    request_id uuid NOT NULL,
+    fingerprint text NOT NULL,
+    status text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT miniapp_phone_binding_requests_status_check CHECK ((status = ANY (ARRAY['processing'::text, 'completed'::text, 'failed'::text, 'uncertain'::text]))),
+    CONSTRAINT miniapp_phone_binding_requests_pkey PRIMARY KEY (account_id, request_id)
+);
+
+CREATE INDEX miniapp_phone_binding_requests_created ON miniapp_phone_binding_requests USING btree (created_at);
+
+CREATE TABLE miniapp_onboarding (
+    account_id uuid NOT NULL,
+    completed_at timestamp with time zone,
+    CONSTRAINT miniapp_onboarding_pkey PRIMARY KEY (account_id)
+);
+
+CREATE TABLE miniapp_legal_acceptances (
+    account_id uuid NOT NULL,
+    kind text NOT NULL,
+    revision bigint NOT NULL,
+    accepted_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT miniapp_legal_acceptances_pkey PRIMARY KEY (account_id, kind, revision)
+);
+
+CREATE TABLE miniapp_onboarding_attempts (
+    token_hash text NOT NULL,
+    app_id text NOT NULL,
+    openid text NOT NULL,
+    account_id uuid,
+    expires_at timestamp with time zone DEFAULT (now() + '00:10:00'::interval) NOT NULL,
+    cancelled boolean DEFAULT false NOT NULL,
+    completed boolean DEFAULT false NOT NULL,
+    completion_key text,
+    completion_school uuid,
+    result bytea,
+    result_expires_at timestamp with time zone,
+    CONSTRAINT miniapp_onboarding_attempts_pkey PRIMARY KEY (token_hash)
+);
+
+CREATE INDEX miniapp_onboarding_expiry ON miniapp_onboarding_attempts USING btree (expires_at);
+
+CREATE TABLE miniapp_session_families (
+    id uuid NOT NULL,
+    account_id uuid NOT NULL,
+    app_id text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_refreshed_at timestamp with time zone DEFAULT now() NOT NULL,
+    idle_expires_at timestamp with time zone DEFAULT (now() + '180 days'::interval) NOT NULL,
+    expires_at timestamp with time zone DEFAULT (now() + '365 days'::interval) NOT NULL,
+    revoked_at timestamp with time zone,
+    revoke_reason text,
+    replacement_id uuid,
+    CONSTRAINT miniapp_session_families_check CHECK ((idle_expires_at <= expires_at)),
+    CONSTRAINT miniapp_session_families_check1 CHECK (((revoked_at IS NULL) = (revoke_reason IS NULL))),
+    CONSTRAINT miniapp_session_families_id_account_id_key UNIQUE (id, account_id),
+    CONSTRAINT miniapp_session_families_pkey PRIMARY KEY (id)
+);
+
+CREATE INDEX miniapp_families_account ON miniapp_session_families USING btree (account_id) WHERE (revoked_at IS NULL);
+
+CREATE INDEX miniapp_families_expiry ON miniapp_session_families USING btree (expires_at);
+
+CREATE TABLE miniapp_refresh_tokens (
+    token_hash text NOT NULL,
+    family_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    consumed_at timestamp with time zone,
+    request_key uuid,
+    result bytea,
+    result_expires_at timestamp with time zone,
+    CONSTRAINT miniapp_refresh_tokens_check CHECK (((consumed_at IS NULL) = (request_key IS NULL))),
+    CONSTRAINT miniapp_refresh_tokens_pkey PRIMARY KEY (token_hash)
+);
+
+CREATE INDEX miniapp_refresh_family ON miniapp_refresh_tokens USING btree (family_id);
+
+CREATE INDEX miniapp_refresh_results ON miniapp_refresh_tokens USING btree (result_expires_at) WHERE (result IS NOT NULL);
+
+CREATE TABLE miniapp_registration_blocks (
+    id uuid NOT NULL,
+    source_account_id uuid,
+    origin text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    reason text NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone,
+    revoked_by uuid,
+    revoke_reason text,
+    revision bigint DEFAULT 1 NOT NULL,
+    CONSTRAINT miniapp_registration_blocks_check CHECK (((status = 'revoked'::text) = (revoked_at IS NOT NULL))),
+    CONSTRAINT miniapp_registration_blocks_origin_check CHECK ((origin = ANY (ARRAY['account_ban'::text, 'platform'::text, 'backfill'::text]))),
+    CONSTRAINT miniapp_registration_blocks_status_check CHECK ((status = ANY (ARRAY['active'::text, 'revoked'::text]))),
+    CONSTRAINT miniapp_registration_blocks_pkey PRIMARY KEY (id)
+);
+
+CREATE UNIQUE INDEX registration_block_platform_source ON miniapp_registration_blocks USING btree (source_account_id) WHERE ((status = 'active'::text) AND (origin = 'platform'::text));
+
+CREATE UNIQUE INDEX registration_block_source ON miniapp_registration_blocks USING btree (source_account_id) WHERE ((status = 'active'::text) AND (origin = ANY (ARRAY['account_ban'::text, 'backfill'::text])));
+
+CREATE TABLE miniapp_registration_block_keys (
+    block_id uuid NOT NULL,
+    app_id text NOT NULL,
+    key_version text NOT NULL,
+    fingerprint text NOT NULL,
+    CONSTRAINT miniapp_registration_block_keys_pkey PRIMARY KEY (block_id, app_id, key_version)
+);
+
+CREATE INDEX registration_block_lookup ON miniapp_registration_block_keys USING btree (app_id, key_version, fingerprint);
