@@ -94,6 +94,24 @@ async fn check_image(tx: &mut Transaction<'_, Postgres>, s: Option<Uuid>, id: Uu
     sqlx::query("SELECT id FROM operational_media WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 FOR SHARE").bind(id).bind(s).fetch_optional(&mut **tx).await?.ok_or(Error::Forbidden)?;
     Ok(())
 }
+async fn check_qr(
+    tx: &mut Transaction<'_, Postgres>,
+    files: &crate::media::south::adapter::filesystem::Files,
+    scope: Option<Uuid>,
+    asset: Uuid,
+) -> Result<()> {
+    let row = sqlx::query("SELECT f.sha256,f.size_bytes,f.store_id FROM file_assets f JOIN operational_media m ON m.id=f.id WHERE f.id=$1 AND f.state='ready' AND f.purpose='operation_artwork' AND f.school_id IS NOT DISTINCT FROM $2 AND m.school_id IS NOT DISTINCT FROM $2 FOR SHARE OF f,m")
+        .bind(asset).bind(scope).fetch_optional(&mut **tx).await?.ok_or(Error::Forbidden)?;
+    let size: i64 = row.get("size_bytes");
+    require(
+        size > 0 && size <= crate::media::domain::qr::MAX_BYTES as i64,
+        "二维码图片不能超过 512 KiB",
+    )?;
+    let bytes = files
+        .read(row.get("store_id"), asset, size, row.get("sha256"))
+        .await?;
+    files.validate_qr(bytes).await
+}
 async fn check_action(
     tx: &mut Transaction<'_, Postgres>,
     s: Option<Uuid>,
@@ -157,6 +175,44 @@ async fn feedback_get(tx: &mut Transaction<'_, Postgres>, s: Uuid, id: Uuid) -> 
 }
 impl Store for Repository {
     async fn execute(&self, a: &Actor, s: Option<Uuid>, c: Command) -> Result<Value> {
+        if let Command::SaveCustomer(input) = &c {
+            let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+            auth(&mut tx, a, None, "admin").await?;
+            let old = customer(&mut tx).await?;
+            if old["revision"].as_i64() != Some(input.revision) {
+                return Err(Error::Conflict);
+            }
+            tx.commit().await?;
+            let repository = crate::schools::south::adapter::postgres::Repository(self.0.clone());
+            let assets: std::collections::BTreeMap<_, _> = [
+                ("business_asset_id", input.business_asset_id),
+                ("join_asset_id", input.join_asset_id),
+                ("service_asset_id", input.service_asset_id),
+                ("fallback_asset_id", input.fallback_asset_id),
+            ]
+            .into_iter()
+            .filter_map(|(field, asset)| {
+                asset
+                    .filter(|id| {
+                        input.enabled || old[field].as_str() != Some(id.to_string().as_str())
+                    })
+                    .map(|id| (id, field))
+            })
+            .collect();
+            for (asset, field) in assets {
+                crate::schools::south::port::resources::Store::prepare_contact_qr(
+                    &repository,
+                    a,
+                    asset,
+                    self.1.clone(),
+                )
+                .await
+                .map_err(|error| match error {
+                    Error::Invalid(message) => Error::Invalid(format!("{field}：{message}")),
+                    error => error,
+                })?;
+            }
+        }
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
         let result = match c {
             Command::Services(command) => services::execute(self, &mut tx, a, s, command).await?,
@@ -247,6 +303,14 @@ impl Store for Repository {
                 }
                 let ImageRef::Asset { id: asset } = v.image_ref;
                 check_image(&mut tx, s, asset).await?;
+                if kind == "qrcode"
+                    && (v.active
+                        || prior.as_ref().is_none_or(|old| {
+                            old["image_ref"]["id"].as_str() != Some(asset.to_string().as_str())
+                        }))
+                {
+                    check_qr(&mut tx, &self.1, s, asset).await?;
+                }
                 if !a.platform_admin {
                     let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_assets WHERE id=$1 AND artwork_permission LIKE $2)").bind(asset).bind(format!("operation.{kind}.%" )).fetch_one(&mut *tx).await?;
                     if !valid {
@@ -315,16 +379,25 @@ impl Store for Repository {
                 if old["revision"].as_i64() != Some(v.revision) {
                     return Err(Error::Conflict);
                 }
-                for id in [
-                    v.business_asset_id,
-                    v.join_asset_id,
-                    v.service_asset_id,
-                    v.fallback_asset_id,
-                ]
-                .into_iter()
-                .flatten()
-                {
+                for (field, asset) in [
+                    ("business_asset_id", v.business_asset_id),
+                    ("join_asset_id", v.join_asset_id),
+                    ("service_asset_id", v.service_asset_id),
+                    ("fallback_asset_id", v.fallback_asset_id),
+                ] {
+                    let Some(id) = asset else { continue };
                     check_image(&mut tx, None, id).await?;
+                    if !v.enabled && old[field].as_str() == Some(id.to_string().as_str()) {
+                        continue;
+                    }
+                    let valid = sqlx::query("SELECT f.id FROM file_assets f JOIN operational_media m ON m.id=f.id JOIN contact_qr_validations q ON q.asset_id=f.id AND q.source_hash=f.sha256 WHERE f.id=$1 AND f.state='ready' AND f.school_id IS NULL AND m.school_id IS NULL AND f.purpose='operation_artwork' AND q.policy_version=$2 AND f.size_bytes BETWEEN 1 AND $3 AND f.width BETWEEN 256 AND 1600 AND f.height BETWEEN 256 AND 1600 FOR SHARE OF f,m,q")
+                        .bind(id).bind(crate::media::domain::qr::POLICY_VERSION).bind(crate::media::domain::qr::MAX_BYTES as i64).fetch_optional(&mut *tx).await?;
+                    require(
+                        valid.is_some(),
+                        &format!(
+                            "{field}：请重新选择或验证静态 PNG/JPEG 二维码，≤512 KiB，短边≥256px、长边≤1600px"
+                        ),
+                    )?;
                 }
                 sqlx::query("INSERT INTO customer_config(singleton,enabled,business_asset_id,join_asset_id,service_asset_id,fallback_asset_id,note,revision,updated_by) VALUES(true,$1,$2,$3,$4,$5,$6,1,$7) ON CONFLICT(singleton) DO UPDATE SET enabled=$1,business_asset_id=$2,join_asset_id=$3,service_asset_id=$4,fallback_asset_id=$5,note=$6,revision=customer_config.revision+1,updated_at=now(),updated_by=$7").bind(v.enabled).bind(v.business_asset_id).bind(v.join_asset_id).bind(v.service_asset_id).bind(v.fallback_asset_id).bind(v.note).bind(a.id).execute(&mut *tx).await?;
                 let current = customer(&mut tx).await?;

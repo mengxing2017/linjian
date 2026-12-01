@@ -30,8 +30,20 @@ pub(super) async fn validate_schools(
 pub(super) async fn validate_target(
     tx: &mut Transaction<'_, Postgres>,
     config: &TargetInput,
+    files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<()> {
     validate_schools(tx, &config.school_ids).await?;
+    let assets: std::collections::BTreeSet<_> = config
+        .channels
+        .iter()
+        .filter_map(|channel| match channel.action {
+            ChannelAction::QrCode { asset_id } => Some(asset_id),
+            _ => None,
+        })
+        .collect();
+    for asset in assets {
+        super::super::check_qr(tx, files, None, asset).await?;
+    }
     if let Some(partner) = config.partner_id {
         sqlx::query("SELECT id FROM operation_partners WHERE id=$1 AND active FOR SHARE")
             .bind(partner)
@@ -91,7 +103,10 @@ pub(super) async fn decide(
     input: DecisionInput,
 ) -> Result<Value> {
     let CommandContext {
-        tx, actor, scope, ..
+        tx,
+        actor,
+        scope,
+        repository,
     } = context;
     manage_auth(tx, actor, scope, "operation-service-targets", "update").await?;
     revision(tx, None, true).await?;
@@ -126,7 +141,7 @@ pub(super) async fn decide(
                         .bind(id)
                         .fetch_one(&mut **tx)
                         .await?;
-                validate_target(tx, &decode::<TargetInput>(&config)?).await?;
+                validate_target(tx, &decode::<TargetInput>(&config)?, &repository.1).await?;
                 "approved"
             } else {
                 "rejected"

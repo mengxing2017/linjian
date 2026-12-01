@@ -97,7 +97,10 @@ pub(super) async fn save(
     input: Value,
 ) -> Result<Value> {
     let CommandContext {
-        tx, actor, scope, ..
+        tx,
+        actor,
+        scope,
+        repository,
     } = context;
     manage_auth(
         tx,
@@ -132,7 +135,7 @@ pub(super) async fn save(
         }
         "operation-service-targets" => {
             let config: TargetInput = decode(&input)?;
-            validate_target(tx, &config).await?;
+            validate_target(tx, &config, &repository.1).await?;
             sqlx::query("INSERT INTO operation_service_targets(id) VALUES($1) ON CONFLICT(id) DO UPDATE SET revision=operation_service_targets.revision+1").bind(object).execute(&mut **tx).await?;
             sqlx::query("WITH withdrawn AS (UPDATE operation_target_versions SET state='withdrawn',revision=revision+1 WHERE target_id=$1 AND state IN ('approved','pending','draft') RETURNING id) INSERT INTO operation_target_reviews(id,version_id,actor_id,decision,reason) SELECT gen_random_uuid(),id,$2,'withdraw','目标配置修改，撤回旧版本' FROM withdrawn").bind(object).bind(actor.id).execute(&mut **tx).await?;
             sqlx::query("INSERT INTO operation_target_versions(id,target_id,config,state,creator_id,version_number,content_digest) SELECT $1,$2,$3,'draft',$4,coalesce(max(version_number),0)+1,$5 FROM operation_target_versions WHERE target_id=$2").bind(Uuid::now_v7()).bind(object).bind(&input).bind(actor.id).bind(crate::business::hash(&input.to_string())).execute(&mut **tx).await?;
