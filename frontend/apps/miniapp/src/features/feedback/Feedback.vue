@@ -4,8 +4,8 @@ import { onUnmounted, ref, watch } from 'vue'
 import ImageUploads from '../media/ImageUploads.vue'
 import { uuid } from '../operations/policy'
 import { feedbackApi, type FeedbackType } from './api'
-import { requireSchool, schoolContext, scopeKey } from '../school-context/context'
-import { usePage } from '../../shared/use-page'
+import { requireSchool, schoolContext, scopeKey, onScopeChange } from '../school-context/context'
+import { handlePageError, usePage } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 const props=defineProps<{serviceId?:string;serviceTitle?:string}>()
 const feedbackType = ref<FeedbackType>(), submissionKey = ref(uuid())
@@ -16,47 +16,84 @@ const content = ref(''),
   submitted = ref(false),
   images = ref<string[]>([])
 const uploading = ref(false)
+const pending = ref(0), submitting = ref(false), submitError = ref('')
 let visible = true, lifetime = 0
-const { busy, error, run } = usePage(() => {
+const { busy, error, run } = usePage()
+const stop = onScopeChange(() => {
+  lifetime++
+  submitting.value = false
   feedbackType.value = undefined
   submissionKey.value = uuid()
   content.value = ''
   contact.value = ''
   submitted.value = false
   images.value = []
+  submitError.value = ''
 })
-watch([content,contact,feedbackType,images], () => { submissionKey.value=uuid(); submitted.value=false }, { deep:true, flush:'sync' })
+watch([content,contact,feedbackType,images], () => { submissionKey.value=uuid(); submitted.value=false; submitError.value='' }, { deep:true, flush:'sync' })
 function load() {
   visible = true
-  return run(async () => {
-    await requireSchool()
+  return run(async current => {
+    if (!(await requireSchool()) || !current() || !visible) return
     if (props.serviceId && /^[0-9a-f-]{36}$/i.test(props.serviceId) && !content.value) content.value=`【服务反馈】${(props.serviceTitle??'').slice(0,40)}\n服务 ID：${props.serviceId}\n`
   })
 }
-function submit() {
-  void run(async current => {
-    submitted.value = false
-    const turn = lifetime
-    if (!(await requireSchool())) return
-    if (!current() || !visible || turn !== lifetime) return
+async function submit() {
+  if (submitting.value || !visible) return
+  const turn = ++lifetime, scope = scopeKey()
+  const current = () => turn === lifetime && visible && scope === scopeKey()
+  submitted.value = false
+  submitError.value = ''
+  submitting.value = true
+  let sent = false
+  try {
+    if (busy.value) throw new Error('页面正在加载，请稍后提交')
+    if (uploading.value) throw new Error('图片正在上传，请稍后提交')
+    if (pending.value) throw new Error(`还有 ${pending.value} 张图片未上传，请重试或移除后提交`)
     if (!feedbackType.value) throw new Error('请选择反馈类型')
-    if (!contact.value.trim()) throw new Error('请填写联系方式')
-    const key = scopeKey()
     if (!content.value.trim()) throw new Error('请填写反馈内容')
-    try { await feedbackApi.submit(schoolContext.id, {feedback_type:feedbackType.value, content:content.value, contact:contact.value, images:[...images.value], submission_key:submissionKey.value}) }
-    catch (failure) { if (current() && visible && turn === lifetime) throw failure; return }
-    if (!current() || !visible || turn !== lifetime || key !== scopeKey()) return
+    if (!contact.value.trim()) throw new Error('请填写联系方式')
+    const input = {feedback_type:feedbackType.value, content:content.value, contact:contact.value, images:[...images.value], submission_key:submissionKey.value}
+    if (!(await requireSchool())) {
+      if (current()) throw new Error('学校或登录状态已变化，请重试')
+      return
+    }
+    if (!current()) return
+    sent = true
+    const response = await feedbackApi.submit(schoolContext.id, input)
+    if (!current()) return
+    if (response?.submitted !== true || !/^[0-9a-f-]{36}$/i.test(response.id ?? '')) {
+      throw new Error('提交结果暂未确认，请重新提交确认结果')
+    }
     submissionKey.value = uuid()
     feedbackType.value = undefined
     images.value = []
     content.value = ''
     contact.value = ''
     submitted.value = true
-  })
+    uni.showToast({ title: '提交成功，感谢你的反馈', icon: 'success' })
+  } catch (failure) {
+    if (!current()) return
+    let message = handlePageError(failure)
+    if (!current()) return
+    if (sent && failure && typeof failure === 'object' && 'code' in failure &&
+        ['network_error', 'invalid_document'].includes(String(failure.code))) {
+      message = '提交结果暂未确认，请重新提交确认结果'
+    }
+    submitError.value = message
+    uni.showToast({ title: message, icon: 'none' })
+  } finally {
+    if (current()) submitting.value = false
+  }
 }
 
-function hide() { visible = false; lifetime++; submitted.value = false }
-onUnmounted(hide)
+function hide() {
+  visible = false
+  lifetime++
+  if (submitting.value) submitError.value = '提交结果暂未确认，请返回后重新提交确认结果'
+  submitting.value = false
+}
+onUnmounted(() => { hide(); stop() })
 defineExpose({ show: load, hide })
 </script>
 <template>
@@ -64,19 +101,20 @@ defineExpose({ show: load, hide })
     <text class="heading">投诉反馈</text>
     <PageStatus :busy="busy" :error="error" @retry="load" />
     <view class="card">
-      <picker :range="typeLabels" :disabled="busy" @change="feedbackType=typeValues[Number($event.detail.value)]"><view class="input">{{ feedbackType ? typeLabels[typeValues.indexOf(feedbackType)] : '请选择反馈类型' }}</view></picker>
+      <picker :range="typeLabels" :disabled="busy || submitting" @change="feedbackType=typeValues[Number($event.detail.value)]"><view class="input">{{ feedbackType ? typeLabels[typeValues.indexOf(feedbackType)] : '请选择反馈类型' }}</view></picker>
       <textarea
         v-model="content"
-        :disabled="busy"
+        :disabled="busy || submitting"
         class="input editor"
         maxlength="500"
         placeholder="请描述你的意见或遇到的问题"
       />
-      <input v-model="contact" :disabled="busy" class="input" maxlength="120" placeholder="联系方式（必填）" />
-      <ImageUploads v-model="images" purpose="feedback_evidence" :disabled="busy" @busy="uploading = $event" />
-      <text v-if="submitted" class="muted">已提交，感谢你的反馈。</text>
-      <text v-if="error" class="error">{{ error }}</text>
-      <button class="primary" :disabled="busy || uploading" @tap="submit">提交反馈</button>
+      <input v-model="contact" :disabled="busy || submitting" class="input" maxlength="120" placeholder="联系方式（必填）" />
+      <ImageUploads v-model="images" purpose="feedback_evidence" :disabled="busy || submitting" @busy="uploading = $event" @pending="pending = $event" />
+      <text v-if="submitted" class="muted">提交成功，感谢你的反馈。</text>
+      <text v-if="pending" class="error">还有 {{ pending }} 张图片未上传，请重试或移除后提交。</text>
+      <text v-if="submitError" class="error">{{ submitError }}</text>
+      <button class="primary" :loading="submitting" :disabled="busy || submitting || uploading || pending > 0" @tap="submit">{{ submitting ? '正在提交…' : uploading ? '图片上传中…' : submitError ? '重新提交' : '提交反馈' }}</button>
     </view>
   </view>
 </template>
