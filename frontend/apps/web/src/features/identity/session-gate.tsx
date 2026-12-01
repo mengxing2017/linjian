@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button } from 'antd'
 import { SignIn } from './sign-in'
 import { identity, subscribeUnauthorized, type User } from './api'
+import { loginErrorMessage } from './login-feedback'
+import { notifySuccess } from '../../shared/notify'
 export function SessionGate({
   children,
   showSessionBar = true,
@@ -15,6 +17,7 @@ export function SessionGate({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const logoutRequest = useRef<Promise<void> | null>(null)
+  const loginPending = useRef(false)
   const clearProtected = useCallback(
     () => {
       cache.removeQueries({
@@ -43,6 +46,8 @@ export function SessionGate({
     [cache, clearProtected],
   )
   async function login(values: { username: string; password: string }) {
+    if (loginPending.current) return
+    loginPending.current = true
     setError('')
     setBusy(true)
     try {
@@ -50,9 +55,11 @@ export function SessionGate({
       await cache.cancelQueries()
       clearProtected()
       cache.setQueryData(['session'], s)
+      notifySuccess('登录成功')
     } catch (e) {
-      setError((e as Error).message)
+      setError(loginErrorMessage(e))
     } finally {
+      loginPending.current = false
       setBusy(false)
     }
   }
