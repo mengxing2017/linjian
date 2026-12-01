@@ -4242,7 +4242,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         linjian_api::schools::south::adapter::postgres::Repository(pool.clone()),
     );
     let mut png = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::new_rgb8(2, 2)
+    image::DynamicImage::new_rgb8(256, 256)
         .write_to(&mut png, image::ImageFormat::Png)
         .unwrap();
     let asset = media
@@ -4474,6 +4474,55 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
             .await
             .is_err()
     );
+    assert!(
+        media
+            .prepare_contact_qr(
+                &operator,
+                global["id"].as_str().unwrap().parse().unwrap(),
+                Default::default()
+            )
+            .await
+            .is_err()
+    );
+    let mut tiny_png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(1, 1)
+        .write_to(&mut tiny_png, image::ImageFormat::Png)
+        .unwrap();
+    let tiny = media
+        .upload(&actor, None, tiny_png.into_inner(), Default::default())
+        .await
+        .unwrap();
+    let invalid_cfg = serde_json::from_value(json!({"revision":0,"enabled":true,"business_asset_id":null,"join_asset_id":null,"service_asset_id":tiny["id"],"fallback_asset_id":null,"note":""})).unwrap();
+    assert!(
+        ops.execute(&actor, None, Command::SaveCustomer(invalid_cfg))
+            .await
+            .is_err()
+    );
+    let mut oversized = png.get_ref().clone();
+    oversized.resize(512 * 1024 + 1, 0);
+    let large = media
+        .upload(&actor, None, oversized.clone(), Default::default())
+        .await
+        .unwrap();
+    let large_cfg = serde_json::from_value(json!({"revision":0,"enabled":true,"business_asset_id":null,"join_asset_id":null,"service_asset_id":null,"fallback_asset_id":large["id"],"note":""})).unwrap();
+    assert!(
+        ops.execute(&actor, None, Command::SaveCustomer(large_cfg))
+            .await
+            .is_err()
+    );
+    assert!(
+        media
+            .upload_with_usage(
+                &actor,
+                None,
+                oversized,
+                Default::default(),
+                "resource.school.write",
+                Some("customer_contact_qr")
+            )
+            .await
+            .is_err()
+    );
     let cfg=serde_json::from_value(json!({"revision":0,"enabled":true,"business_asset_id":null,"join_asset_id":null,"service_asset_id":null,"fallback_asset_id":global["id"],"note":""})).unwrap();
     ops.execute(&actor, None, Command::SaveCustomer(cfg))
         .await
@@ -4483,6 +4532,10 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .await
         .unwrap();
     assert_eq!(display["customer"]["enabled"], true);
+    assert_eq!(
+        display["customer"]["contact_sources"],
+        json!({"service":"fallback","join":"fallback","business":"fallback"})
+    );
     assert!(
         display["customer"]["business"]
             .as_str()
@@ -4562,7 +4615,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .is_err()
     );
     let mut dedicated_png = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::new_rgb8(3, 3)
+    image::DynamicImage::new_rgb8(384, 384)
         .write_to(&mut dedicated_png, image::ImageFormat::Png)
         .unwrap();
     let dedicated_asset = media
@@ -4605,6 +4658,10 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .unwrap();
     assert_eq!(dedicated["customer"]["join"], Value::Null);
     assert_eq!(dedicated["customer"]["business"], Value::Null);
+    assert_eq!(
+        dedicated["customer"]["contact_sources"],
+        json!({"service":"dedicated","join":"unavailable","business":"unavailable"})
+    );
     assert!(
         dedicated["customer"]["service"]
             .as_str()
@@ -4648,6 +4705,28 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .await
         .unwrap();
     assert_eq!(disabled["customer"], json!({"enabled":false}));
+    let tiny_id: Uuid = tiny["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE customer_config SET fallback_asset_id=$1")
+        .bind(tiny_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    ops.execute(
+        &actor,
+        None,
+        Command::SaveCustomer(customer_input(5, false, empty, Some(tiny_id))),
+    )
+    .await
+    .unwrap();
+    assert!(
+        ops.execute(
+            &actor,
+            None,
+            Command::SaveCustomer(customer_input(6, true, empty, Some(tiny_id)))
+        )
+        .await
+        .is_err()
+    );
     assert!(
         ops.execute(&member, Some(s), Command::CustomerMedia("service".into()))
             .await

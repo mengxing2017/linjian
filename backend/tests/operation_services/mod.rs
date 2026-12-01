@@ -88,7 +88,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .parse()
         .unwrap();
     let mut png = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::new_rgb8(2, 2)
+    image::DynamicImage::new_rgb8(256, 256)
         .write_to(&mut png, image::ImageFormat::Png)
         .unwrap();
     let asset = media
