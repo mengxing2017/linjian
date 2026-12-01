@@ -10,7 +10,7 @@ vi.mock('../src/features/school-context/context', () => ({
   scopeKey: () => mocks.scope,
   onScopeChange: (callback: () => void) => { mocks.clear = callback },
 }))
-import { imagePath } from '../src/features/media/files'
+import { imagePath, invalidateImage } from '../src/features/media/files'
 
 afterEach(() => { mocks.clear(); vi.unstubAllGlobals() })
 it('deduplicates variants independently and invalidates both on scope changes', async () => {
@@ -23,7 +23,7 @@ it('deduplicates variants independently and invalidates both on scope changes', 
   ])
   expect(thumbnail).toBe(repeated)
   expect(mocks.download).toHaveBeenCalledOnce()
-  expect(mocks.download).toHaveBeenLastCalledWith('school', source, undefined, 'feed')
+  expect(mocks.download).toHaveBeenLastCalledWith('school', source, expect.objectContaining({ aborted: false }), 'feed', 'visible')
   const original = await imagePath('school', source, owner)
   expect(original).not.toBe(thumbnail)
   expect(mocks.download).toHaveBeenCalledTimes(2)
@@ -33,4 +33,37 @@ it('deduplicates variants independently and invalidates both on scope changes', 
   const next = await imagePath('school', source, owner, 'feed')
   expect(next).not.toBe(thumbnail)
   expect(mocks.download).toHaveBeenCalledTimes(3)
+})
+
+it('cleans only previous-session image cache files and refetches an invalidated image', async () => {
+  mocks.download.mockClear()
+  const files = {
+    readdir: vi.fn(options => options.success({ files: ['linjian-1-0.img', 'linjian-draft.img', 'draft.jpg'] })),
+    writeFile: vi.fn(options => options.success()),
+    unlink: vi.fn(options => options.complete?.()),
+  }
+  vi.stubGlobal('uni', { env: { USER_DATA_PATH: '/user' }, getFileSystemManager: () => files })
+  const source = '/api/v1/schools/school/customer-images/service?revision=1'
+  const first = await imagePath('school', source)
+  expect(files.unlink).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ filePath: '/user/linjian-1-0.img' }))
+  invalidateImage('school', source)
+  expect(files.unlink).toHaveBeenCalledWith(expect.objectContaining({ filePath: first }))
+  const second = await imagePath('school', source)
+  expect(second).not.toBe(first)
+  expect(mocks.download).toHaveBeenCalledTimes(2)
+})
+
+it('removes a partial file after a failed write and allows a fresh download', async () => {
+  mocks.download.mockClear()
+  const files = {
+    writeFile: vi.fn(options => options.fail(new Error('disk full'))),
+    unlink: vi.fn(),
+  }
+  vi.stubGlobal('uni', { env: { USER_DATA_PATH: '/user' }, getFileSystemManager: () => files })
+  const source = '/api/v1/schools/school/media/image'
+  await expect(imagePath('school', source)).rejects.toThrow('disk full')
+  expect(files.unlink).toHaveBeenCalledOnce()
+  files.writeFile.mockImplementation(options => options.success())
+  await expect(imagePath('school', source)).resolves.toMatch(/^\/user\/linjian-/)
+  expect(mocks.download).toHaveBeenCalledTimes(2)
 })

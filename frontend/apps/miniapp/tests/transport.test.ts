@@ -14,7 +14,7 @@ beforeEach(() => {
   credentials.clear()
   uniMock.request.mockReset()
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 it('budgets binary requests across transport instances without blocking JSON', async () => {
   uniMock.request.mockImplementation(() => ({ abort: vi.fn() }))
   const firstTransport = createUniTransport('https://api.example.com')
@@ -55,6 +55,24 @@ it('rejects active and queued downloads immediately when credentials change', as
   expect((await completed).every((result) => result.status === 'rejected')).toBe(true)
   expect(uniMock.request).toHaveBeenCalledTimes(2)
   expect(abort).toHaveBeenCalledTimes(2)
+})
+
+it('counts time spent queued against the network timeout budget', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  uniMock.request.mockImplementation(() => ({ abort: vi.fn() }))
+  const transport = createUniTransport('https://api.example.com')
+  const request = { path: '/api/v1/schools/s/media/id', method: 'GET', headers: {}, binary: true, timeoutMs: 15000 }
+  const pending = [transport(request), transport(request), transport(request)]
+  clock.mockReturnValue(6000)
+  const first = uniMock.request.mock.calls[0][0]
+  first.success({ statusCode: 200, header: {}, data: new ArrayBuffer(1) }); first.complete()
+  await pending[0]
+  expect(uniMock.request.mock.calls[2][0].timeout).toBe(10000)
+  for (const index of [1, 2]) {
+    const task = uniMock.request.mock.calls[index][0]
+    task.success({ statusCode: 200, header: {}, data: new ArrayBuffer(1) }); task.complete()
+  }
+  await Promise.all(pending)
 })
 it('only allows a configured HTTPS origin', () => {
   for (const value of [

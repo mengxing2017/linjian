@@ -90,3 +90,29 @@ it('limits parallel work, preserves result order and stops scheduling after canc
   await mapConcurrent([1, 2, 3, 4], read, () => current)
   expect(read).toHaveBeenCalledOnce()
 })
+
+it('cancels an unowned in-flight file only after its last consumer releases it', async () => {
+  const cache = createFileCache(vi.fn())
+  const first = {}, second = {}
+  let signal!: Parameters<Parameters<typeof cache.read>[1]>[0]
+  const pending = cache.read('shared', cancellation => {
+    signal = cancellation
+    return new Promise((_resolve, reject) => cancellation.addEventListener('abort', () => reject(new Error('cancelled'))))
+  }, first)
+  expect(cache.read('shared', vi.fn(), second)).toBe(pending)
+  cache.release(first)
+  expect(signal.aborted).toBe(false)
+  const cancelled = expect(pending).rejects.toThrow('cancelled')
+  cache.release(second)
+  expect(signal.aborted).toBe(true)
+  await cancelled
+  await expect(cache.read('shared', async () => ({ path: 'new', bytes: 1 }), first)).resolves.toBe('new')
+})
+
+it('invalidates a corrupt local file so retry must load fresh bytes', async () => {
+  const remove = vi.fn(), cache = createFileCache(remove)
+  await cache.read('image', async () => ({ path: 'bad', bytes: 2 }))
+  cache.invalidate('image')
+  expect(remove).toHaveBeenCalledWith('bad')
+  await expect(cache.read('image', async () => ({ path: 'good', bytes: 2 }))).resolves.toBe('good')
+})
