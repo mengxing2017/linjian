@@ -200,6 +200,11 @@ defineExpose({
     if (!(await requireSchool())) return
     if (turn !== pageTurn) return
     const activeSchool = schoolContext.id
+    pageVisible.value = true
+    uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
+    void hotPosts.value?.show()
+    void operations.value?.show()
+    void shortcuts.value?.show()
     const scope = `${scopeKey()}:${session.user?.id ?? ''}`
     const dirty = invalidatedPosts(scope, activeSchool)
     const ids = new Set(posts.value.map(post => post.id))
@@ -210,21 +215,17 @@ defineExpose({
     if (turn !== pageTurn || activeSchool !== schoolContext.id || error.value) return
     await nextTick()
     if (turn !== pageTurn || activeSchool !== schoolContext.id) return
-    pageVisible.value = true
-    uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
-    void hotPosts.value?.show()
-    void operations.value?.show()
-    void shortcuts.value?.show()
     if (!error.value && activeSchool === schoolContext.id) recordPage('feed_open', activeSchool)
   },
   refresh: async () => {
     const turn = ++pageTurn
     if (!(await requireSchool(undefined, true)) || turn !== pageTurn) return
+    const auxiliary = Promise.allSettled([hotPosts.value?.refresh(), operations.value?.refresh(), shortcuts.value?.refresh()])
     await load(true, true, undefined, true)
     if (turn !== pageTurn || error.value) return
     await nextTick()
     if (turn !== pageTurn) return
-    await Promise.all([hotPosts.value?.refresh(), operations.value?.refresh(), shortcuts.value?.refresh()])
+    await auxiliary
   },
   loadMore: () => {
     if (more.value) return load(false)
