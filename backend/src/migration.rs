@@ -19,6 +19,10 @@ pub const TABLES: &[&str] = &[
     "miniapp_avatar_assets",
     "miniapp_users",
     "miniapp_identities",
+    "miniapp_registration_blocks",
+    "miniapp_registration_block_keys",
+    "account_cancellation_requests",
+    "account_cancellation_jobs",
     "post_seed_batches",
     "posts",
     "post_images",
@@ -89,7 +93,7 @@ fn filter(table: &str) -> &'static str {
     match table {
         "file_asset_references" => " WHERE object_type <> 'product_previews'",
         "audit_events" => {
-            " WHERE action LIKE 'post.%' OR action LIKE 'comment.%' OR action LIKE 'case.%' OR action LIKE 'school.%' OR action LIKE 'account.%' OR action LIKE 'resource.%' OR action LIKE 'operation.%'"
+            " WHERE action LIKE 'post.%' OR action LIKE 'comment.%' OR action LIKE 'case.%' OR action LIKE 'school.%' OR action LIKE 'account.%' OR action LIKE 'registration_block.%' OR action LIKE 'resource.%' OR action LIKE 'operation.%'"
         }
         _ => "",
     }
@@ -132,7 +136,7 @@ pub async fn export(
     tx.commit().await?;
     lock.release().await?;
     Ok(Snapshot {
-        schema_version: 10,
+        schema_version: 11,
         digest: digest(&tables),
         tables,
         files: payloads,
@@ -145,7 +149,7 @@ pub async fn import(
     files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<Value> {
     require(
-        snapshot.schema_version == 10 && snapshot.digest == digest(&snapshot.tables),
+        snapshot.schema_version == 11 && snapshot.digest == digest(&snapshot.tables),
         "快照版本或摘要不匹配",
     )?;
     require(

@@ -27,6 +27,11 @@ async fn serve_inner(
     bind_addr: SocketAddr,
     embedded: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::var("LINJIAN_IDENTITY_FINGERPRINT_KEYS")
+        .is_ok_and(|value| !value.trim().is_empty())
+    {
+        crate::identity::south::adapter::identity_fingerprint::Fingerprints::from_env()?;
+    }
     crate::source_access::configuration::ConnectionConfig::from_env()
         .map_err(|fault| std::io::Error::new(std::io::ErrorKind::InvalidInput, fault.0))?;
     crate::content_publication::domain::Policy::from_env()?;
@@ -120,6 +125,38 @@ async fn serve_inner(
     let media_cleanup = application.media.0.clone();
     let onboarding_cleanup = application.onboarding.0.clone();
     let session_cleanup = application.identity.0.clone();
+    let lifecycle_cleanup = application.identity.0.clone();
+    let lifecycle_task = tokio::spawn(async move {
+        loop {
+            if lifecycle_cleanup
+                .backfill_registration_blocks(false, 25)
+                .await
+                .is_err()
+            {
+                tracing::warn!(
+                    "registration block backfill unavailable; inspect identity key configuration"
+                );
+            }
+            for _ in 0..10 {
+                match lifecycle_cleanup.cleanup_cancelled_account().await {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(_) => {
+                        tracing::warn!("account cancellation cleanup will retry");
+                        break;
+                    }
+                }
+            }
+            if lifecycle_cleanup
+                .cleanup_cancellation_receipts()
+                .await
+                .is_err()
+            {
+                tracing::warn!("account cancellation receipt cleanup failed");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        }
+    });
     let onboarding_task = tokio::spawn(async move {
         loop {
             if session_cleanup.cleanup_sessions().await.is_err() {
@@ -214,6 +251,8 @@ async fn serve_inner(
     .with_graceful_shutdown(shutdown_signal())
     .await;
     statistics_task.abort();
+    lifecycle_task.abort();
+    let _ = lifecycle_task.await;
     onboarding_task.abort();
     let _ = onboarding_task.await;
     school_change_task.abort();
