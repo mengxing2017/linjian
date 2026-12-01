@@ -8,6 +8,9 @@ pub mod school_recommendations;
 #[derive(Clone)]
 pub struct Service<R: Store = Repository>(pub R);
 impl<R: Store> Service<R> {
+    pub async fn require_active(&self, school: Uuid) -> Result<()> {
+        self.0.require_active(school).await
+    }
     pub async fn resources(&self, a: &Actor, school: Uuid) -> Result<Vec<Value>> {
         a.authorize(school, "member")?;
         self.0

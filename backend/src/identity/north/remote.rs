@@ -34,9 +34,7 @@ impl FromRequestParts<Application> for Actor {
                 && actor.platform_admin
                 && (entity || artwork || statistics))
             {
-                crate::schools::south::adapter::postgres::Repository(state.pool.clone())
-                    .require_active(id)
-                    .await?;
+                state.schools.require_active(id).await?;
             }
         }
         actor.request_id = parts

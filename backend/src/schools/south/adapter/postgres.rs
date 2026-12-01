@@ -72,6 +72,9 @@ impl Repository {
 }
 
 impl crate::schools::south::port::Store for Repository {
+    async fn require_active(&self, school: Uuid) -> Result<()> {
+        Repository::require_active(self, school).await
+    }
     async fn list(&self, a: &Actor) -> Result<Vec<Value>> {
         Repository::list(self, a).await
     }
