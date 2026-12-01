@@ -21,7 +21,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .env("LINJIAN_TEST_DATABASE_URL", url)
             .env(
                 "LINJIAN_IDENTITY_FINGERPRINT_KEYS",
-                serde_json::json!({"test-v1":linjian_api::business::secret()}).to_string(),
+                linjian_api::business::secret(),
             )
             .status()?;
         if !status.success() {
