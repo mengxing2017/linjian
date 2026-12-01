@@ -37,11 +37,21 @@ it('bridges registered page lifecycle events to feature components after refs be
   await Promise.resolve()
   expect(refresh).toHaveBeenCalledOnce()
   expect(stopPullDownRefresh).toHaveBeenCalledOnce()
+  expect(hooks.onShareAppMessage.mock.calls[0][0]()).toMatchObject({ path: '/pages/index/index' })
+  hooks.onShow.mock.calls[0][0]()
   expect(hooks.onShareAppMessage.mock.calls[0][0]()).toEqual({
     title: 'Campus',
     path: '/pages/index/detail?school=s&id=p',
   })
   vi.unstubAllGlobals()
+})
+it('passes the actual share button target to the visible screen', () => {
+  const screen = useScreen(true)
+  const share = vi.fn(() => ({ title: 'Post', path: '/pages/index/detail?school=s&id=p' }))
+  screen.value = { share }
+  const event = { from: 'button', target: { dataset: { postId: 'p', school: 's' } } }
+  hooks.onShareAppMessage.mock.calls[0][0](event)
+  expect(share).toHaveBeenCalledWith(event)
 })
 it('does not dispatch again from onReady when onShow already reached the child', () => {
   const screen = useScreen()

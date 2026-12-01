@@ -4,6 +4,7 @@ import * as pageWindow from '../src/shared/page-window'
 import * as concurrency from '../src/shared/concurrency'
 import * as feedCopy from '../src/features/community/post-feed-card'
 import * as invalidations from '../src/features/community/post-invalidations'
+import * as actions from '../src/features/community/use-post-list-actions'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -16,7 +17,7 @@ const personalViews = [
 function setup(schoolContext = reactive({ id: 'school', generation: 0, school: { id: 'school', name: '学校' } as { id: string; name: string } | undefined, loaded: true }), props: Record<string, unknown> = { homePage: true }) {
   const auxiliaryShow = vi.fn()
   const blank = defineComponent({ setup: (_, { expose }) => {
-    expose({ show: auxiliaryShow, hide: vi.fn(), refresh: vi.fn() })
+    expose({ show: auxiliaryShow, hide: vi.fn(), refresh: vi.fn(), close: vi.fn() })
     return () => h('view')
   } })
   const manual = vi.fn()
@@ -51,6 +52,8 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     './api': { communityApi: { postSummaries: posts, interactionState }, homeMenuApi: { public: homeMenu } },
     '../school-context/context': { requireSchool, schoolContext, scopeKey: () => 'scope' },
     './post-invalidations': invalidations,
+    './use-post-list-actions': actions,
+    '../miniapp-users/PhoneBindingPanel.vue': { default: blank },
     '../identity/session': { session: { user: { id: 'user', bound_school_id: 'school' } } },
     '../../shared/use-page': { navigate: vi.fn(), handlePageError: (cause: unknown) => String(cause), usePage: () => ({ busy: ref(false), error: ref(''), run: async (action: (current: () => boolean) => Promise<void>) => action(() => true) }) },
     '../../shared/PageStatus.vue': { default: blank },
@@ -88,6 +91,20 @@ it('defers auxiliary requests until the main list is ready and ignores hidden-pa
   finish({ items: [], page: { has_more: false } })
   await showing
   expect(auxiliaryShow).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('shares the clicked loaded post without fetching per-post interaction state', async () => {
+  const { mounted, posts, interactionState } = setup()
+  posts.mockResolvedValueOnce({ items: [{ id: 'one', school_id: 'school', title: '标题', excerpt: '摘要', cover: null, image_previews: [], image_count: 0, can_share: true, audit_status: 'approved', visibility: 'visible' }], page: { has_more: false } })
+  await mounted.exposed.value.show()
+  const event = { from: 'button', target: { dataset: { postId: 'one', school: 'school' } } }
+  expect(mounted.exposed.value.share(event).path).toContain('id=one')
+  expect(posts).toHaveBeenCalledOnce()
+  expect(interactionState).not.toHaveBeenCalled()
+  expect(mounted.exposed.value.share({ from: 'menu' }).path).toBe('/pages/index/index')
+  mounted.exposed.value.hide()
+  expect(mounted.exposed.value.share(event).path).toBe('/pages/index/index')
   mounted.unmount()
 })
 

@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import type { CommunityPost } from '../src/features/community/api'
 import * as copy from '../src/features/community/post-feed-card'
+import * as sharing from '../src/features/community/sharing'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 const post: CommunityPost = {
@@ -37,6 +38,7 @@ const image = defineComponent({
 })
 const card = component(new URL('../src/features/community/PostFeedCard.vue', import.meta.url), {
   './post-feed-card': copy,
+  './sharing': sharing,
   '../../shared/AppIcon.vue': { default: icon },
   '../media/PostGallery.vue': { default: component(new URL('../src/features/media/PostGallery.vue', import.meta.url), { './PrivateImage.vue': { default: image } }) },
 })
@@ -100,5 +102,22 @@ it('keeps moderation and visibility information only on personal posts and react
   mounted.props.mine = false
   await nextTick()
   expect(text(mounted.root)).not.toContain('状态：')
+  mounted.unmount()
+})
+
+it('keeps list actions separate from card navigation and carries the native share target', async () => {
+  const open = vi.fn(), like = vi.fn(), comment = vi.fn()
+  const item = { ...post, liked: false, can_interact: true, can_share: true }
+  const mounted = mount(card, { post: item, school: 'school', onOpen: open, onLike: like, onComment: comment })
+  const buttons = findAll(mounted.root, target => target.type === 'button')
+  tap(buttons[0]); tap(buttons[1]); tap(buttons[2])
+  expect(like).toHaveBeenCalledExactlyOnceWith(item)
+  expect(comment).toHaveBeenCalledExactlyOnceWith(item)
+  expect(open).not.toHaveBeenCalled()
+  expect(buttons[2].props).toMatchObject({ 'open-type': 'share', 'data-post-id': 'post', 'data-school': 'school' })
+  mounted.props.post = { ...item, liked: true, like_count: 12000, can_share: false }
+  await nextTick()
+  expect(text(mounted.root)).toContain('已赞 1.2万')
+  expect(findAll(mounted.root, target => target.props['open-type'] === 'share')).toHaveLength(0)
   mounted.unmount()
 })
