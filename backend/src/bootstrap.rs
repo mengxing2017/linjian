@@ -55,28 +55,45 @@ impl Options {
 }
 #[derive(Clone)]
 pub struct Application {
+    pub operations: crate::operations::north::local::Service<
+        crate::operations::south::adapter::postgres::Repository,
+    >,
     pub onboarding: crate::onboarding::north::local::Service,
     pub legal_documents: crate::legal_documents::north::local::Service,
     pub message_advertisements: crate::message_advertisements::north::local::Service,
     pub school_changes: crate::school_changes::north::local::Service,
-    pub statistics: crate::statistics::north::local::Service,
+    pub statistics: crate::statistics::north::local::Service<
+        crate::statistics::south::adapter::postgres::Repository,
+    >,
     pub activity: crate::statistics::south::adapter::recorder::Recorder,
     pub system: SystemService<PostgresReadiness>,
     pub pool: PgPool,
     pub options: Options,
-    pub identity: crate::identity::north::local::Service,
+    pub identity: crate::identity::north::local::Service<
+        crate::identity::south::adapter::postgres::Repository,
+        crate::identity::south::adapter::password::Argon2Passwords,
+    >,
+    pub audit:
+        crate::audit::north::local::Service<crate::audit::south::adapter::postgres::Repository>,
     pub schools: crate::schools::north::local::Service,
     pub site: crate::site::north::local::Service,
     pub registration_settings: crate::miniapp_users::north::local::RegistrationSettingsService,
     pub phone_bindings: crate::miniapp_users::north::local::phone::Service,
-    pub community: crate::community::north::local::Service,
-    pub post_seeds: crate::community::north::local::post_seed::Service,
+    pub community: crate::community::north::local::Service<
+        crate::community::south::adapter::postgres::Repository,
+    >,
+    pub post_seeds: crate::community::north::local::post_seed::Service<
+        crate::community::south::adapter::postgres::post_seed::Repository,
+    >,
     pub integrations: crate::integrations::north::local::Service,
     pub media: crate::media::north::local::Service,
 }
 pub fn build_application(pool: PgPool, options: Options) -> Application {
     let files = options.files.clone();
     Application {
+        operations: crate::operations::north::local::Service(
+            crate::operations::south::adapter::postgres::Repository(pool.clone(), files.clone()),
+        ),
         onboarding: crate::onboarding::north::local::Service(
             crate::onboarding::south::adapter::postgres::Repository(pool.clone()),
         ),
@@ -104,8 +121,12 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
         ),
         system: SystemService::new(PostgresReadiness::new(pool.clone())),
         options,
-        identity: crate::identity::north::local::Service(
+        identity: crate::identity::north::local::Service::new(
             crate::identity::south::adapter::postgres::Repository(pool.clone()),
+            crate::identity::south::adapter::password::Argon2Passwords,
+        ),
+        audit: crate::audit::north::local::Service::new(
+            crate::audit::south::adapter::postgres::Repository(pool.clone()),
         ),
         schools: crate::schools::north::local::Service(
             crate::schools::south::adapter::postgres::Repository(pool.clone()),
