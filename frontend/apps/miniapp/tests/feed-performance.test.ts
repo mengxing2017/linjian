@@ -80,17 +80,25 @@ it('keeps the school group entry in the filter strip without a duplicate school 
   mounted.unmount()
 })
 
-it('defers auxiliary requests until the main list is ready and ignores hidden-page completion', async () => {
+it('starts auxiliary regions independently of a slow list and ignores hidden-page completion', async () => {
   const { mounted, posts, auxiliaryShow } = setup()
   let finish!: (value: Awaited<ReturnType<typeof posts>>) => void
   posts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   const showing = mounted.exposed.value.show()
   await vi.waitFor(() => expect(posts).toHaveBeenCalledOnce())
-  expect(auxiliaryShow).not.toHaveBeenCalled()
+  expect(auxiliaryShow).toHaveBeenCalledTimes(3)
   mounted.exposed.value.hide()
   finish({ items: [], page: { has_more: false } })
   await showing
-  expect(auxiliaryShow).not.toHaveBeenCalled()
+  expect(auxiliaryShow).toHaveBeenCalledTimes(3)
+  mounted.unmount()
+})
+
+it('keeps auxiliary regions available when the main list fails', async () => {
+  const { mounted, posts, auxiliaryShow } = setup()
+  posts.mockRejectedValueOnce(new Error('帖子暂不可用'))
+  await expect(mounted.exposed.value.show()).rejects.toThrow('帖子暂不可用')
+  expect(auxiliaryShow).toHaveBeenCalledTimes(3)
   mounted.unmount()
 })
 
