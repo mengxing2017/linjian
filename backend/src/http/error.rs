@@ -144,6 +144,11 @@ impl IntoResponse for Error {
                 StatusCode::CONFLICT,
                 code,
                 match code {
+                    "registration_blocked" => "当前微信身份禁止重新注册，请通过账号帮助申诉",
+                    "account_closing" => "账号注销处理中，请查询处理结果",
+                    "account_cancelled" => "账号已注销，不能恢复原账号",
+                    "identity_evidence_missing" => "缺少可信微信身份，请联系平台核查",
+                    "cancellation_manual_required" => "此账号需要人工办理，请通过账号帮助申请",
                     "miniapp_identity_changed" => "微信身份已改变，请重新登录",
                     "school_change_pending" => "已有待审换校申请，请先查询或撤回",
                     "school_change_review_timeout" => {
