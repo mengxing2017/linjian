@@ -9,13 +9,16 @@ pub struct Fingerprint {
 
 impl Fingerprint {
     pub fn from_env() -> Result<Self> {
-        let value =
-            std::env::var("LINJIAN_IDENTITY_FINGERPRINT_KEYS").map_err(|_| Error::Unavailable)?;
+        let value = crate::config::optional_env("LINJIAN_IDENTITY_FINGERPRINT_KEYS")
+            .map_err(Error::Configuration)?
+            .ok_or_else(|| {
+                Error::Configuration("LINJIAN_IDENTITY_FINGERPRINT_KEYS is required for identity fingerprint operations; set a single 64-character hexadecimal key".into())
+            })?;
         Self::parse(&value)
     }
 
     pub fn parse(value: &str) -> Result<Self> {
-        Self::parse_configuration(value).map_err(|_| Error::Unavailable)
+        Self::parse_configuration(value).map_err(Error::Configuration)
     }
 
     pub(crate) fn parse_configuration(value: &str) -> std::result::Result<Self, String> {
@@ -88,6 +91,9 @@ mod tests {
             if !invalid.is_empty() {
                 assert!(!error.contains(&invalid));
             }
+            assert!(
+                matches!(Fingerprint::parse(&invalid), Err(Error::Configuration(message)) if message.contains("LINJIAN_IDENTITY_FINGERPRINT_KEYS"))
+            );
         }
     }
 }

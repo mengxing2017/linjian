@@ -57,7 +57,7 @@ pub async fn registration_allowed(
     }
     let key = Fingerprint::from_env()?;
     if versions.iter().any(|version| version != VERSION) {
-        return Err(Error::Unavailable);
+        return Err(Error::Configuration("LINJIAN_IDENTITY_FINGERPRINT_KEYS only supports fingerprint version v1, but active registration blocks reference another version; resolve the stored version mismatch without deleting registration blocks".into()));
     }
     let blocked: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_registration_blocks b JOIN miniapp_registration_block_keys k ON k.block_id=b.id WHERE b.status='active' AND k.app_id=$1 AND k.key_version=$2 AND k.fingerprint=$3)").bind(app).bind(VERSION).bind(key.sign(app, openid)).fetch_one(&mut *connection).await?;
     if blocked {
