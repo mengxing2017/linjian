@@ -8,6 +8,7 @@
       "banners": [],
       "customer": {
         "enabled": true,
+        "contact_sources": { "service": "dedicated", "join": "fallback", "business": "unavailable" },
         "note": "添加客服微信后，请备注来意",
         "service": "/api/v1/schools/school/customer-images/service?revision=2",
         "join": "/api/v1/schools/school/customer-images/join?revision=2",

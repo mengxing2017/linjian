@@ -8,6 +8,7 @@
       "banners": [],
       "customer": {
         "enabled": true,
+        "contact_sources": { "service": "unavailable", "join": "unavailable", "business": "unavailable" },
         "note": "添加客服微信后，请备注来意",
         "service": null,
         "join": null,

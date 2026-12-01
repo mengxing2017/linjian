@@ -71,6 +71,7 @@ export interface Display {
   config_token: string
   customer: {
     enabled: boolean
+    contact_sources?: Record<'service' | 'join' | 'business', 'dedicated' | 'fallback' | 'unavailable'>
     note?: string
     business?: string | null
     join?: string | null
