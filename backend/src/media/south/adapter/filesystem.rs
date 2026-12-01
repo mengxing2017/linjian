@@ -11,6 +11,8 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 type ThumbnailCache = Arc<Mutex<std::collections::VecDeque<(String, Vec<u8>)>>>;
+type ThumbnailFlights =
+    Arc<Mutex<std::collections::HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>>;
 type SiteLogoCache = Arc<tokio::sync::Mutex<std::collections::VecDeque<(String, Vec<u8>)>>>;
 
 #[derive(Clone, Debug)]
@@ -20,6 +22,7 @@ pub struct Files {
     pub config: Arc<Config>,
     decode: Arc<Semaphore>,
     thumbnails: ThumbnailCache,
+    thumbnail_flights: ThumbnailFlights,
     pub(crate) site_logos: SiteLogoCache,
 }
 fn io(_: impl std::fmt::Display) -> Error {
@@ -130,34 +133,95 @@ impl Files {
             store_id,
             decode: Arc::new(Semaphore::new(config.upload.decode_concurrency)),
             thumbnails: Arc::new(Mutex::new(std::collections::VecDeque::new())),
+            thumbnail_flights: Arc::new(Mutex::new(std::collections::HashMap::new())),
             site_logos: Arc::new(tokio::sync::Mutex::new(std::collections::VecDeque::new())),
             config: Arc::new(config),
         })
     }
     pub async fn feed_thumbnail(&self, bytes: Vec<u8>) -> Result<Vec<u8>> {
+        self.thumbnail_with(digest(&bytes), async { Ok(bytes) })
+            .await
+    }
+    pub async fn feed_thumbnail_asset(
+        &self,
+        store: Uuid,
+        id: Uuid,
+        size: i64,
+        hash: String,
+    ) -> Result<Vec<u8>> {
+        if store != self.store_id || !(1..=5 * 1024 * 1024).contains(&size) {
+            return Err(Error::Unavailable);
+        }
+        let key = format!("feed-v1:{store}:{id}:{size}:{hash}");
+        self.thumbnail_with(key, self.read(store, id, size, hash))
+            .await
+    }
+    fn cached_thumbnail(&self, key: &str) -> Result<Option<Vec<u8>>> {
+        let mut entries = self.thumbnails.lock().map_err(io)?;
+        let Some(index) = entries.iter().position(|(hash, _)| hash == key) else {
+            return Ok(None);
+        };
+        let entry = entries.remove(index).ok_or(Error::Unavailable)?;
+        let output = entry.1.clone();
+        entries.push_back(entry);
+        Ok(Some(output))
+    }
+    async fn thumbnail_with(
+        &self,
+        key: String,
+        load: impl std::future::Future<Output = Result<Vec<u8>>>,
+    ) -> Result<Vec<u8>> {
+        let started = std::time::Instant::now();
+        if let Some(output) = self.cached_thumbnail(&key)? {
+            tracing::debug!(
+                cache_hit = true,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "feed thumbnail"
+            );
+            return Ok(output);
+        }
+        let flight = {
+            let mut flights = self.thumbnail_flights.lock().map_err(io)?;
+            flights.retain(|_, flight| flight.strong_count() > 0);
+            if let Some(flight) = flights.get(&key).and_then(std::sync::Weak::upgrade) {
+                flight
+            } else {
+                let flight = Arc::new(tokio::sync::Mutex::new(()));
+                flights.insert(key.clone(), Arc::downgrade(&flight));
+                flight
+            }
+        };
+        let _flight = flight.lock().await;
+        if let Some(output) = self.cached_thumbnail(&key)? {
+            tracing::debug!(
+                cache_hit = true,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "feed thumbnail"
+            );
+            return Ok(output);
+        }
+        let bytes = load.await?;
         let permit = self.decode.clone().acquire_owned().await.map_err(io)?;
-        let thumbnails = self.thumbnails.clone();
-        tokio::task::spawn_blocking(move || {
+        let output = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let key = digest(&bytes);
-            let mut entries = thumbnails.lock().map_err(io)?;
-            if let Some(index) = entries.iter().position(|(hash, _)| hash == &key) {
-                let entry = entries.remove(index).ok_or(Error::Unavailable)?;
-                let output = entry.1.clone();
-                entries.push_back(entry);
-                return Ok(output);
-            }
-            let output = crate::media::domain::feed_thumbnail(&bytes)?;
-            entries.push_back((key, output.clone()));
-            while entries.len() > 64
-                || entries.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > 4 * 1024 * 1024
-            {
-                entries.pop_front();
-            }
-            Ok(output)
+            crate::media::domain::feed_thumbnail(&bytes)
         })
         .await
-        .map_err(io)?
+        .map_err(io)??;
+        tracing::debug!(
+            cache_hit = false,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            size_bytes = output.len(),
+            "feed thumbnail"
+        );
+        let mut entries = self.thumbnails.lock().map_err(io)?;
+        entries.push_back((key, output.clone()));
+        while entries.len() > 64
+            || entries.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > 4 * 1024 * 1024
+        {
+            entries.pop_front();
+        }
+        Ok(output)
     }
     pub async fn validate(&self, bytes: Vec<u8>) -> Result<(String, u32, u32, Vec<u8>)> {
         let permit = self.decode.clone().acquire_owned().await.map_err(io)?;
@@ -387,6 +451,81 @@ mod tests {
         assert!(files.feed_thumbnail(b"invalid".to_vec()).await.is_err());
         assert_eq!(files.thumbnails.lock().unwrap().len(), 1);
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[tokio::test]
+    async fn thumbnail_hits_skip_original_reads_and_decode_permits() {
+        let (files, root) = fixture();
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(64, 64)
+            .write_to(&mut buffer, image::ImageFormat::Png)
+            .unwrap();
+        let bytes = buffer.into_inner();
+        let id = Uuid::new_v4();
+        let hash = digest(&bytes);
+        let size = bytes.len() as i64;
+        files.write(id, bytes).await.unwrap();
+        let first = files
+            .feed_thumbnail_asset(files.store_id, id, size, hash.clone())
+            .await
+            .unwrap();
+        files.delete(files.store_id, id).await.unwrap();
+        let _permits = files
+            .decode
+            .acquire_many(files.decode.available_permits() as u32)
+            .await
+            .unwrap();
+        let cached = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            files.feed_thumbnail_asset(files.store_id, id, size, hash.clone()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(cached, first);
+        assert!(
+            files
+                .feed_thumbnail_asset(Uuid::new_v4(), id, size, hash)
+                .await
+                .is_err()
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[tokio::test]
+    async fn same_thumbnail_is_loaded_once_and_different_keys_do_not_hold_the_cache_lock() {
+        let (files, root) = fixture();
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(64, 64)
+            .write_to(&mut buffer, image::ImageFormat::Png)
+            .unwrap();
+        let bytes = buffer.into_inner();
+        let loads = std::sync::atomic::AtomicUsize::new(0);
+        let load = || async {
+            loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tokio::task::yield_now().await;
+            Ok(bytes.clone())
+        };
+        let (first, second) = tokio::join!(
+            files.thumbnail_with("same".into(), load()),
+            files.thumbnail_with("same".into(), load())
+        );
+        assert_eq!(first.unwrap(), second.unwrap());
+        assert_eq!(loads.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let barrier = tokio::sync::Barrier::new(2);
+        let load = || async {
+            barrier.wait().await;
+            Ok(bytes.clone())
+        };
+        let results = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            tokio::join!(
+                files.thumbnail_with("different-a".into(), load()),
+                files.thumbnail_with("different-b".into(), load())
+            )
+        })
+        .await
+        .unwrap();
+        results.0.unwrap();
+        results.1.unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
     #[tokio::test]
