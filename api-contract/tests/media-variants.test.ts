@@ -48,6 +48,15 @@ it('downloads operational artwork only inside the current school', async () => {
   const asset = '50000000-0000-0000-0000-000000000001'
   const path = `/api/v1/schools/school/operation-media/${asset}`
   await media.download('school', path)
-  expect(requestBinary).toHaveBeenCalledWith(path, undefined)
+  expect(requestBinary).toHaveBeenCalledWith(path, undefined, undefined)
   expect(() => media.download('other', path)).toThrow('图片必须属于当前学校')
+})
+
+it('carries download scheduling metadata without changing the authorized resource URL', async () => {
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: {}, body: new ArrayBuffer(1) })
+  const media = createMediaClient(createClient(transport))
+  const path = `/api/v1/schools/${school}/customer-images/service?revision=2`
+  const controller = new AbortController()
+  await media.download(school, path, controller.signal, undefined, 'interaction')
+  expect(transport).toHaveBeenCalledWith(expect.objectContaining({ path, signal: controller.signal, priority: 'interaction', binary: true }))
 })

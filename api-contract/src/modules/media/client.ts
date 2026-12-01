@@ -1,4 +1,4 @@
-import type { Cancellation, Client } from '../../http/client'
+import type { Cancellation, Client, TransportRequest } from '../../http/client'
 import { schoolPath } from '../schools/path'
 import type { UploadPurpose, UploadedMedia } from './types'
 import { uploadKey } from './upload-key'
@@ -20,7 +20,7 @@ export function createMediaClient(client: Client) {
         'PUT',
         { asset_ids },
       ),
-    download(school: string, path: string, signal?: Cancellation, variant?: 'feed') {
+    download(school: string, path: string, signal?: Cancellation, variant?: 'feed', priority?: TransportRequest['priority']) {
       const pathname = path.split('?')[0]
       const prefix =
         ['media', 'operation-media', 'resource-artwork', 'customer-images']
@@ -44,7 +44,7 @@ export function createMediaClient(client: Client) {
         throw new Error('图片必须属于当前学校')
       const downloadPath = variant && pathname.startsWith(`${schoolPath(school)}/media/`)
         ? `${pathname}?variant=${variant}` : path
-      return client.requestBinary(downloadPath, signal)
+      return client.requestBinary(downloadPath, signal, priority)
     },
   }
 }

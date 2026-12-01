@@ -24,6 +24,7 @@ export interface TransportRequest {
   signal?: Cancellation
   binary?: boolean
   timeoutMs?: number
+  priority?: 'interaction' | 'visible' | 'background'
 }
 export interface TransportResponse {
   status: number
@@ -51,6 +52,7 @@ export function createClient(transport: Transport) {
     signal?: Cancellation,
     extra?: Record<string, string>,
     binary = false,
+    priority?: TransportRequest['priority'],
   ) {
     assertApiPath(path)
     const bytes = body instanceof ArrayBuffer
@@ -85,6 +87,7 @@ export function createClient(transport: Transport) {
               : JSON.stringify(path.startsWith('/api/') ? writeDocument(path, body) : body),
         signal,
         binary,
+        priority,
         timeoutMs: bytes ? 120000 : 15000,
       })
     } catch (error) {
@@ -174,8 +177,8 @@ export function createClient(transport: Transport) {
     setCsrf(value: string) {
       csrf = value
     },
-    async requestBinary(path: string, signal?: Cancellation) {
-      const response = await exchange(path, 'GET', undefined, signal, undefined, true)
+    async requestBinary(path: string, signal?: Cancellation, priority?: TransportRequest['priority']) {
+      const response = await exchange(path, 'GET', undefined, signal, undefined, true, priority)
       if (!(response.body instanceof ArrayBuffer)) return invalidDocument()
       return response.body
     },
