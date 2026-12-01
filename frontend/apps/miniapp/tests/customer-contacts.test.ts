@@ -37,8 +37,34 @@ it('orders the three entries and distinguishes preparation, identity, disabled a
   await contacts.show(ready)
   await contacts.open('business')
   expect(contacts.state.value).toBe('ready')
-  expect(env.notify).toHaveBeenCalledWith('暂未配置联系方式')
+  expect(env.notify).toHaveBeenCalledWith('商务合作暂未配置联系方式')
   expect(env.image).not.toHaveBeenCalled()
+})
+
+it('labels a shared fallback by the selected service rather than by image identity', async () => {
+  const { env, contacts } = setup()
+  env.display.mockResolvedValue(display({ enabled: true, service: '/same', join: '/same', business: null, contact_sources: { service: 'dedicated', join: 'fallback', business: 'unavailable' } }))
+  await contacts.show(ready)
+  await contacts.open('service')
+  expect(contacts.sourceNote.value).toBe('平台客服专用联系方式')
+  expect(contacts.description.value).toContain('账号')
+  await contacts.open('join')
+  expect(contacts.title.value).toBe('我要加盟')
+  expect(contacts.description.value).toContain('加盟')
+  expect(contacts.sourceNote.value).toContain('平台统一联系方式，添加后请备注：我要加盟')
+  await contacts.open('business')
+  expect(contacts.selected.value).toBeUndefined()
+  expect(contacts.path.value).toBe('')
+  expect(env.image).toHaveBeenCalledTimes(2)
+})
+
+it('rejects untrusted contact source metadata', async () => {
+  const { env, contacts } = setup()
+  const response = display()
+  Object.assign(response.customer, { contact_sources: { service: 'wrong' } })
+  env.display.mockResolvedValue(response)
+  await contacts.show(ready)
+  expect(contacts.state.value).toBe('error')
 })
 
 it('shows configuration failures, retries only configuration and rejects malformed responses', async () => {
