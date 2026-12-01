@@ -18,7 +18,7 @@
 
 查询使用参数绑定和显式 `ESCAPE '!'`，`!`、`%`、`_`、反斜杠均按字面处理，英文匹配大小写不敏感。不拆词、不按相关度排序，沿用置顶、人工顺序、展示发布时间和 ID。服务层保留成员授权，adapter 校验学校有效性及现有作者／读取权限可见范围；列表查询不增加浏览计数或生成 Outbox。
 
-小程序首页学校标题旁进入 `/pages/index/search` 的独立搜索页，空输入不请求列表；`view=mine`、`view=collect` 仍进入个人列表。搜索结果只保存在页面内，分页及重试使用已提交关键词，切换学校或账号时使旧结果失效。`backend/tests/post_search/mod.rs` 覆盖字面匹配、权限、JSON:API 分页、排序与只读边界。
+小程序首页学校标题旁进入 `/pages/index/search` 的独立搜索页，空输入不请求列表；`view=mine`、`view=collect` 仍进入个人列表。搜索结果只保存在页面内，分页及重试使用已提交关键词，切换学校或账号时使旧结果失效。`backend/tests/post_search/search.rs` 覆盖字面匹配、权限、JSON:API 分页、排序与只读边界。
 
 ## 通知未读汇总
 
@@ -26,7 +26,7 @@
 
 服务层执行成员授权，adapter 校验学校有效性；账号来自 Actor。列表与 COUNT 共用 `south/adapter/postgres/notification_visibility.sql` 中的可见性条件，计数额外要求 `read_at IS NULL`。沿用现有单条已读幂等接口，不生成 Outbox、发送任务或额外通知；本次不新增统计表或数据库 migration。
 
-`backend/tests/notification_summary/mod.rs` 在显式隔离测试库内验证跨学校、跨账号、分页总数、重复已读、审核/删除可见性、JSON:API fixture、HTTP 认证、停用学校及无来源推送副作用。
+`backend/tests/notification_summary/visibility.rs` 在显式隔离测试库内验证跨学校、跨账号、分页总数、重复已读、审核/删除可见性、JSON:API fixture、HTTP 认证、停用学校及无来源推送副作用。
 
 约束：审核状态与展示状态分离；浏览、点赞和计数更新不得触发发送。
 
@@ -48,7 +48,7 @@
 
 查询在短时只读可重复读事务中完成，语句超时为 1500ms。`ranked_at`、`validated_at`、`window_end` 均为同一数据库事务时点，计数和资格来自同一读取快照。响应使用 `private, no-store`，不保存排名缓存或快照，不增加浏览、通知或 Outbox。并发下架以读取快照为界，下架提交后新读取不再返回；已打开首页通过重新显示、下拉及前台 60 秒刷新复核。
 
-`backend/tests/hot_posts/mod.rs` 覆盖固定时间窗口、聚合、排序、权限、协议及无副作用。专用容量测试使用合成的 3 万帖子（热点学校 1 万候选）、10 万点赞及 11 万评论，输出查询计划与 20 并发下的 HTTP 延迟；仅在明确配置的隔离测试库中执行：
+`backend/tests/hot_posts/ranking.rs` 覆盖固定时间窗口、聚合、排序、权限、协议及无副作用。专用容量测试使用合成的 3 万帖子（热点学校 1 万候选）、10 万点赞及 11 万评论，输出查询计划与 20 并发下的 HTTP 延迟；仅在明确配置的隔离测试库中执行：
 
 ```sh
 devbox run -- cargo test --locked --manifest-path backend/Cargo.toml --test hot_posts_performance -- --ignored --nocapture

@@ -55,7 +55,7 @@ Web 默认 `http://localhost:5173`，通过 Vite 代理请求 `LINJIAN_DEV_API_U
 
 两端从各自 `app/api` 取得共享 client。小程序只在 `app/api/client.ts` 调用一次 `createClient(createUniTransport(...))`；它通过 identity 的纯 `api/contract.ts` 获取平台协议工厂，不依赖 identity API 实例或其入口。Web 的应用级 client 复用 contract 已有浏览器单例，确保 Cookie、CSRF、multipart 和会话过期监听共享同一状态，不额外创建 transport 或 client。identity API 保留原有 `client` 导出，但其他 feature 的客户端不得借此获取共享 client。入口的 re-export 仍可能加载单例装配模块，不承诺运行时导入完全无初始化。
 
-Web 与小程序禁止互相引用，社区不得依赖管理工作区，shared 不定义 DTO/client。`tools/check-boundaries.mjs` 检查静态导入、类型导入、re-export、动态导入、Vue script、跨 feature 的 `api/client` 深层导入和运行时循环依赖；纯类型依赖不计入运行时循环。`tools/public-entries.test.mjs` 对照拆分前的公开符号及类型/值角色，防止入口重构丢失导出。
+Web 与小程序禁止互相引用，社区不得依赖管理工作区，shared 不定义 DTO/client。`tools/check-boundaries.mjs` 检查静态导入、类型导入、re-export、动态导入、Vue script、跨 feature 的 `api/client` 深层导入和运行时循环依赖；纯类型依赖不计入运行时循环。两端的类型检查与独立构建验证实际使用的公开入口，不再冻结入口拆分前的全量导出清单；china-regions 保留消费者行为测试与地区数据校验。
 
 平台中立 client 通过 transport 传输，统一编码 JSON:API、验证资源/分页并保留服务器错误。Web 保留 Cookie + CSRF 兼容 facade；小程序使用独立 Bearer 和可信 HTTPS origin。写入不自动重试，响应丢失时先核对“我的发布”。
 

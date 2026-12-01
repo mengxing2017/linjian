@@ -11,7 +11,7 @@
 
 `http` 的浏览器 transport、会话/CSRF 单例、multipart 分别位于 `browser-transport.ts`、`browser-client.ts`、`multipart.ts`；平台无关客户端仍从 `client` 子路径导入。导出浏览器单例的入口仍会加载对应装配文件，本次拆分不承诺导入入口完全没有初始化，也不声明整个包 `sideEffects: false`。
 
-`pnpm lint` 检查纯导出入口、内部反向依赖及循环依赖（包括类型导入）；`pnpm build` 自动执行该检查。`pnpm test` 同时覆盖边界规则与公开导出清单回归，保持已有符号及其类型/值角色，仅新增可注入 transport 的 `createSourceAccessClient`。
+`pnpm lint` 检查纯导出入口、内部反向依赖及循环依赖（包括类型导入）；`pnpm build` 自动执行该检查及 TypeScript 类型检查、平台中立编译。`pnpm test` 覆盖边界规则、客户端接线及当前 JSON:API 业务契约；两端的类型检查与独立构建验证实际消费者使用的公开入口，不再冻结重构前的全量符号清单。
 
 ## 单一 JSON:API 业务协议
 

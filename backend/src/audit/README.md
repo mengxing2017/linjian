@@ -15,4 +15,4 @@
 
 审计写入由业务 PostgreSQL adapter 显式调用 `audit::south::adapter::postgres::record`，复用调用方事务，不新开连接或提交，不在 domain/port 暴露 SQLx 类型。它是同库基础设施协作边界，不是跨领域应用服务调用；查询返回形状保持现行 JSON 读模型，不为分层虚构新的聚合。
 
-`bootstrap` 装配查询仓储及应用服务。权限与分页单元测试位于 `north/local.rs`，HTTP 学校范围与事务回滚回归位于 `backend/tests/audit/mod.rs`，由 `forum_database` 测试目标注册。
+`bootstrap` 装配查询仓储及应用服务。权限与分页单元测试位于 `north/local.rs`，HTTP 学校范围与事务回滚回归位于 `backend/tests/audit/queries.rs`，由 `forum_database` 测试目标注册。
