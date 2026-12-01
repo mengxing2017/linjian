@@ -760,6 +760,22 @@ a:focus-visible {
 .auth-panel .ant-btn {
   margin-top: 6px;
 }
+.admin-login-captcha {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.admin-login-captcha-image {
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  background: transparent;
+  cursor: pointer;
+}
+.admin-login-captcha img {
+  display: block;
+}
 .auth-caption {
   text-align: center;
   font-size: 12px !important;

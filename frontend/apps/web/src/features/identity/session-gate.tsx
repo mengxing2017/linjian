@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button } from 'antd'
 import { SignIn } from './sign-in'
-import { identity, subscribeUnauthorized, type User } from './api'
+import { identity, subscribeUnauthorized, type User, type AdminLoginInput } from './api'
 import { loginErrorMessage } from './login-feedback'
 import { notifySuccess } from '../../shared/notify'
 export function SessionGate({
@@ -45,19 +45,20 @@ export function SessionGate({
       }),
     [cache, clearProtected],
   )
-  async function login(values: { username: string; password: string }) {
+  async function login(values: AdminLoginInput) {
     if (loginPending.current) return
     loginPending.current = true
     setError('')
     setBusy(true)
     try {
-      const s = await identity.login(values.username, values.password)
+      const s = await identity.login(values)
       await cache.cancelQueries()
       clearProtected()
       cache.setQueryData(['session'], s)
       notifySuccess('登录成功')
     } catch (e) {
       setError(loginErrorMessage(e))
+      throw e
     } finally {
       loginPending.current = false
       setBusy(false)
