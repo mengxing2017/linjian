@@ -1,4 +1,5 @@
 export interface MiniappUser {
+  lifecycle_state?: 'active' | 'closing' | 'cancelled'
   id: string
   avatar_url: string | null
   avatar_asset_id: string | null

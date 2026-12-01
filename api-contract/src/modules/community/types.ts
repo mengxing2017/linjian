@@ -37,7 +37,7 @@ export interface Comment extends Row {
   deleted: boolean
   created_at: string
   audit_status: 'pending' | 'approved' | 'rejected'
-  author_id: string
+  author_id: string | null
   author_name: string
   content: string
   revision: number

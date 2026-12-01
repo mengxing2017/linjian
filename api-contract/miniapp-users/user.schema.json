@@ -41,6 +41,7 @@
             "revision"
           ],
           "properties": {
+            "lifecycle_state": { "enum": ["active", "closing", "cancelled"] },
             "avatar_url": {
               "type": [
                 "string",

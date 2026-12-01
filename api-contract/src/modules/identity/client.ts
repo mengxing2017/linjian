@@ -1,8 +1,17 @@
 import type { Client } from '../../http/client'
+import type { CancellationChallenge, CancellationInput, CancellationReceipt, RegistrationBlock } from './types'
+import type { CancellationReview } from './types'
 import type { Session, OnboardingResult, OnboardingInput, OnboardingSchool, MiniappCredentials } from './types'
 
 export function createIdentityClient(client: Client) {
   return {
+    cancellationReviews: (page = 1) => client.requestResource<CancellationReview[]>(`/api/v1/account-cancellations?page=${page}`),
+    cancellationChallenge: (code: string) => client.requestResource<CancellationChallenge>('/api/v1/auth/miniapp/cancellation-challenges', 'POST', { code }),
+    cancelAccount: (input: CancellationInput) => client.requestResource<CancellationReceipt>('/api/v1/auth/miniapp/account-cancellations', 'POST', input),
+    cancellationStatus: (challenge: string) => client.requestResource<CancellationReceipt>('/api/v1/auth/miniapp/account-cancellations/status', 'POST', { challenge }),
+    registrationBlocks: (page = 1) => client.requestResource<RegistrationBlock[]>(`/api/v1/miniapp-registration-blocks?page=${page}`),
+    createRegistrationBlock: (account_id: string, reason: string, admin_password: string) => client.requestResource<{ id: string; status: 'active' }>('/api/v1/miniapp-registration-blocks', 'POST', { account_id, reason, admin_password, confirmation_text: '确认禁止注册' }),
+    revokeRegistrationBlock: (id: string, revision: number, reason: string, admin_password: string) => client.requestResource<null>(`/api/v1/miniapp-registration-blocks/${encodeURIComponent(id)}/revoke`, 'POST', { revision, reason, admin_password }),
     reauthenticateMiniapp: (refresh_token: string, request_key: string, code: string) => client.requestResource<MiniappCredentials>('/api/v1/auth/miniapp/reauthenticate', 'POST', { refresh_token, request_key, code }),
     refreshMiniapp: (refresh_token: string, request_key: string) => client.requestResource<MiniappCredentials>('/api/v1/auth/miniapp/refresh', 'POST', { refresh_token, request_key }),
     logoutMiniapp: (refresh_token: string) => client.requestResource<null>('/api/v1/auth/miniapp/logout', 'POST', { refresh_token }),

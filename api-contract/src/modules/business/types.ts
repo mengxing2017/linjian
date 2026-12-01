@@ -39,7 +39,7 @@ export interface Post extends Row {
     display_published_at: string;
     published_at_text: string;
     school_id: string;
-    author_id: string;
+    author_id: string | null;
     title: string;
     display_label: string;
     content: string;
@@ -54,14 +54,14 @@ export interface Post extends Row {
 export type CommentVisibility = 'visible' | 'hidden';
 export interface SetCommentVisibility { revision: number; visibility: CommentVisibility }
 export interface Comment extends Row {
-    school_id: string; post_id: string; author_id: string; parent_id: string | null;
+    school_id: string; post_id: string; author_id: string | null; parent_id: string | null;
     content: string; audit_status: 'pending' | 'approved' | 'rejected';
     visibility: CommentVisibility; deleted: boolean; revision: number; created_at: string;
 }
 export type Resource = 'source-outbox' | 'posts' | 'comments' | 'cases' | 'resources' | 'audit' | 'members' | 'follows' | 'notifications' | 'reactions';
 
 export interface PostReview extends Row {
-  school_id: string; school_name: string; author_id: string; author_nickname: string;
+  school_id: string; school_name: string; author_id: string | null; author_nickname: string;
   title: string; display_label: string; content: string; images: string[]; tags: string[]; created_at: string;
   audit_status: 'pending' | 'approved' | 'rejected'; visibility: 'visible' | 'hidden' | 'offline' | 'deleted';
   is_top: boolean; revision: number; content_revision: number; review_digest: string;

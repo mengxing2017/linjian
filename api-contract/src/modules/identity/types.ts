@@ -26,3 +26,38 @@ export interface OnboardingProgress {
 export interface OnboardingReady extends MiniappCredentials { state: 'ready' }
 export type OnboardingResult = OnboardingProgress | OnboardingReady
 export interface OnboardingInput { ticket: string; acceptances?: LegalAcceptance[]; school_id?: string; request_key?: string }
+export interface CancellationChallenge {
+  challenge: string
+  notice_version: string
+  expires_in: number
+}
+export interface CancellationInput {
+  challenge: string
+  request_key: string
+  confirmation_text: string
+  notice_version: string
+}
+export interface CancellationReceipt {
+  id: string
+  state: 'closing' | 'cancelled'
+  phase: 'processing' | 'manual_review' | 'completed'
+  created_at: string
+  completed_at: string | null
+}
+export interface RegistrationBlock {
+  id: string
+  origin: 'account_ban' | 'platform' | 'backfill'
+  status: 'active' | 'revoked'
+  reason: string
+  created_at: string
+  revoked_at: string | null
+  revision: number
+}
+export interface CancellationReview extends CancellationReceipt {
+  attempts: number
+  next_retry_at: string
+  last_error_code: string | null
+  post_count: number
+  comment_count: number
+  source_events: string[]
+}
