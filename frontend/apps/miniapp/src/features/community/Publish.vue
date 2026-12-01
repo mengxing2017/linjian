@@ -96,7 +96,7 @@ function saveDraft(renewImages = false) {
       content: content.value,
       ...publishTagDraft(tags.value),
       tags_need_confirmation: tagConfirmationRequired.value,
-      images: images.value,
+      image_asset_ids: images.value,
       revision: revision.value,
       draft_id: draftId.value,
     })
@@ -152,7 +152,7 @@ function loadData() {
       content.value = post.content
       originalTags.value = [...post.tags]
       tags.value = matchPublishTags(post.tags, candidates.value, originalTags.value)
-      images.value = [...post.images]
+      images.value = [...post.image_asset_ids]
       revision.value = post.revision
     }
     exit.checkpoint()
@@ -170,15 +170,15 @@ function loadData() {
       content.value = typeof v.content === 'string' ? v.content : ''
       tags.value = restorePublishTags(v, candidates.value, originalTags.value)
       tagConfirmationRequired.value = v.tags_need_confirmation === true
-      images.value = Array.isArray(v.images)
-        ? v.images.filter(
+      images.value = Array.isArray(v.image_asset_ids)
+        ? v.image_asset_ids.filter(
             (x): x is string =>
-              typeof x === 'string' && x.startsWith(`/api/v1/schools/${schoolContext.id}/media/`),
+              typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x),
           )
         : []
       // An edit draft must still refer to the current revision. Conflicts require a fresh read.
       if (post && v.revision !== post.revision) {
-        images.value = [...post.images]
+        images.value = [...post.image_asset_ids]
         throw new Error('帖子已更新，请核对恢复的正文后再提交')
       }
     }
@@ -259,7 +259,7 @@ async function submit() {
     if (pendingImages.value) throw new Error('还有未上传的图片，请重试或移除后再发布；正文已保存')
     const input = {
         ...normalized,
-        images: [...images.value],
+        image_asset_ids: [...images.value],
         ...tagInput,
       }
     if (props.id && !revision.value) throw new Error('请重新加载帖子后编辑')
@@ -354,7 +354,7 @@ defineExpose({ show: load, hide: () => { visible = false; pickerOpen.value = fal
       </button>
       <text v-if="tags.unresolved.length" class="error">有 {{ tags.unresolved.length }} 个旧草稿标签待处理，请打开标签面板确认移除。</text>
       <text v-if="tagConfirmationRequired" class="error">标签配置已变化，请打开标签面板重新确认。</text>
-      <ImageUploads v-model="images" purpose="post_image" :before-upload="ensurePhone" :disabled="busy || submitting" @busy="uploading = $event" @pending="pendingImages = $event" />
+      <ImageUploads v-model="images" purpose="post_image" asset-ids :before-upload="ensurePhone" :disabled="busy || submitting" @busy="uploading = $event" @pending="pendingImages = $event" />
       <text v-if="leaseMessage" class="muted">{{ leaseMessage }}</text>
       <view class="row">
         <button size="mini" :disabled="busy || uploading || submitting" @tap="saveDraft(true)">保存本地草稿</button>
