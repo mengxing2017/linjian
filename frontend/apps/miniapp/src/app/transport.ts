@@ -1,6 +1,7 @@
 import { ApiError, type Transport, type TransportRequest } from '../features/identity/api/contract'
 import { credentials } from './credentials'
 import { createDownloadQueue } from '../shared/download-queue'
+import { recordPerformance } from '../shared/performance'
 const active = new Set<{ abort(): void }>()
 const downloads = createDownloadQueue()
 export function cancelRequests() {
@@ -31,6 +32,8 @@ export function createUniTransport(base: string): Transport {
     new Promise((resolve, reject) => {
       const origin = trustedOrigin(base)
       const revision = credentials.revision
+      const started = Date.now()
+      let responseBytes: number | undefined
       if (request.signal?.aborted) {
         reject(new Error('请求已取消'))
         return
@@ -64,6 +67,7 @@ export function createUniTransport(base: string): Transport {
         dataType: 'text',
         timeout: request.timeoutMs ?? 15000,
         success(response) {
+          if (response.data instanceof ArrayBuffer) responseBytes = response.data.byteLength
           if (revision !== credentials.revision) {
             reject(new Error('会话已更新'))
             return
@@ -105,11 +109,21 @@ export function createUniTransport(base: string): Transport {
             ),
           )
         },
-        complete: cleanup,
+        complete() {
+          if (request.binary) recordPerformance({ stage: 'download_network', durationMs: Date.now() - started, bytes: responseBytes, priority: request.priority })
+          cleanup()
+        },
       })
       active.add(cancellation)
       request.signal?.addEventListener('abort', abort, { once: true })
     })
-  return (request) =>
-    request.binary ? downloads.run(() => send(request), request.signal) : send(request)
+  return (request) => {
+    if (!request.binary) return send(request)
+    const queuedAt = Date.now()
+    return downloads.run(() => {
+      const remaining = (request.timeoutMs ?? 15000) - Math.max(0, Date.now() - queuedAt)
+      if (remaining <= 0) throw new ApiError(0, 'download_timeout', '图片加载超时，请重试')
+      return send({ ...request, timeoutMs: remaining })
+    }, request.signal, request.priority)
+  }
 }
