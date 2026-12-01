@@ -82,7 +82,7 @@ impl Repository {
         sqlx::query("UPDATE school_source_bindings SET connection_version=$2,revision=revision+1,updated_at=now() WHERE connection_id=$1").bind(id).bind(version).execute(&mut *tx).await?;
         sqlx::query("UPDATE source_active_configuration SET connection_id=$1,updated_at=now() WHERE singleton").bind(id).execute(&mut *tx).await?;
         sqlx::query("UPDATE forum_outbox o SET blocked_reason=NULL,blocked_at=NULL,next_attempt_at=now(),delivery_state='ready' FROM source_connection_versions v WHERE o.connection_version=v.id AND v.origin=$1 AND v.key_id=$2 AND v.source_id=$3 AND o.schema_version=2 AND o.lease_token IS NULL AND o.blocked_reason IN ('authentication_failed','credential_unavailable','source_disabled','wekeeper_not_configured')").bind(&config.origin).bind(&config.key_id).bind(source).execute(&mut *tx).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             Uuid::nil(),
@@ -159,7 +159,7 @@ impl Repository {
         let owner:Option<Uuid>=sqlx::query_scalar("SELECT school_id FROM school_source_bindings WHERE origin=$1 AND source_id=$2 AND route_id=$3").bind(&base).bind(source).bind(&v.route_id).fetch_optional(&mut *tx).await?;
         ensure(owner.is_none_or(|s| s == school), "route_already_bound")?;
         let id:Uuid=sqlx::query_scalar("INSERT INTO school_source_bindings(id,school_id,connection_id,connection_version,source_id,origin,route_id,active,checked_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $8 THEN now() END) ON CONFLICT(school_id) DO UPDATE SET connection_id=$3,connection_version=$4,source_id=$5,origin=$6,route_id=$7,active=$8,checked_at=CASE WHEN $8 THEN now() END,updated_at=now(),revision=school_source_bindings.revision+1 RETURNING id").bind(Uuid::now_v7()).bind(school).bind(connection_id).bind(c.get::<Uuid,_>("version")).bind(source).bind(base).bind(&v.route_id).bind(v.active).fetch_one(&mut *tx).await.map_err(|error| match &error { sqlx::Error::Database(db) if db.is_unique_violation() => Fault("route_already_bound"), _ => Fault("temporarily_unavailable") })?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             school,

@@ -135,7 +135,7 @@ impl Repository {
             .material(row.get("origin"), row.get("key_id"))
             .map_err(|_| Error::Conflict)?;
         sqlx::query("UPDATE forum_outbox SET next_attempt_at=now(),blocked_reason=NULL,blocked_at=NULL,auth_failure_count=0,recovery_reason=$2,delivery_state='ready' WHERE id=$1").bind(id).bind(&reason).execute(&mut *tx).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             actor,
             school,
@@ -274,7 +274,7 @@ impl Repository {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             school,

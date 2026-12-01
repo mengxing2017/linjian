@@ -29,7 +29,7 @@ impl Repository {
         if n == 0 {
             return Err(Error::Conflict);
         }
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             school,

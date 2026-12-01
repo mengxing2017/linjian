@@ -101,7 +101,7 @@ impl Repository {
             }
         }
         bump(&mut tx, s).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             s,
@@ -133,7 +133,15 @@ impl Repository {
             return Err(Error::Conflict);
         }
         bump(&mut tx, s).await?;
-        crate::audit::record(&mut tx, a, s, "home_menu_tag.delete", id, json!({})).await?;
+        crate::audit::south::adapter::postgres::record(
+            &mut tx,
+            a,
+            s,
+            "home_menu_tag.delete",
+            id,
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -159,7 +167,7 @@ impl Repository {
             sqlx::query("UPDATE home_menu_tags SET sort_order=$3,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2").bind(s).bind(id).bind(i as i64).execute(&mut *tx).await?;
         }
         bump(&mut tx, s).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             s,
@@ -186,7 +194,15 @@ impl Repository {
         lock_catalog(&mut tx, s).await?;
         let row: Option<Value> = sqlx::query_scalar("UPDATE home_menu_settings SET latest_label=$2,latest_visible=$3,revision=revision+1 WHERE school_id=$1 AND revision=$4 RETURNING jsonb_build_object('id',school_id,'latest_label',latest_label,'latest_visible',latest_visible,'revision',revision,'catalog_revision',catalog_revision)").bind(s).bind(v.latest_label.trim()).bind(v.latest_visible).bind(v.revision).fetch_optional(&mut *tx).await?;
         let row = row.ok_or(Error::Conflict)?;
-        crate::audit::record(&mut tx, a, s, "home_menu.settings", s, json!({})).await?;
+        crate::audit::south::adapter::postgres::record(
+            &mut tx,
+            a,
+            s,
+            "home_menu.settings",
+            s,
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(row)
     }
@@ -331,7 +347,7 @@ impl Repository {
         }
         bump(&mut tx, s).await?;
         sqlx::query("UPDATE home_menu_imports SET result=$2,committed_at=now(),rows='[]',errors='[]' WHERE id=$1").bind(id).bind(json!(ids)).execute(&mut *tx).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             s,

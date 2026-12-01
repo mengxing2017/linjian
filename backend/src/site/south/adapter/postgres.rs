@@ -208,7 +208,7 @@ impl Repository {
             .bind(config.miniapp_login_background_asset_id)
             .fetch_one(&mut *tx)
             .await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             Uuid::nil(),

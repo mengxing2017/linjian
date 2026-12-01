@@ -136,7 +136,7 @@ impl Repository {
             .bind(&result)
             .execute(&mut *tx)
             .await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             s.unwrap_or_default(),
@@ -216,7 +216,7 @@ impl Repository {
             sqlx::query_scalar("UPDATE blocked_words SET word=$3,remark=$4,active=$5,revision=revision+1,updated_at=now() WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 AND revision=$6 RETURNING to_jsonb(blocked_words)").bind(id).bind(s).bind(&v.word).bind(&v.remark).bind(v.active).bind(v.revision).fetch_optional(&mut *tx).await?.ok_or(Error::Conflict)?
         };
         bump(&mut tx, s).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             s.unwrap_or_default(),
@@ -248,7 +248,7 @@ impl Repository {
             return Err(Error::Conflict);
         }
         bump(&mut tx, s).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             s.unwrap_or_default(),
@@ -291,7 +291,7 @@ impl Repository {
                 .await?;
         }
         bump(&mut tx, s).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             a,
             s.unwrap_or_default(),

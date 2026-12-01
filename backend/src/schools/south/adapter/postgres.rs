@@ -44,7 +44,15 @@ impl Repository {
             .bind(a.id)
             .execute(&mut *tx)
             .await?;
-        crate::audit::record(&mut tx, a, school, "school.bind", a.id, json!({})).await?;
+        crate::audit::south::adapter::postgres::record(
+            &mut tx,
+            a,
+            school,
+            "school.bind",
+            a.id,
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }

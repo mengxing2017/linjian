@@ -220,7 +220,7 @@ impl Repository {
         } else {
             sqlx::query(&format!("UPDATE schools SET ({columns})=(SELECT {columns} FROM jsonb_populate_record(NULL::schools,$2)),revision=revision+1,updated_at=now() WHERE id=$1")).bind(id).bind(values).execute(&mut *tx).await?;
         }
-        crate::audit::record(&mut tx,a,id,if input.revision==0{"school.create"}else{"school.update"},id,json!({"status":input.status,"fields":raw.as_object().map(|v|v.keys().collect::<Vec<_>>())})).await?;
+        crate::audit::south::adapter::postgres::record(&mut tx,a,id,if input.revision==0{"school.create"}else{"school.update"},id,json!({"status":input.status,"fields":raw.as_object().map(|v|v.keys().collect::<Vec<_>>())})).await?;
         if ["post_audit_mode", "comment_audit_mode"].iter().any(|key| {
             previous_config
                 .as_ref()
@@ -228,7 +228,7 @@ impl Repository {
                 .unwrap_or(&Value::Null)
                 != &config[key]
         }) {
-            crate::audit::record(&mut tx,a,id,"moderation.policy.update",id,json!({"previous":previous_config.map(|c|json!({"post_audit_mode":c["post_audit_mode"],"comment_audit_mode":c["comment_audit_mode"]})),"current":{"post_audit_mode":config["post_audit_mode"],"comment_audit_mode":config["comment_audit_mode"]},"revision":input.revision+1})).await?;
+            crate::audit::south::adapter::postgres::record(&mut tx,a,id,"moderation.policy.update",id,json!({"previous":previous_config.map(|c|json!({"post_audit_mode":c["post_audit_mode"],"comment_audit_mode":c["comment_audit_mode"]})),"current":{"post_audit_mode":config["post_audit_mode"],"comment_audit_mode":config["comment_audit_mode"]},"revision":input.revision+1})).await?;
         }
         let v = sqlx::query_scalar(&format!("SELECT to_jsonb(v) FROM ({VIEW} WHERE s.id=$1) v"))
             .bind(id)

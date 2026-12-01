@@ -103,7 +103,7 @@ pub async fn change(
         )
         .await?;
     }
-    crate::audit::record(
+    crate::audit::south::adapter::postgres::record(
         tx,
         actor,
         old.unwrap_or(Uuid::nil()),

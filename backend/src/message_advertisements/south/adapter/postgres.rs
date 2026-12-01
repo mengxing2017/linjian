@@ -344,7 +344,7 @@ impl Store for Repository {
         let value = config_value(&mut tx, advertisement).await?;
         let after_revision: Option<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'version',version::text,'status',status) FROM school_message_advertisement_revisions WHERE id=$1")
             .bind(target_revision).fetch_optional(&mut *tx).await?;
-        crate::audit::record(
+        crate::audit::south::adapter::postgres::record(
             &mut tx,
             actor,
             school,

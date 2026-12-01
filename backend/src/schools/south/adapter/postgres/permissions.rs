@@ -206,7 +206,7 @@ impl crate::schools::south::port::permissions::Store for Repository {
         for item in &input.overrides {
             sqlx::query("INSERT INTO school_member_permission_overrides(school_id,account_id,permission_key,effect,updated_by) VALUES($1,$2,$3,$4,$5)").bind(school).bind(target).bind(&item.permission_key).bind(if item.effect==Effect::Allow {"allow"} else {"deny"}).bind(actor.id).execute(&mut *tx).await?;
         }
-        crate::audit::record(&mut tx,actor,school,"school.member.authorization.save",target,json!({"before_role":role,"after_role":input.role,"before_overrides":before,"after_overrides":input.overrides,"before_effective":permissions::resolve(role.as_deref().unwrap_or(""),&before),"after_effective":permissions::resolve(&input.role,&input.overrides),"before_revision":expected.to_string(),"revision":next.to_string(),"reason":input.reason})).await?;
+        crate::audit::south::adapter::postgres::record(&mut tx,actor,school,"school.member.authorization.save",target,json!({"before_role":role,"after_role":input.role,"before_overrides":before,"after_overrides":input.overrides,"before_effective":permissions::resolve(role.as_deref().unwrap_or(""),&before),"after_effective":permissions::resolve(&input.role,&input.overrides),"before_revision":expected.to_string(),"revision":next.to_string(),"reason":input.reason})).await?;
         tx.commit().await?;
         self.permission_snapshot(actor, school, target).await
     }
