@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
+import { mergePostState, postStateVersion, publishPostState } from './post-invalidations'
 import type { communityApi, CommunityPost, Comment, PostInteractionState } from './api'
 
 type DetailApi = Pick<typeof communityApi, 'post' | 'interactionState' | 'comments' | 'react' | 'follow' | 'comment' | 'deleteComment'>
@@ -8,6 +9,7 @@ interface Environment {
   school: () => string
   id: () => string
   key: () => string
+  scope?: () => string
   invalidate: (kind?: string) => void
   failure: (error: unknown) => string
   notify: (message: string) => void
@@ -49,12 +51,14 @@ export function createPostDetail(env: Environment) {
     if (current()) error.value = prefix + message
   }
   function applyState(state: PostInteractionState) {
+    if (env.scope) publishPostState(env.scope(), state)
     interaction.value = state
     if (post.value) post.value = { ...post.value, audit_status: state.audit_status, visibility: state.visibility, like_count: state.like_count, comment_count: state.comment_count }
     if (state.audit_status !== 'approved' || state.visibility !== 'visible') { comments.value = []; more.value = false }
     validated.value = true
   }
   async function sync(current: () => boolean, resetComments = false) {
+    const started = postStateVersion()
     const stateTurn = ++stateGeneration
     const commentsTurn = resetComments ? ++commentGeneration : commentGeneration
     if (resetComments) loadingMore.value = false
@@ -63,14 +67,16 @@ export function createPostDetail(env: Environment) {
       resetComments ? env.api.comments(env.school(), env.id(), 1) : undefined,
     ])
     if (!current() || stateTurn !== stateGeneration) return
-    applyState(state)
+    const resolved = env.scope ? mergePostState(env.scope(), state, started) : state
+    applyState(resolved)
     if (result && commentsTurn === commentGeneration) {
-      comments.value = state.audit_status === 'approved' && state.visibility === 'visible' ? result.items : []
+      comments.value = resolved.audit_status === 'approved' && resolved.visibility === 'visible' ? result.items : []
       page.value = 1
-      more.value = state.audit_status === 'approved' && state.visibility === 'visible' && !!result.page?.has_more
+      more.value = resolved.audit_status === 'approved' && resolved.visibility === 'visible' && !!result.page?.has_more
     }
   }
   async function read() {
+    const started = postStateVersion()
     if (busy.value || disposed) return
     generation++
     const stateTurn = ++stateGeneration
@@ -93,7 +99,7 @@ export function createPostDetail(env: Environment) {
         page.value = 1
         more.value = !!result.page?.has_more
       }
-      applyState(state)
+      applyState(env.scope ? mergePostState(env.scope(), state, started) : state)
     } catch (cause) {
       if (current()) { post.value = undefined; interaction.value = undefined; comments.value = []; failure(cause) }
     } finally {

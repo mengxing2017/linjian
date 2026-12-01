@@ -1,3 +1,19 @@
+import type { CommunityPost, PostInteractionState } from './api'
+
+type Interaction = Pick<PostInteractionState, 'id' | 'school_id' | 'audit_status' | 'visibility' | 'liked' | 'like_count' | 'comment_count' | 'can_interact' | 'can_share' | 'phone_verification_required'>
+const snapshots = new Map<string, { version: number; state: Interaction }>()
+export const postStateVersion = () => sequence
+export function publishPostState(scope: string, state: Interaction) {
+  const target = JSON.stringify([scope, state.school_id, state.id])
+  snapshots.delete(target)
+  snapshots.set(target, { version: ++sequence, state })
+  if (snapshots.size > 100) snapshots.delete(snapshots.keys().next().value!)
+}
+export function mergePostState<Value extends CommunityPost | PostInteractionState>(scope: string, value: Value, started: number): Value {
+  const cached = snapshots.get(JSON.stringify([scope, value.school_id, value.id]))
+  return cached && cached.version > started ? { ...value, ...cached.state } : value
+}
+
 interface Invalidation {
   id: string
   version: number
@@ -32,4 +48,5 @@ export function acknowledgePost(scope: string, school: string, id: string, versi
 }
 export function clearPostInvalidations() {
   pending.clear()
+  snapshots.clear()
 }

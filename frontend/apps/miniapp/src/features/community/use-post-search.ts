@@ -1,6 +1,6 @@
 import { ref, shallowRef } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
-import { feedPost } from './post-feed-card'
+import { feedSummary } from './post-feed-card'
 import { mapConcurrent } from '../../shared/concurrency'
 import {
   normalizePostSearch,
@@ -9,7 +9,7 @@ import {
   type PostInteractionState,
   type Cancellation,
 } from './api'
-import { acknowledgePost, invalidatedPosts } from './post-invalidations'
+import { acknowledgePost, invalidatedPosts, mergePostState, postStateVersion } from './post-invalidations'
 
 interface Scope {
   key: string
@@ -17,10 +17,11 @@ interface Scope {
   user: string
 }
 interface Environment {
-  api: Pick<typeof communityApi, 'posts' | 'interactionState'>
+  api: Pick<typeof communityApi, 'postSummaries' | 'interactionState'>
   scope: () => Scope | undefined
   ensure: () => Promise<boolean>
   failure: (cause: unknown) => string
+  onRead?: (ids: string[]) => void
 }
 
 function cancellation() {
@@ -122,7 +123,8 @@ export function createPostSearch(env: Environment) {
       moreError.value = ''
     }
     try {
-      const response = await env.api.posts(
+      const started = postStateVersion()
+      const response = await env.api.postSummaries(
         scope.school,
         { search: keyword, page: next },
         requestController.signal,
@@ -130,7 +132,8 @@ export function createPostSearch(env: Environment) {
       if (!current()) return
       if (!response.page || response.page.number !== next)
         throw new Error('搜索分页信息异常，请重试')
-      posts.value = mergePageWindow(posts.value, page.value, response.items.map(feedPost), next)
+      posts.value = mergePageWindow(posts.value, page.value, response.items.map(item => mergePostState(scope.key, feedSummary(item), started)), next)
+      env.onRead?.(response.items.map(item => item.id))
       page.value = next
       hasMore.value = response.page.has_more
       succeeded = true
@@ -208,6 +211,7 @@ export function createPostSearch(env: Environment) {
       return
     const scope = activeScope
     const current = snapshot()
+    const started = postStateVersion()
     const ids = new Set(posts.value.map((item) => item.id))
     const dirty = invalidatedPosts(scope.key, scope.school).filter((item) => ids.has(item.id))
     if (dirty.some((item) => item.content)) {
@@ -240,7 +244,7 @@ export function createPostSearch(env: Environment) {
     const failures: unknown[] = []
     for (const { item, state, cause } of results) {
       if (latest.get(item.id) !== item.version) continue
-      if (state) changes.set(item.id, state)
+      if (state) changes.set(item.id, mergePostState(scope.key, state, started))
       else if (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404) changes.set(item.id, null)
       else { failures.push(cause); continue }
       acknowledgePost(scope.key, scope.school, item.id, item.version)
