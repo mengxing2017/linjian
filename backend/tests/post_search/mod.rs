@@ -16,8 +16,10 @@ async fn create_post(
             actor,
             school,
             None,
-            serde_json::from_value(json!({"title":title,"content":content,"images":[],"tags":[]}))
-                .unwrap(),
+            serde_json::from_value(
+                json!({"title":title,"content":content,"image_asset_ids":[],"tags":[]}),
+            )
+            .unwrap(),
         )
         .await
         .unwrap();

@@ -123,8 +123,10 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
         cipher: Some(PhoneCipher::new(&"12".repeat(32), "test-v1".into()).unwrap()),
     };
     let post_input = || {
-        serde_json::from_value(json!({"title":"测试","content":"正常正文","images":[],"tags":[]}))
-            .unwrap()
+        serde_json::from_value(
+            json!({"title":"测试","content":"正常正文","image_asset_ids":[],"tags":[]}),
+        )
+        .unwrap()
     };
     assert_eq!(
         store.phone_binding(&mini).await.unwrap().status,

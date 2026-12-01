@@ -73,8 +73,10 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
             &actor,
             school,
             None,
-            serde_json::from_value(json!({"title":"帖子","content":"正文","images":[],"tags":[]}))
-                .unwrap(),
+            serde_json::from_value(
+                json!({"title":"帖子","content":"正文","image_asset_ids":[],"tags":[]}),
+            )
+            .unwrap(),
         )
         .await
         .unwrap();
@@ -91,11 +93,12 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     ] {
         sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,parent_id,content,audit_status,visibility,deleted) VALUES($1,$2,$3,$4,$5,'测试评论',$6,$7,$8)").bind(Uuid::new_v4()).bind(school).bind(post).bind(user).bind(reply).bind(audit).bind(visibility).bind(deleted).execute(&pool).await.unwrap();
     }
-    let before: Value = sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE id=$1")
-        .bind(post)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let before: Value =
+        sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
+            .bind(post)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let outbox: i64 = sqlx::query_scalar("SELECT count(*) FROM forum_outbox")
         .fetch_one(&pool)
         .await
@@ -110,11 +113,12 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         assert_eq!(state.comment_count, 2);
         assert!(state.can_interact && state.can_share);
     }
-    let after: Value = sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE id=$1")
-        .bind(post)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let after: Value =
+        sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
+            .bind(post)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(before, after);
     assert!(
         app.community

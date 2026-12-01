@@ -52,7 +52,7 @@ async fn ordinary_own_posts_expose_only_server_formatted_publication_time() {
         .uri(format!("/api/v1/schools/{school}/posts"))
         .header("Authorization", format!("Bearer {token}"))
         .header("Content-Type", "application/vnd.api+json")
-        .body(Body::from(json!({"data":{"type":"posts","attributes":{"title":"我的校园生活","content":"普通用户自己发帖","images":[],"tags":[]}}}).to_string())).unwrap()).await.unwrap();
+        .body(Body::from(json!({"data":{"type":"posts","attributes":{"title":"我的校园生活","content":"普通用户自己发帖","image_asset_ids":[],"tags":[]}}}).to_string())).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let created: Value =
         serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
@@ -76,7 +76,7 @@ async fn ordinary_own_posts_expose_only_server_formatted_publication_time() {
         .uri(format!("/api/v1/schools/{school}/posts/{post_id}"))
         .header("Authorization", format!("Bearer {token}"))
         .header("Content-Type", "application/vnd.api+json")
-        .body(Body::from(json!({"data":{"type":"posts","attributes":{"title":"我的校园生活","content":"编辑后的正文","images":[],"tags":[],"revision":attributes["revision"]}}}).to_string())).unwrap()).await.unwrap();
+        .body(Body::from(json!({"data":{"type":"posts","attributes":{"title":"我的校园生活","content":"编辑后的正文","image_asset_ids":[],"tags":[],"revision":attributes["revision"]}}}).to_string())).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let edited: Value =
         serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
@@ -233,12 +233,13 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
             .await
             .is_err()
     );
-    let rows: Vec<Value> =
-        sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE seed_batch_id=$1 ORDER BY id")
-            .bind(batch)
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT linjian_post_document(p) FROM posts p WHERE seed_batch_id=$1 ORDER BY id",
+    )
+    .bind(batch)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["audit_status"], "pending");
     assert_ne!(rows[0]["author_id"], json!(actor.id));

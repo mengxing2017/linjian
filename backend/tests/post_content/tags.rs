@@ -3,7 +3,7 @@ use linjian_api::{business::Error, schools::south::adapter::postgres::Repository
 
 fn input(tags: &[&str], ids: &[Uuid], revision: Option<i64>) -> PostInput {
     serde_json::from_value(json!({
-        "title": "", "content": "标签选择测试", "images": [], "tags": tags,
+        "title": "", "content": "标签选择测试", "image_asset_ids": [], "tags": tags,
         "candidate_tag_ids": ids, "revision": revision,
     }))
     .unwrap()

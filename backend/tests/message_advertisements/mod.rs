@@ -234,7 +234,7 @@ impl Fixture {
                 &self.root,
                 self.school,
                 None,
-                input(json!({"title":"","content":"原有消息正文","images":[],"tags":[]})),
+                input(json!({"title":"","content":"原有消息正文","image_asset_ids":[],"tags":[]})),
             )
             .await
             .unwrap();
@@ -809,7 +809,7 @@ async fn message_advertisements_freeze_atomic_snapshot_and_retry_bytes() {
     let snapshot = migration::export(&fixture.pool, &fixture.app.media.0.1)
         .await
         .unwrap();
-    assert_eq!(snapshot.schema_version, 8);
+    assert_eq!(snapshot.schema_version, 9);
     let mut obsolete: migration::Snapshot =
         serde_json::from_value(serde_json::to_value(&snapshot).unwrap()).unwrap();
     obsolete.schema_version = 6;

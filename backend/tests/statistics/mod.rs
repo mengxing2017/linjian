@@ -80,7 +80,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .unwrap();
     let input = || {
         serde_json::from_value(
-            json!({"title":"统计内容","content":"统计正文","images":[],"tags":["校园"]}),
+            json!({"title":"统计内容","content":"统计正文","image_asset_ids":[],"tags":["校园"]}),
         )
         .unwrap()
     };

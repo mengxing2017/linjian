@@ -130,7 +130,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         )
         .await
         .unwrap();
-    let post=app.community.post(&actor,school,None,serde_json::from_value(json!({"title":"优质讨论","content":"人工认定具有再次推荐价值","images":[],"tags":[]})).unwrap()).await.unwrap();
+    let post=app.community.post(&actor,school,None,serde_json::from_value(json!({"title":"优质讨论","content":"人工认定具有再次推荐价值","image_asset_ids":[],"tags":[]})).unwrap()).await.unwrap();
     let id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
     approve_post(&pool, &actor, id).await;
     let preview = app
@@ -183,11 +183,12 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         .execute(&pool)
         .await
         .unwrap();
-    let before: Value = sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE id=$1")
-        .bind(id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let before: Value =
+        sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let (one, two) = tokio::join!(
         app.community
             .recommend_post(&operator, school, id, input.clone()),
@@ -238,11 +239,12 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
             .await,
         Err(Error::Policy("recommendation_pending"))
     ));
-    let after: Value = sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE id=$1")
-        .bind(id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let after: Value =
+        sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(before, after);
     assert!(preparation.run_with(&NoLink).await.unwrap());
     let manual = outbox.claim().await.unwrap().unwrap();

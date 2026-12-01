@@ -93,7 +93,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
 }
 
 async fn approve_post(pool: &PgPool, actor: &linjian_api::business::Actor, post: Uuid) -> Value {
-    let row: Value = sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE id=$1")
+    let row: Value = sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
         .bind(post)
         .fetch_one(pool)
         .await
@@ -156,7 +156,7 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
             school,
             None,
             serde_json::from_value(
-                json!({"title":"完整审核标题","content":content,"images":[],"tags":["校园"]}),
+                json!({"title":"完整审核标题","content":content,"image_asset_ids":[],"tags":["校园"]}),
             )
             .unwrap(),
         )
@@ -248,7 +248,7 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
                 .is_err()
         );
     }
-    let edited=app.community.post(&actor,school,Some(id),serde_json::from_value(json!({"title":"完整审核标题","content":"变更后的全文","images":[],"tags":[],"revision":review.revision})).unwrap()).await.unwrap();
+    let edited=app.community.post(&actor,school,Some(id),serde_json::from_value(json!({"title":"完整审核标题","content":"变更后的全文","image_asset_ids":[],"tags":[],"revision":review.revision})).unwrap()).await.unwrap();
     let decision=serde_json::from_value(json!({"revision":edited["revision"],"decision":"approved","review_digest":review.review_digest})).unwrap();
     assert!(
         app.community
@@ -905,7 +905,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         .unwrap();
     let create = || {
         serde_json::from_value(
-            json!({"title":"","content":" 第一行\n 第二行 😀 ","images":[],"tags":[]}),
+            json!({"title":"","content":" 第一行\n 第二行 😀 ","image_asset_ids":[],"tags":[]}),
         )
         .unwrap()
     };
@@ -1206,7 +1206,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     assert_eq!(obsolete["delivery_state"], "cancelled");
     assert!(obsolete["request_body"].is_null());
     // Stopping the school fences an in-progress generation even before reconciliation runs.
-    let row: Value = sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE id=$1")
+    let row: Value = sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
         .bind(post)
         .fetch_one(&pool)
         .await
@@ -2034,7 +2034,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
         id,
         Some(post),
         serde_json::from_value(
-            json!({"title":"编辑标题","content":"编辑正文","images":[],"tags":[],"revision":1}),
+            json!({"title":"编辑标题","content":"编辑正文","image_asset_ids":[],"tags":[],"revision":1}),
         )
         .unwrap(),
     );
@@ -3043,11 +3043,12 @@ async fn case_management_projection_and_handling() {
             .await,
         Err(Error::Conflict)
     ));
-    let before: Value = sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE id=$1")
-        .bind(post)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let before: Value =
+        sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
+            .bind(post)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let outbox: i64 = sqlx::query_scalar("SELECT count(*) FROM forum_outbox")
         .fetch_one(&pool)
         .await
@@ -3133,7 +3134,7 @@ async fn case_management_projection_and_handling() {
     assert_eq!(corrected.record.revision, 3);
     assert!(corrected.handled_at > handled.handled_at);
     assert_eq!(
-        sqlx::query_scalar::<_, Value>("SELECT to_jsonb(p) FROM posts p WHERE id=$1")
+        sqlx::query_scalar::<_, Value>("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
             .bind(post)
             .fetch_one(&pool)
             .await
@@ -3210,7 +3211,7 @@ async fn post_management_order_status_import_and_live_permissions() {
         PostInput {
             title: title.into(),
             content: format!("{title}的正文"),
-            images: vec![],
+            image_asset_ids: vec![],
             tags: vec!["校园".into()],
             candidate_tag_ids: vec![],
             revision,

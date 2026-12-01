@@ -42,7 +42,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .parse()
         .unwrap();
     let input: PostInput = serde_json::from_value(
-        json!({"title":"  ","content":" 正文第一行\n👩‍💻第二行 ","images":[],"tags":[]}),
+        json!({"title":"  ","content":" 正文第一行\n👩‍💻第二行 ","image_asset_ids":[],"tags":[]}),
     )
     .unwrap();
     let created = app
@@ -133,7 +133,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    let unchanged = app.community.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":" \n ","content":" 正文第一行\n👩‍💻第二行 ","images":[],"tags":[],"revision":current.post.revision})).unwrap()).await.unwrap();
+    let unchanged = app.community.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":" \n ","content":" 正文第一行\n👩‍💻第二行 ","image_asset_ids":[],"tags":[],"revision":current.post.revision})).unwrap()).await.unwrap();
     assert_eq!(unchanged.post.revision, current.post.revision);
     let after: i64 = sqlx::query_scalar("SELECT count(*) FROM forum_outbox WHERE post_id=$1")
         .bind(id)
@@ -141,10 +141,10 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .await
         .unwrap();
     assert_eq!(after, intents);
-    let titled = app.community.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":"主动添加标题","content":current.post.content,"images":[],"tags":[],"revision":current.post.revision})).unwrap()).await.unwrap();
+    let titled = app.community.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":"主动添加标题","content":current.post.content,"image_asset_ids":[],"tags":[],"revision":current.post.revision})).unwrap()).await.unwrap();
     assert_eq!(titled.post.audit_status, "pending");
     assert!(titled.post.content_revision > current.post.content_revision);
-    let cleared = app.community.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":"","content":titled.post.content,"images":[],"tags":[],"revision":titled.post.revision})).unwrap()).await.unwrap();
+    let cleared = app.community.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":"","content":titled.post.content,"image_asset_ids":[],"tags":[],"revision":titled.post.revision})).unwrap()).await.unwrap();
     assert_eq!(cleared.post.title, "");
     assert_eq!(cleared.post.display_label, current.post.display_label);
     assert!(
@@ -172,7 +172,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
             .await
             .is_err()
     );
-    let raw: Value = sqlx::query_scalar("SELECT to_jsonb(p) FROM posts p WHERE id=$1")
+    let raw: Value = sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
         .bind(id)
         .fetch_one(&pool)
         .await
