@@ -17,14 +17,17 @@ it('requests authenticated feed variants separately from originals', async () =>
   expect(() => media.download('other', path, undefined, 'feed')).toThrow('图片必须属于当前学校')
 })
 
-it('returns the stored JPEG metadata rather than the uploaded source metadata', async () => {
-  const upload = JSON.parse(readFileSync(new URL('../fixtures/post-image-upload.json', import.meta.url), 'utf8'))
+it.each(['post_image', 'feedback_evidence'] as const)('returns stored JPEG metadata for %s rather than source metadata', async purpose => {
+  const filename = purpose === 'post_image' ? 'post-image-upload.json' : 'feedback-image-upload.json'
+  const upload = JSON.parse(readFileSync(new URL(`../fixtures/${filename}`, import.meta.url), 'utf8'))
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: upload })
   const media = createMediaClient(createClient(transport))
-  const result = await media.upload(school, new ArrayBuffer(2 * 1024 * 1024), 'post_image', 'retry-key')
+  const bytes = new ArrayBuffer(2 * 1024 * 1024)
+  const result = await media.upload(school, bytes, purpose, 'retry-key')
   expect(result).toMatchObject({ mime_type: 'image/jpeg', size_bytes: 786432, width: 2048, height: 1365 })
   expect(result.size_bytes).toBeLessThanOrEqual(1024 * 1024)
-  expect(transport.mock.calls[0][0]).toMatchObject({ method: 'POST', path: `/api/v1/schools/${school}/media?purpose=post_image&key=retry-key` })
+  expect(transport.mock.calls[0][0]).toMatchObject({ method: 'POST', path: `/api/v1/schools/${school}/media?purpose=${purpose}&key=retry-key`, headers: { 'Content-Type': 'application/octet-stream' } })
+  expect(transport.mock.calls[0][0].body).toBe(bytes)
 })
 
 it('refuses empty and oversized binary uploads before transport, but accepts exactly 5 MiB', async () => {
