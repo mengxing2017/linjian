@@ -73,6 +73,6 @@ SELECT object_type, count(*) FROM file_asset_references GROUP BY object_type;
 
 帖子图片使用 `post_images` 保存同校 `post_image` 资产与连续顺序，发布时通过 `publication_snapshot_images` 冻结图片集合。`posts` 不再持久化 URL 数组；读取 URL 和尺寸等元数据从关联资产投影。快照版本 12 同时导入、导出这两张表和压缩策略元数据，不接受旧格式快照；目标仍必须是空的独立 Linjian 数据库。
 
-新增迁移为 `0021_ordered_post_images.sql`，本次按无历史业务数据实施，不包含 URL 回填或旧客户端兼容。升级前应确认环境符合这一前提；不得把该迁移作为有历史帖子的无损升级脚本。
+帖子图片关联已纳入 `backend/migrations/0003_community.sql` 空库基线，相关外键及函数/触发器分别位于 `0008_foreign_keys.sql`、`0009_functions_triggers.sql`。本次整理仅用于已清空的独立数据库，不包含 URL 回填、旧迁移记录或旧客户端兼容。
 
 运营资源使用 `operation_resources`（广告、群二维码、服务入口）和 `operation_resource_publications`（发布快照）。快照版本 12 不包含已删除的普通展示资源或旧混合资源表，不转换旧版本快照。

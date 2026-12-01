@@ -37,6 +37,6 @@
 
 ## 部署与验收
 
-执行 forward-only migration `backend/migrations/0013_legal_documents_onboarding.sql`。按本次「无需向后兼容」指令，不提供旧 `/api/v1/auth/miniapp` 别名，不回填确认、不设 legacy 豁免；迁移撤销旧小程序会话，保留后台会话。没有本链路完成标记的账号下次登录均按首次入驻处理。API、Web、contract 和小程序须同步发布，旧版小程序须升级，不可通过回滚旧登录通道绕过确认。
+法律文件纳入 `backend/migrations/0001_identity_schools_settings.sql`，入驻记录纳入 `0004_miniapp.sql`，默认文件目录纳入 `0010_initial_data.sql`，仅从空库初始化。不提供旧 `/api/v1/auth/miniapp` 别名，不回填确认、不设 legacy 豁免；重复执行已完成的基线不会删除会话或入驻上下文。没有本链路完成标记的账号下次登录均按首次入驻处理。API、Web、contract 和小程序须同步发布，旧版小程序须升级，不可通过回滚旧登录通道绕过确认。
 
 自动测试涵盖公开读取、权限、正文校验、版本冲突、勾选与绑定、无配置、取消、幂等恢复和业务页守卫。数据库测试只使用明确提供的 `LINJIAN_TEST_DATABASE_URL`；`backend/examples/test_database.rs` 可启动独立临时 PostgreSQL 运行完整集成测试，不连接生产库。微信真实 code、开发者工具页面跳转与真机复选框/阅读返回交互仍需上线前人工验收。正文、确认和备份的运营留存期限尚需确定，当前不自动删除历史确认依据。

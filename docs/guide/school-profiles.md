@@ -39,7 +39,7 @@
 
 学校资料纳入空库基线 `backend/migrations/0001_identity_schools_settings.sql`，已部署基线后的结构变更追加 forward-only migration。API 启动沿用现有迁移机制；部署应同步更新 API、Web 和小程序。
 
-`0016_school_coordinates_legacy_compatible.sql` 使用 NOT VALID 检查约束接替全量非空检查，保留历史空坐标（含隐藏学校），仅约束新增及更新后的行，不自动填充值。原 0014 文件和校验和不变：统一迁移入口 `database::migrate` 在迁移锁内仅对尚未执行 0014 的库跳过它，由 0016 接替；已执行库继续校验原记录并向前升级。不删除或伪造迁移历史，也不需先补齐资料才能启动。部署使用包含本修复的 API，不直接使用外部 SQLx CLI 执行原始迁移集合。若存在多校区，先确定代表点，首期不建多校区模型。
+学校经纬度在空库基线中直接设置为 NOT NULL，同时保留范围校验；不再创建历史空坐标兼容约束，不跳过迁移版本。所有学校（含隐藏学校）新增及更新均须具备完整坐标。统一通过标准 `database::migrate` 执行分类基线；若存在多校区，先确定代表点，首期不建多校区模型。
 
 管理查询 `GET /api/v1/platform/schools`；普通目录 `GET /api/v1/school-directory`；已有学校列表、创建及学校详情/更新路径保持 `/api/v1/schools` 和 `/api/v1/schools/{school}`。目录及普通成员输出只含展示字段，不暴露学校配置或资产 ID。浏览器写操作仍校验 Origin 和 CSRF，凭据不进入图片 URL。
 

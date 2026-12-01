@@ -38,7 +38,7 @@
 
 ## 部署和资源维护
 
-- 先执行 `backend/migrations/0019_site_logo_variants.sql` 对应的正常 forward-only migration，再发布后端、网关、Web 与小程序。旧 API 与 `logo_url` 保留，新增 `miniapp_logo_url`、`web_logo_url`、`web_logo_large_url` 为可空字段。
+- 从空库执行分类基线（Logo 变体及准备记录位于 `backend/migrations/0002_media.sql`），再发布后端、网关、Web 与小程序。旧 API 与 `logo_url` 保留，新增 `miniapp_logo_url`、`web_logo_url`、`web_logo_large_url` 为可空字段。
 - 上线后对存量已绑定 Logo 执行一次「校验并生成已有 Logo」，不合格的图片人工重传；没有衍生图时小程序使用默认图，不回退原图。
 - 衍生图以有字节上限的数据库 `bytea` 原子存储，不额外依赖文件目录；原始素材仍使用现有媒体存储。准备和站点绑定分开，生成过程不持有站点设置行锁。
 - 公开哈希图片使用一年 immutable 缓存；旧别名、登录背景和元数据只短缓存。Web 同源和 API-only 域名均需验证最终响应头，其他受保护 API 仍保持原来的私有缓存策略。
