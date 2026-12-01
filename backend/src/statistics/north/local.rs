@@ -1,13 +1,10 @@
 use crate::{
     business::{Actor, Error, Result, require},
-    statistics::{
-        domain::*,
-        south::{adapter::postgres::Repository, port::StatisticsStore},
-    },
+    statistics::{domain::*, south::port::StatisticsStore},
 };
 use uuid::Uuid;
 #[derive(Clone)]
-pub struct Service<R: StatisticsStore = Repository>(pub R, std::sync::Arc<tokio::sync::Semaphore>);
+pub struct Service<R: StatisticsStore>(pub R, std::sync::Arc<tokio::sync::Semaphore>);
 impl<R: StatisticsStore> Service<R> {
     pub fn new(store: R, concurrency: usize) -> Self {
         Self(
