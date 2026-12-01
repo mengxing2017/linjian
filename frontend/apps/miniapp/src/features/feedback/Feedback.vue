@@ -38,11 +38,13 @@ function submit() {
     submitted.value = false
     const turn = lifetime
     if (!(await requireSchool())) return
+    if (!current() || !visible || turn !== lifetime) return
     if (!feedbackType.value) throw new Error('请选择反馈类型')
     if (!contact.value.trim()) throw new Error('请填写联系方式')
     const key = scopeKey()
     if (!content.value.trim()) throw new Error('请填写反馈内容')
-    await feedbackApi.submit(schoolContext.id, {feedback_type:feedbackType.value, content:content.value, contact:contact.value, images:[...images.value], submission_key:submissionKey.value})
+    try { await feedbackApi.submit(schoolContext.id, {feedback_type:feedbackType.value, content:content.value, contact:contact.value, images:[...images.value], submission_key:submissionKey.value}) }
+    catch (failure) { if (current() && visible && turn === lifetime) throw failure; return }
     if (!current() || !visible || turn !== lifetime || key !== scopeKey()) return
     submissionKey.value = uuid()
     feedbackType.value = undefined
@@ -62,14 +64,15 @@ defineExpose({ show: load, hide })
     <text class="heading">投诉反馈</text>
     <PageStatus :busy="busy" :error="error" @retry="load" />
     <view class="card">
-      <picker :range="typeLabels" @change="feedbackType=typeValues[Number($event.detail.value)]"><view class="input">{{ feedbackType ? typeLabels[typeValues.indexOf(feedbackType)] : '请选择反馈类型' }}</view></picker>
+      <picker :range="typeLabels" :disabled="busy" @change="feedbackType=typeValues[Number($event.detail.value)]"><view class="input">{{ feedbackType ? typeLabels[typeValues.indexOf(feedbackType)] : '请选择反馈类型' }}</view></picker>
       <textarea
         v-model="content"
+        :disabled="busy"
         class="input editor"
         maxlength="500"
         placeholder="请描述你的意见或遇到的问题"
       />
-      <input v-model="contact" class="input" maxlength="120" placeholder="联系方式（必填）" />
+      <input v-model="contact" :disabled="busy" class="input" maxlength="120" placeholder="联系方式（必填）" />
       <ImageUploads v-model="images" purpose="feedback_evidence" :disabled="busy" @busy="uploading = $event" />
       <text v-if="submitted" class="muted">已提交，感谢你的反馈。</text>
       <text v-if="error" class="error">{{ error }}</text>
