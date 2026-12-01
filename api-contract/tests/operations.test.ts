@@ -9,10 +9,30 @@ it.each(['enabled', 'empty'])('preserves enabled customer paths and null entries
   const result = await api.display('school')
   expect(result.customer).toEqual(body.data.attributes.customer)
   expect(result.customer.enabled).toBe(true)
+  expect(result.customer.contact_sources?.business).toBe('unavailable')
   expect(result.customer.business).toBeNull()
   expect(transport.mock.calls[0][0].path).toBe('/api/v1/schools/school/operations-display')
   if (state === 'enabled') expect(result.customer.service).toContain('?revision=2')
   else expect(result.customer.service).toBeNull()
+})
+
+it('uploads contact QR with a fixed usage and validates existing platform artwork', async () => {
+  const { createProductClient } = await import('../src/modules/product-workflows/client')
+  const requestResource = vi.fn().mockResolvedValue({ id: 'asset', policy_version: 1 })
+  const api = createProductClient({ requestResource, requestCollection: vi.fn() })
+  const bytes = new ArrayBuffer(8)
+  await api.resources.upload(undefined, bytes, undefined, 'customer_contact_qr')
+  expect(requestResource).toHaveBeenCalledWith('/api/v1/platform/resource-artwork?usage=customer_contact_qr', 'POST', bytes)
+  await api.resources.prepareContactQr('asset')
+  expect(requestResource).toHaveBeenCalledWith('/api/v1/platform/resource-artwork/asset/contact-qr-validation', 'POST', {})
+})
+
+it('preserves artwork MIME, pixel and byte metadata for QR selection policies', async () => {
+  const { createProductClient } = await import('../src/modules/product-workflows/client')
+  const body = JSON.parse(readFileSync(new URL('../fixtures/resource-artwork.json', import.meta.url), 'utf8'))
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
+  const result = await createProductClient(createClient(transport)).resources.artwork()
+  expect(result.items[0]).toMatchObject({ mime_type: 'image/png', width: 600, height: 600, size_bytes: 131072 })
 })
 it('identifies untitled post options by display label and searches body text', async () => {
   const body = JSON.parse(readFileSync(new URL('../fixtures/operations-post-options.json', import.meta.url), 'utf8'))

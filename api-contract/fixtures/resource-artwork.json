@@ -1,0 +1,15 @@
+{
+  "data": [{
+    "type": "resource-artwork",
+    "id": "22222222-2222-4222-8222-222222222222",
+    "attributes": {
+      "image_ref": { "kind": "asset", "id": "22222222-2222-4222-8222-222222222222" },
+      "width": 600,
+      "height": 600,
+      "size_bytes": 131072,
+      "mime_type": "image/png",
+      "url": "/api/v1/platform/resource-artwork/22222222-2222-4222-8222-222222222222"
+    }
+  }],
+  "meta": { "page": { "number": 1, "size": 30, "has_more": false } }
+}
