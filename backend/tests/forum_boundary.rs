@@ -242,6 +242,7 @@ async fn browser_login_and_miniapp_login_have_distinct_source_rules() {
     let router = http::app_router(bootstrap::build_application(
         pool,
         bootstrap::Options {
+            admin_captcha: Default::default(),
             endpoints,
             insecure_local_auth: false,
             statistics: Default::default(),
@@ -249,8 +250,14 @@ async fn browser_login_and_miniapp_login_have_distinct_source_rules() {
             files: Default::default(),
         },
     ));
-    for path in ["/api/v1/auth/sessions", "/api/v1/auth/miniapp/onboarding"] {
-        let body = if path.ends_with("onboarding") {
+    for path in [
+        "/api/v1/auth/sessions",
+        "/api/v1/auth/miniapp/onboarding",
+        "/api/v1/auth/admin-login-captchas",
+    ] {
+        let body = if path.ends_with("admin-login-captchas") {
+            r#"{"data":{"type":"admin-login-captchas","attributes":{}}}"#
+        } else if path.ends_with("onboarding") {
             r#"{"data":{"type":"onboarding","attributes":{"code":"unused"}}}"#
         } else {
             r#"{"data":{"type":"sessions","attributes":{"username":"unused","password":"unused"}}}"#

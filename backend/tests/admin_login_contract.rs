@@ -2,20 +2,46 @@ use axum::{body::to_bytes, response::IntoResponse};
 use linjian_api::business::Error;
 use serde_json::Value;
 
+#[test]
+fn admin_login_request_matches_fixture_without_changing_password_reset() {
+    use linjian_api::identity::north::local::{Login, ResetPassword};
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../api-contract/fixtures/admin-login-request.json"
+    ))
+    .unwrap();
+    assert_eq!(fixture["data"]["type"], "sessions");
+    let input: Login = serde_json::from_value(fixture["data"]["attributes"].clone()).unwrap();
+    assert_eq!(input.username, "operator");
+    assert_eq!(input.password, "incorrect-password");
+    assert!(
+        input
+            .captcha_id
+            .as_deref()
+            .is_some_and(linjian_api::identity::domain::captcha::valid_token)
+    );
+    assert_eq!(input.captcha_code.as_deref(), Some("A7K9"));
+    let reset: ResetPassword =
+        serde_json::from_value(serde_json::json!({"username":"", "password":"new-password"}))
+            .unwrap();
+    assert_eq!(reset.password, "new-password");
+}
+
 #[tokio::test]
 async fn admin_login_errors_match_shared_jsonapi_fixture() {
     let fixtures: Vec<Value> = serde_json::from_str(include_str!(
         "../../api-contract/fixtures/admin-login-errors.json"
     ))
     .unwrap();
-    for (error, fixture) in [
+    let errors = [
+        Error::CaptchaRequired,
+        Error::CaptchaInvalid,
+        Error::CaptchaExpired,
         Error::LoginUserNotFound,
         Error::InvalidCredentials,
         Error::LoginAccountUnavailable,
-    ]
-    .into_iter()
-    .zip(fixtures)
-    {
+    ];
+    assert_eq!(errors.len(), fixtures.len());
+    for (error, fixture) in errors.into_iter().zip(fixtures) {
         let response = error.into_response();
         assert_eq!(
             response.status().as_u16(),

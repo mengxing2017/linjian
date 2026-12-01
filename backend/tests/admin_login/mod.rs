@@ -2,13 +2,52 @@ use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, to_bytes,
 };
+use linjian_api::identity::south::port::captcha::Store;
+mod captcha_tests;
+
+pub(super) async fn options(pool: &PgPool) -> bootstrap::Options {
+    use linjian_api::identity::south::adapter::captcha::Engine;
+    use std::{
+        collections::HashMap,
+        sync::{Mutex, OnceLock},
+    };
+    static ENGINES: OnceLock<Mutex<HashMap<String, Engine>>> = OnceLock::new();
+    let schema: String = sqlx::query_scalar("SELECT current_schema()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let engine = ENGINES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .entry(schema)
+        .or_default()
+        .clone();
+    bootstrap::Options {
+        admin_captcha: engine,
+        ..bootstrap::Options::local()
+    }
+}
+
+pub(super) async fn captcha(pool: &PgPool, origin: &str) -> String {
+    let token = linjian_api::business::secret();
+    options(pool)
+        .await
+        .admin_captcha
+        .issue_captcha(&token, "A7K9", origin)
+        .await
+        .unwrap();
+    token
+}
 
 async fn login(
     router: &axum::Router,
+    pool: &PgPool,
     username: &str,
     password: &str,
     origin: &str,
 ) -> axum::response::Response {
+    let token = captcha(pool, origin).await;
     router
         .clone()
         .oneshot(
@@ -19,7 +58,7 @@ async fn login(
                 .header("origin", origin)
                 .body(Body::from(
                     json!({"data":{"type":"sessions","attributes":{
-                        "username":username,"password":password
+                        "username":username,"password":password,"captcha_id":token,"captcha_code":"a7k9"
                     }}})
                     .to_string(),
                 ))
@@ -48,7 +87,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
     let schema = format!("admin_login_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &schema).await;
     database::migrate(&pool).await.unwrap();
-    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
+    let app = bootstrap::build_application(pool.clone(), options(&pool).await);
     let password = "test-password-at-least-12";
     let account_id = app
         .identity
@@ -59,24 +98,31 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
     let origin = "http://localhost:5173";
 
     assert_failure(
-        login(&router, "missing-user", password, origin).await,
+        login(&router, &pool, "missing-user", password, origin).await,
         StatusCode::UNAUTHORIZED,
         "user_not_found",
     )
     .await;
     assert_failure(
-        login(&router, "operator", "incorrect-password", origin).await,
+        login(&router, &pool, "operator", "incorrect-password", origin).await,
         StatusCode::UNAUTHORIZED,
         "invalid_credentials",
     )
     .await;
     assert_failure(
-        login(&router, "operator", password, "https://untrusted.example").await,
+        login(
+            &router,
+            &pool,
+            "operator",
+            password,
+            "https://untrusted.example",
+        )
+        .await,
         StatusCode::FORBIDDEN,
         "forbidden",
     )
     .await;
-    let response = login(&router, "operator", password, origin).await;
+    let response = login(&router, &pool, "operator", password, origin).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(response.headers().get("set-cookie").is_some());
     let body: Value =
@@ -131,7 +177,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
         .bind(Uuid::new_v4()).bind(school_id).execute(&pool).await.unwrap();
     for username in ["inactive-user", "no-password", "simulated-user"] {
         assert_failure(
-            login(&router, username, password, origin).await,
+            login(&router, &pool, username, password, origin).await,
             StatusCode::FORBIDDEN,
             "account_unavailable",
         )
@@ -140,7 +186,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
     }
 
     for attempt in 0..11 {
-        let response = login(&router, "rate-limited-user", password, origin).await;
+        let response = login(&router, &pool, "rate-limited-user", password, origin).await;
         let (status, code) = if attempt < 10 {
             (StatusCode::UNAUTHORIZED, "user_not_found")
         } else {
@@ -160,7 +206,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
         .await
         .unwrap();
     assert_failure(
-        login(&router, "broken-hash", password, origin).await,
+        login(&router, &pool, "broken-hash", password, origin).await,
         StatusCode::SERVICE_UNAVAILABLE,
         "unavailable",
     )
@@ -169,7 +215,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
     sqlx::raw_sql("CREATE FUNCTION reject_login_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test session failure'; END; $$; CREATE TRIGGER reject_login_session BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION reject_login_session()")
         .execute(&pool).await.unwrap();
     assert_failure(
-        login(&router, "operator", password, origin).await,
+        login(&router, &pool, "operator", password, origin).await,
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",
     )
@@ -179,7 +225,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
         .await
         .unwrap();
     assert_failure(
-        login(&router, "operator", password, origin).await,
+        login(&router, &pool, "operator", password, origin).await,
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",
     )

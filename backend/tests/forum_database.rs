@@ -565,15 +565,20 @@ async fn forum_migration_auth_and_outbox() {
         .await
         .unwrap();
     assert_eq!(session_count, 0);
-    let target_app = bootstrap::build_application(target.clone(), bootstrap::Options::local());
+    let target_app =
+        bootstrap::build_application(target.clone(), admin_login_tests::options(&target).await);
+    let captcha_id = admin_login_tests::captcha(&target, "http://localhost:5173").await;
     let (_, new_actor) = target_app
         .identity
         .login(
             linjian_api::identity::north::local::Login {
                 username: "root".into(),
                 password: "test-password-at-least-12".into(),
+                captcha_id: Some(captcha_id),
+                captcha_code: Some("A7K9".into()),
             },
             "http://localhost:5173",
+            "test-peer",
         )
         .await
         .unwrap();
@@ -592,7 +597,8 @@ async fn forum_migration_auth_and_outbox() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    let response=router.clone().oneshot(Request::builder().method("POST").uri("/api/v1/auth/sessions").header("Origin","http://localhost:5173").header("Content-Type","application/vnd.api+json").body(Body::from(json!({"data":{"type":"sessions","attributes":{"username":"root","password":"test-password-at-least-12"}}}).to_string())).unwrap()).await.unwrap();
+    let captcha_id = admin_login_tests::captcha(&target, "http://localhost:5173").await;
+    let response=router.clone().oneshot(Request::builder().method("POST").uri("/api/v1/auth/sessions").header("Origin","http://localhost:5173").header("Content-Type","application/vnd.api+json").body(Body::from(json!({"data":{"type":"sessions","attributes":{"username":"root","password":"test-password-at-least-12","captcha_id":captcha_id,"captcha_code":"A7K9"}}}).to_string())).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let cookie = response.headers()["set-cookie"]
         .to_str()
@@ -5144,6 +5150,7 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
     )
     .unwrap();
     options.insecure_local_auth = false;
+    options.admin_captcha = admin_login_tests::options(&pool).await.admin_captcha;
     let app = bootstrap::build_application(pool.clone(), options);
     let id = app
         .identity
@@ -5151,7 +5158,8 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
         .await
         .unwrap();
     let router = linjian_api::http::app_router(app.clone());
-    let login = json!({"data":{"type":"sessions","attributes":{"username":"admin","password":"test-password-at-least-12"}}});
+    let captcha_id = admin_login_tests::captcha(&pool, "https://admin.example.com").await;
+    let login = json!({"data":{"type":"sessions","attributes":{"username":"admin","password":"test-password-at-least-12","captcha_id":captcha_id,"captcha_code":"A7K9"}}});
     let response = router
         .clone()
         .oneshot(
