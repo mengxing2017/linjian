@@ -97,6 +97,97 @@ impl Fixture {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn media_read_guards_share_locks_but_fence_writes_and_bans() {
+    use linjian_api::miniapp_users::south::adapter::postgres::{guard_read, guard_write};
+    let fixture = Fixture::new().await;
+    let actor = fixture
+        .app
+        .identity
+        .authenticate(
+            fixture.ready["access_token"].as_str().unwrap(),
+            SessionKind::Miniapp,
+        )
+        .await
+        .unwrap();
+    let school: Uuid = sqlx::query_scalar("SELECT bound_school_id FROM accounts WHERE id=$1")
+        .bind(actor.id)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    let mut first = fixture.pool.begin().await.unwrap();
+    guard_read(&mut first, &actor, school).await.unwrap();
+    let mut second = fixture.pool.begin().await.unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        guard_read(&mut second, &actor, school),
+    )
+    .await
+    .expect("readers must not serialize")
+    .unwrap();
+    for (query, id) in [
+        (
+            "SELECT id FROM accounts WHERE id=$1 FOR UPDATE NOWAIT",
+            actor.id,
+        ),
+        (
+            "SELECT account_id FROM miniapp_users WHERE account_id=$1 FOR UPDATE NOWAIT",
+            actor.id,
+        ),
+        (
+            "SELECT id FROM schools WHERE id=$1 FOR UPDATE NOWAIT",
+            school,
+        ),
+    ] {
+        let mut writer = fixture.pool.begin().await.unwrap();
+        let failure = sqlx::query(query)
+            .bind(id)
+            .fetch_one(&mut *writer)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            failure
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref(),
+            Some("55P03")
+        );
+        writer.rollback().await.unwrap();
+    }
+    first.commit().await.unwrap();
+    second.commit().await.unwrap();
+    let mut writer = fixture.pool.begin().await.unwrap();
+    guard_write(&mut writer, &actor, school).await.unwrap();
+    writer.commit().await.unwrap();
+    let revision: i64 =
+        sqlx::query_scalar("SELECT revision FROM miniapp_users WHERE account_id=$1")
+            .bind(actor.id)
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    linjian_api::miniapp_users::south::adapter::postgres::Repository(fixture.pool.clone())
+        .status(
+            &fixture.root,
+            None,
+            actor.id,
+            StatusInput {
+                status: "banned".into(),
+                reason: "读图授权回归".into(),
+                revision,
+            },
+        )
+        .await
+        .unwrap();
+    let mut reader = fixture.pool.begin().await.unwrap();
+    assert!(matches!(
+        guard_read(&mut reader, &actor, school).await,
+        Err(Error::MiniappBanned)
+    ));
+    reader.rollback().await.unwrap();
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn persistent_sessions_rotate_atomically_recover_and_revoke_every_generation() {
     let fixture = Fixture::new().await;
     let router = linjian_api::http::app_router(fixture.app.clone());
