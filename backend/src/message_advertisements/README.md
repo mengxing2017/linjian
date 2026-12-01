@@ -8,4 +8,4 @@
 
 本领域不创建 Outbox 意图，不改帖子，不创建发送任务，不访问外部广告平台。WeKeeper v2 六字段、签名和回执保持不变。
 
-结构变更在 `0012_school_message_advertisements.sql`，离线快照格式为 8，旧格式拒绝。共享规范化及追加样例为 `api-contract/fixtures/message-advertisement-rules.json`。集成测试注册于 `backend/tests/message_advertisements/`，只接受 `LINJIAN_TEST_DATABASE_URL`。
+广告配置、修订、审核证据及 Outbox 冻结快照纳入 `0006_source_outbox.sql` 空库基线，校验函数与触发器纳入 `0009_functions_triggers.sql`；离线快照格式为 12，旧格式拒绝。共享规范化及追加样例为 `api-contract/fixtures/message-advertisement-rules.json`。集成测试注册于 `backend/tests/message_advertisements/`，只接受 `LINJIAN_TEST_DATABASE_URL`。

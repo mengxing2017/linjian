@@ -64,4 +64,4 @@ devbox run -- cargo test --locked --manifest-path backend/Cargo.toml --test hot_
 
 审核及管理响应使用 `is_top`，排序使用 `sort_order`。审核来源仅为 `human/automatic`，待审来源可为空。来源版本、内容版本及发布证据必须完整，不支持缺失证据回退。
 
-`POST /cases` 仅接受类型化举报；反馈统一使用 `/feedback` 并显式指定类型。旧 ID 映射、旧媒体令牌和旧反馈写入不再存在。数据库结构通过 `0020_remove_compatibility.sql` 收敛，离线快照仅接受格式 8。
+`POST /cases` 仅接受类型化举报；反馈统一使用 `/feedback` 并显式指定类型。旧 ID 映射、旧媒体令牌和旧反馈写入不再存在。当前结构直接纳入 `0003_community.sql` 空库基线，不创建再删除兼容表或旧排序字段；离线快照仅接受格式 12。
