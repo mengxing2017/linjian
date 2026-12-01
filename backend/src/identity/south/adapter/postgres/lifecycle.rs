@@ -3,7 +3,10 @@ use crate::{
     business::{Actor, Error, Result, hash, secret},
     identity::{
         domain::cancellation::*,
-        south::{adapter::identity_fingerprint::Fingerprints, port::lifecycle::LifecycleStore},
+        south::{
+            adapter::identity_fingerprint::{Fingerprint, VERSION},
+            port::lifecycle::LifecycleStore,
+        },
     },
 };
 use serde_json::{Value, json};
@@ -52,18 +55,13 @@ pub async fn registration_allowed(
     if versions.is_empty() {
         return Ok(());
     }
-    let keys = Fingerprints::from_env()?.all(app, openid);
-    if versions
-        .iter()
-        .any(|version| !keys.iter().any(|(known, _)| known == version))
-    {
+    let key = Fingerprint::from_env()?;
+    if versions.iter().any(|version| version != VERSION) {
         return Err(Error::Unavailable);
     }
-    for (version, fingerprint) in keys {
-        let blocked: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_registration_blocks b JOIN miniapp_registration_block_keys k ON k.block_id=b.id WHERE b.status='active' AND k.app_id=$1 AND k.key_version=$2 AND k.fingerprint=$3)").bind(app).bind(version).bind(fingerprint).fetch_one(&mut *connection).await?;
-        if blocked {
-            return Err(Error::Policy("registration_blocked"));
-        }
+    let blocked: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_registration_blocks b JOIN miniapp_registration_block_keys k ON k.block_id=b.id WHERE b.status='active' AND k.app_id=$1 AND k.key_version=$2 AND k.fingerprint=$3)").bind(app).bind(VERSION).bind(key.sign(app, openid)).fetch_one(&mut *connection).await?;
+    if blocked {
+        return Err(Error::Policy("registration_blocked"));
     }
     Ok(())
 }
@@ -84,7 +82,7 @@ pub async fn ensure_block(
     if identities.is_empty() {
         return Err(Error::Policy("identity_evidence_missing"));
     }
-    let keys = Fingerprints::from_env()?;
+    let key = Fingerprint::from_env()?;
     let existing: Option<Uuid>=sqlx::query_scalar("SELECT id FROM miniapp_registration_blocks WHERE source_account_id=$1 AND status='active' AND ((origin IN ('account_ban','backfill') AND $2 IN ('account_ban','backfill')) OR origin=$2) LIMIT 1").bind(account).bind(origin).fetch_optional(&mut *connection).await?;
     let id = existing.unwrap_or_else(Uuid::now_v7);
     if existing.is_none() {
@@ -92,9 +90,7 @@ pub async fn ensure_block(
         sqlx::query("INSERT INTO audit_events(id,actor_id,action,object_id,detail) VALUES($1,$2,'registration_block.create',$3,jsonb_build_object('origin',$4::text))").bind(Uuid::now_v7()).bind(actor).bind(id).bind(origin).execute(&mut *connection).await?;
     }
     for (app, openid) in identities {
-        for (version, fingerprint) in keys.all(&app, &openid) {
-            sqlx::query("INSERT INTO miniapp_registration_block_keys(block_id,app_id,key_version,fingerprint) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING").bind(id).bind(&app).bind(version).bind(fingerprint).execute(&mut *connection).await?;
-        }
+        sqlx::query("INSERT INTO miniapp_registration_block_keys(block_id,app_id,key_version,fingerprint) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING").bind(id).bind(&app).bind(VERSION).bind(key.sign(&app, &openid)).execute(&mut *connection).await?;
     }
     Ok(id)
 }

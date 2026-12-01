@@ -1,12 +1,13 @@
 use crate::business::{Error, Result};
 use ring::hmac;
-use std::collections::BTreeMap;
 
-pub struct Fingerprints {
-    keys: BTreeMap<String, Vec<u8>>,
+pub const VERSION: &str = "v1";
+
+pub struct Fingerprint {
+    key: Vec<u8>,
 }
 
-impl Fingerprints {
+impl Fingerprint {
     pub fn from_env() -> Result<Self> {
         let value =
             std::env::var("LINJIAN_IDENTITY_FINGERPRINT_KEYS").map_err(|_| Error::Unavailable)?;
@@ -14,50 +15,35 @@ impl Fingerprints {
     }
 
     pub fn parse(value: &str) -> Result<Self> {
-        let encoded: BTreeMap<String, String> =
-            serde_json::from_str(value).map_err(|_| Error::Unavailable)?;
-        if encoded.is_empty() || encoded.len() > 8 {
-            return Err(Error::Unavailable);
-        }
-        let mut keys = BTreeMap::new();
-        for (version, hex) in encoded {
-            if version.is_empty()
-                || version.len() > 64
-                || !version
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-                || hex.len() != 64
-                || !hex.bytes().all(|byte| byte.is_ascii_hexdigit())
-            {
-                return Err(Error::Unavailable);
-            }
-            let bytes = (0..64)
-                .step_by(2)
-                .map(|offset| {
-                    u8::from_str_radix(&hex[offset..offset + 2], 16).map_err(|_| Error::Unavailable)
-                })
-                .collect::<Result<Vec<_>>>()?;
-            keys.insert(version, bytes);
-        }
-        Ok(Self { keys })
+        Self::parse_configuration(value).map_err(|_| Error::Unavailable)
     }
 
-    pub fn all(&self, app: &str, openid: &str) -> Vec<(String, String)> {
+    pub(crate) fn parse_configuration(value: &str) -> std::result::Result<Self, String> {
+        let invalid = || {
+            "LINJIAN_IDENTITY_FINGERPRINT_KEYS: expected a single 64-character hexadecimal key; JSON configuration is not supported".to_owned()
+        };
+        let value = value.trim();
+        if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(invalid());
+        }
+        let key = (0..64)
+            .step_by(2)
+            .map(|offset| u8::from_str_radix(&value[offset..offset + 2], 16).map_err(|_| invalid()))
+            .collect::<std::result::Result<Vec<_>, String>>()?;
+        Ok(Self { key })
+    }
+
+    pub fn sign(&self, app: &str, openid: &str) -> String {
         let input = serde_json::json!(["linjian:registration-identity:v1", app, "openid", openid])
             .to_string();
-        self.keys
+        let signed = hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, &self.key),
+            input.as_bytes(),
+        );
+        signed
+            .as_ref()
             .iter()
-            .map(|(version, key)| {
-                let signed = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), input.as_bytes());
-                (
-                    version.clone(),
-                    signed
-                        .as_ref()
-                        .iter()
-                        .map(|byte| format!("{byte:02x}"))
-                        .collect(),
-                )
-            })
+            .map(|byte| format!("{byte:02x}"))
             .collect()
     }
 }
@@ -66,14 +52,42 @@ impl Fingerprints {
 mod tests {
     use super::*;
     #[test]
-    fn fingerprints_are_versioned_and_app_scoped() {
-        let keys = Fingerprints::parse(
-            &serde_json::json!({"v1":"ab".repeat(32),"v2":"cd".repeat(32)}).to_string(),
-        )
-        .unwrap();
-        assert_eq!(keys.all("app", "user").len(), 2);
-        assert_ne!(keys.all("app", "user"), keys.all("other", "user"));
-        assert_ne!(keys.all("ab", "c"), keys.all("a", "bc"));
-        assert!(Fingerprints::parse("{}").is_err());
+    fn fingerprints_are_key_and_app_scoped() {
+        let key = Fingerprint::parse(&"ab".repeat(32)).unwrap();
+        let other = Fingerprint::parse(&"cd".repeat(32)).unwrap();
+        assert_eq!(key.sign("app", "user").len(), 64);
+        assert_ne!(key.sign("app", "user"), key.sign("other", "user"));
+        assert_ne!(key.sign("ab", "c"), key.sign("a", "bc"));
+        assert_ne!(key.sign("app", "user"), other.sign("app", "user"));
+    }
+
+    #[test]
+    fn hex_key_accepts_case_and_surrounding_whitespace() {
+        let mixed = Fingerprint::parse(&format!("  {}\n", "aB".repeat(32))).unwrap();
+        let lower = Fingerprint::parse(&"ab".repeat(32)).unwrap();
+        assert_eq!(mixed.sign("app", "user"), lower.sign("app", "user"));
+    }
+
+    #[test]
+    fn configuration_errors_identify_variable_without_disclosing_values() {
+        for invalid in [
+            String::new(),
+            "ab".repeat(31),
+            "ab".repeat(33),
+            "gg".repeat(32),
+            "not-json-secret".to_owned(),
+            "{}".to_owned(),
+            "[]".to_owned(),
+            serde_json::json!({"v1": "ab".repeat(32)}).to_string(),
+            serde_json::json!({"v1": "ab".repeat(32), "v2": "cd".repeat(32)}).to_string(),
+            serde_json::json!({"v1": "private-invalid-key"}).to_string(),
+        ] {
+            let error = Fingerprint::parse_configuration(&invalid).err().unwrap();
+            assert!(error.contains("LINJIAN_IDENTITY_FINGERPRINT_KEYS"));
+            assert!(error.contains("64"));
+            if !invalid.is_empty() {
+                assert!(!error.contains(&invalid));
+            }
+        }
     }
 }

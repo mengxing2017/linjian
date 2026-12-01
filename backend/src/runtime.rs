@@ -27,10 +27,13 @@ async fn serve_inner(
     bind_addr: SocketAddr,
     embedded: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::var("LINJIAN_IDENTITY_FINGERPRINT_KEYS")
-        .is_ok_and(|value| !value.trim().is_empty())
+    if let Ok(value) = std::env::var("LINJIAN_IDENTITY_FINGERPRINT_KEYS")
+        && !value.trim().is_empty()
     {
-        crate::identity::south::adapter::identity_fingerprint::Fingerprints::from_env()?;
+        crate::identity::south::adapter::identity_fingerprint::Fingerprint::parse_configuration(
+            &value,
+        )
+        .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
     }
     crate::source_access::configuration::ConnectionConfig::from_env()
         .map_err(|fault| std::io::Error::new(std::io::ErrorKind::InvalidInput, fault.0))?;
