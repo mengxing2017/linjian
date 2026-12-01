@@ -1,0 +1,11 @@
+{
+  "data": {
+    "type": "sessions",
+    "attributes": {
+      "username": "operator",
+      "password": "incorrect-password",
+      "captcha_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "captcha_code": "A7K9"
+    }
+  }
+}

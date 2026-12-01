@@ -1,17 +1,17 @@
 import { requestResource, setCsrf } from '../../http/browser-client'
 import { part } from './paths'
 import type { Row, Session } from './types'
+import type { Cancellation } from '../../http/client'
+import type { AdminLoginInput, AdminLoginCaptcha } from '../identity/types'
 export const identity = {
+  adminLoginCaptcha: (signal?: Cancellation) => requestResource<AdminLoginCaptcha>('/api/v1/auth/admin-login-captchas', 'POST', {}, signal),
   async session() {
     const v = await requestResource<Session>('/api/v1/auth/session')
     setCsrf(v.csrf)
     return v
   },
-  async login(username: string, password: string) {
-    const v = await requestResource<Session>('/api/v1/auth/sessions', 'POST', {
-      username,
-      password,
-    })
+  async login(input: AdminLoginInput) {
+    const v = await requestResource<Session>('/api/v1/auth/sessions', 'POST', input)
     setCsrf(v.csrf)
     return v
   },

@@ -1,10 +1,13 @@
 import type { Client } from '../../http/client'
+import type { Cancellation } from '../../http/client'
+import type { AdminLoginCaptcha } from './types'
 import type { CancellationChallenge, CancellationInput, CancellationReceipt, RegistrationBlock } from './types'
 import type { CancellationReview } from './types'
 import type { Session, OnboardingResult, OnboardingInput, OnboardingSchool, MiniappCredentials } from './types'
 
 export function createIdentityClient(client: Client) {
   return {
+    adminLoginCaptcha: (signal?: Cancellation) => client.requestResource<AdminLoginCaptcha>('/api/v1/auth/admin-login-captchas', 'POST', {}, signal),
     cancellationReviews: (page = 1) => client.requestResource<CancellationReview[]>(`/api/v1/account-cancellations?page=${page}`),
     cancellationChallenge: (code: string) => client.requestResource<CancellationChallenge>('/api/v1/auth/miniapp/cancellation-challenges', 'POST', { code }),
     cancelAccount: (input: CancellationInput) => client.requestResource<CancellationReceipt>('/api/v1/auth/miniapp/account-cancellations', 'POST', input),

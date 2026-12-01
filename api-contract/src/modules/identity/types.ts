@@ -1,6 +1,17 @@
 import type { User } from '../business/types'
 import type { LegalSummary, LegalDocumentKind } from '../legal-documents/types'
 export type { Session, User } from '../business/types'
+export interface AdminLoginInput {
+  username: string
+  password: string
+  captcha_id: string
+  captcha_code: string
+}
+export interface AdminLoginCaptcha {
+  id: string
+  image_data_url: string
+  expires_at: string
+}
 export interface MiniappCredentials {
   id: string
   user: User

@@ -1,6 +1,7 @@
 export type { Session, User } from '../business/types'
 export { createIdentityClient } from './client'
 export { adminLoginErrors } from './login-errors'
+export type { AdminLoginInput, AdminLoginCaptcha } from './types'
 export type { MiniappCredentials } from './types'
 export type { LegalAcceptance, OnboardingProgress, OnboardingReady, OnboardingResult, OnboardingInput, OnboardingSchool } from './types'
 export type { CancellationChallenge, CancellationInput, CancellationReceipt, RegistrationBlock } from './types'

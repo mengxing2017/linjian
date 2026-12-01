@@ -1,5 +1,17 @@
 [
   {
+    "status": 422,
+    "body": { "errors": [{ "status": "422", "code": "captcha_required", "title": "Unprocessable Entity", "detail": "请填写验证码" }] }
+  },
+  {
+    "status": 422,
+    "body": { "errors": [{ "status": "422", "code": "captcha_invalid", "title": "Unprocessable Entity", "detail": "验证码错误或已失效，请重新输入" }] }
+  },
+  {
+    "status": 422,
+    "body": { "errors": [{ "status": "422", "code": "captcha_expired", "title": "Unprocessable Entity", "detail": "验证码已过期，请重新输入" }] }
+  },
+  {
     "status": 401,
     "body": {
       "errors": [{ "status": "401", "code": "user_not_found", "title": "Unauthorized", "detail": "用户不存在" }]

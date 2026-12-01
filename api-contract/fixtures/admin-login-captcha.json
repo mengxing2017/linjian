@@ -1,0 +1,10 @@
+{
+  "data": {
+    "type": "admin-login-captchas",
+    "id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "attributes": {
+      "image_data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==",
+      "expires_at": "2099-12-01T10:02:00Z"
+    }
+  }
+}

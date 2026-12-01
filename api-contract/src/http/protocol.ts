@@ -101,6 +101,7 @@ export function decodeResource(value: unknown): Record<string, unknown> {
 }
 /** Explicit aliases for action routes whose target resource differs from the URL leaf. */
 export function resourceType(path: string): string {
+  if (path === '/api/v1/auth/admin-login-captchas') return 'admin-login-captchas'
   if (path === '/api/v1/auth/miniapp/cancellation-challenges') return 'cancellation-challenges'
   if (path === '/api/v1/auth/miniapp/account-cancellations/status') return 'account-cancellation-status'
   if (path === '/api/v1/auth/miniapp/account-cancellations') return 'account-cancellations'
