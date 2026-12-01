@@ -16,7 +16,7 @@ function post(id = 'post'): CommunityPost {
     title: '',
     content: '课本',
     display_label: '课本',
-    images: [],
+    images: [], image_items: [], image_asset_ids: [],
     tags: [],
     audit_status: 'approved',
     visibility: 'visible',

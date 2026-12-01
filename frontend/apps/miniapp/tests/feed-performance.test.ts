@@ -32,7 +32,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   const card = defineComponent({ props: ['post', 'mine'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine }, props.post.content) })
   const requireSchool = vi.fn().mockResolvedValue(true)
   const posts = vi.fn(async (_school: string, query: { page: number }) => ({
-    items: [{ id: `page-${query.page}`, title: '标题', excerpt: '长'.repeat(240) + '…', cover: null }],
+    items: [{ id: `page-${query.page}`, title: '标题', excerpt: '长'.repeat(240) + '…', cover: null, image_previews: [], image_count: 0 }],
     page: { has_more: true },
   }))
   const homeMenu = vi.fn().mockResolvedValue({ tags: [], settings: { latest_visible: true, latest_label: '最新' } })

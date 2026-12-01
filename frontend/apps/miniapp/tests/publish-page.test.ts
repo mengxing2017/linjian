@@ -20,7 +20,7 @@ function setup(options: { draft?: Record<string, unknown>; edit?: boolean } = {}
   let scope = 'scope'
   const listeners: (() => void)[] = []
   const communityApi = {
-    post: vi.fn().mockResolvedValue({ author_id: 'account', title: '', content: '原帖', tags: ['校园', '旧标签'], images: [], revision: 3 }),
+    post: vi.fn().mockResolvedValue({ author_id: 'account', title: '', content: '原帖', tags: ['校园', '旧标签'], images: [], image_asset_ids: [], revision: 3 }),
     create: vi.fn().mockResolvedValue({ id: 'post', revision: 1, audit_status: 'pending' }),
     update: vi.fn().mockResolvedValue({ id: 'post', revision: 4, audit_status: 'pending' }),
   }
@@ -78,7 +78,7 @@ it('keeps candidates off the form and submits only confirmed names with IDs', as
   tap(findAll(mounted.root, target => target.props['aria-label'] === '校园，未选中')[0]); await settle()
   tap(button('确定')); await settle()
   tap(button('发布')); await settle()
-  expect(communityApi.create).toHaveBeenCalledWith('school', { title: '', content: '正文', images: [], tags: ['校园'], candidate_tag_ids: ['campus'] })
+  expect(communityApi.create).toHaveBeenCalledWith('school', { title: '', content: '正文', image_asset_ids: [], tags: ['校园'], candidate_tag_ids: ['campus'] })
   mounted.unmount()
 })
 
@@ -131,7 +131,7 @@ it('restores IDs for editable candidates and retains original historical names',
   const { mounted, button, communityApi } = setup({ edit: true })
   await mounted.exposed.value.show(); await settle()
   tap(button('发布')); await settle()
-  expect(communityApi.update).toHaveBeenCalledWith('school', 'post', { title: '', content: '原帖', images: [], tags: ['校园', '旧标签'], candidate_tag_ids: ['campus'], revision: 3 })
+  expect(communityApi.update).toHaveBeenCalledWith('school', 'post', { title: '', content: '原帖', image_asset_ids: [], tags: ['校园', '旧标签'], candidate_tag_ids: ['campus'], revision: 3 })
   mounted.unmount()
 })
 

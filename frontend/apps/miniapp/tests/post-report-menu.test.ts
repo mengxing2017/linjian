@@ -31,7 +31,7 @@ async function setup() {
     './use-post-detail': postDetail,
     './sharing': { postShare: vi.fn() },
     './post-invalidations': { invalidatePost: vi.fn(), invalidatedPosts: () => [], clearPostInvalidations: vi.fn() },
-    '../media/PrivateImage.vue': { default: blank },
+    '../media/PostGallery.vue': { default: blank },
     '../../shared/PageStatus.vue': { default: status },
     '../miniapp-users/PhoneBindingPanel.vue': { default: phone },
   })

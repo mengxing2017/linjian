@@ -9,8 +9,13 @@ function setup() {
   const imagePath = vi.fn().mockResolvedValue('/private/image')
   const clearScope = vi.fn(() => callbacks.forEach((callback) => callback()))
   const previewImage = vi.fn()
+  let hide = () => {}, show = () => {}
   vi.stubGlobal('uni', { previewImage })
   const image = component(new URL('../src/features/media/PrivateImage.vue', import.meta.url), {
+    '@dcloudio/uni-app': {
+      onHide: (callback: () => void) => { hide = callback },
+      onShow: (callback: () => void) => { show = callback },
+    },
     './files': { imagePath, releaseImages: vi.fn() },
     '../school-context/context': {
       onScopeChange: (callback: () => void) => {
@@ -20,7 +25,7 @@ function setup() {
       clearScope,
     },
   })
-  return { image, imagePath, callbacks, clearScope, previewImage }
+  return { image, imagePath, callbacks, clearScope, previewImage, hide: () => hide(), show: () => show() }
 }
 
 async function settle() {
@@ -45,13 +50,43 @@ it('keeps detail widthFix by default, uses a bounded feed variant and stops prev
   tap(rendered)
   await settle()
   expect(imagePath).toHaveBeenLastCalledWith('school', 'portrait', expect.any(Object))
-  expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/image'] })
+  expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/image'], current: '/private/image' })
   expect(open).not.toHaveBeenCalled()
   mounted.unmount()
   const detail = mount(image, { school: 'school', source: 'portrait' })
   await settle()
   expect(findAll(detail.root, (target) => target.type === 'image')[0].props.mode).toBe('widthFix')
   detail.unmount()
+})
+
+it('opens the complete authenticated image group at the selected image without prefetching originals', async () => {
+  const { image, imagePath, previewImage } = setup()
+  imagePath.mockImplementation(async (_school, source, _owner, variant) => `/private/${source}-${variant ?? 'original'}`)
+  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], variant: 'feed', gallery: true })
+  await settle()
+  expect(imagePath).toHaveBeenCalledOnce()
+  tap(findAll(mounted.root, target => target.type === 'image')[0])
+  await settle()
+  expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/first-original', '/private/second-original'], current: '/private/second-original' })
+  mounted.unmount()
+})
+
+it('does not open a late preview on another page and reloads when the page returns', async () => {
+  const { image, imagePath, previewImage, hide, show } = setup()
+  const mounted = mount(image, { school: 'school', source: 'image', variant: 'feed' })
+  await settle()
+  let finish!: (path: string) => void
+  imagePath.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
+  tap(findAll(mounted.root, target => target.type === 'image')[0])
+  hide()
+  finish('/late-original')
+  await settle()
+  expect(previewImage).not.toHaveBeenCalled()
+  show()
+  await settle()
+  expect(imagePath).toHaveBeenCalledTimes(3)
+  expect(findAll(mounted.root, target => target.type === 'image')[0].props.src).toBe('/private/image')
+  mounted.unmount()
 })
 
 it('uses the feed slot during load and failure, retries download/decode failures, and cleans up on unmount', async () => {
@@ -113,12 +148,12 @@ it('ignores stale image successes and security errors after switching schools', 
   mounted.unmount()
 })
 
-it('still clears the current school context on an active image permission failure', async () => {
+it('keeps the current school context on an individual image permission failure', async () => {
   const { image, imagePath, clearScope } = setup()
   imagePath.mockRejectedValueOnce({ status: 403 })
   const mounted = mount(image, { school: 'school', source: 'forbidden', variant: 'feed' })
   await settle()
-  expect(clearScope).toHaveBeenCalledOnce()
+  expect(clearScope).not.toHaveBeenCalled()
   expect(findAll(mounted.root, (target) => target.type === 'image')).toHaveLength(0)
   mounted.unmount()
 })

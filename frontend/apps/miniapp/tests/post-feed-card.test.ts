@@ -12,7 +12,7 @@ const post: CommunityPost = {
   title: '帖子',
   display_label: '帖子',
   content: '正文',
-  images: [],
+  images: [], image_items: [], image_asset_ids: [],
   tags: [],
   audit_status: 'approved',
   visibility: 'visible',
@@ -38,7 +38,7 @@ const image = defineComponent({
 const card = component(new URL('../src/features/community/PostFeedCard.vue', import.meta.url), {
   './post-feed-card': copy,
   '../../shared/AppIcon.vue': { default: icon },
-  '../media/PrivateImage.vue': { default: image },
+  '../media/PostGallery.vue': { default: component(new URL('../src/features/media/PostGallery.vue', import.meta.url), { './PrivateImage.vue': { default: image } }) },
 })
 
 it.each([
@@ -53,7 +53,7 @@ it.each([
   expect(input).toEqual({ title, content })
 })
 
-it('renders a single card, uses the whole card for navigation and only the first image for preview', async () => {
+it('renders a single card, uses the whole card for navigation and all images for grouped preview', async () => {
   const open = vi.fn()
   const mounted = mount(card, { post, school: 'school', onOpen: open })
   expect(findAll(mounted.root, (target) => target.type === 'image')).toHaveLength(0)
@@ -66,7 +66,7 @@ it('renders a single card, uses the whole card for navigation and only the first
   mounted.props.post = { ...post, images: ['portrait', 'second'] }
   await nextTick()
   const images = findAll(mounted.root, (target) => target.type === 'image')
-  expect(images).toHaveLength(1)
+  expect(images).toHaveLength(2)
   expect(images[0].props).toMatchObject({ school: 'school', source: 'portrait', variant: 'feed' })
   tap(images[0])
   expect(preview).toHaveBeenCalledOnce()
