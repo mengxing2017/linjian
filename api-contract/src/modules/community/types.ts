@@ -69,4 +69,3 @@ export interface FeedFilter {
   kind?: 'collect' | 'following'
   tag?: string
 }
-export type SchoolResource = import('../product-workflows/client').PublishedResource

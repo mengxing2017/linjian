@@ -36,3 +36,15 @@ it('refuses empty and oversized binary uploads before transport, but accepts exa
   await media.upload(school, new ArrayBuffer(5 * 1024 * 1024), 'post_image')
   expect(transport).toHaveBeenCalledOnce()
 })
+
+it('downloads operational artwork only inside the current school', async () => {
+  const requestBinary = vi.fn().mockResolvedValue(new ArrayBuffer(0))
+  const client = createClient(vi.fn())
+  client.requestBinary = requestBinary
+  const media = createMediaClient(client)
+  const asset = '50000000-0000-0000-0000-000000000001'
+  const path = `/api/v1/schools/school/operation-media/${asset}`
+  await media.download('school', path)
+  expect(requestBinary).toHaveBeenCalledWith(path, undefined)
+  expect(() => media.download('other', path)).toThrow('图片必须属于当前学校')
+})

@@ -23,7 +23,7 @@ export function createMediaClient(client: Client) {
     download(school: string, path: string, signal?: Cancellation, variant?: 'feed') {
       const pathname = path.split('?')[0]
       const prefix =
-        ['media', 'resource-media', 'resource-artwork', 'customer-images']
+        ['media', 'operation-media', 'resource-artwork', 'customer-images']
           .map((kind) => `${schoolPath(school)}/${kind}/`)
           .find((prefix) => pathname.startsWith(prefix)) ??
         (pathname.startsWith(`${schoolPath(school)}/feedback/`)

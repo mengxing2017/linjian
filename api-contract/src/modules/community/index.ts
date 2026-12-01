@@ -17,7 +17,6 @@ export type {
   PostInteractionState,
   Reaction,
   Row,
-  SchoolResource,
 } from './types'
 export { normalizePostContent, postFieldError } from './post-content'
 export { normalizePostSearch } from './post-search'

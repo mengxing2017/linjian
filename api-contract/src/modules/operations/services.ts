@@ -1,6 +1,6 @@
 import type { Client, Cancellation } from '../../http/client'
-import type { ImageRef, ResourceAction } from '../product-workflows/client'
-export type BannerAction = Extract<ResourceAction, { kind: 'none' | 'internal_page' }>
+import type { ImageRef } from '../product-workflows/client'
+export type BannerAction = { kind: 'none' } | { kind: 'internal_page'; page: 'feed' | 'post'; object_id?: string | null }
 export type TargetAction = { kind: 'mini_program'; app_id: string; path: string } | { kind: 'web_view' | 'copy_link'; url: string } | { kind: 'qr_code'; asset_id: string }
 export interface TargetChannel { key: string; label: string; action: TargetAction }
 export interface TargetInput {

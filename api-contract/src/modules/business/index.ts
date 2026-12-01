@@ -2,12 +2,7 @@ export { ApiError } from '../../http/protocol'
 export { createProductClient } from '../product-workflows/client'
 export type {
   Artwork,
-  BusinessPreview,
-  Confirmation,
   ImageRef,
-  PublishedResource,
-  ResourceAction,
-  ResourceInput,
 } from '../product-workflows/client'
 export { product } from '../product-workflows/default-client'
 export { createBlockedWordsClient } from './blocked-words'

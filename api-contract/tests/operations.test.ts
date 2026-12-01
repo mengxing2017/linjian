@@ -21,9 +21,9 @@ it('uploads contact QR with a fixed usage and validates existing platform artwor
   const requestResource = vi.fn().mockResolvedValue({ id: 'asset', policy_version: 1 })
   const api = createProductClient({ requestResource, requestCollection: vi.fn() })
   const bytes = new ArrayBuffer(8)
-  await api.resources.upload(undefined, bytes, undefined, 'customer_contact_qr')
+  await api.artwork.upload(undefined, bytes, undefined, 'customer_contact_qr')
   expect(requestResource).toHaveBeenCalledWith('/api/v1/platform/resource-artwork?usage=customer_contact_qr', 'POST', bytes)
-  await api.resources.prepareContactQr('asset')
+  await api.artwork.prepareContactQr('asset')
   expect(requestResource).toHaveBeenCalledWith('/api/v1/platform/resource-artwork/asset/contact-qr-validation', 'POST', {})
 })
 
@@ -31,7 +31,7 @@ it('preserves artwork MIME, pixel and byte metadata for QR selection policies', 
   const { createProductClient } = await import('../src/modules/product-workflows/client')
   const body = JSON.parse(readFileSync(new URL('../fixtures/resource-artwork.json', import.meta.url), 'utf8'))
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
-  const result = await createProductClient(createClient(transport)).resources.artwork()
+  const result = await createProductClient(createClient(transport)).artwork.list()
   expect(result.items[0]).toMatchObject({ mime_type: 'image/png', width: 600, height: 600, size_bytes: 131072 })
 })
 it('identifies untitled post options by display label and searches body text', async () => {
@@ -68,4 +68,11 @@ it('decodes defaults, customer state and historical feedback without inventing a
   expect(rows.page?.has_more).toBe(false)
   expect(await api.customer()).toMatchObject({ enabled: false, revision: 0, fallback_asset_id: null })
   expect((await api.feedback('school')).items[0]).toMatchObject({ feedback_type: 'bug_report', submitted_ip: null, state: 'dismissed' })
+})
+
+it('preserves scoped operational image paths from the display fixture', async () => {
+  const body = JSON.parse(readFileSync(new URL('../fixtures/operations-display-banner.json', import.meta.url), 'utf8'))
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
+  const display = await createOperationsClient(createClient(transport)).display('30000000-0000-0000-0000-000000000001')
+  expect(display.banners[0].image_url).toBe(`/api/v1/schools/${display.banners[0].school_id}/operation-media/${display.banners[0].id}`)
 })

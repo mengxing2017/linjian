@@ -17,7 +17,7 @@ export function createOperationsClient(c: Client) {
   return {
     postOptions: (
       school: string,
-      context: 'operation.banner.create' | 'operation.banner.update' | 'resource.school.write',
+      context: 'operation.banner.create' | 'operation.banner.update',
       search = '',
       signal?: Cancellation,
     ) =>

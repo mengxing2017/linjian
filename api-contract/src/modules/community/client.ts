@@ -15,7 +15,6 @@ import type {
   PostInteractionState,
   Reaction,
   Row,
-  SchoolResource,
 } from './types'
 import { readInteractionState, readPost, readPostSummary } from './validation'
 import { normalizePostContent } from './post-content'
@@ -122,10 +121,6 @@ export function createCommunityClient(client: Client) {
     },
     read: (s: string, id: string) =>
       client.requestResource<null>(scope(s, `notifications/${part(id)}/read`), 'PUT'),
-    resources: (s: string) =>
-      client.requestResource<SchoolResource[]>(scope(s, 'published-resources')),
-    click: (s: string, id: string) =>
-      client.requestResource<null>(scope(s, `resources/${part(id)}/click`), 'POST'),
     report: (s: string, post_id: string, content: string) =>
       client.requestResource<Row>(scope(s, 'cases'), 'POST', {
         kind: 'report',

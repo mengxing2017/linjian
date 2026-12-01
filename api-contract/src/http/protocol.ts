@@ -158,8 +158,7 @@ export function resourceType(path: string): string {
   if(kind && ['group-qrcodes','home-banners','customer-config','feedback','home-shortcuts','operation-service-categories','operation-service-targets','operation-partners','operation-cooperations','marketing-slots','operation-events','operation-action-events','operation-reports'].includes(kind))return kind;
   if(kind==='blocked-words')return 'blocked-words';
   if(kind==='blocked-word-imports')return 'blocked-word-imports';
-  if(kind && ['resource-previews','resource-publications','resource-qrcodes','source-outbox','home-menu-tags','home-menu-settings','home-menu-imports'].includes(kind))return kind;
-  if (parts[2] === "schools" && parts[4] === "published-resources") return "resources";
+  if(kind && ['source-outbox','home-menu-tags','home-menu-settings','home-menu-imports'].includes(kind))return kind;
   if(parts[2]==='miniapp') {
     if(parts[3]==='activity-events') return 'miniapp-activity-events';
     if(parts[3]==='profile' && parts[4]==='mobile') return 'miniapp-user-mobiles';

@@ -32,7 +32,6 @@ export const workspace = {
     requestResource<null>(scope(school, `source-outbox/${part(event)}/terminations`), 'POST', {
       reason,
     }),
-  globalResources: () => requestResource<Row[]>('/api/v1/platform/resources'),
   schools: () => requestResource<School[]>('/api/v1/schools'),
   directory: schoolClient.directory,
   schoolProfiles: schoolClient,
