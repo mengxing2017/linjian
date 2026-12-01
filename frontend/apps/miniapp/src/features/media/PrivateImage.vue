@@ -82,7 +82,7 @@ async function preview() {
     const paths = await Promise.all(sources.map(source => imagePath(props.school, source, owner)))
     if (turn === generation) uni.previewImage({ urls: paths, current: paths[sources.indexOf(props.source)] ?? paths[0] })
   } catch {
-    if (turn === generation) uni.showToast({ title: '原图加载失败，请重试', icon: 'none' })
+    if (turn === generation) uni.showToast({ title: '高清图加载失败，请重试', icon: 'none' })
   }
 }
 </script>
