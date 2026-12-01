@@ -27,6 +27,7 @@ export function PostEditor({
   const [failed, setFailed] = useState<File[]>([])
   const [result, setResult] = useState<{ success: number; failure: number }>()
   const pending = useRef(false)
+  const [failureMessages, setFailureMessages] = useState<Map<File, string>>(new Map())
   const capture = useOperationScope(`${s}:${editing?.id ?? 'new'}`)
   const [form] = Form.useForm()
   const [titleExpanded, setTitleExpanded] = useState(!!editing?.title)
@@ -37,7 +38,7 @@ export function PostEditor({
     const active = capture()
     try {
       await run(async () => {
-        if (images.length + files.length > 9) throw new Error('最多9张图片')
+        if (new Set([...images, ...failed, ...files]).size > 9) throw new Error('最多9张图片')
         const uploaded = [...images]
         let success = 0, failure = 0
         for (const file of files) {
@@ -49,8 +50,10 @@ export function PostEditor({
             setImages([...uploaded])
             setFailed(items => items.filter(item => item !== file))
             success++
-          } catch {
+          } catch (cause) {
             if (!active()) return
+            const message = cause instanceof Error ? cause.message : '图片上传失败'
+            setFailureMessages(current => new Map(current).set(file, message))
             setFailed(items => items.includes(file) ? items : [...items, file])
             failure++
           }
@@ -109,7 +112,7 @@ export function PostEditor({
       </div>
       <p>PNG/JPEG/GIF/WebP，单张最大 5 MiB。上传后提交生效。</p>
       {result && <Alert type={result.failure ? 'warning' : 'success'} title={`本次已上传 ${result.success} 张${result.failure ? `，失败 ${result.failure} 张` : ''}${result.success ? '，提交帖子后生效' : '，请重试失败图片'}`} />}
-      {failed.map((file, i) => <div key={i}>{file.name} 上传失败<Button disabled={busy} onClick={() => void uploadFiles([file])}>重试此图片</Button><Button disabled={busy} onClick={() => { setResult(undefined); setFailed(items => items.filter((_, n) => n !== i)) }}>移除失败项</Button></div>)}
+      {failed.map((file, i) => <div key={i}>{file.name}：{failureMessages.get(file) ?? '图片上传失败'}<Button disabled={busy} onClick={() => void uploadFiles([file])}>重试此图片</Button><Button disabled={busy} onClick={() => { setResult(undefined); setFailed(items => items.filter((_, n) => n !== i)) }}>移除失败项</Button></div>)}
       {images.map((src, index) => (
         <div key={src}>
           <img src={src} alt="上传预览" width={100} />
@@ -121,7 +124,7 @@ export function PostEditor({
       ))}
       <div className="form-actions form-actions-sticky">
         {error && <Alert type="error" title={error} />}
-        <Button type="primary" htmlType="submit" loading={busy} disabled={busy}>
+        <Button type="primary" htmlType="submit" loading={busy} disabled={busy || failed.length > 0}>
           提交审核
         </Button>
       </div>
