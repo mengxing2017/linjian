@@ -29,13 +29,14 @@ impl Service<Repository> {
         name: &str,
         latitude: f64,
         longitude: f64,
+        region: [&str; 3],
     ) -> Result<Value> {
         serde_json::to_value(
             self.0
                 .save_school(
                     a,
                     None,
-                    serde_json::json!({"name":name,"latitude":latitude,"longitude":longitude}),
+                    serde_json::json!({"name":name,"latitude":latitude,"longitude":longitude,"province":region[0],"city":region[1],"area":region[2]}),
                 )
                 .await?,
         )

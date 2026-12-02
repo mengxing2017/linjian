@@ -112,9 +112,14 @@ impl SchoolInput {
     pub fn validate(&mut self) -> Result<()> {
         self.name = text(&self.name, 1, 100)?;
         self.short_name = text(&self.short_name, 0, 50)?;
-        self.province = text(&self.province, 0, 100)?;
-        self.city = text(&self.city, 0, 100)?;
-        self.area = text(&self.area, 0, 100)?;
+        for (value, message) in [
+            (&mut self.province, "学校省份必填"),
+            (&mut self.city, "学校城市必填"),
+            (&mut self.area, "学校区域必填"),
+        ] {
+            require(!value.trim().is_empty(), message)?;
+            *value = text(value, 1, 100)?;
+        }
         require(
             self.latitude.is_some() && self.longitude.is_some(),
             "学校经纬度必填，不能清空",
@@ -196,6 +201,9 @@ mod tests {
     fn coordinates_colors_and_unknown_fields() {
         let mut v = SchoolInput {
             name: "校".into(),
+            province: "广东省".into(),
+            city: "广州市".into(),
+            area: "天河区".into(),
             ..Default::default()
         };
         v.latitude = Some(0.0);
@@ -211,6 +219,42 @@ mod tests {
         assert!(SchoolInput::parse(json!({"name":"校","active":true})).is_err());
         for s in ["red", "var(--x)", "#ff00ff00", "#éé"] {
             assert!(color(s).is_err());
+        }
+    }
+
+    #[test]
+    fn school_location_fields_are_required_and_trimmed() {
+        let valid = json!({"name":"校","province":" 广东省 ","city":" 广州市 ","area":" 天河区 ","latitude":0,"longitude":0});
+        let mut input = SchoolInput::parse(valid.clone()).unwrap();
+        input.validate().unwrap();
+        assert_eq!(input.province, "广东省");
+        assert_eq!(input.city, "广州市");
+        assert_eq!(input.area, "天河区");
+        for key in ["province", "city", "area", "latitude", "longitude"] {
+            let mut missing = valid.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(
+                SchoolInput::parse(missing).unwrap().validate().is_err(),
+                "{key}"
+            );
+            let mut null = valid.clone();
+            null[key] = Value::Null;
+            assert!(
+                SchoolInput::parse(null)
+                    .and_then(|mut input| input.validate())
+                    .is_err(),
+                "{key}"
+            );
+        }
+        for key in ["province", "city", "area"] {
+            for value in ["", " \t\n ", "\u{3000}"] {
+                let mut invalid = valid.clone();
+                invalid[key] = json!(value);
+                assert!(
+                    SchoolInput::parse(invalid).unwrap().validate().is_err(),
+                    "{key}"
+                );
+            }
         }
     }
 }
