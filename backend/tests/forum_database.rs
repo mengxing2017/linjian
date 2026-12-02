@@ -67,6 +67,52 @@ async fn isolated(admin: &PgPool, name: &str) -> PgPool {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn file_coordination_keeps_the_pool_slot_and_reuses_a_single_connection() {
+    use linjian_api::media::south::adapter::lifecycle::FileLock;
+    use sqlx::Connection;
+    let url = std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required");
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await
+        .unwrap();
+    let mut lock = FileLock::shared(&pool).await.unwrap();
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock.connection)
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(100), pool.acquire())
+            .await
+            .is_err()
+    );
+    assert_eq!(pool.size(), 1);
+    let mut transaction = lock.connection.begin().await.unwrap();
+    let value: i32 = sqlx::query_scalar("SELECT 1")
+        .fetch_one(&mut *transaction)
+        .await
+        .unwrap();
+    assert_eq!(value, 1);
+    transaction.commit().await.unwrap();
+    lock.release().await.unwrap();
+    let replacement: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_ne!(pid, replacement);
+    let lock = FileLock::shared(&pool).await.unwrap();
+    drop(lock);
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        sqlx::query("SELECT 1").execute(&pool).await.unwrap();
+    })
+    .await
+    .unwrap();
+    assert!(pool.size() <= 1);
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn fresh_baseline_initializes_once_with_current_constraints() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
@@ -95,7 +141,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        (1..=10).collect::<Vec<_>>()
+        (1..=11).collect::<Vec<_>>()
     );
     let router = linjian_api::http::app_router(bootstrap::build_application(
         pool.clone(),

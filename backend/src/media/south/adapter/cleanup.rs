@@ -92,7 +92,7 @@ impl Repository {
         for id in &claimed {
             if sqlx::query_scalar::<_, bool>("SELECT linjian_file_protected($1)")
                 .bind(id)
-                .fetch_one(&mut lock.connection)
+                .fetch_one(&mut *lock.connection)
                 .await?
             {
                 protected += 1;

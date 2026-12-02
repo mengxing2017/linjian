@@ -23,31 +23,41 @@ pub async fn begin(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
 }
 
 pub struct FileLock {
-    // Detached connections are closed on cancellation/error, never returned with a session lock.
-    pub connection: PgConnection,
+    pub connection: sqlx::pool::PoolConnection<Postgres>,
     shared: bool,
+    key: i64,
 }
 impl FileLock {
     pub async fn shared(pool: &PgPool) -> Result<Self> {
-        let mut connection = pool.acquire().await?.detach();
+        Self::shared_key(pool, FILE_LOCK).await
+    }
+    pub(crate) async fn shared_key(pool: &PgPool, key: i64) -> Result<Self> {
+        let mut connection = pool.acquire().await?;
+        connection.close_on_drop();
         sqlx::query("SELECT pg_advisory_lock_shared($1)")
-            .bind(FILE_LOCK)
-            .execute(&mut connection)
+            .bind(key)
+            .execute(&mut *connection)
             .await?;
         Ok(Self {
             connection,
             shared: true,
+            key,
         })
     }
     pub async fn try_exclusive(pool: &PgPool) -> Result<Option<Self>> {
-        let mut connection = pool.acquire().await?.detach();
+        Self::try_exclusive_key(pool, FILE_LOCK).await
+    }
+    pub(crate) async fn try_exclusive_key(pool: &PgPool, key: i64) -> Result<Option<Self>> {
+        let mut connection = pool.acquire().await?;
+        connection.close_on_drop();
         let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
-            .bind(FILE_LOCK)
-            .fetch_one(&mut connection)
+            .bind(key)
+            .fetch_one(&mut *connection)
             .await?;
         Ok(locked.then_some(Self {
             connection,
             shared: false,
+            key,
         }))
     }
     pub async fn release(mut self) -> Result<()> {
@@ -57,10 +67,10 @@ impl FileLock {
             "SELECT pg_advisory_unlock($1)"
         };
         sqlx::query(sql)
-            .bind(FILE_LOCK)
-            .execute(&mut self.connection)
+            .bind(self.key)
+            .execute(&mut *self.connection)
             .await?;
-        // Owned PgConnection drops and closes, including on errors above.
+        self.connection.close().await?;
         Ok(())
     }
 }
