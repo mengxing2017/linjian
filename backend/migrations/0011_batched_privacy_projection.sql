@@ -1,0 +1,72 @@
+CREATE FUNCTION linjian_privacy_apply(document jsonb, accounts_map jsonb, posts_map jsonb, comments_map jsonb) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    AS $$
+DECLARE result jsonb; field record; subject text; private boolean := false; related_private boolean := false;
+BEGIN
+ IF jsonb_typeof(document)='array' THEN
+  SELECT coalesce(jsonb_agg(linjian_privacy_apply(value, accounts_map, posts_map, comments_map)),'[]') INTO result FROM jsonb_array_elements(document);
+  RETURN result;
+ END IF;
+ IF jsonb_typeof(document)<>'object' THEN RETURN document; END IF;
+ subject:=coalesce(document->>'_privacy_subject_id',document->>'author_id',document->>'account_id',document->>'actor_id',document->>'id');
+ IF subject IS NOT NULL THEN
+  private:=accounts_map ? subject;
+ END IF;
+ IF NOT private AND document ? 'id' THEN
+  subject:=coalesce(posts_map->>(document->>'id'),comments_map->>(document->>'id'));
+  private:=subject IS NOT NULL;
+ END IF;
+ result:='{}';
+ related_private:=coalesce(posts_map ? coalesce(document->>'post_id',document->>'object_id'),false) OR coalesce(comments_map ? (document->>'object_id'),false) OR coalesce(accounts_map ? (document->>'object_id'),false);
+ FOR field IN SELECT key,value FROM jsonb_each(document) LOOP
+  IF field.key='_privacy_subject_id' THEN CONTINUE;
+  ELSIF private AND field.key='attributes' AND jsonb_typeof(field.value)='object' THEN
+   result:=result||jsonb_build_object(field.key,linjian_privacy_apply(field.value||jsonb_build_object('_privacy_subject_id',subject), accounts_map, posts_map, comments_map));
+  ELSIF related_private AND field.key IN ('post_display_label','content','title','body','text','excerpt','summary','review_note','reason','resolution','result_reason') THEN
+   result:=result||jsonb_build_object(field.key,'内容隐私处理中');
+  ELSIF (private OR related_private) AND field.key='message' THEN
+   result:=result||jsonb_build_object(field.key,CASE WHEN jsonb_typeof(field.value)='string' THEN to_jsonb('内容隐私处理中'::text) ELSE 'null'::jsonb END);
+  ELSIF private AND field.key='tags' THEN
+   result:=result||jsonb_build_object(field.key,'[]'::jsonb);
+  ELSIF (private OR related_private) AND field.key IN ('detail','publication','preparation','payload','request_body','receipt_summary','cover_image','link','content_snapshot') THEN
+   result:=result||jsonb_build_object(field.key,'null'::jsonb);
+  ELSIF private AND field.key IN ('author_id','account_id','actor_id','avatar_url','avatar_asset_id','mobile','phone','masked_phone','username','school_name','declared_student_name','declared_student_number','submitted_ip','documents','history','detail','images','image_asset_ids','image_items','image_previews','cover','source_projection','author_avatar','author_avatar_url') THEN
+   result:=result||jsonb_build_object(field.key,CASE WHEN field.key IN ('images','image_asset_ids','image_items','image_previews','documents','history') THEN '[]'::jsonb ELSE 'null'::jsonb END);
+  ELSIF private AND field.key='contact' THEN
+   result:=result||jsonb_build_object(field.key,'');
+  ELSIF private AND field.key IN ('nickname','display_name','author_nickname','author_name') THEN
+   result:=result||jsonb_build_object(field.key,'账号已注销');
+  ELSIF private AND field.key IN ('content','title','display_label','post_display_label','body','text','message','excerpt','summary','review_note','reason','resolution','result_reason') THEN
+   result:=result||jsonb_build_object(field.key,'内容隐私处理中');
+  ELSE
+   result:=result||jsonb_build_object(field.key,linjian_privacy_apply(field.value, accounts_map, posts_map, comments_map));
+  END IF;
+ END LOOP;
+ IF private THEN result:=result||jsonb_build_object('account_state','cancelled'); END IF;
+ RETURN result;
+END $$;
+
+CREATE OR REPLACE FUNCTION linjian_privacy_projection(document jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE AS $$
+DECLARE subjects uuid[]; accounts_map jsonb; posts_map jsonb; comments_map jsonb;
+BEGIN
+ WITH RECURSIVE nodes(value) AS (
+  SELECT document
+  UNION ALL
+  SELECT child.value FROM nodes CROSS JOIN LATERAL (
+   SELECT value FROM jsonb_each(CASE WHEN jsonb_typeof(nodes.value)='object' THEN nodes.value ELSE '{}'::jsonb END)
+   UNION ALL
+   SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(nodes.value)='array' THEN nodes.value ELSE '[]'::jsonb END)
+  ) child
+ )
+ SELECT coalesce(array_agg(DISTINCT field.value::uuid),'{}'::uuid[]) INTO subjects
+ FROM nodes CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(nodes.value)='object' THEN nodes.value ELSE '{}'::jsonb END) field
+ WHERE field.key IN ('_privacy_subject_id','author_id','account_id','actor_id','id','post_id','object_id')
+ AND field.value ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+ SELECT
+  coalesce((SELECT jsonb_object_agg(id::text,true) FROM accounts WHERE id=ANY(subjects || ARRAY(SELECT author_id FROM posts WHERE id=ANY(subjects) UNION SELECT author_id FROM comments WHERE id=ANY(subjects))) AND lifecycle_state<>'active'),'{}'::jsonb),
+  coalesce((SELECT jsonb_object_agg(p.id::text,p.author_id::text) FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.id=ANY(subjects) AND a.lifecycle_state<>'active'),'{}'::jsonb),
+  coalesce((SELECT jsonb_object_agg(c.id::text,c.author_id::text) FROM comments c JOIN accounts a ON a.id=c.author_id WHERE c.id=ANY(subjects) AND a.lifecycle_state<>'active'),'{}'::jsonb)
+ INTO accounts_map,posts_map,comments_map;
+ RETURN linjian_privacy_apply(document,accounts_map,posts_map,comments_map);
+END $$;

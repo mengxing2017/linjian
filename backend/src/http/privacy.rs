@@ -26,17 +26,17 @@ pub async fn project(State(pool): State<PgPool>, request: Request, next: Next) -
     let projected = async {
         let bytes = to_bytes(body, 16 * 1024 * 1024).await.map_err(|_| ())?;
         let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
-        let projected = crate::identity::south::adapter::postgres::Repository(pool)
-            .privacy_projection(value.clone())
+        let (projected, changed) = crate::identity::south::adapter::postgres::Repository(pool)
+            .privacy_projection_checked(value)
             .await
             .map_err(|_| ())?;
-        let changed = projected != value;
         if !changed {
-            return Ok((bytes.to_vec(), false));
+            return Ok((bytes, false));
         }
-        serde_json::to_vec(&projected)
-            .map(|bytes| (bytes, changed))
-            .map_err(|_| ())
+        Ok((
+            serde_json::to_vec(&projected).map_err(|_| ())?.into(),
+            changed,
+        ))
     }
     .await;
     match projected {

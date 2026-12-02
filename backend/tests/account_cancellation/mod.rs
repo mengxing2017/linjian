@@ -231,6 +231,33 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             "内容隐私处理中"
         );
         assert!(nested["data"]["attributes"]["declared_student_name"].is_null());
+        let baseline = include_str!("../../migrations/0009_functions_triggers.sql");
+        let reference = baseline
+            .split("CREATE FUNCTION linjian_privacy_projection(")
+            .nth(1)
+            .unwrap()
+            .split("CREATE FUNCTION linjian_post_image_items(")
+            .next()
+            .unwrap();
+        let reference =
+            format!("CREATE OR REPLACE FUNCTION linjian_privacy_projection({reference}")
+                .replace("linjian_privacy_projection", "linjian_privacy_reference");
+        sqlx::raw_sql(&reference).execute(&pool).await.unwrap();
+        for document in [
+            json!({"data":{"id":post_id,"attributes":{"content":"private","images":["private"],"display_name":"name"}}}),
+            json!({"nested":[{"id":account,"attributes":{"nickname":"name","contact":"phone"}},{"object_id":post_id,"payload":{"content":"private"},"message":{}},{"post_id":post_id,"title":"private"}]}),
+            json!([null,42,"id",{"id":"not-a-uuid","author_id":Uuid::new_v4(),"attributes":{"content":"public"}},{"actor_id":account,"message":["private"],"tags":["private"]}]),
+            json!({"id":post_id,"author_id":"unknown","attributes":{"content":"private","nested":[{"id":post_id,"content":"private"}]}}),
+        ] {
+            let (actual, expected): (Value, Value) = sqlx::query_as(
+                "SELECT linjian_privacy_projection($1),linjian_privacy_reference($1)",
+            )
+            .bind(document)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(actual, expected);
+        }
         let document: Value =
             sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
                 .bind(post_id)

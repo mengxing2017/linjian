@@ -112,7 +112,11 @@ async fn receipt_in(connection: &mut PgConnection, account: Uuid) -> Result<Valu
 
 impl Repository {
     pub async fn privacy_projection(&self, value: Value) -> Result<Value> {
-        Ok(sqlx::query_scalar("SELECT linjian_privacy_projection($1)")
+        Ok(self.privacy_projection_checked(value).await?.0)
+    }
+
+    pub async fn privacy_projection_checked(&self, value: Value) -> Result<(Value, bool)> {
+        Ok(sqlx::query_as("WITH projected AS MATERIALIZED (SELECT linjian_privacy_projection($1) AS document) SELECT document, document IS DISTINCT FROM $1 FROM projected")
             .bind(value)
             .fetch_one(&self.0)
             .await?)
