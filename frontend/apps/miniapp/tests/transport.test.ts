@@ -232,3 +232,13 @@ it('preserves a controlled ban reason for the session coordinator', async () => 
     errors: [{ code: 'miniapp_user_banned', detail: '账号已封禁，请联系学校管理员' }],
   })
 })
+
+it('does not attach the current account bearer to an old cancellation status capability', async () => {
+  credentials.accept(sessionCredentials())
+  uniMock.request.mockImplementation(() => ({ abort: vi.fn() }))
+  const pending = createUniTransport('https://api.example.com')({ path: '/api/v1/auth/miniapp/account-cancellations/status', method: 'POST', headers: {} })
+  const call = uniMock.request.mock.calls[0][0]
+  expect(call.header.Authorization).toBeUndefined()
+  call.success({ statusCode: 200, header: {}, data: '{}' }); call.complete()
+  await pending
+})

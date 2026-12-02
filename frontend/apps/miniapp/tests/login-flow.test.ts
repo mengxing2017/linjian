@@ -20,6 +20,7 @@ function setup(initial = pending) {
   const restoreSession = vi.fn()
   const resumeReturnTarget = vi.fn().mockResolvedValue(false)
   const loadSchool = vi.fn().mockResolvedValue(true)
+  const resumeCancellation = vi.fn().mockReturnValue(false)
   const redirectToLogin = vi.fn(() => navigation.reLaunch({ url: '/pages/user/login' }))
   vi.stubGlobal('uni', navigation)
   const dependencies = { './LoginShell.vue': { default: defineComponent({ setup: (_, { slots }) => () => h('view', slots.default?.()) }) }, './session': { session, restoreSession }, './onboarding-form': { form } }
@@ -30,6 +31,7 @@ function setup(initial = pending) {
     '../site/SiteBrand.vue': brand,
     '../../app/credentials': { credentials },
     './resume-target': { resumeReturnTarget },
+    './cancellation-record': { resumeCancellation },
     '../school-context/context': { loadSchool },
   }))
   const onboarding = () => mount(component(new URL('../src/features/identity/Onboarding.vue', import.meta.url), {
@@ -40,7 +42,7 @@ function setup(initial = pending) {
     '../school-context/api': { schoolsApi: {} },
     '../school-context/SchoolRecommendations.vue': { default: defineComponent({ setup: () => () => h('view') }) },
   }))
-  return { form, navigation, login, onboarding, session, credentials, restoreSession, resumeReturnTarget, loadSchool, identity }
+  return { form, navigation, login, onboarding, session, credentials, restoreSession, resumeReturnTarget, loadSchool, identity, resumeCancellation }
 }
 
 it('keeps returning users on the login route and completes login without school or consent controls', async () => {
@@ -168,5 +170,37 @@ it('does not navigate after the login page was hidden during school loading', as
   await pendingShow
   expect(state.resumeReturnTarget).not.toHaveBeenCalled()
   expect(state.navigation.reLaunch).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('offers only direct customer-service appeal without cancellation or policy navigation on login', () => {
+  const state = setup(), mounted = state.login()
+  expect(text(mounted.root)).not.toContain('账号帮助')
+  expect(text(mounted.root)).not.toContain('账号与安全')
+  expect(text(mounted.root)).not.toContain('协议与政策')
+  const help = findAll(mounted.root, node => node.type === 'button' && text(node).includes('联系平台申诉'))
+  expect(help).toHaveLength(1)
+  expect(help[0].props['open-type']).toBe('contact')
+  expect(help[0].props.onTap).toBeUndefined()
+  mounted.unmount()
+})
+it('recovers a pending cancellation before attempting session restoration or home navigation', async () => {
+  const state = setup(), mounted = state.login()
+  state.resumeCancellation.mockReturnValue(true)
+  await mounted.exposed.value.show()
+  expect(state.navigation.reLaunch).toHaveBeenCalledWith({ url: '/pages/user/cancellationResult' })
+  expect(state.restoreSession).not.toHaveBeenCalled()
+  expect(state.loadSchool).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+it('does not leave a permanent spinner when local cancellation recovery fails', async () => {
+  const state = setup()
+  state.credentials.token = 'valid'
+  state.resumeCancellation.mockImplementation(() => { throw new Error('storage unavailable') })
+  const mounted = state.login()
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(text(mounted.root)).toContain('无法恢复注销查询')
+  expect(text(mounted.root)).not.toContain('正在检查登录状态')
   mounted.unmount()
 })

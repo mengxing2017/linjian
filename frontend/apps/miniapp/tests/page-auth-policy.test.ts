@@ -4,7 +4,7 @@ import { defineComponent, h, nextTick } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 const hooks = vi.hoisted(() => ({ onLoad: vi.fn(), onReady: vi.fn(), onShow: vi.fn(), onHide: vi.fn(), onUnload: vi.fn(), onPullDownRefresh: vi.fn(), onReachBottom: vi.fn(), onShareAppMessage: vi.fn() }))
-const state = vi.hoisted(() => ({ token: '', user: null as null | { bound_school_id: string }, restore: vi.fn(), listeners: new Set<() => void>() }))
+const state = vi.hoisted(() => ({ token: '', user: null as null | { id?: string; bound_school_id: string }, restore: vi.fn(), listeners: new Set<() => void>() }))
 vi.mock('@dcloudio/uni-app', () => hooks)
 vi.mock('../src/features/identity/session', () => ({ session: state, restoreSession: state.restore }))
 vi.mock('../src/app/credentials', () => ({ credentials: {
@@ -15,9 +15,10 @@ import { useProtectedScreen, useScreen } from '../src/app/page-lifecycle'
 import { useLoginRedirect } from '../src/app/use-login-redirect'
 
 const routes = JSON.parse(readFileSync(new URL('../src/pages.json', import.meta.url), 'utf8')).pages as { path: string }[]
-const publicPages = ['pages/user/login', 'pages/user/onboarding', 'pages/user/policy', 'pages/user/settings', 'pages/user/accountSecurity', 'pages/user/cancellation']
+const publicPages = ['pages/user/login', 'pages/user/onboarding', 'pages/user/cancellationResult']
+const contextualPages = ['pages/user/policy']
 const aliases = ['pages/plugin/gate', 'pages/user/bind']
-const protectedPages = routes.filter(page => !publicPages.includes(page.path) && !aliases.includes(page.path))
+const protectedPages = routes.filter(page => !publicPages.includes(page.path) && !aliases.includes(page.path) && !contextualPages.includes(page.path))
 const PageStatus = component(new URL('../src/shared/PageStatus.vue', import.meta.url))
 
 beforeEach(() => {
@@ -28,6 +29,7 @@ beforeEach(() => {
   state.restore.mockReset().mockResolvedValue(undefined)
   vi.stubGlobal('uni', {
     reLaunch: vi.fn().mockResolvedValue(undefined),
+    getStorageSync: vi.fn(),
     showToast: vi.fn(),
     setNavigationBarTitle: vi.fn(),
     getWindowInfo: vi.fn(),
@@ -135,5 +137,43 @@ it.each(aliases)('offers a retry when redirecting the compatibility entry $0 fai
   tap(findAll(page.mounted.root, target => target.type === 'button')[0])
   await settle()
   expect(uni.reLaunch).toHaveBeenCalledTimes(2)
+  page.mounted.unmount()
+})
+
+it('does not redirect away while a cancellation submission is resolving a revoked session', async () => {
+  vi.stubGlobal('getCurrentPages', () => [{ route: 'pages/user/cancellation' }])
+  state.token = 'authenticated'; state.user = { bound_school_id: 'school' }
+  let suspended = false
+  let retry!: () => Promise<void>
+  const mounted = mount(defineComponent({ setup() {
+    const page = useProtectedScreen(false, () => suspended)
+    retry = page.retry
+    return () => h('view', page.allowed.value ? 'allowed' : 'checking')
+  } }))
+  for (const [callback] of hooks.onShow.mock.calls) callback()
+  await settle()
+  expect(text(mounted.root)).toBe('allowed')
+  suspended = true; state.token = ''; state.user = null
+  for (const listener of state.listeners) listener()
+  await settle()
+  expect(uni.reLaunch).not.toHaveBeenCalled()
+  suspended = false
+  await retry(); await settle()
+  expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/user/login' })
+  mounted.unmount()
+})
+
+it('restores a matching pending cancellation from a cold protected-page entry before loading business content', async () => {
+  state.token = 'old-token'; state.user = { id: 'account', bound_school_id: 'school' }
+  vi.mocked(uni.getStorageSync).mockReturnValue({
+    input: { challenge: 'a'.repeat(64), request_key: 'original-key' },
+    accountScope: 'account', expiresAt: Date.now() + 60_000,
+  })
+  const page = pageFor('pages/index/index')
+  for (const [callback] of hooks.onShow.mock.calls) callback()
+  await settle()
+  expect(state.restore).not.toHaveBeenCalled()
+  expect(page.mountedBusiness).not.toHaveBeenCalled()
+  expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/user/cancellationResult' })
   page.mounted.unmount()
 })
