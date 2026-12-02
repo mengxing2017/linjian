@@ -52,3 +52,7 @@ pnpm --dir api-contract test
 `source-events` 子路径导出完整来源消息及最小受理回执类型。签名只由 Rust 服务端实现，不在浏览器或小程序保存来源凭据。`fixtures/source-v2.json` 的 UTF-8 正文和 HMAC-SHA256 向量由 Rust 与 TypeScript 独立核对。
 
 论坛管理通过本地 `source-outbox` 列表查看发件状态并重试原事件。群发送授权、设备与任务 client 不属于本包。
+
+## 小程序账号注销授权
+
+`cancellationChallenge` 与 `cancelAccount` 必须携带有效小程序会话，当前账号、微信身份及 challenge 归属必须一致。未认证返回 JSON:API 401 类错误，跨账号或后台会话调用返回权限错误。注销受理撤销会话，`cancellationStatus` 使用 POST 请求体中的短期 challenge 只读既有结果，不需要已失效的会话，不提供匿名注销写入。回执结构继续使用 `fixtures/account-cancellation.json`。

@@ -9,8 +9,11 @@ export function createIdentityClient(client: Client) {
   return {
     adminLoginCaptcha: (signal?: Cancellation) => client.requestResource<AdminLoginCaptcha>('/api/v1/auth/admin-login-captchas', 'POST', {}, signal),
     cancellationReviews: (page = 1) => client.requestResource<CancellationReview[]>(`/api/v1/account-cancellations?page=${page}`),
+    /** Requires a current miniapp session; code must identify that same account. */
     cancellationChallenge: (code: string) => client.requestResource<CancellationChallenge>('/api/v1/auth/miniapp/cancellation-challenges', 'POST', { code }),
+    /** Requires a current miniapp session and a challenge owned by that account. */
     cancelAccount: (input: CancellationInput) => client.requestResource<CancellationReceipt>('/api/v1/auth/miniapp/account-cancellations', 'POST', input),
+    /** Read-only recovery after cancellation revoked the session; capability stays in the body. */
     cancellationStatus: (challenge: string) => client.requestResource<CancellationReceipt>('/api/v1/auth/miniapp/account-cancellations/status', 'POST', { challenge }),
     registrationBlocks: (page = 1) => client.requestResource<RegistrationBlock[]>(`/api/v1/miniapp-registration-blocks?page=${page}`),
     createRegistrationBlock: (account_id: string, reason: string, admin_password: string) => client.requestResource<{ id: string; status: 'active' }>('/api/v1/miniapp-registration-blocks', 'POST', { account_id, reason, admin_password, confirmation_text: '确认禁止注册' }),
