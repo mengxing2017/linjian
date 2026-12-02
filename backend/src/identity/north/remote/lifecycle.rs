@@ -22,10 +22,12 @@ fn native(headers: &HeaderMap) -> Result<()> {
 }
 async fn challenge(
     State(app): State<Application>,
+    actor: Actor,
     headers: HeaderMap,
     input: Input,
 ) -> Result<Response> {
     native(&headers)?;
+    require_miniapp(&actor)?;
     let input: ChallengeInput = input.decode("cancellation-challenges")?;
     let (appid, openid) = app
         .integrations
@@ -34,19 +36,20 @@ async fn challenge(
     Ok(singleton(
         "cancellation-challenges",
         "current",
-        app.lifecycle.challenge(&appid, &openid).await?,
+        app.lifecycle.challenge(&actor, &appid, &openid).await?,
     )
     .into_response())
 }
 async fn cancel(
     State(app): State<Application>,
+    actor: Actor,
     headers: HeaderMap,
     input: Input,
 ) -> Result<Response> {
     native(&headers)?;
     let value = app
         .lifecycle
-        .cancel(input.decode("account-cancellations")?)
+        .cancel(&actor, input.decode("account-cancellations")?)
         .await?;
     Ok((
         StatusCode::ACCEPTED,

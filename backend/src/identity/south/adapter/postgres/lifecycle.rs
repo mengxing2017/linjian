@@ -106,6 +106,35 @@ pub async fn revoke_credentials(connection: &mut PgConnection, account: Uuid) ->
     Ok(())
 }
 
+// Call after identity locks and before challenge locks. Account locking serializes
+// cancellation with logout, refresh and account moderation; recheck the stored
+// session rather than trusting the Actor extracted before this transaction.
+async fn cancellation_session(connection: &mut PgConnection, actor: &Actor) -> Result<()> {
+    require_miniapp(actor)?;
+    let active: bool = sqlx::query_scalar(
+        "SELECT active AND lifecycle_state='active' FROM accounts WHERE id=$1 FOR UPDATE",
+    )
+    .bind(actor.id)
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(Error::Unauthorized)?;
+    if !active {
+        return Err(Error::Unauthorized);
+    }
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
+            .bind(actor.id)
+            .fetch_optional(&mut *connection)
+            .await?
+            .ok_or(Error::Unauthorized)?;
+    if status != "normal" {
+        return Err(Error::MiniappBanned);
+    }
+    sqlx::query("SELECT se.token_hash FROM sessions se JOIN miniapp_session_families f ON f.id=se.family_id WHERE se.account_id=$1 AND se.token_hash=$2 AND se.kind='miniapp' AND linjian_session_valid(se) FOR SHARE OF f,se")
+        .bind(actor.id).bind(&actor.session_hash).fetch_optional(&mut *connection).await?.ok_or(Error::Unauthorized)?;
+    Ok(())
+}
+
 async fn receipt_in(connection: &mut PgConnection, account: Uuid) -> Result<Value> {
     sqlx::query_scalar("SELECT jsonb_build_object('id',r.id,'state',a.lifecycle_state,'phase',r.phase,'created_at',r.created_at,'completed_at',r.completed_at) FROM account_cancellation_requests r JOIN accounts a ON a.id=r.account_id WHERE r.account_id=$1").bind(account).fetch_optional(connection).await?.ok_or(Error::NotFound)
 }
@@ -235,7 +264,7 @@ impl LifecycleStore for Repository {
         tx.commit().await?;
         Ok(rows)
     }
-    async fn challenge(&self, app: &str, openid: &str) -> Result<Value> {
+    async fn challenge(&self, actor: &Actor, app: &str, openid: &str) -> Result<Value> {
         let mut tx = self.0.begin().await?;
         lock_identity(&mut tx, app, openid).await?;
         let account: Uuid = sqlx::query_scalar(
@@ -245,7 +274,11 @@ impl LifecycleStore for Repository {
         .bind(openid)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(Error::NotFound)?;
+        .ok_or(Error::Forbidden)?;
+        if account != actor.id {
+            return Err(Error::Forbidden);
+        }
+        cancellation_session(&mut tx, actor).await?;
         let valid: bool=sqlx::query_scalar("SELECT account_kind='ordinary' AND NOT platform_admin AND password_hash IS NULL AND NOT EXISTS(SELECT 1 FROM school_memberships m WHERE m.account_id=a.id AND m.role IN ('admin','operator')) FROM accounts a WHERE id=$1 FOR UPDATE").bind(account).fetch_one(&mut *tx).await?;
         if !valid {
             return Err(Error::Policy("cancellation_manual_required"));
@@ -266,10 +299,14 @@ impl LifecycleStore for Repository {
         Ok(json!({"challenge":token,"notice_version":NOTICE_VERSION,"expires_in":300}))
     }
 
-    async fn cancel(&self, input: &CancelInput) -> Result<Value> {
+    async fn cancel(&self, actor: &Actor, input: &CancelInput) -> Result<Value> {
         let mut tx = self.0.begin().await?;
         let account: Uuid=sqlx::query_scalar("SELECT account_id FROM account_cancellation_challenges WHERE token_hash=$1 AND receipt_expires_at>now()").bind(hash(&input.challenge)).fetch_optional(&mut *tx).await?.ok_or(Error::Unauthorized)?;
+        if account != actor.id {
+            return Err(Error::Forbidden);
+        }
         lock_account_identity(&mut tx, account).await?;
+        cancellation_session(&mut tx, actor).await?;
         let row=sqlx::query("SELECT lifecycle_state,account_kind,password_hash,platform_admin FROM accounts WHERE id=$1 FOR UPDATE").bind(account).fetch_one(&mut *tx).await?;
         let challenge=sqlx::query("SELECT consumed_at IS NOT NULL AS consumed,expires_at>now() AS valid FROM account_cancellation_challenges WHERE token_hash=$1 FOR UPDATE").bind(hash(&input.challenge)).fetch_one(&mut *tx).await?;
         if row.get::<String, _>("lifecycle_state") != "active" {

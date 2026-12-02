@@ -11,8 +11,17 @@ pub trait LifecycleStore: Clone + Send + Sync {
         actor: &Actor,
         page: i64,
     ) -> impl Future<Output = Result<Vec<Value>>> + Send;
-    fn challenge(&self, app: &str, openid: &str) -> impl Future<Output = Result<Value>> + Send;
-    fn cancel(&self, input: &CancelInput) -> impl Future<Output = Result<Value>> + Send;
+    fn challenge(
+        &self,
+        actor: &Actor,
+        app: &str,
+        openid: &str,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn cancel(
+        &self,
+        actor: &Actor,
+        input: &CancelInput,
+    ) -> impl Future<Output = Result<Value>> + Send;
     fn receipt(&self, challenge: &str) -> impl Future<Output = Result<Value>> + Send;
     fn blocks(&self, actor: &Actor, page: i64) -> impl Future<Output = Result<Vec<Value>>> + Send;
     fn create_block(

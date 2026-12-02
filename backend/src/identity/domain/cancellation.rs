@@ -1,6 +1,13 @@
-use crate::business::{Result, require};
+use crate::business::{Actor, Error, Result, SessionKind, require};
 use serde::Deserialize;
 use uuid::Uuid;
+
+pub fn require_miniapp(actor: &Actor) -> Result<()> {
+    if actor.session_kind != SessionKind::Miniapp {
+        return Err(Error::Forbidden);
+    }
+    Ok(())
+}
 
 pub const NOTICE_VERSION: &str = "linjian-cancellation-v1";
 

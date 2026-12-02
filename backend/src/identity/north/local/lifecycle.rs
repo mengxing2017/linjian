@@ -14,12 +14,14 @@ impl<R: LifecycleStore> Service<R> {
         require((1..=10000).contains(&page), "页码无效")?;
         self.0.cleanup_requests(actor, page).await
     }
-    pub async fn challenge(&self, app: &str, openid: &str) -> Result<Value> {
-        self.0.challenge(app, openid).await
+    pub async fn challenge(&self, actor: &Actor, app: &str, openid: &str) -> Result<Value> {
+        require_miniapp(actor)?;
+        self.0.challenge(actor, app, openid).await
     }
-    pub async fn cancel(&self, input: CancelInput) -> Result<Value> {
+    pub async fn cancel(&self, actor: &Actor, input: CancelInput) -> Result<Value> {
+        require_miniapp(actor)?;
         input.validate()?;
-        self.0.cancel(&input).await
+        self.0.cancel(actor, &input).await
     }
     pub async fn receipt(&self, input: ReceiptInput) -> Result<Value> {
         crate::identity::domain::miniapp::validate_secret(&input.challenge)?;
