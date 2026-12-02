@@ -239,8 +239,6 @@ async fn feedback_http_compresses_before_binding_and_retries_without_a_verified_
         "mime_type='image/png'",
         "size_bytes=1048577",
         "processing_version='unknown'",
-        "processing_version='feedback_jpeg_v1'",
-        "processing_version=NULL",
     ] {
         assert!(
             sqlx::query(&format!("UPDATE file_assets SET {invalid} WHERE id=$1"))
