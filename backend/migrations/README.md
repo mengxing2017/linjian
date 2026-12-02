@@ -50,3 +50,7 @@ devbox run -- cargo run --locked --manifest-path backend/Cargo.toml --example te
 第一个命令使用临时 PostgreSQL 单用户模式，不连接现有数据库。最后一个命令创建独立临时 PostgreSQL，并仅通过 `LINJIAN_TEST_DATABASE_URL` 执行完整数据库集成测试。已有隔离库也可显式设置该变量后执行 `devbox run -- make test-integration`，无生产连接回退。
 
 验收覆盖空库初始化、10 个版本顺序及重复执行、默认数据、完整约束、旧结构缺失、权限目录一致性、会话族绑定及校验和不匹配拒绝行为，并运行各业务域数据库场景。
+
+## 0012 图片处理参数优化
+
+`0012_image_processing_v2.sql` 将帖子和反馈图片统一限制为各自 v2 版本的 JPEG，成品仍为非空且不超过 1 MiB。当前无历史数据，不保留旧处理版本、无版本反馈资产或双链路重压逻辑；已有迁移保持不变，先执行新迁移再部署新 API。
