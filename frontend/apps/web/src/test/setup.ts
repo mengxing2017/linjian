@@ -1,3 +1,4 @@
+/// <reference types="vitest/jsdom" />
 import { beforeEach, vi } from 'vitest'
 // JSDOM cannot complete CSS animations. Disable motion through Ant Design's
 // supported theme setting while retaining real components and visibility checks.
@@ -26,6 +27,8 @@ vi.mock('@testing-library/react', async importOriginal => {
 const getComputedStyle = window.getComputedStyle.bind(window)
 
 beforeEach(() => {
+  // Node 26 also defines localStorage; browser tests must use JSDOM's store.
+  vi.stubGlobal('localStorage', jsdom.window.localStorage)
   vi.stubGlobal('getComputedStyle', (element: Element) => getComputedStyle(element))
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('matchMedia', (query: string) => ({
