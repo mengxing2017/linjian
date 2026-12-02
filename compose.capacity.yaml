@@ -1,0 +1,24 @@
+services:
+  postgres:
+    mem_limit: 3g
+    shm_size: 256m
+    command: [postgres, -c, shared_buffers=768MB, -c, work_mem=4MB, -c, maintenance_work_mem=128MB, -c, max_connections=40]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  api:
+    mem_limit: 3g
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  web:
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
