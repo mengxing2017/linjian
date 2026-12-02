@@ -19,6 +19,15 @@ def main():
     sql = '\n'.join(p.read_text() for p in files)
     sql += Path('backend/tests/fresh_baseline.sql').read_text()
     sql += Path('backend/tests/source_messages.sql').read_text()
+    # Exercise the upgrade with real pre-v2 rows in every lifecycle state.
+    # A separate schema avoids touching the fresh-baseline/business fixtures.
+    sql += '\nBEGIN;\nCREATE SCHEMA image_processing_upgrade;\n'
+    sql += 'SET LOCAL search_path = image_processing_upgrade, public;\n'
+    sql += Path('backend/migrations/0002_media.sql').read_text()
+    sql += Path('backend/tests/image_processing_upgrade_before.sql').read_text()
+    sql += Path('backend/migrations/0012_image_processing_v2.sql').read_text()
+    sql += Path('backend/tests/image_processing_upgrade_after.sql').read_text()
+    sql += '\nROLLBACK;\n'
     # -j terminates an input unit on a blank line. Send one SQL statement per
     # unit, preserving dollar-quoted function bodies and explicit transactions.
     sql = re.sub(r'\n\s*\n', '\n', sql)
@@ -33,7 +42,7 @@ def main():
             print(run.stdout)
             print(run.stderr)
             raise SystemExit(1)
-    print(f'PostgreSQL 17: {len(files)} migrations and fresh-baseline/source assertions passed.')
+    print(f'PostgreSQL 17: {len(files)} migrations and fresh-baseline/source/image-upgrade assertions passed.')
 
 
 if __name__ == '__main__':
