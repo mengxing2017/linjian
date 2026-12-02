@@ -41,6 +41,28 @@ async fn site_settings_are_public_atomic_and_platform_only() {
     assert_eq!(initial.revision, 0);
     assert_eq!(initial.site_name, None);
 
+    // Exercise the HTTP middleware as well as the repository before any Logo exists.
+    let response = linjian_api::http::app_router(app.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/site-settings")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::from_str::<serde_json::Value>(include_str!(
+            "../../../api-contract/fixtures/site-settings-public-empty.json"
+        ))
+        .unwrap()
+    );
+
     let root = app
         .identity
         .bootstrap("site-root", "站点管理员", "test-password-at-least-12", true)
