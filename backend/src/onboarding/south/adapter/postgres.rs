@@ -222,8 +222,8 @@ impl Store for Repository {
 }
 impl Repository {
     pub async fn cleanup(&self) -> Result<()> {
-        sqlx::query("UPDATE miniapp_onboarding_attempts SET result=NULL WHERE result IS NOT NULL AND result_expires_at<now()").execute(&self.0).await?;
-        sqlx::query("DELETE FROM miniapp_onboarding_attempts WHERE expires_at<now() OR cancelled")
+        sqlx::query("UPDATE miniapp_onboarding_attempts SET result=NULL WHERE token_hash IN (SELECT token_hash FROM miniapp_onboarding_attempts WHERE result IS NOT NULL AND result_expires_at<now() LIMIT 1000 FOR UPDATE SKIP LOCKED)").execute(&self.0).await?;
+        sqlx::query("DELETE FROM miniapp_onboarding_attempts WHERE token_hash IN (SELECT token_hash FROM miniapp_onboarding_attempts WHERE expires_at<now() OR cancelled ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED)")
             .execute(&self.0)
             .await?;
         Ok(())

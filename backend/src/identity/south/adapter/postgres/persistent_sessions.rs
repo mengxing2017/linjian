@@ -248,13 +248,16 @@ impl Repository {
     }
 
     pub async fn cleanup_sessions(&self) -> Result<()> {
-        sqlx::query("UPDATE miniapp_refresh_tokens SET result=NULL WHERE result IS NOT NULL AND result_expires_at<=now()")
+        sqlx::query("UPDATE miniapp_refresh_tokens SET result=NULL WHERE token_hash IN (SELECT token_hash FROM miniapp_refresh_tokens WHERE result IS NOT NULL AND result_expires_at<=now() LIMIT 1000 FOR UPDATE SKIP LOCKED)")
             .execute(&self.0).await?;
         sqlx::query(
-            "DELETE FROM sessions WHERE kind='miniapp' AND expires_at<now()-interval '1 day'",
+            "DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions WHERE (kind='miniapp' AND expires_at<now()-interval '1 day') OR (kind='admin_browser' AND expires_at<now()) ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED)",
         )
         .execute(&self.0)
         .await?;
+        sqlx::query("DELETE FROM login_attempts WHERE username IN (SELECT username FROM login_attempts WHERE reset_at<now() ORDER BY reset_at LIMIT 1000 FOR UPDATE SKIP LOCKED)").execute(&self.0).await?;
+        sqlx::query("UPDATE blocked_word_imports SET rows='[]',errors='[]' WHERE id IN (SELECT id FROM blocked_word_imports WHERE result IS NULL AND expires_at<now() AND (rows<>'[]'::jsonb OR errors<>'[]'::jsonb) LIMIT 100 FOR UPDATE SKIP LOCKED)").execute(&self.0).await?;
+        sqlx::query("UPDATE home_menu_imports SET rows='[]',errors='[]' WHERE id IN (SELECT id FROM home_menu_imports WHERE result IS NULL AND expires_at<now() AND (rows<>'[]'::jsonb OR errors<>'[]'::jsonb) LIMIT 100 FOR UPDATE SKIP LOCKED)").execute(&self.0).await?;
         let mut transaction = self.0.begin().await?;
         let accounts: Vec<Uuid> = sqlx::query_scalar("SELECT a.id FROM accounts a WHERE EXISTS(SELECT 1 FROM miniapp_session_families f WHERE f.account_id=a.id AND f.expires_at<now()-interval '30 days') ORDER BY a.id LIMIT 50 FOR UPDATE SKIP LOCKED")
             .fetch_all(&mut *transaction).await?;
