@@ -22,6 +22,7 @@ interface Invalidation {
   authorId?: string
 }
 const pending = new Map<string, Map<string, Invalidation>>()
+const follows = new Map<string, number>()
 const listeners = new Set<(event: { scope: string; school: string; id: string }) => void>()
 export function onPostInvalidated(listener: (event: { scope: string; school: string; id: string }) => void) {
   listeners.add(listener)
@@ -29,7 +30,14 @@ export function onPostInvalidated(listener: (event: { scope: string; school: str
 }
 let sequence = 0
 const key = (scope: string, school: string) => JSON.stringify([scope, school])
+export const followVersion = (scope: string, school: string) => follows.get(key(scope, school)) ?? 0
+// Independent of individual post acknowledgements: every following feed must
+// observe relation changes, even if a different list consumed a post update.
+export function invalidateFollow(scope: string, school: string) {
+  follows.set(key(scope, school), ++sequence)
+}
 export function invalidatePost(scope: string, school: string, id: string, content = false, authorId?: string) {
+  if (authorId) invalidateFollow(scope, school)
   const scopeKey = key(scope, school)
   const items = pending.get(scopeKey) ?? new Map<string, Invalidation>()
   const version = ++sequence
@@ -49,4 +57,5 @@ export function acknowledgePost(scope: string, school: string, id: string, versi
 export function clearPostInvalidations() {
   pending.clear()
   snapshots.clear()
+  follows.clear()
 }
