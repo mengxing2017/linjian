@@ -1,6 +1,7 @@
 import { shallowRef, ref, nextTick, onUnmounted } from 'vue'
 import { restoreSession, session } from '../features/identity/session'
 import { credentials } from './credentials'
+import { resumeCancellation } from '../features/identity/cancellation-record'
 import { redirectToLogin } from './auth-navigation'
 import { saveReturnTarget, validPostTarget } from '../features/identity/return-target'
 import {
@@ -19,7 +20,7 @@ interface Screen {
   loadMore?: () => void | Promise<void>
   share?: (event?: { from?: string; target?: { dataset?: Record<string, unknown> } }) => { title: string; path: string; imageUrl?: string }
 }
-export function useProtectedScreen(share = false) {
+export function useProtectedScreen(share = false, suspend = () => false) {
   const screen = shallowRef<Screen>()
   const allowed = ref(false)
   const checking = ref(false)
@@ -27,6 +28,7 @@ export function useProtectedScreen(share = false) {
   let generation = 0, visible = true, dispatched = false
   let entering: Promise<void> | undefined
   const stop = credentials.subscribe(() => {
+    if (suspend()) return
     generation++
     allowed.value = false
     entering = undefined
@@ -42,6 +44,7 @@ export function useProtectedScreen(share = false) {
     const turn = ++generation
     const current = () => turn === generation && visible
     const goLogin = async () => {
+      if (suspend()) return
       try { await redirectToLogin() }
       catch { if (current()) error.value = '登录页未能打开，请重试' }
     }
@@ -51,6 +54,14 @@ export function useProtectedScreen(share = false) {
       try {
         await Promise.resolve()
         if (!current()) return
+        let pendingCancellation = false
+        try { pendingCancellation = resumeCancellation(credentials.bundle?.user.id ?? session.user?.id ?? '') }
+        catch { /* A storage failure must not prevent ordinary authentication checks. */ }
+        if (pendingCancellation) {
+          dispatched = true
+          await uni.reLaunch({ url: '/pages/user/cancellationResult' })
+          return
+        }
         if (credentials.token) await restoreSession()
         if (!current()) return
         if (!credentials.token || !session.user?.bound_school_id) {

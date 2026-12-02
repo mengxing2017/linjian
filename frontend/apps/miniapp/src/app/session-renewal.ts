@@ -29,6 +29,19 @@ function codeOf(body: unknown) {
     : ''
 }
 
+const publicAuthPaths = new Set([
+  '/api/v1/auth/miniapp/refresh',
+  '/api/v1/auth/miniapp/logout',
+  '/api/v1/auth/miniapp/reauthenticate',
+  '/api/v1/auth/miniapp/onboarding',
+  '/api/v1/auth/miniapp/onboarding/status',
+  '/api/v1/auth/miniapp/onboarding/confirm',
+  '/api/v1/auth/miniapp/onboarding/complete',
+  '/api/v1/auth/miniapp/onboarding/cancel',
+  '/api/v1/auth/miniapp/account-cancellations/status',
+])
+function protectedRequest(path: string) { return !publicAuthPaths.has(path) }
+
 export function createSessionCoordinator(operations: Operations) {
   let pending: { epoch: number; promise: Promise<void> } | undefined
   function ensure(force = false) {
@@ -77,13 +90,13 @@ export function createSessionCoordinator(operations: Operations) {
   function transport(send: Transport): Transport {
     return async (request: TransportRequest) => {
       const epoch = credentials.revision
-      if (!request.path.startsWith('/api/v1/auth/miniapp/')) await ensure()
+      if (protectedRequest(request.path)) await ensure()
       if (epoch !== credentials.revision || request.signal?.aborted)
         throw new ApiError(0, 'cancelled', '请求已取消')
       const generation = credentials.generation
       const response = await send(request)
       if (epoch !== credentials.revision) throw new ApiError(0, 'cancelled', '登录状态已改变')
-      if (request.path.startsWith('/api/v1/auth/miniapp/')) return response
+      if (!protectedRequest(request.path)) return response
       const code = codeOf(response.body)
       if (['session_revoked', 'refresh_reused', 'miniapp_user_banned'].includes(code)) {
         credentials.clear()
