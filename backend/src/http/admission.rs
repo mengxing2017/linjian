@@ -1,0 +1,266 @@
+use crate::resources::Budget;
+use axum::{
+    body::Body,
+    extract::{Request, State},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use http_body::{Body as HttpBody, Frame, SizeHint};
+use std::{
+    pin::Pin,
+    task::{Context, Poll},
+};
+use tokio::sync::OwnedSemaphorePermit;
+
+#[derive(Clone)]
+pub struct Admission {
+    requests: Budget,
+    uploads: Budget,
+    login: Budget,
+    heavy: Budget,
+    pool: Option<sqlx::PgPool>,
+}
+
+impl Default for Admission {
+    fn default() -> Self {
+        Self {
+            requests: Budget::new("http_request", 64),
+            uploads: Budget::new("http_upload", 4),
+            login: Budget::new("http_login", 8),
+            heavy: Budget::new("http_heavy", 2),
+            pool: None,
+        }
+    }
+}
+
+impl Admission {
+    pub fn with_pool(pool: sqlx::PgPool) -> Self {
+        Self {
+            pool: Some(pool),
+            ..Self::default()
+        }
+    }
+}
+
+struct AdmittedBody {
+    body: Body,
+    permits: Vec<OwnedSemaphorePermit>,
+}
+
+impl HttpBody for AdmittedBody {
+    type Data = axum::body::Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        let frame = Pin::new(&mut self.body).poll_frame(context);
+        if matches!(frame, Poll::Ready(None) | Poll::Ready(Some(Err(_)))) {
+            self.permits.clear();
+        }
+        frame
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
+pub async fn admit(State(admission): State<Admission>, request: Request, next: Next) -> Response {
+    if matches!(request.uri().path(), "/healthz" | "/readyz") {
+        return next.run(request).await;
+    }
+    let login = request.uri().path().starts_with("/api/v1/auth/");
+    let path = request.uri().path();
+    let upload_route = [
+        "/media",
+        "/avatar-assets",
+        "/resource-artwork",
+        "/school-change-documents",
+        "/site-logo-preparations",
+        "/home-menu-imports",
+        "/blocked-word-imports",
+        "/post-imports",
+    ]
+    .iter()
+    .any(|suffix| path.ends_with(suffix));
+    let upload = !matches!(
+        *request.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    ) && (upload_route
+        || !request
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .is_some_and(|value| {
+                value.as_bytes().starts_with(b"application/json")
+                    || value.as_bytes().starts_with(b"application/vnd.api+json")
+            }));
+    let heavy = ["-imports", "post-seed", "operation-reports", "/statistics"]
+        .iter()
+        .any(|fragment| path.contains(fragment));
+    let mut permits = Vec::with_capacity(2);
+    let budget = if login {
+        &admission.login
+    } else {
+        &admission.requests
+    };
+    match budget.enter() {
+        Ok(permit) => permits.push(permit),
+        Err(error) => return error.into_response(),
+    }
+    if upload {
+        match admission.uploads.enter() {
+            Ok(permit) => permits.push(permit),
+            Err(error) => return error.into_response(),
+        }
+    }
+    if heavy {
+        match admission.heavy.enter() {
+            Ok(permit) => permits.push(permit),
+            Err(error) => return error.into_response(),
+        }
+    }
+    let started = std::time::Instant::now();
+    let route = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|path| path.as_str().to_owned())
+        .unwrap_or_else(|| "unmatched".into());
+    let response = next.run(request).await;
+    let pool_size = admission.pool.as_ref().map(sqlx::PgPool::size);
+    let pool_idle = admission.pool.as_ref().map(sqlx::PgPool::num_idle);
+    tracing::debug!(
+        route,
+        status = response.status().as_u16(),
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        pool_size,
+        pool_idle,
+        "http request completed"
+    );
+    let (parts, body) = response.into_parts();
+    Response::from_parts(parts, Body::new(AdmittedBody { body, permits }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        Router,
+        http::{Request as HttpRequest, StatusCode},
+        routing::{get, post},
+    };
+    use tower::ServiceExt;
+
+    fn router(admission: Admission) -> Router {
+        Router::new()
+            .route("/api/v1/items", get(|| async { "items" }))
+            .route("/api/v1/auth/admin-login", post(|| async { "login" }))
+            .route("/api/v1/schools/test/media", post(|| async { "upload" }))
+            .layer(axum::middleware::from_fn_with_state(admission, admit))
+    }
+
+    #[tokio::test]
+    async fn response_lifetime_counts_and_login_has_reserved_capacity() {
+        let admission = Admission {
+            requests: Budget::new("test", 1),
+            ..Default::default()
+        };
+        let router = router(admission);
+        let first = router
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/v1/items")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(first.status(), StatusCode::OK);
+        let second = router
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/v1/items")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(second.headers()["retry-after"], "1");
+        let login = router
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/admin-login")
+                    .header("content-type", "application/vnd.api+json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login.status(), StatusCode::OK);
+        drop(first);
+        let third = router
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/v1/items")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(third.status(), StatusCode::OK);
+    }
+
+    struct UnreadBody;
+    impl HttpBody for UnreadBody {
+        type Data = axum::body::Bytes;
+        type Error = std::convert::Infallible;
+        fn poll_frame(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+        ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+            panic!("rejected upload must not collect its body")
+        }
+    }
+
+    #[tokio::test]
+    async fn upload_admission_precedes_collection_and_cannot_be_bypassed_with_json_header() {
+        let admission = Admission {
+            uploads: Budget::new("test", 1),
+            ..Default::default()
+        };
+        let permit = admission.uploads.enter().unwrap();
+        let response = router(admission)
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/api/v1/schools/test/media")
+                    .header("content-type", "application/json")
+                    .body(Body::new(UnreadBody))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../api-contract/fixtures/resource-rate-limited.json"
+        ))
+        .unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            fixture["body"]
+        );
+        drop(permit);
+    }
+}

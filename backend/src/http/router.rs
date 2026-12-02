@@ -17,6 +17,7 @@ async fn not_found() -> axum::response::Response {
 
 pub fn app_router(application: Application) -> Router {
     let privacy_pool = application.pool.clone();
+    let admission = super::admission::Admission::with_pool(application.pool.clone());
     let request_id = HeaderName::from_static("x-request-id");
     Router::new()
         .route("/healthz", get(remote::liveness))
@@ -49,6 +50,7 @@ pub fn app_router(application: Application) -> Router {
         .with_state(application)
         .layer(axum::middleware::from_fn_with_state(privacy_pool,super::privacy::project))
         .layer(axum::middleware::from_fn(error::normalize_errors))
+        .layer(axum::middleware::from_fn_with_state(admission, super::admission::admit))
         .layer(PropagateRequestIdLayer::new(request_id.clone()))
         .layer(
             TraceLayer::new_for_http()

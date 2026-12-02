@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fixture from '../fixtures/system.json'
+import rateLimited from '../fixtures/resource-rate-limited.json'
 import { ApiError, getJson } from '../src/http'
 import { getSystemInfo, type SystemInfo } from '../src/modules/system'
 
@@ -10,6 +11,12 @@ const typedFixture: SystemInfo = {id:'linjian', application: 'linjian', version:
 afterEach(() => vi.unstubAllGlobals())
 
 describe('shared HTTP contract', () => {
+  it('preserves resource admission retry metadata without automatically replaying', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json(rateLimited.body, { status: rateLimited.status, headers: rateLimited.headers }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(getSystemInfo()).rejects.toMatchObject({ status: 429, code: 'rate_limited', meta: { retry_after: 1 } })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
   it('uses the fixture also asserted by the Rust HTTP test', async () => {
     expect(fixture.data.attributes).toEqual({application:'linjian',version:'0.1.0',stage:'business'})
     const fetchMock = vi.fn().mockResolvedValue(json(fixture))

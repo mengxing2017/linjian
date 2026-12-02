@@ -12,6 +12,7 @@ pub mod message_advertisements;
 pub mod migration;
 pub mod observability;
 pub mod outbox;
+pub mod resources;
 pub mod runtime;
 pub mod school_changes;
 pub mod schools;

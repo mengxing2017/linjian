@@ -62,10 +62,10 @@ pub async fn normalize_errors(
 }
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        let retry_after = if let Self::CaptchaRateLimited(seconds) = &self {
-            Some(*seconds)
-        } else {
-            None
+        let retry_after = match &self {
+            Self::CaptchaRateLimited(seconds) => Some(*seconds),
+            Self::RateLimited => Some(1),
+            _ => None,
         };
         let (status, code, message) = match self {
             Self::CaptchaRequired => (

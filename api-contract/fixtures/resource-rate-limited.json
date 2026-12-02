@@ -1,0 +1,7 @@
+{
+  "status": 429,
+  "headers": { "Retry-After": "1" },
+  "body": {
+    "errors": [{ "status": "429", "code": "rate_limited", "title": "Too Many Requests", "detail": "请求过于频繁，请稍后重试" }]
+  }
+}
