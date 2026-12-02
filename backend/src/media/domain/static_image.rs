@@ -5,15 +5,12 @@ pub const MAX_STORED_BYTES: usize = 1024 * 1024;
 pub fn processing_version(purpose: &str) -> Option<&'static str> {
     match purpose {
         "post_image" => Some(super::post_image::PROCESSING_VERSION),
-        "feedback_evidence" => Some("feedback_jpeg_v1"),
+        "feedback_evidence" => Some("feedback_jpeg_v2"),
         _ => None,
     }
 }
 
-pub fn validate_processing(purpose: &str, version: Option<&str>, ready: bool) -> Result<()> {
-    if purpose == "feedback_evidence" && version.is_none() && ready {
-        return Ok(());
-    }
+pub fn validate_processing(purpose: &str, version: Option<&str>) -> Result<()> {
     require(
         version == processing_version(purpose),
         "图片处理策略已更新，请重新选择图片上传",
@@ -34,34 +31,37 @@ pub fn prepare(
     max_pixels: u64,
 ) -> Result<ProcessedImage> {
     let (_, original) = super::validated_image(bytes, max_width, max_height, max_pixels, true)?;
-    for edge in [2048, 1600, 1280, 1024] {
+    // One encode per size. Avoid spending CPU on three qualities at every size.
+    for (edge, quality) in [(1600, 72), (1280, 62), (1024, 55)] {
         let resized = if original.width().max(original.height()) > edge {
             original.thumbnail(edge, edge)
         } else {
             original.clone()
-        }
-        .to_rgba8();
-        let opaque = image::RgbImage::from_fn(resized.width(), resized.height(), |column, row| {
-            let pixel = resized.get_pixel(column, row);
-            let alpha = u32::from(pixel[3]);
-            image::Rgb([0, 1, 2].map(|channel| {
-                ((u32::from(pixel[channel]) * alpha + 255 * (255 - alpha)) / 255) as u8
-            }))
-        });
-        for quality in [82, 72, 62] {
-            let mut output = Vec::new();
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, quality)
-                .encode_image(&opaque)
-                .map_err(|_| Error::Unavailable)?;
-            if output.len() <= MAX_STORED_BYTES {
-                validate_output(&output)?;
-                return Ok(ProcessedImage {
-                    bytes: output,
-                    mime_type: "image/jpeg".into(),
-                    width: opaque.width(),
-                    height: opaque.height(),
-                });
-            }
+        };
+        let opaque = if !resized.color().has_alpha() {
+            resized.into_rgb8()
+        } else {
+            let resized = resized.to_rgba8();
+            image::RgbImage::from_fn(resized.width(), resized.height(), |column, row| {
+                let pixel = resized.get_pixel(column, row);
+                let alpha = u32::from(pixel[3]);
+                image::Rgb([0, 1, 2].map(|channel| {
+                    ((u32::from(pixel[channel]) * alpha + 255 * (255 - alpha)) / 255) as u8
+                }))
+            })
+        };
+        let mut output = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, quality)
+            .encode_image(&opaque)
+            .map_err(|_| Error::Unavailable)?;
+        if output.len() <= MAX_STORED_BYTES {
+            validate_output(&output)?;
+            return Ok(ProcessedImage {
+                bytes: output,
+                mime_type: "image/jpeg".into(),
+                width: opaque.width(),
+                height: opaque.height(),
+            });
         }
     }
     Err(Error::Invalid(
@@ -82,15 +82,17 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn processing_versions_preserve_ready_legacy_feedback_only() {
-        assert!(validate_processing("feedback_evidence", None, true).is_ok());
-        assert!(validate_processing("feedback_evidence", None, false).is_err());
-        for ready in [true, false] {
-            for purpose in ["feedback_evidence", "post_image", "avatar"] {
-                assert!(validate_processing(purpose, processing_version(purpose), ready).is_ok());
-                assert!(validate_processing(purpose, Some("unknown"), ready).is_err());
-            }
-            assert!(validate_processing("post_image", None, ready).is_err());
+    fn processing_versions_require_the_current_policy() {
+        for purpose in ["feedback_evidence", "post_image", "avatar"] {
+            assert!(validate_processing(purpose, processing_version(purpose)).is_ok());
+            assert!(validate_processing(purpose, Some("unknown")).is_err());
+        }
+        for (purpose, old) in [
+            ("post_image", "post_jpeg_v1"),
+            ("feedback_evidence", "feedback_jpeg_v1"),
+        ] {
+            assert!(validate_processing(purpose, None).is_err());
+            assert!(validate_processing(purpose, Some(old)).is_err());
         }
     }
 
@@ -143,7 +145,7 @@ mod tests {
         );
         let output = prepare(&input, 8192, 8192, 24_000_000).unwrap();
         assert!(output.bytes.len() <= MAX_STORED_BYTES);
-        assert!(output.width <= 2048 && output.height <= 2048);
+        assert!(output.width <= 1600 && output.height <= 1600);
         let decoded = image::load_from_memory(&output.bytes).unwrap();
         assert_eq!(
             (decoded.width(), decoded.height()),

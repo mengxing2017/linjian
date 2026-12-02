@@ -27,7 +27,6 @@ fn retry_state(
         purpose,
         row.get::<Option<String>, _>("processing_version")
             .as_deref(),
-        ready,
     )?;
     Ok((row.get("id"), ready))
 }
@@ -221,7 +220,6 @@ impl Repository {
                 asset
                     .get::<Option<String>, _>("processing_version")
                     .as_deref(),
-                false,
             )?;
         }
         if asset.get::<String, _>("sha256") != digest(&bytes)

@@ -282,6 +282,8 @@ impl Files {
             tracing::info!(
                 input_bytes,
                 output_bytes = output.bytes.len(),
+                output_width = output.width,
+                output_height = output.height,
                 elapsed_ms = started.elapsed().as_millis() as u64,
                 purpose,
                 "image processed"
