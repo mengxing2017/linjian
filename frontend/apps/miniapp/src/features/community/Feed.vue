@@ -13,10 +13,10 @@ const pageVisible = ref(false)
 let pageTurn = 0
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const operations = shallowRef<InstanceType<typeof HomeOperations>>()
-import { shallowRef, ref, computed, watch, onUnmounted, nextTick } from 'vue'
+import { shallowRef, ref, computed, onUnmounted, nextTick } from 'vue'
 import { communityApi, homeMenuApi, type HomeMenu, type CommunityPost, type FeedFilter, type PostInteractionState } from './api'
 import { requireSchool, schoolContext, scopeKey } from '../school-context/context'
-import { invalidatedPosts, acknowledgePost, clearPostInvalidations } from './post-invalidations'
+import { invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion } from './post-invalidations'
 import { session } from '../identity/session'
 import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
@@ -32,8 +32,13 @@ const props = defineProps<{
   homePage?: boolean
   lockedMode?: boolean
 }>()
-const mode = ref(props.initial ?? 'feed'),
-  search = ref(''),
+const mode = computed(() => props.homePage ? 'feed' : (props.initial ?? 'feed'))
+const discoveryPage = computed(() => mode.value === 'feed')
+const followingPage = computed(() => mode.value === 'following')
+let loadedFollowVersion = 0
+let showing: Promise<void> | undefined
+let settling: Promise<void> | undefined
+const search = ref(''),
   submittedSearch = ref(''),
   posts = shallowRef<CommunityPost[]>([]),
   page = ref(1),
@@ -52,15 +57,9 @@ const actions = createPostListActions({
   },
 })
 let menuTurn = 0
-watch(
-  () => props.initial,
-  (value) => {
-    mode.value = value ?? 'feed'
-  },
-)
 const school = computed(() => schoolContext.school)
-const ownPostsPage = computed(() => props.lockedMode && props.initial === 'mine')
-const personalPostsPage = computed(() => props.lockedMode && (props.initial === 'mine' || props.initial === 'collect'))
+const ownPostsPage = computed(() => mode.value === 'mine')
+const personalPostsPage = computed(() => mode.value === 'mine' || mode.value === 'collect')
 const hotPostsActive = computed(() => pageVisible.value && !!session.user && !!school.value && isHotPostsHome(!!props.homePage, !!props.searchPage, mode.value, search.value, selectedTag.value))
 const { busy, error, run } = usePage(() => {
   actions.reset()
@@ -70,6 +69,7 @@ const { busy, error, run } = usePage(() => {
   more.value = false
   menu.value = undefined
   selectedTag.value = ''
+  search.value = ''; submittedSearch.value = ''; loadedFollowVersion = 0
   menuTurn++
   menuError.value = ''
 })
@@ -103,7 +103,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       user = session.user?.id
     const scope = `${scopeKey()}:${user ?? ''}`
     const dirty = invalidatedPosts(scope, id)
-    const refreshMenu = reset && !personalPostsPage.value
+    const refreshMenu = reset && discoveryPage.value
     const validateTag = refreshMenu && !!selectedTag.value
     if (validateTag) await loadMenu(true)
     if (!current() || visibilityTurn !== pageTurn || generation !== schoolContext.generation || id !== schoolContext.id || user !== session.user?.id) return
@@ -113,13 +113,14 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
         ? (ownPostsPage.value ? undefined : 'collect')
         : (mode.value === 'collect' || mode.value === 'following' ? mode.value : undefined)
     const stateVersion = postStateVersion()
+    const followsVersion = followVersion(scope, id)
     const pending = communityApi.postSummaries(id, {
       page: next,
       pageSize: 10,
-      search: personalPostsPage.value ? submittedSearch.value : search.value,
+      search: submittedSearch.value,
       mine: personalPostsPage.value ? !!ownPostsPage.value : mode.value === 'mine',
       kind,
-      tag: personalPostsPage.value ? '' : selectedTag.value,
+      tag: discoveryPage.value ? selectedTag.value : '',
     })
     if (refreshMenu && !validateTag) void loadMenu()
     const response = await pending
@@ -134,14 +135,10 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       actions.loaded(response.items.map(item => item.id))
       page.value = next
       more.value = !!response.page?.has_more
+      loadedFollowVersion = followsVersion
       if (reset) dirty.forEach(item => acknowledgePost(scope, id, item.id, item.version))
     }
   })
-}
-function setMode(value: typeof mode.value) {
-  if (busy.value || props.lockedMode) return
-  mode.value = value
-  void load()
 }
 function selectTag(tag: string) {
   if (busy.value) return
@@ -192,11 +189,13 @@ function detail(post: CommunityPost, comments = false) {
   navigate(`/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`)
 }
 onUnmounted(() => { actions.reset(); pageTurn++; menuTurn++; pageVisible.value = false; hotPosts.value?.hide() })
-defineExpose({
-  share: actions.share,
-  hide: () => { pageTurn++; menuTurn++; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
-  show: async () => {
+function show() {
+  if (showing) return showing
+  const previous = settling
+  const operation = (async () => {
     const turn = ++pageTurn
+    await previous?.catch(() => {})
+    if (turn !== pageTurn) return
     if (!(await requireSchool())) return
     if (turn !== pageTurn) return
     const activeSchool = schoolContext.id
@@ -208,7 +207,7 @@ defineExpose({
     const scope = `${scopeKey()}:${session.user?.id ?? ''}`
     const dirty = invalidatedPosts(scope, activeSchool)
     const ids = new Set(posts.value.map(post => post.id))
-    const queryChanged = dirty.some(item => item.content || (mode.value === 'following' && item.authorId) || (mode.value === 'collect' && !ids.has(item.id)))
+    const queryChanged = (followingPage.value && loadedFollowVersion !== followVersion(scope, activeSchool)) || dirty.some(item => item.content || (mode.value === 'following' && item.authorId) || (mode.value === 'collect' && !ids.has(item.id)))
     await (posts.value.length && !queryChanged
       ? run(syncInvalidated)
       : load(true, true, undefined, true))
@@ -216,7 +215,19 @@ defineExpose({
     await nextTick()
     if (turn !== pageTurn || activeSchool !== schoolContext.id) return
     if (!error.value && activeSchool === schoolContext.id) recordPage('feed_open', activeSchool)
-  },
+  })()
+  showing = operation
+  settling = operation
+  void operation.finally(() => {
+    if (showing === operation) showing = undefined
+    if (settling === operation) settling = undefined
+  }).catch(() => {})
+  return operation
+}
+defineExpose({
+  share: actions.share,
+  hide: () => { pageTurn++; menuTurn++; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
+  show,
   refresh: async () => {
     const turn = ++pageTurn
     if (!(await requireSchool(undefined, true)) || turn !== pageTurn) return
@@ -236,6 +247,9 @@ defineExpose({
   <PhoneBindingPanel ref="phone" />
   <view class="page compact-page feed-page">
     <HomeOperations v-if="homePage && !searchPage" ref="operations" @qrcode-available="qrcodeAvailable = $event" />
+    <view v-if="homePage && !searchPage && qrcodeAvailable" class="home-actions">
+      <button class="school-group" aria-label="查看本校群二维码" hover-class="school-group-pressed" @tap.stop="operations?.manual()">本校群</button>
+    </view>
     <HomeShortcuts v-if="homePage && !searchPage" ref="shortcuts" />
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
       学校暂不可用，请联系管理员
@@ -246,44 +260,9 @@ defineExpose({
     <HotPosts v-if="homePage" ref="hotPosts" :active="hotPostsActive" />
     <view v-if="menuError" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
     <text v-if="lockedMode" class="heading">{{ personalPostsPage ? (ownPostsPage ? '我的发布' : '我的收藏') : '关注动态' }}</text>
-    <scroll-view v-if="!lockedMode" scroll-x class="feed-filters" :show-scrollbar="false">
-    <view class="filter-strip tabs">
-      <button v-if="homePage && !searchPage && qrcodeAvailable" class="school-group" aria-label="查看本校群二维码" hover-class="school-group-pressed" @tap.stop="operations?.manual()">本校群</button>
-      <button
-        size="mini"
-        :disabled="busy"
-        :class="{ selected: mode === 'feed' }"
-        @tap="setMode('feed')"
-      >
-        发现
-      </button>
-      <button
-        size="mini"
-        :disabled="busy"
-        :class="{ selected: mode === 'following' }"
-        @tap="setMode('following')"
-      >
-        关注
-      </button>
-      <button
-        size="mini"
-        :disabled="busy"
-        :class="{ selected: mode === 'collect' }"
-        @tap="navigate('/pages/index/search?view=collect')"
-      >
-        收藏
-      </button>
-      <button
-        size="mini"
-        :disabled="busy"
-        :class="{ selected: mode === 'mine' }"
-        @tap="navigate('/pages/index/search?view=mine')"
-      >
-        我的发布
-      </button>
-    </view>
-    </scroll-view>
-    <scroll-view v-if="!personalPostsPage && menu && (menu.settings.latest_visible || menu.tags.length)" scroll-x class="feed-filters" :show-scrollbar="false">
+    <button v-if="followingPage" class="manage-following" size="mini" @tap="navigate('/pages/user/attentions')">管理关注</button>
+    <text v-if="personalPostsPage" class="muted">{{ ownPostsPage ? '仅展示本人在本校的发布' : '仅展示本人在本校收藏的帖子' }}</text>
+    <scroll-view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" scroll-x class="feed-filters" :show-scrollbar="false">
       <view class="filter-strip">
         <button v-if="menu.settings.latest_visible" size="mini" :disabled="busy" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
         <button v-for="tag in menu.tags" :key="tag.id" size="mini" :disabled="busy" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
@@ -294,7 +273,7 @@ defineExpose({
         :value="search"
         :disabled="busy"
         class="input grow"
-        :placeholder="personalPostsPage ? (ownPostsPage ? '搜索我的帖子' : '搜索我的收藏') : '搜索校园内容'"
+        :placeholder="personalPostsPage ? (ownPostsPage ? '搜索我的帖子' : '搜索我的收藏') : (followingPage ? '搜索关注内容' : '搜索校园内容')"
         confirm-type="search"
         @input="editSearch"
         @confirm="submitSearch"
@@ -305,11 +284,18 @@ defineExpose({
       <PageWindow :page="page" :busy="busy" @previous="target => load(false, true, target)" />
       <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" />
     </view>
-    <PageStatus :busy="busy" :error="error" :empty="!posts.length" @retry="load()" />
+    <PageStatus :busy="busy" :error="error" :empty="!followingPage && !posts.length" @retry="load()" />
+    <view v-if="followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">
+      <text>暂无关注内容，可去首页发现感兴趣的人</text>
+      <button size="mini" @tap="navigate('/pages/index/index')">去首页看看</button>
+    </view>
     <button v-if="more" :disabled="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
   </view>
 </template>
 <style scoped>
+.home-actions { display: flex; justify-content: flex-end; margin-bottom: 12rpx; }
+.manage-following { margin: 0 0 12rpx auto; }
+.following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx 0; color: var(--linjian-color-muted, #6b7280); }
 .school-group { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; margin: 0; padding: 0 8rpx; font-size: var(--linjian-font-meta); font-weight: 400; line-height: 1.4; color: inherit; background: transparent; border: 0; border-radius: 12rpx; white-space: nowrap; }
 .school-group::after { border: 0; }
 .school-group-pressed { opacity: .65; }

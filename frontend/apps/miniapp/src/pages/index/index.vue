@@ -36,6 +36,6 @@ onUnmounted(() => { visible = false; uni.offWindowResize?.(measureTopbar) })
     <HomeTopbar :school="allowed ? schoolContext.school : undefined" :layout="layout" @search="search" />
     <view class="home-topbar-spacer" :style="{ height: `${layout.totalHeight}px` }" aria-hidden="true" />
     <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
-    <Screen v-if="allowed" ref="screen" home-page />
+    <Screen v-if="allowed" ref="screen" initial="feed" home-page />
   </view>
 </template>

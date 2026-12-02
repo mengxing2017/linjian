@@ -38,6 +38,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   }))
   const homeMenu = vi.fn().mockResolvedValue({ tags: [], settings: { latest_visible: true, latest_label: '最新' } })
   const interactionState = vi.fn()
+  const navigate = vi.fn()
   vi.stubGlobal('uni', { pageScrollTo: vi.fn() })
   const screen = component(new URL('../src/features/community/Feed.vue', import.meta.url), {
     '../../shared/page-window': pageWindow,
@@ -55,23 +56,26 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     './use-post-list-actions': actions,
     '../miniapp-users/PhoneBindingPanel.vue': { default: blank },
     '../identity/session': { session: { user: { id: 'user', bound_school_id: 'school' } } },
-    '../../shared/use-page': { navigate: vi.fn(), handlePageError: (cause: unknown) => String(cause), usePage: () => ({ busy: ref(false), error: ref(''), run: async (action: (current: () => boolean) => Promise<void>) => action(() => true) }) },
+    '../../shared/use-page': { navigate, handlePageError: (cause: unknown) => String(cause), usePage: () => ({ busy: ref(false), error: ref(''), run: async (action: (current: () => boolean) => Promise<void>) => action(() => true) }) },
     '../../shared/PageStatus.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
     './PostFeedCard.vue': { default: card },
   })
   invalidations.clearPostInvalidations()
   const mounted = mount(screen, props)
-  return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow, manual, announceQrcode }
+  return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow, manual, announceQrcode, navigate }
 }
 
-it('keeps the school group entry in the filter strip without a duplicate school header', async () => {
+it('keeps the school group as an operation and removes mixed home entry points', async () => {
   const { mounted, announceQrcode, manual } = setup()
   const entry = () => findAll(mounted.root, target => target.props['aria-label'] === '查看本校群二维码')
   expect(entry()).toHaveLength(0)
   announceQrcode(true); await nextTick()
   expect(entry()).toHaveLength(1)
-  expect(entry()[0].parent?.props.class).toBe('filter-strip tabs')
+  expect(entry()[0].parent?.props.class).toBe('home-actions')
+  for (const label of ['发现', '关注', '收藏', '我的发布']) {
+    expect(findAll(mounted.root, target => target.type === 'button' && text(target) === label)).toHaveLength(0)
+  }
   expect(text(entry()[0])).toBe('本校群')
   tap(entry()[0])
   expect(manual).toHaveBeenCalledOnce()
@@ -204,7 +208,8 @@ it.each(personalViews)('keeps search available on an empty $title page without d
   posts.mockResolvedValue({ items: [], page: { has_more: false } })
   await mounted.exposed.value.show()
   await nextTick()
-  expect(text(mounted.root)).toBe(`${title}搜索`)
+  expect(text(mounted.root)).toContain(title)
+  expect(text(mounted.root)).toContain('仅展示本人在本校')
   expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(1)
   expect(findAll(mounted.root, target => target.type === 'button')).toHaveLength(1)
   expect(findAll(mounted.root, target => target.type === 'scroll-view')).toHaveLength(0)
@@ -251,5 +256,67 @@ it('removes an uncollected post when returning to my collections without switchi
   expect(findAll(mounted.root, target => target.props.class === 'test-card')).toHaveLength(0)
   expect(posts).toHaveBeenCalledOnce()
   expect(homeMenu).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('loads only following content once on overlapping shows and keeps submitted search scoped', async () => {
+  const { mounted, posts, homeMenu, auxiliaryShow, navigate } = setup(undefined, { initial: 'following', lockedMode: true })
+  await Promise.all([mounted.exposed.value.show(), mounted.exposed.value.show()])
+  await nextTick()
+  expect(posts).toHaveBeenCalledOnce()
+  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ kind: 'following', mine: false, tag: '' }))
+  expect(homeMenu).not.toHaveBeenCalled()
+  expect(auxiliaryShow).not.toHaveBeenCalled()
+  const input = findAll(mounted.root, target => target.type === 'input')[0]
+  expect(input.props.placeholder).toBe('搜索关注内容')
+  ;(input.props.onInput as (event: unknown) => void)({ detail: { value: '  作者内容  ' } })
+  await (input.props.onConfirm as () => Promise<void>)()
+  ;(input.props.onInput as (event: unknown) => void)({ detail: { value: '未提交' } })
+  await mounted.exposed.value.loadMore()
+  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ kind: 'following', search: '作者内容', page: 2, tag: '' }))
+  tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '管理关注')[0])
+  expect(navigate).toHaveBeenCalledWith('/pages/user/attentions')
+  mounted.unmount()
+})
+
+it('refreshes following after relation changes even when another list acknowledged the post', async () => {
+  const { mounted, posts } = setup(undefined, { initial: 'following', lockedMode: true })
+  await mounted.exposed.value.show()
+  mounted.exposed.value.hide()
+  invalidations.invalidatePost('scope:user', 'school', 'other-post', false, 'author')
+  const dirty = invalidations.invalidatedPosts('scope:user', 'school')[0]
+  invalidations.acknowledgePost('scope:user', 'school', dirty.id, dirty.version)
+  posts.mockResolvedValueOnce({ items: [], page: { has_more: false } })
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(posts).toHaveBeenCalledTimes(2)
+  expect(text(mounted.root)).toContain('暂无关注内容，可去首页发现感兴趣的人')
+  expect(findAll(mounted.root, target => target.props.class === 'test-card')).toHaveLength(0)
+  mounted.unmount()
+})
+
+it('does not refresh following for another account or school relation change', async () => {
+  const { mounted, posts } = setup(undefined, { initial: 'following', lockedMode: true })
+  await mounted.exposed.value.show()
+  invalidations.invalidateFollow('scope:other', 'school')
+  invalidations.invalidateFollow('scope:user', 'other-school')
+  await mounted.exposed.value.show()
+  expect(posts).toHaveBeenCalledOnce()
+  mounted.unmount()
+})
+
+it('waits for a hidden initial request before reloading on a quick return', async () => {
+  const { mounted, posts } = setup(undefined, { initial: 'following', lockedMode: true })
+  let finish!: (value: Awaited<ReturnType<typeof posts>>) => void
+  posts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const first = mounted.exposed.value.show()
+  await vi.waitFor(() => expect(posts).toHaveBeenCalledOnce())
+  mounted.exposed.value.hide()
+  const second = mounted.exposed.value.show()
+  expect(posts).toHaveBeenCalledOnce()
+  finish({ items: [], page: { has_more: false } })
+  await Promise.all([first, second]); await nextTick()
+  expect(posts).toHaveBeenCalledTimes(2)
+  expect(findAll(mounted.root, target => target.props.class === 'test-card')).toHaveLength(1)
   mounted.unmount()
 })
