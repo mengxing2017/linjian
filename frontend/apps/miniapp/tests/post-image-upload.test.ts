@@ -30,7 +30,7 @@ it('precompresses a large source without reading it into JS and reuses the exact
   const session = createPostImagePreparation()
   const item = { path: '/source', key: 'retry-key' }
   expect(await session.prepare(item, () => true)).toBe('/compressed')
-  expect(platform.compressImage).toHaveBeenCalledWith(expect.objectContaining({ src: '/source', quality: 82, compressedWidth: 2048, compressedHeight: 1365 }))
+  expect(platform.compressImage).toHaveBeenCalledWith(expect.objectContaining({ src: '/source', quality: 72, compressedWidth: 1600, compressedHeight: 1067 }))
   mocks.upload.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ id: 'asset' })
   await expect(uploadImage('school', '/compressed', 'post_image', item.key)).rejects.toThrow('network')
   expect(await session.prepare(item, () => true)).toBe('/compressed')
@@ -93,11 +93,11 @@ it('checks actual sizes, bounds attempts and deletes intermediate temporary file
     options.success({ tempFilePath: path })
   })
   const session = createPostImagePreparation()
-  expect(await session.prepare({ path: '/source', key: 'bounded' }, () => true)).toBe('/attempt-12')
-  expect(attempt).toBe(12)
-  expect(platform.unlink).toHaveBeenCalledTimes(11)
+  expect(await session.prepare({ path: '/source', key: 'bounded' }, () => true)).toBe('/attempt-3')
+  expect(attempt).toBe(3)
+  expect(platform.unlink).toHaveBeenCalledTimes(2)
   session.clear()
-  expect(platform.unlink).toHaveBeenCalledTimes(12)
+  expect(platform.unlink).toHaveBeenCalledTimes(3)
 })
 
 it('cleans a late compression result and never uploads after cancellation', async () => {

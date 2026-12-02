@@ -38,33 +38,31 @@ async function prepare(path: string, current: () => boolean): Promise<Prepared> 
       if (info.width > 8192 || info.height > 8192 || info.width * info.height > 24_000_000) {
         throw new Error('图片尺寸过大，请裁剪后重试')
       }
-      if (size > TARGET_BYTES || Math.max(info.width, info.height) > 2048) {
-        outer: for (const edge of [2048, 1600, 1280, 1024]) {
+      if (size > TARGET_BYTES || Math.max(info.width, info.height) > 1600) {
+        for (const [edge, quality] of [[1600, 72], [1280, 62], [1024, 55]]) {
           const ratio = Math.min(1, edge / Math.max(info.width, info.height))
-          for (const quality of [82, 72, 62]) {
-            if (!current()) throw new Error('学校、登录状态或页面已改变')
-            let output: string
-            try {
-              output = await new Promise<string>((resolve, reject) => uni.compressImage({
-                src: path, quality,
-                compressedWidth: Math.max(1, Math.round(info.width * ratio)),
-                compressedHeight: Math.max(1, Math.round(info.height * ratio)),
-                success: result => resolve(result.tempFilePath), fail: reject,
-              }))
-            } catch {
-              break outer
-            }
-            if (output !== path) generated.add(output)
-            if (!current()) throw new Error('学校、登录状态或页面已改变')
-            const outputSize = await imageFileSize(output)
-            if (outputSize < size) {
-              const previous = selected
-              selected = output
-              size = outputSize
-              if (previous !== output && generated.delete(previous)) remove(previous)
-            } else if (output !== selected && generated.delete(output)) remove(output)
-            if (size <= TARGET_BYTES) break outer
+          if (!current()) throw new Error('学校、登录状态或页面已改变')
+          let output: string
+          try {
+            output = await new Promise<string>((resolve, reject) => uni.compressImage({
+              src: path, quality,
+              compressedWidth: Math.max(1, Math.round(info.width * ratio)),
+              compressedHeight: Math.max(1, Math.round(info.height * ratio)),
+              success: result => resolve(result.tempFilePath), fail: reject,
+            }))
+          } catch {
+            break
           }
+          if (output !== path) generated.add(output)
+          if (!current()) throw new Error('学校、登录状态或页面已改变')
+          const outputSize = await imageFileSize(output)
+          if (outputSize < size) {
+            const previous = selected
+            selected = output
+            size = outputSize
+            if (previous !== output && generated.delete(previous)) remove(previous)
+          } else if (output !== selected && generated.delete(output)) remove(output)
+          if (size <= TARGET_BYTES) break
         }
       }
     }
