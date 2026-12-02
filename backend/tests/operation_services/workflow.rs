@@ -879,6 +879,52 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
         .unwrap();
     assert_eq!(beyond["report"]["rows"], json!([]));
     assert_eq!(beyond["report"]["pagination"]["total"], 1);
+    for _ in 0..3 {
+        ops.execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::Report(ReportInput {
+                starts_at: start,
+                ends_at: start + chrono::Duration::days(2),
+                ..Default::default()
+            })),
+        )
+        .await
+        .unwrap();
+    }
+    let limited = ops
+        .execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::Report(ReportInput {
+                starts_at: start,
+                ends_at: start + chrono::Duration::days(2),
+                ..Default::default()
+            })),
+        )
+        .await;
+    assert!(matches!(
+        limited,
+        Err(linjian_api::business::Error::RateLimited)
+    ));
+    sqlx::query(
+        "UPDATE operation_report_snapshots SET expires_at=now()-interval '1 second' WHERE id=$1",
+    )
+    .bind(filtered["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    ops.execute(
+        &root,
+        Some(school),
+        Command::Services(ServiceCommand::Report(ReportInput {
+            starts_at: start,
+            ends_at: start + chrono::Duration::days(2),
+            ..Default::default()
+        })),
+    )
+    .await
+    .unwrap();
     assert!(
         ops.execute(
             &root,

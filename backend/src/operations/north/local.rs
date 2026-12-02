@@ -22,6 +22,17 @@ impl<R: Store> Service<R> {
             Command::Submit { input, .. } => input.validate()?,
             _ => {}
         }
+        let _report_permit = if matches!(
+            &c,
+            Command::Services(
+                crate::operations::domain::services::ServiceCommand::Report(_)
+                    | crate::operations::domain::services::ServiceCommand::ReadReport { .. }
+            )
+        ) {
+            Some(crate::resources::reports().enter()?)
+        } else {
+            None
+        };
         self.0.execute(a, s, c).await
     }
 }

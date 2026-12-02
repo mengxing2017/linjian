@@ -68,7 +68,9 @@ pub(super) async fn export(
             }),
         )
         .await?;
-    report_csv(result)
+    crate::resources::reports()
+        .run(move || report_csv(result))
+        .await
 }
 fn report_csv(result: Value) -> Result<Response> {
     let mut csv = csv::Writer::from_writer(Vec::new());
@@ -128,6 +130,10 @@ fn report_csv(result: Value) -> Result<Response> {
             })
             .collect();
         csv.write_record(fields).map_err(|_| Error::Unavailable)?;
+        crate::business::require(
+            csv.get_ref().len() <= 16 * 1024 * 1024,
+            "导出超过十六 MiB，请缩小范围",
+        )?;
     }
     let bytes = csv.into_inner().map_err(|_| Error::Unavailable)?;
     Ok((
@@ -193,5 +199,7 @@ pub(super) async fn platform_export(
             }),
         )
         .await?;
-    report_csv(result)
+    crate::resources::reports()
+        .run(move || report_csv(result))
+        .await
 }
