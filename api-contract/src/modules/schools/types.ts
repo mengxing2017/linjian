@@ -21,11 +21,11 @@ export type SchoolDisplay = Pick<
 export interface SchoolInput {
   name: string
   short_name?: string
-  province?: string
-  city?: string
-  area?: string
-  latitude?: number
-  longitude?: number
+  province: string
+  city: string
+  area: string
+  latitude: number
+  longitude: number
   status?: 'normal' | 'hidden'
   logo_asset_id?: string | null
   header_bg_asset_id?: string | null
@@ -35,7 +35,7 @@ export interface SchoolInput {
   revision?: number
   config?: School['config']
 }
-export type SchoolCreateInput = Omit<SchoolInput, 'latitude' | 'longitude'> & { latitude: number; longitude: number }
+export type SchoolCreateInput = SchoolInput
 export type SchoolUpdateInput = Partial<SchoolInput> & { revision: number }
 export interface SchoolRecommendationInput {
   latitude: number

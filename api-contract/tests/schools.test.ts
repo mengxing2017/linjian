@@ -39,6 +39,10 @@ it("uses complete school profiles and strict input wire fixtures", async () => {
   expect(JSON.parse(transport.mock.calls[1][0].body)).toEqual(
     fixture("school-profile-input"),
   );
+  await api.create(fixture('school-profile-create-input').data.attributes);
+  expect(JSON.parse(transport.mock.calls[2][0].body)).toEqual(fixture('school-profile-create-input'));
+  await api.update('s', { revision: 1, short_name: '新简称' });
+  expect(JSON.parse(transport.mock.calls[3][0].body).data.attributes).toEqual({ revision: 1, short_name: '新简称' });
 });
 it("preserves school directory pagination and encodes search without school management data", async () => {
   const transport = vi
