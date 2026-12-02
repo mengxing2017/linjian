@@ -69,6 +69,12 @@ defineExpose({
         微信登录
       </button>
     </view>
+    <view v-if="session.user" class="card menu profile-menu">
+      <text class="content-title">我的内容</text>
+      <MenuItem title="我的发布" icon="posts" @activate="navigate('/pages/index/search?view=mine')" />
+      <MenuItem title="我的收藏" icon="collection" @activate="navigate('/pages/index/search?view=collect')" />
+      <MenuItem title="关注的人" icon="attention" @activate="navigate('/pages/user/attentions')" />
+    </view>
     <CustomerContacts ref="contacts" @retry-prepare="page.retryPrepare" />
     <PageStatus :busy="busy" :error="error" @retry="page.reloadProfile" />
     <text v-if="signoutError" class="error">{{ signoutError }}</text>
@@ -78,9 +84,6 @@ defineExpose({
       <MenuItem title="设置" icon="person" @activate="navigate('/pages/user/settings')" />
       <MenuItem title="我的学校" icon="school" @activate="navigate('/pages/plugin/index')" />
       <MenuItem v-if="session.user.bound_school_id" title="换校申请与审核结果" icon="application" @activate="navigate('/pages/user/schoolChange')" />
-      <MenuItem title="我的发布" icon="posts" @activate="navigate('/pages/index/search?view=mine')" />
-      <MenuItem title="我的收藏" icon="collection" @activate="navigate('/pages/index/search?view=collect')" />
-      <MenuItem title="我的关注" icon="attention" @activate="navigate('/pages/user/attentions')" />
       <MenuItem title="投诉反馈" icon="posts" @activate="navigate('/pages/user/feedback')" />
       <LegalLinks ref="policies" inline />
       <MenuItem title="退出登录" :arrow="false" danger centered :disabled="signingOut" @activate="signout" />
@@ -88,6 +91,7 @@ defineExpose({
   </view>
 </template>
 <style scoped>
+.content-title { font-weight: 600; font-size: 28rpx; }
 .profile-summary { display: flex; align-items: center; gap: 20rpx; }
 .profile-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .profile-copy .heading { font-size: 32rpx; margin: 0; }

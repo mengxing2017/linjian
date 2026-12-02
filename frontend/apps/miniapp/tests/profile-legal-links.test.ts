@@ -110,3 +110,21 @@ it('ignores a late policy response after leaving the profile', async () => {
   expect(text(mounted.root)).not.toContain('隐私政策')
   mounted.unmount()
 })
+
+it('places one personal content group before settings and preserves canonical destinations', async () => {
+  const { mounted, navigate } = setup()
+  await nextTick()
+  const content = text(mounted.root)
+  expect(content.indexOf('我的内容')).toBeLessThan(content.indexOf('设置'))
+  for (const [title, path] of [
+    ['我的发布', '/pages/index/search?view=mine'],
+    ['我的收藏', '/pages/index/search?view=collect'],
+    ['关注的人', '/pages/user/attentions'],
+  ]) {
+    const entries = findAll(mounted.root, target => target.type === 'button' && text(target) === title)
+    expect(entries).toHaveLength(1)
+    tap(entries[0])
+    expect(navigate).toHaveBeenLastCalledWith(path)
+  }
+  mounted.unmount()
+})
