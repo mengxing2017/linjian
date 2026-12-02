@@ -1,15 +1,15 @@
 use super::*;
 use crate::business::require;
-use sqlx::Row;
+use sqlx::{Connection, Row};
 
 impl Repository {
     pub(super) async fn upload_document(&self, actor: &Actor, bytes: Vec<u8>) -> Result<Value> {
         let settings = &self.settings;
-        let _permit = self
+        let permit = self
             .decode
-            .acquire()
-            .await
-            .map_err(|_| Error::Unavailable)?;
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::RateLimited)?;
         let mut tx = self.pool.begin().await?;
         own_session(&mut tx, actor)
             .await?
@@ -19,16 +19,33 @@ impl Repository {
         if count >= settings.policy.max_unbound_documents {
             return Err(Error::RateLimited);
         }
-        let bytes = super::super::private_files::normalize(bytes, &settings.policy).await?;
+        tx.commit().await?;
+        let bytes = super::super::private_files::normalize(bytes, &settings.policy, permit).await?;
+        let mut file_lock = crate::media::south::adapter::lifecycle::FileLock::shared_key(
+            &self.pool,
+            settings.files.store_id.as_u64_pair().0 as i64,
+        )
+        .await?;
+        let mut tx = file_lock.connection.begin().await?;
+        own_session(&mut tx, actor)
+            .await?
+            .ok_or(Error::Policy("school_change_unbound"))?;
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM miniapp_school_change_documents WHERE owner_id=$1 AND request_id IS NULL AND state IN ('uploading','ready') AND expires_at>now()")
+            .bind(actor.id).fetch_one(&mut *tx).await?;
+        if count >= settings.policy.max_unbound_documents {
+            return Err(Error::RateLimited);
+        }
         let id = Uuid::now_v7();
         sqlx::query("INSERT INTO miniapp_school_change_documents(id,owner_id,state,mime,size_bytes,sha256,store_id,expires_at) VALUES($1,$2,'uploading','image/png',$3,$4,$5,now()+$6::bigint*interval '1 second')")
             .bind(id).bind(actor.id).bind(bytes.len() as i64).bind(crate::media::south::adapter::filesystem::digest(&bytes)).bind(settings.files.store_id).bind(settings.policy.temporary_seconds).execute(&mut *tx).await?;
         tx.commit().await?;
-        let mut tx = self.pool.begin().await?;
-        own_session(&mut tx, actor).await?;
-        sqlx::query("SELECT id FROM miniapp_school_change_documents WHERE id=$1 AND state='uploading' AND expires_at>now() FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::Policy("school_change_document_unavailable"))?;
         let size = bytes.len();
-        settings.files.write(id, bytes).await?;
+        file_lock = settings.files.write_guarded(id, bytes, file_lock).await?;
+        let mut tx = file_lock.connection.begin().await?;
+        own_session(&mut tx, actor)
+            .await?
+            .ok_or(Error::Policy("school_change_unbound"))?;
+        sqlx::query("SELECT id FROM miniapp_school_change_documents WHERE id=$1 AND state='uploading' AND expires_at>now() FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::Policy("school_change_document_unavailable"))?;
         sqlx::query("UPDATE miniapp_school_change_documents SET state='ready' WHERE id=$1")
             .bind(id)
             .execute(&mut *tx)
@@ -44,6 +61,7 @@ impl Repository {
         )
         .await?;
         tx.commit().await?;
+        file_lock.release().await?;
         Ok(json!({"id":id,"mime":"image/png","size_bytes":size,"available":true}))
     }
     pub(super) async fn read_document(

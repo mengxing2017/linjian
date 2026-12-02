@@ -9,7 +9,7 @@ use crate::{
 };
 use chrono::Utc;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{Connection, PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 mod avatar_assets;
@@ -173,7 +173,8 @@ impl Store for Repository {
         input: CommitInput,
     ) -> Result<Value> {
         let mut lock = lifecycle::FileLock::shared(&self.0).await?;
-        let mut tx = lifecycle::begin(&self.0).await?;
+        let mut tx = lock.connection.begin().await?;
+        lifecycle::configure(&mut tx, self.1.config.lifecycle.orphan_grace_hours).await?;
         let policy = authorize(&mut tx, actor, school).await?;
         let current = lock_batch(&mut tx, school, batch).await?;
         if current["created_by"] != json!(actor.id) {
@@ -202,6 +203,38 @@ impl Store for Repository {
         require(expires > Utc::now(), "预览已过期，请重新预览")?;
         let preview = payload(current["preview_payload"].clone())?;
         require(preview.errors.is_empty(), "请先修正预览错误")?;
+        tx.commit().await?;
+        let mut assets = std::collections::HashMap::new();
+        for author in preview.authors.iter().filter(|author| !author.existing) {
+            let bytes = avatar_png(author.avatar_id)?;
+            let asset = Uuid::now_v7();
+            sqlx::query("INSERT INTO file_assets(id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,upload_sha256,state,idempotency_key,expires_at,gc_after) VALUES($1,$2,'avatar',$3,'image/png',$4,128,128,$5,$5,'uploading',$1,now()+interval '1 day',now()+interval '1 day')")
+                .bind(asset).bind(actor.id).bind(self.1.store_id).bind(bytes.len() as i64).bind(digest(&bytes)).execute(&mut *lock.connection).await?;
+            lock = self.1.write_guarded(asset, bytes, lock).await?;
+            assets.insert(author.id, asset);
+        }
+        let mut tx = lock.connection.begin().await?;
+        lifecycle::configure(&mut tx, self.1.config.lifecycle.orphan_grace_hours).await?;
+        let policy = authorize(&mut tx, actor, school).await?;
+        let current = lock_batch(&mut tx, school, batch).await?;
+        if current["state"] != "preview" {
+            if current["commit_idempotency_key"] != json!(input.idempotency_key)
+                || current["commit_request_digest"] != request_digest
+            {
+                return Err(Error::Conflict);
+            }
+            let result = batch_view(&mut tx, school, batch).await?;
+            tx.commit().await?;
+            lock.release().await?;
+            return Ok(result);
+        }
+        if current["revision"] != input.revision
+            || current["preview_digest"] != input.digest
+            || current["policy_digest"] != policy_digest(&policy)
+        {
+            return Err(Error::Conflict);
+        }
+        require(expires > Utc::now(), "预览已过期，请重新预览")?;
         require(
             validate_rows(&mut tx, actor, school, &preview.rows)
                 .await?
@@ -221,11 +254,7 @@ impl Store for Repository {
             } else {
                 sqlx::query("INSERT INTO accounts(id,username,display_name,bound_school_id,account_kind) VALUES($1,$2,$3,$4,'simulated')")
                     .bind(author.id).bind(format!("linjian-seed-{}",author.id)).bind(&author.nickname).bind(school).execute(&mut *tx).await?;
-                let bytes = avatar_png(author.avatar_id)?;
-                let asset = Uuid::now_v7();
-                sqlx::query("INSERT INTO file_assets(id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,upload_sha256,state,idempotency_key,expires_at,gc_after) VALUES($1,$2,'avatar',$3,'image/png',$4,128,128,$5,$5,'uploading',$1,now()+interval '1 day',now()+interval '1 day')")
-                    .bind(asset).bind(actor.id).bind(self.1.store_id).bind(bytes.len() as i64).bind(digest(&bytes)).execute(&mut lock.connection).await?;
-                self.1.write(asset, bytes).await?;
+                let asset = *assets.get(&author.id).ok_or(Error::Unavailable)?;
                 sqlx::query("UPDATE file_assets SET owner_id=$2,state='ready' WHERE id=$1")
                     .bind(asset)
                     .bind(author.id)
