@@ -164,7 +164,7 @@ pub async fn check(
     let id = Uuid::new_v4();
     let doc = json!({"data":{"type":if path.ends_with("source-authentications"){"source-authentications"}else{"source-route-checks"},"id":id,"attributes":{"route_id":route}}});
     let body = serde_json::to_vec(&doc).map_err(|_| Fault("invalid_request"))?;
-    let response = request(origin, key, secret_text, "POST", path, id, &body).await?;
+    let mut response = request(origin, key, secret_text, "POST", path, id, &body).await?;
     if !response.status().is_success() {
         tracing::warn!(
             upstream_status = response.status().as_u16(),
@@ -181,7 +181,26 @@ pub async fn check(
             .is_some_and(|v| v.split(';').next() == Some(MEDIA_TYPE)),
         "protocol_error",
     )?;
-    let doc: Value = response.json().await.map_err(|_| Fault("protocol_error"))?;
+    const MAX_RESPONSE_BYTES: usize = 32 * 1024;
+    ensure(
+        response
+            .content_length()
+            .is_none_or(|size| size <= MAX_RESPONSE_BYTES as u64),
+        "protocol_error",
+    )?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| Fault("protocol_error"))?
+    {
+        ensure(
+            chunk.len() <= MAX_RESPONSE_BYTES.saturating_sub(bytes.len()),
+            "protocol_error",
+        )?;
+        bytes.extend_from_slice(&chunk);
+    }
+    let doc: Value = serde_json::from_slice(&bytes).map_err(|_| Fault("protocol_error"))?;
     ensure(
         doc["data"]["id"] == id.to_string()
             && doc["data"]["type"]
@@ -216,10 +235,18 @@ pub async fn request(
         &secret(secret_text)?,
         &canonical(key, method, path, &timestamp, &nonce, &id.to_string(), body),
     );
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    static CLIENT: std::sync::OnceLock<std::result::Result<reqwest::Client, ()>> =
+        std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .pool_max_idle_per_host(2)
+                .build()
+                .map_err(|_| ())
+        })
+        .as_ref()
         .map_err(|_| {
             tracing::error!("failed to build WeKeeper HTTP client");
             Fault("temporarily_unavailable")
