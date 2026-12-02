@@ -80,13 +80,23 @@ impl Repository {
         } else {
             a.platform()?
         }
-        let (rows, mut errors) =
-            crate::schools::south::adapter::blocked_word_import_file::parse(name, bytes)?;
+        let name = name.to_owned();
+        let bytes = bytes.to_vec();
+        let (rows, mut errors) = crate::resources::imports()
+            .run(move || {
+                crate::schools::south::adapter::blocked_word_import_file::parse(&name, &bytes)
+            })
+            .await?;
         let mut tx = self.0.begin().await?;
         preview::authorize(&mut tx, a, s, "school.blocked_word.import").await?;
         let revision = lock(&mut tx, s).await?;
-        for row in &rows {
-            let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM blocked_words WHERE school_id IS NOT DISTINCT FROM $1 AND lower(word)=lower($2))").bind(s).bind(row["word"].as_str().unwrap_or("")).fetch_one(&mut *tx).await?;
+        let words: Vec<String> = rows
+            .iter()
+            .map(|row| row["word"].as_str().unwrap_or("").to_owned())
+            .collect();
+        let existing: Vec<bool> = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM blocked_words WHERE school_id IS NOT DISTINCT FROM $1 AND lower(word)=lower(input.word)) FROM unnest($2::text[]) WITH ORDINALITY AS input(word, position) ORDER BY input.position")
+            .bind(s).bind(&words).fetch_all(&mut *tx).await?;
+        for (row, exists) in rows.iter().zip(existing) {
             if exists {
                 errors.push(json!({"row":row["row"],"message":"同范围屏蔽词已存在"}));
             }
@@ -126,9 +136,13 @@ impl Repository {
             "导入存在错误，请修正后重试",
         )?;
         let rows = job["rows"].as_array().ok_or(Error::Conflict)?;
-        for row in rows {
-            sqlx::query("INSERT INTO blocked_words(id,school_id,word,remark,active,sort_order) VALUES($1,$2,$3,$4,$5,coalesce((SELECT max(sort_order)+1 FROM blocked_words WHERE school_id IS NOT DISTINCT FROM $2),0))").bind(Uuid::now_v7()).bind(s).bind(row["word"].as_str().unwrap_or("")).bind(row["remark"].as_str().unwrap_or("")).bind(row["active"].as_bool().unwrap_or(false)).execute(&mut *tx).await?;
-        }
+        let ids: Vec<Uuid> = rows.iter().map(|_| Uuid::now_v7()).collect();
+        sqlx::query("INSERT INTO blocked_words(id,school_id,word,remark,active,sort_order) SELECT item.id,$1,item.word,item.remark,item.active,base.next_order+item.position-1 FROM unnest($2::uuid[],$3::text[],$4::text[],$5::boolean[]) WITH ORDINALITY AS item(id,word,remark,active,position) CROSS JOIN (SELECT coalesce(max(sort_order)+1,0) AS next_order FROM blocked_words WHERE school_id IS NOT DISTINCT FROM $1) base")
+            .bind(s).bind(ids)
+            .bind(rows.iter().map(|row| row["word"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>())
+            .bind(rows.iter().map(|row| row["remark"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>())
+            .bind(rows.iter().map(|row| row["active"].as_bool().unwrap_or(false)).collect::<Vec<_>>())
+            .execute(&mut *tx).await?;
         bump(&mut tx, s).await?;
         let result = json!({"id":id,"count":rows.len()});
         sqlx::query("UPDATE blocked_word_imports SET result=$2,rows='[]' WHERE id=$1")
@@ -157,7 +171,12 @@ impl Repository {
         let mut tx = self.0.begin().await?;
         preview::authorize(&mut tx, a, s, "school.blocked_word.read").await?;
         let actual = if q.global.unwrap_or(false) { None } else { s };
-        let rev = lock(&mut tx, actual).await?;
+        let rev: i64 = sqlx::query_scalar(
+            "SELECT coalesce((SELECT revision FROM blocked_word_order_versions WHERE scope=$1),1)",
+        )
+        .bind(scope(actual))
+        .fetch_one(&mut *tx)
+        .await?;
         let page = q.page.unwrap_or(1);
         require((1..=100000).contains(&page), "分页参数无效")?;
         let active = match q.status.as_deref() {

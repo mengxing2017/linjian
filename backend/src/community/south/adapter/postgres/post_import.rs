@@ -31,7 +31,7 @@ impl Repository {
 
     /// Payload retention is independent from forum writes and import result identity.
     pub async fn cleanup_post_imports(&self) -> Result<()> {
-        sqlx::query("UPDATE post_import_jobs SET rows='[]',errors='[]',state='expired' WHERE state='preview' AND expires_at<=now()")
+        sqlx::query("UPDATE post_import_jobs SET rows='[]',errors='[]',state='expired' WHERE id IN (SELECT id FROM post_import_jobs WHERE state='preview' AND expires_at<=now() ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED)")
             .execute(&self.0).await?;
         Ok(())
     }
@@ -135,11 +135,11 @@ impl crate::community::south::port::PostImportStore for Repository {
         bytes: Vec<u8>,
         school: Uuid,
     ) -> Result<(Vec<ImportRow>, Vec<ImportRowError>)> {
-        tokio::task::spawn_blocking(move || {
-            crate::community::south::adapter::post_import_file::parse(&name, &bytes, school)
-        })
-        .await
-        .map_err(|_| Error::Unavailable)?
+        crate::resources::imports()
+            .run(move || {
+                crate::community::south::adapter::post_import_file::parse(&name, &bytes, school)
+            })
+            .await
     }
     async fn check_post_import_access(&self, a: &Actor, s: Uuid) -> Result<()> {
         Repository::check_post_import_access(self, a, s).await

@@ -265,8 +265,17 @@ impl Repository {
             let mut tx = self.0.begin().await?;
             guard(&mut tx, a, s, "school.home_menu.import").await?;
         }
-        let (rows, mut errors) =
-            crate::schools::south::adapter::home_menu_import_file::parse(name, bytes)?;
+        let file_digest = {
+            use sha2::{Digest, Sha256};
+            format!("{:x}", Sha256::digest(bytes))
+        };
+        let name = name.to_owned();
+        let bytes = bytes.to_vec();
+        let (rows, mut errors) = crate::resources::imports()
+            .run(move || {
+                crate::schools::south::adapter::home_menu_import_file::parse(&name, &bytes)
+            })
+            .await?;
         let mut tx = self.0.begin().await?;
         guard(&mut tx, a, s, "school.home_menu.import").await?;
         let revision = lock_catalog(&mut tx, s).await?;
@@ -279,17 +288,18 @@ impl Repository {
         if count + rows.len() as i64 > 500 {
             errors.push(json!({"row":0,"message":"导入后超过 500 条上限"}));
         }
-        for row in &rows {
-            let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM home_menu_tags WHERE school_id=$1 AND deleted_at IS NULL AND lower(btrim(name))=lower(btrim($2)))").bind(s).bind(row["name"].as_str().unwrap()).fetch_one(&mut *tx).await?;
+        let names: Vec<String> = rows
+            .iter()
+            .map(|row| row["name"].as_str().unwrap_or("").to_owned())
+            .collect();
+        let existing: Vec<bool> = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM home_menu_tags WHERE school_id=$1 AND deleted_at IS NULL AND lower(btrim(name))=lower(btrim(input.name))) FROM unnest($2::text[]) WITH ORDINALITY AS input(name, position) ORDER BY input.position")
+            .bind(s).bind(&names).fetch_all(&mut *tx).await?;
+        for (row, exists) in rows.iter().zip(existing) {
             if exists {
                 errors.push(json!({"row":row["row"],"message":"本校已有同名标签"}));
             }
         }
         let id = Uuid::now_v7();
-        let file_digest = {
-            use sha2::{Digest, Sha256};
-            format!("{:x}", Sha256::digest(bytes))
-        };
         let digest = crate::business::hash(
             &json!([id, a.id, s, revision, file_digest, rows, errors]).to_string(),
         );
@@ -340,11 +350,14 @@ impl Repository {
         });
         let mut generated: Vec<_> = rows.iter().map(|_| Uuid::now_v7()).collect();
         generated.sort();
-        let mut ids = Vec::new();
-        for (row, tag) in rows.into_iter().zip(generated) {
-            sqlx::query("INSERT INTO home_menu_tags(id,school_id,name,menu_status,enable_status,sort_order) VALUES($1,$2,$3,$4,$5,$6)").bind(tag).bind(s).bind(row["name"].as_str()).bind(row["menu_status"].as_str()).bind(row["enable_status"].as_str()).bind(row["sort_order"].as_i64()).execute(&mut *tx).await?;
-            ids.push(tag);
-        }
+        let ids = generated;
+        sqlx::query("INSERT INTO home_menu_tags(id,school_id,name,menu_status,enable_status,sort_order) SELECT input.id,$1,input.name,input.menu_status,input.enable_status,input.sort_order FROM unnest($2::uuid[],$3::text[],$4::text[],$5::text[],$6::bigint[]) AS input(id,name,menu_status,enable_status,sort_order)")
+            .bind(s).bind(&ids)
+            .bind(rows.iter().map(|row| row["name"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>())
+            .bind(rows.iter().map(|row| row["menu_status"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>())
+            .bind(rows.iter().map(|row| row["enable_status"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>())
+            .bind(rows.iter().map(|row| row["sort_order"].as_i64().unwrap_or(0)).collect::<Vec<_>>())
+            .execute(&mut *tx).await?;
         bump(&mut tx, s).await?;
         sqlx::query("UPDATE home_menu_imports SET result=$2,committed_at=now(),rows='[]',errors='[]' WHERE id=$1").bind(id).bind(json!(ids)).execute(&mut *tx).await?;
         crate::audit::south::adapter::postgres::record(
