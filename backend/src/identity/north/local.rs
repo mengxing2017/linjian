@@ -4,6 +4,20 @@ use crate::identity::south::port::{PasswordEngine, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
+async fn login_stage<T>(
+    stage: &'static str,
+    work: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    use tracing::Instrument;
+    async move {
+        let started = std::time::Instant::now();
+        let result = work.await;
+        record_session_result(stage, started, &result);
+        result
+    }
+    .instrument(tracing::info_span!("admin_login", stage))
+    .await
+}
 fn record_session_result<T>(stage: &'static str, started: std::time::Instant, result: &Result<T>) {
     let outcome = match result {
         Ok(_) => "success",
@@ -13,6 +27,9 @@ fn record_session_result<T>(stage: &'static str, started: std::time::Instant, re
         Err(Error::MiniappBanned) => "banned",
         Err(Error::SchoolUnavailable | Error::Forbidden) => "scope_unavailable",
         Err(Error::Unauthorized) => "invalid",
+        Err(Error::Database(_)) => "database_failed",
+        Err(Error::Unavailable) => "unavailable",
+        Err(Error::CaptchaRateLimited(_) | Error::RateLimited) => "rate_limited",
         Err(_) => "failed",
     };
     tracing::info!(
@@ -22,7 +39,7 @@ fn record_session_result<T>(stage: &'static str, started: std::time::Instant, re
     );
 }
 #[derive(Clone)]
-pub struct Service<R, Passwords, Captchas>(pub R, Passwords, Captchas);
+pub struct Service<R, Passwords, Captchas>(pub R, passwords::Work<Passwords>, Captchas);
 #[derive(Deserialize)]
 pub struct Login {
     pub username: String,
@@ -64,11 +81,7 @@ impl<
             .account(&actor.username)
             .await?
             .ok_or(Error::Unauthorized)?;
-        let passwords = self.1.clone();
-        let password = password.to_owned();
-        let valid = tokio::task::spawn_blocking(move || passwords.verify(&password, &hash))
-            .await
-            .map_err(|_| Error::Unavailable)??;
+        let valid = self.1.verify(password, &hash).await?;
         if id != actor.id || !valid {
             self.0.failed(&actor.username).await?;
             return Err(Error::Unauthorized);
@@ -76,7 +89,7 @@ impl<
         Ok(())
     }
     pub fn new(store: R, passwords: Passwords, captcha: Captchas) -> Self {
-        Self(store, passwords, captcha)
+        Self(store, passwords::Work::new(passwords), captcha)
     }
     pub async fn reauthenticate_miniapp(
         &self,
@@ -116,7 +129,7 @@ impl<
         let name = text(&input.username, 1, 100)?;
         require(input.password.len() <= 128, "密码过长")?;
         self.2.captcha_limit("login", address, 30).await?;
-        self.0.throttle(&name).await?;
+        login_stage("throttle", self.0.throttle(&name)).await?;
         captcha::verify(
             &self.2,
             input.captcha_id.as_deref(),
@@ -124,7 +137,8 @@ impl<
             origin,
         )
         .await?;
-        let Some(account) = self.0.login_account(&name).await? else {
+        let Some(account) = login_stage("account_lookup", self.0.login_account(&name)).await?
+        else {
             self.0.failed(&name).await?;
             return Err(Error::LoginUserNotFound);
         };
@@ -135,18 +149,16 @@ impl<
                 return Err(error);
             }
         };
-        let password = input.password;
-        let passwords = self.1.clone();
-        let valid = tokio::task::spawn_blocking(move || passwords.verify(&password, &hash))
-            .await
-            .map_err(|_| Error::Unavailable)??;
+        let valid = login_stage("password_verify", self.1.verify(&input.password, &hash)).await?;
         if !valid {
             self.0.failed(&name).await?;
             return Err(Error::InvalidCredentials);
         }
-        self.0
-            .session(id, SessionKind::AdminBrowser, Some(origin))
-            .await
+        login_stage(
+            "session_create",
+            self.0.session(id, SessionKind::AdminBrowser, Some(origin)),
+        )
+        .await
     }
     pub async fn create(&self, actor: &Actor, input: NewAccount) -> Result<Value> {
         actor.platform()?;
@@ -163,7 +175,7 @@ impl<
         admin: bool,
     ) -> Result<Uuid> {
         domain::password::validate(password)?;
-        let hash = self.1.hash(password)?;
+        let hash = self.1.hash(password).await?;
         self.0
             .create(&text(username, 1, 100)?, &text(name, 1, 100)?, &hash, admin)
             .await
@@ -182,7 +194,7 @@ impl<
     pub async fn reset(&self, a: &Actor, id: Uuid, p: &str) -> Result<()> {
         a.platform()?;
         domain::password::validate(p)?;
-        self.0.reset_password(id, &self.1.hash(p)?).await
+        self.0.reset_password(id, &self.1.hash(p).await?).await
     }
 }
 
@@ -203,3 +215,4 @@ impl<R: Store, Passwords: PasswordEngine, Captchas> Service<R, Passwords, Captch
 }
 pub mod captcha;
 pub mod lifecycle;
+mod passwords;

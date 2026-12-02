@@ -8,6 +8,10 @@
 
 新设/重置密码的字节长度规则位于 `domain/password.rs`；Argon2 哈希、盐生成及验证属于 `south/adapter/password.rs`，通过 `south/port::PasswordEngine` 注入应用服务，由 `bootstrap` 选择实现。保留原算法参数与哈希编码，登录校验仍运行于阻塞池，不额外应用新设密码规则。学校有效性检查通过 schools 应用能力执行，HTTP 不直接构造仓储。
 
+密码哈希和校验统一经 `north/local/passwords.rs` 在阻塞池运行，创建账号、重置密码不再阻塞异步工作线程。每个应用实例共享并发额度，按可用 CPU 数限制为 1–4 个密码任务；8G4C 环境最多 4 个任务，保持 Argon2 参数不变。额度在提交阻塞任务前获取，饱和直接返回 429 `rate_limited` 与 `Retry-After: 1`，不无限排队；HTTP 请求取消后，额度仍由实际运行的阻塞任务持有直至完成。
+
+后台登录记录 `admin_login` 的 `throttle`、`account_lookup`、`password_verify`、`session_create` 阶段、耗时与结果，不记录用户名、密码、哈希、验证码或会话凭据。数据库错误另记录 SQLSTATE、连接池超时/关闭及 IO/TLS 分类，不记录可能含行数据的数据库错误正文。前端的“登录服务暂时不可用”是所有 5xx 的兜底提示，不能据此判定服务器内存不足；须结合阶段日志、HTTP 状态与反向代理日志定位。连接池超时应先检查连接占用及长事务，不应盲目扩容连接池；`password_verify` 不可用应检查损坏或不支持的哈希与阻塞任务异常。429 后需重新获取验证码再试；已有 5xx 应先排查实际原因，不能通过降低密码安全参数掩盖。
+
 后台主动登录通过独立账号查询区分 `user_not_found`（用户不存在）、`invalid_credentials`（用户名或密码错误）和 `account_unavailable`（停用或不具备后台登录资格），不改变其他认证入口的 `unauthorized` 含义。明确提示用户不存在会暴露用户名是否注册，按当前产品要求保留，并继续执行登录限流（429 `rate_limited`）。密码哈希损坏、校验执行异常或数据库故障返回服务错误，不归类为密码错误。共享错误 fixture 位于 `api-contract/fixtures/admin-login-errors.json`。
 
 管理员账号密码登录强制图片验证码：先通过 `POST /api/v1/auth/admin-login-captchas` 获取 JSON:API 图片挑战，再在 `POST /api/v1/auth/sessions` 的 `sessions.attributes` 中提交 `username`、`password`、`captcha_id`、`captcha_code`。两条匿名路由均校验管理员 Origin、限制请求体为 4 KiB 并设置 `no-store`；挑战不建立登录态，不经过账号隐私投影。四位 ASCII 答案忽略大小写，120 秒有效；只在有界进程内存中暂存随机 ID、答案、Origin 和过期时间，持锁原子取出并删除。消费不依赖数据库事务，答错、缺少答案、密码错误和后续登录事务失败都不能复用挑战。验证码失败不查询账号、不验证密码、不累计账号失败次数。
