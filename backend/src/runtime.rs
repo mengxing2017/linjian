@@ -151,9 +151,10 @@ async fn serve_inner(
     let lifecycle_cleanup = application.identity.0.clone();
     let lifecycle_task = tokio::spawn(async move {
         loop {
-            if let Err(error) = lifecycle_cleanup
-                .backfill_registration_blocks(false, 25)
-                .await
+            if let Err(error) = crate::resources::background(
+                lifecycle_cleanup.backfill_registration_blocks(false, 25),
+            )
+            .await
             {
                 if let crate::business::Error::Configuration(message) = error {
                     tracing::warn!(configuration = %message, "registration block backfill configuration failed");
@@ -164,7 +165,9 @@ async fn serve_inner(
                 }
             }
             for _ in 0..10 {
-                match lifecycle_cleanup.cleanup_cancelled_account().await {
+                match crate::resources::background(lifecycle_cleanup.cleanup_cancelled_account())
+                    .await
+                {
                     Ok(true) => {}
                     Ok(false) => break,
                     Err(_) => {
@@ -173,8 +176,7 @@ async fn serve_inner(
                     }
                 }
             }
-            if lifecycle_cleanup
-                .cleanup_cancellation_receipts()
+            if crate::resources::background(lifecycle_cleanup.cleanup_cancellation_receipts())
                 .await
                 .is_err()
             {
@@ -186,13 +188,19 @@ async fn serve_inner(
     let captcha_cleanup = application.options.admin_captcha.clone();
     let onboarding_task = tokio::spawn(async move {
         loop {
-            if session_cleanup.cleanup_sessions().await.is_err() {
+            if crate::resources::background(session_cleanup.cleanup_sessions())
+                .await
+                .is_err()
+            {
                 tracing::warn!("miniapp session cleanup failed");
             }
             if captcha_cleanup.cleanup().is_err() {
                 tracing::warn!("admin captcha cleanup failed; retrying later");
             }
-            if onboarding_cleanup.cleanup().await.is_err() {
+            if crate::resources::background(onboarding_cleanup.cleanup())
+                .await
+                .is_err()
+            {
                 tracing::warn!("onboarding cleanup failed");
             }
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
@@ -206,7 +214,10 @@ async fn serve_inner(
         .cleanup_interval_seconds;
     let school_change_task = tokio::spawn(async move {
         loop {
-            if school_change_cleanup.cleanup().await.is_err() {
+            if crate::resources::background(school_change_cleanup.cleanup())
+                .await
+                .is_err()
+            {
                 tracing::warn!("private school change cleanup failed; retrying later");
             }
             tokio::time::sleep(std::time::Duration::from_secs(school_change_interval)).await;
@@ -214,19 +225,31 @@ async fn serve_inner(
     });
     let artwork_worker = tokio::spawn(async move {
         loop {
-            if media_cleanup.cleanup().await.is_err() {
+            if crate::resources::background(media_cleanup.cleanup())
+                .await
+                .is_err()
+            {
                 tracing::warn!("media cleanup failed; retrying later");
             }
-            if import_cleanup.cleanup_post_imports().await.is_err() {
+            if crate::resources::background(import_cleanup.cleanup_post_imports())
+                .await
+                .is_err()
+            {
                 tracing::warn!("expired post import preview cleanup failed");
             }
-            if avatar_cleanup.cleanup().await.is_err() {
+            if crate::resources::background(avatar_cleanup.cleanup())
+                .await
+                .is_err()
+            {
                 tracing::warn!("miniapp private data retention cleanup failed");
             }
-            if operation_metrics.cleanup_metrics().await.is_err() {
+            if crate::resources::background(operation_metrics.cleanup_metrics())
+                .await
+                .is_err()
+            {
                 tracing::warn!("operation metric retention cleanup failed");
             }
-            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     });
     let mut publication_tasks = Vec::new();
@@ -238,7 +261,7 @@ async fn serve_inner(
         )?;
         publication_tasks.push(tokio::spawn(async move {
             loop {
-                match publication.run_with(&provider).await {
+                match crate::resources::background(publication.run_with(&provider)).await {
                     Ok(true) => {}
                     Ok(false) => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
                     Err(_) => {
@@ -256,7 +279,14 @@ async fn serve_inner(
         loop {
             if let Some(worker) = &outbox_worker {
                 for _ in 0..20 {
-                    match worker.run_once().await {
+                    match crate::resources::background(async {
+                        worker
+                            .run_once()
+                            .await
+                            .map_err(|_| crate::business::Error::Unavailable)
+                    })
+                    .await
+                    {
                         Ok(true) => {}
                         Ok(false) => break,
                         Err(_) => {
