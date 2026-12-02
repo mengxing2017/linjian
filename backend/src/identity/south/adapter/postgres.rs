@@ -104,7 +104,7 @@ impl Repository {
         };
         let id: Uuid = row.get("id");
         let permissions = if kind == SessionKind::AdminBrowser {
-            let value: Value = sqlx::query_scalar("SELECT coalesce(jsonb_object_agg(s.id::text,(SELECT coalesce(jsonb_agg(p->>'key'),'[]'::jsonb) FROM jsonb_array_elements(forum_permission_catalog()) p WHERE forum_has_permission($1,s.id,p->>'key'))),'{}'::jsonb) FROM schools s WHERE s.active AND EXISTS(SELECT 1 FROM school_memberships m WHERE m.school_id=s.id AND m.account_id=$1 AND m.role IN ('admin','operator'))").bind(id).fetch_one(&self.0).await?;
+            let value: Value = sqlx::query_scalar("SELECT coalesce(jsonb_object_agg(school_id::text,permissions),'{}'::jsonb) FROM (SELECT m.school_id,coalesce(jsonb_agg(p->>'key') FILTER (WHERE a.platform_admin OR ((p->'applicable_roles') ? m.role AND CASE WHEN o.effect='deny' THEN false WHEN o.effect='allow' THEN true ELSE coalesce((p->'default_by_role'->>m.role)::boolean,false) END)),'[]'::jsonb) AS permissions FROM school_memberships m JOIN schools s ON s.id=m.school_id JOIN accounts a ON a.id=m.account_id CROSS JOIN LATERAL jsonb_array_elements(forum_permission_catalog()) p LEFT JOIN school_member_permission_overrides o ON o.school_id=m.school_id AND o.account_id=m.account_id AND o.permission_key=p->>'key' WHERE m.account_id=$1 AND a.active AND s.active AND m.role IN ('admin','operator') GROUP BY m.school_id) scopes").bind(id).fetch_one(&self.0).await?;
             serde_json::from_value(value).map_err(|_| Error::Unavailable)?
         } else {
             Default::default()
