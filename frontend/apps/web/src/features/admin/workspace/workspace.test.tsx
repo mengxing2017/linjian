@@ -7,6 +7,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Workspace } from './index'
 import { identity, workspace } from './api'
+import { ApiError } from '../../identity/api'
 vi.mock('../../school-context/api', async () => ({ schoolsApi: (await import('./api')).workspace }))
 vi.mock('../../identity/api', async importOriginal => ({ ...await importOriginal<typeof import('../../identity/api')>(), identity: { ...(await import('./api')).identity, adminLoginCaptcha: async () => ({ id: 'challenge', image_data_url: 'data:image/png;base64,cG5n', expires_at: new Date(Date.now() + 120000).toISOString() }) }, subscribeUnauthorized: () => () => {} }))
 const permissions = vi.hoisted(() => ({ mine: vi.fn(), catalog: vi.fn(), members: vi.fn(), candidates: vi.fn(), detail: vi.fn(), save: vi.fn(), action: vi.fn(), recommendation: vi.fn() }))
@@ -120,7 +121,7 @@ it('requires a new session after resetting the current platform administrator pa
   expect(await screen.findByText(/这是当前登录账号/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText('新密码（至少12个字符）'), {target:{value:'changed-password'}})
   vi.mocked(identity.reset).mockResolvedValue(undefined as never)
-  vi.mocked(identity.session).mockRejectedValue(new Error('expired'))
+  vi.mocked(identity.session).mockRejectedValue(new ApiError(401, 'session_expired', 'expired'))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name:'确认重置密码'}))
   await waitFor(() => expect(identity.reset).toHaveBeenCalledWith('u','changed-password'))
   expect(await screen.findByText('登录工作空间', {selector:'h1'})).toBeTruthy()

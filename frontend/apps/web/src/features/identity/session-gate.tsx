@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button } from 'antd'
 import { SignIn } from './sign-in'
-import { identity, subscribeUnauthorized, type User, type AdminLoginInput } from './api'
+import { ApiError, identity, subscribeUnauthorized, type User, type AdminLoginInput } from './api'
 import { loginErrorMessage } from './login-feedback'
 import { notifySuccess } from '../../shared/notify'
 export function SessionGate({
@@ -91,6 +91,14 @@ export function SessionGate({
       <div className="loading" role="status">
         正在确认登录状态…
       </div>
+    )
+  if (!q.data && q.isError && !(q.error instanceof ApiError && q.error.status === 401))
+    return (
+      <main className="loading">
+        <Alert type="error" showIcon title="登录状态查询失败"
+          description="暂时无法确认登录状态，请重试；如仍失败请联系管理员。"
+          action={<Button onClick={() => void q.refetch()} loading={q.isFetching}>重试</Button>} />
+      </main>
     )
   if (!q.data) return <SignIn error={error} busy={busy} onLogin={login} />
   return (
