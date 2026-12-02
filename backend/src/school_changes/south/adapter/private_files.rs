@@ -162,7 +162,11 @@ pub fn open(policy: &Policy, public: &Files) -> Result<Files> {
     }
     Ok(private)
 }
-pub async fn normalize(bytes: Vec<u8>, policy: &Policy) -> Result<Vec<u8>> {
+pub async fn normalize(
+    bytes: Vec<u8>,
+    policy: &Policy,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) -> Result<Vec<u8>> {
     require(
         !bytes.is_empty() && bytes.len() <= policy.max_file_bytes,
         "材料文件超过大小限制",
@@ -170,6 +174,7 @@ pub async fn normalize(bytes: Vec<u8>, policy: &Policy) -> Result<Vec<u8>> {
     let max_pixels = policy.max_pixels;
     let max_bytes = policy.max_file_bytes;
     tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let mut reader = ImageReader::new(Cursor::new(&bytes))
             .with_guessed_format()
             .map_err(|_| Error::Invalid("材料图片格式无效".into()))?;

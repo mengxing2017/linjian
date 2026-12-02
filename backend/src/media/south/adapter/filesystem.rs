@@ -33,7 +33,11 @@ pub fn digest(bytes: &[u8]) -> String {
 }
 impl Files {
     pub async fn validate_qr(&self, bytes: Vec<u8>) -> Result<()> {
-        let permit = self.decode.clone().acquire_owned().await.map_err(io)?;
+        let permit = self
+            .decode
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::RateLimited)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             crate::media::domain::qr::validate(&bytes)
@@ -42,7 +46,11 @@ impl Files {
         .map_err(io)?
     }
     pub async fn site_logo(&self, bytes: Vec<u8>) -> Result<Vec<crate::site::logo::LogoImage>> {
-        let permit = self.decode.clone().try_acquire_owned().map_err(io)?;
+        let permit = self
+            .decode
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::RateLimited)?;
         let limits = self.config.upload.clone();
         let task = tokio::task::spawn_blocking(move || {
             let _permit = permit;
@@ -199,8 +207,12 @@ impl Files {
             );
             return Ok(output);
         }
+        let permit = self
+            .decode
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::RateLimited)?;
         let bytes = load.await?;
-        let permit = self.decode.clone().acquire_owned().await.map_err(io)?;
         let output = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             crate::media::domain::feed_thumbnail(&bytes)
@@ -223,7 +235,11 @@ impl Files {
         Ok(output)
     }
     pub async fn validate(&self, bytes: Vec<u8>) -> Result<(String, u32, u32, Vec<u8>)> {
-        let permit = self.decode.clone().acquire_owned().await.map_err(io)?;
+        let permit = self
+            .decode
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::RateLimited)?;
         let limits = self.config.upload.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
@@ -276,8 +292,18 @@ impl Files {
         .map_err(io)?
     }
     pub async fn write(&self, id: Uuid, bytes: Vec<u8>) -> Result<()> {
+        self.write_guarded(id, bytes, ()).await
+    }
+    pub(crate) async fn write_guarded<Guard: Send + 'static>(
+        &self,
+        id: Uuid,
+        bytes: Vec<u8>,
+        guard: Guard,
+    ) -> Result<Guard> {
         let root = self.root.clone();
+        let permit = crate::resources::file_io().enter()?;
         tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             let temp = format!("{id}.tmp");
             let key = format!("{id}.blob");
             let fd = rustix::fs::openat(
@@ -292,14 +318,16 @@ impl Files {
             file.sync_all().map_err(io)?;
             rustix::fs::renameat(&*root, &temp, &*root, &key).map_err(io)?;
             root.sync_all().map_err(io)?;
-            Ok(())
+            Ok(guard)
         })
         .await
         .map_err(io)?
     }
     pub(super) async fn resume_write(&self, id: Uuid, bytes: Vec<u8>) -> Result<()> {
         let root = self.root.clone();
+        let permit = crate::resources::file_io().enter()?;
         tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             match rustix::fs::unlinkat(&*root, format!("{id}.tmp"), AtFlags::empty()) {
                 Ok(()) | Err(rustix::io::Errno::NOENT) => Ok(()),
                 Err(error) => Err(io(error)),
@@ -314,7 +342,9 @@ impl Files {
             return Err(Error::Unavailable);
         }
         let root = self.root.clone();
+        let permit = crate::resources::file_io().enter()?;
         tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             let fd = rustix::fs::openat(
                 &*root,
                 format!("{id}.blob"),
@@ -343,7 +373,9 @@ impl Files {
             return Err(Error::Unavailable);
         }
         let root = self.root.clone();
+        let permit = crate::resources::file_io().enter()?;
         tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             for suffix in ["tmp", "blob"] {
                 match rustix::fs::unlinkat(&*root, format!("{id}.{suffix}"), AtFlags::empty()) {
                     Ok(()) | Err(rustix::io::Errno::NOENT) => {}
