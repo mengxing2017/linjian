@@ -170,23 +170,151 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                 .unwrap();
             assert_eq!(dry["candidates"], 0);
         }
+        if banned {
+            assert!(matches!(
+                app.lifecycle
+                    .challenge(&member, "cancellation-test-app", openid)
+                    .await,
+                Err(Error::MiniappBanned)
+            ));
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM account_cancellation_requests WHERE account_id=$1",
+            )
+            .bind(account)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(count, 0);
+            assert!(matches!(
+                app.onboarding.start("cancellation-test-app", openid).await,
+                Err(Error::MiniappBanned)
+            ));
+            continue;
+        }
+        assert!(matches!(
+            app.lifecycle
+                .challenge(&actor, "cancellation-test-app", openid)
+                .await,
+            Err(Error::Forbidden)
+        ));
+        let mut other = member.clone();
+        other.id = Uuid::new_v4();
+        assert!(matches!(
+            app.lifecycle
+                .challenge(&other, "cancellation-test-app", openid)
+                .await,
+            Err(Error::Forbidden)
+        ));
         let challenge = app
             .lifecycle
-            .challenge("cancellation-test-app", openid)
+            .challenge(&member, "cancellation-test-app", openid)
             .await
             .unwrap();
         let input = json!({"challenge":challenge["challenge"],"request_key":Uuid::new_v4(),"confirmation_text":"确认注销","notice_version":NOTICE_VERSION});
+        assert!(matches!(
+            app.lifecycle
+                .cancel(&other, serde_json::from_value(input.clone()).unwrap())
+                .await,
+            Err(Error::Forbidden)
+        ));
+        // An Actor extracted before revocation must not authorize a later write.
+        let mut revocation = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+            .bind(account)
+            .execute(&mut *revocation)
+            .await
+            .unwrap();
+        let cancellation_app = app.clone();
+        let stale_member = member.clone();
+        let stale_input = input.clone();
+        let cancellation = tokio::spawn(async move {
+            cancellation_app
+                .lifecycle
+                .cancel(&stale_member, serde_json::from_value(stale_input).unwrap())
+                .await
+        });
+        sqlx::query("DELETE FROM sessions WHERE account_id=$1")
+            .bind(account)
+            .execute(&mut *revocation)
+            .await
+            .unwrap();
+        revocation.commit().await.unwrap();
+        assert!(matches!(
+            cancellation.await.unwrap(),
+            Err(Error::Unauthorized)
+        ));
+        let (token, member) = app
+            .identity
+            .0
+            .session(account, SessionKind::Miniapp, None)
+            .await
+            .unwrap();
+        // Expired confirmation cannot be used even with a current login.
+        sqlx::query("UPDATE account_cancellation_challenges SET expires_at=now()-interval '1 second' WHERE token_hash=$1").bind(linjian_api::business::hash(challenge["challenge"].as_str().unwrap())).execute(&pool).await.unwrap();
+        assert!(matches!(
+            app.lifecycle
+                .cancel(&member, serde_json::from_value(input.clone()).unwrap())
+                .await,
+            Err(Error::Unauthorized)
+        ));
+        let challenge = app
+            .lifecycle
+            .challenge(&member, "cancellation-test-app", openid)
+            .await
+            .unwrap();
+        let input = json!({"challenge":challenge["challenge"],"request_key":Uuid::new_v4(),"confirmation_text":"确认注销","notice_version":NOTICE_VERSION});
+        {
+            use axum::{
+                body::Body,
+                http::{Request, StatusCode},
+            };
+            use tower::ServiceExt;
+            let router = linjian_api::http::app_router(app.clone());
+            for (path, resource, attributes) in [
+                (
+                    "/api/v1/auth/miniapp/cancellation-challenges",
+                    "cancellation-challenges",
+                    json!({"code":"fresh"}),
+                ),
+                (
+                    "/api/v1/auth/miniapp/account-cancellations",
+                    "account-cancellations",
+                    input.clone(),
+                ),
+            ] {
+                let denied = router
+                    .clone()
+                    .oneshot(
+                        Request::post(path)
+                            .header("content-type", "application/vnd.api+json")
+                            .body(Body::from(
+                                json!({"data":{"type":resource,"attributes":attributes}})
+                                    .to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+            }
+            let denied = router.oneshot(Request::post("/api/v1/auth/miniapp/cancellation-challenges").header("authorization", format!("Bearer {token}")).header("origin", "https://evil.example").header("content-type", "application/vnd.api+json").body(Body::from(json!({"data":{"type":"cancellation-challenges","attributes":{"code":"fresh"}}}).to_string())).unwrap()).await.unwrap();
+            assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        }
         let first = app
             .lifecycle
-            .cancel(serde_json::from_value::<CancelInput>(input.clone()).unwrap())
+            .cancel(
+                &member,
+                serde_json::from_value::<CancelInput>(input.clone()).unwrap(),
+            )
             .await
             .unwrap();
-        let again = app
-            .lifecycle
-            .cancel(serde_json::from_value(input).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(first["id"], again["id"]);
+        assert_eq!(first["state"], "closing");
+        assert!(matches!(
+            app.lifecycle
+                .cancel(&member, serde_json::from_value(input).unwrap())
+                .await,
+            Err(Error::Unauthorized)
+        ));
         {
             use axum::{
                 body::Body,
@@ -203,7 +331,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                     .contains("no-store")
             );
             let denied=router.oneshot(Request::post("/api/v1/auth/miniapp/cancellation-challenges").header("origin", "https://evil.example").header("content-type", "application/vnd.api+json").body(Body::from(json!({"data":{"type":"cancellation-challenges","attributes":{"code":"untrusted"}}}).to_string())).unwrap()).await.unwrap();
-            assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+            assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
         }
         assert!(
             app.identity

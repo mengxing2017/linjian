@@ -702,3 +702,44 @@ async fn notification_query_serialization_matches_shared_fixtures() {
         assert_eq!(document, serde_json::from_str::<Value>(fixture).unwrap());
     }
 }
+
+#[tokio::test]
+async fn cancellation_write_endpoints_require_login_before_wechat_or_database_access() {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgresql://unused:unused@127.0.0.1:1/unused")
+        .unwrap();
+    let router = http::app_router(bootstrap::build_application(
+        pool,
+        bootstrap::Options::local(),
+    ));
+    for (path, kind, attributes) in [
+        (
+            "/api/v1/auth/miniapp/cancellation-challenges",
+            "cancellation-challenges",
+            serde_json::json!({"code":"fresh-wechat-code"}),
+        ),
+        (
+            "/api/v1/auth/miniapp/account-cancellations",
+            "account-cancellations",
+            serde_json::json!({"challenge":"ab".repeat(32),"request_key":uuid::Uuid::new_v4(),"confirmation_text":"确认注销","notice_version":"linjian-cancellation-v1"}),
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::post(path)
+                    .header("content-type", "application/vnd.api+json")
+                    .body(Body::from(
+                        serde_json::json!({"data":{"type":kind,"attributes":attributes}})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let document: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(document["errors"][0]["code"], "unauthorized");
+    }
+}
