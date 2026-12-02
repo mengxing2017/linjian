@@ -234,11 +234,13 @@ async fn feedback_http_compresses_before_binding_and_retries_without_a_verified_
         .unwrap();
     assert_eq!(metadata["sha256"], digest(&stored));
     assert_eq!(metadata["upload_sha256"], digest(&bytes));
-    assert_eq!(metadata["processing_version"], "feedback_jpeg_v1");
+    assert_eq!(metadata["processing_version"], "feedback_jpeg_v2");
     for invalid in [
         "mime_type='image/png'",
         "size_bytes=1048577",
         "processing_version='unknown'",
+        "processing_version='feedback_jpeg_v1'",
+        "processing_version=NULL",
     ] {
         assert!(
             sqlx::query(&format!("UPDATE file_assets SET {invalid} WHERE id=$1"))
@@ -327,7 +329,7 @@ async fn feedback_http_compresses_before_binding_and_retries_without_a_verified_
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn feedback_upload_recovers_processed_assets_and_preserves_legacy_ready_files() {
+async fn feedback_upload_recovers_processed_assets_and_reuses_ready_files() {
     use linjian_api::media::{domain::static_image, south::adapter::filesystem::digest};
     let fixture = Fixture::new().await;
     let mut input = std::io::Cursor::new(Vec::new());
@@ -338,7 +340,7 @@ async fn feedback_upload_recovers_processed_assets_and_preserves_legacy_ready_fi
     let processed = static_image::prepare(&bytes, 8192, 8192, 24_000_000).unwrap();
     let asset = Uuid::new_v4();
     let key = Uuid::new_v4();
-    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,upload_sha256,processing_version) VALUES($1,$2,$3,'feedback_evidence',$4,'image/jpeg',$5,8,6,$6,'uploading',$7,now()+interval '1 day',$8,'feedback_jpeg_v1')")
+    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,upload_sha256,processing_version) VALUES($1,$2,$3,'feedback_evidence',$4,'image/jpeg',$5,8,6,$6,'uploading',$7,now()+interval '1 day',$8,'feedback_jpeg_v2')")
         .bind(asset).bind(fixture.school).bind(fixture.actor.id).bind(fixture.app.media.0.1.store_id)
         .bind(processed.bytes.len() as i64).bind(digest(&processed.bytes)).bind(key).bind(digest(&bytes))
         .execute(&fixture.pool).await.unwrap();
@@ -360,30 +362,6 @@ async fn feedback_upload_recovers_processed_assets_and_preserves_legacy_ready_fi
         std::fs::read(fixture.root.join(format!("{asset}.blob"))).unwrap(),
         processed.bytes
     );
-    let legacy = Uuid::new_v4();
-    let legacy_key = Uuid::new_v4();
-    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,upload_sha256) VALUES($1,$2,$3,'feedback_evidence',$4,'image/png',$5,8,6,$6,'uploading',$7,now()+interval '1 day',$6)")
-        .bind(legacy).bind(fixture.school).bind(fixture.actor.id).bind(fixture.app.media.0.1.store_id)
-        .bind(bytes.len() as i64).bind(digest(&bytes)).bind(legacy_key).execute(&fixture.pool).await.unwrap();
-    assert!(
-        matches!(fixture.app.media.put(&fixture.actor, fixture.school, "feedback_evidence", bytes.clone(), legacy_key).await,
-        Err(linjian_api::business::Error::Invalid(message)) if message.contains("重新选择"))
-    );
-    fixture
-        .app
-        .media
-        .0
-        .1
-        .write(legacy, bytes.clone())
-        .await
-        .unwrap();
-    sqlx::query("UPDATE file_assets SET state='ready' WHERE id=$1")
-        .bind(legacy)
-        .execute(&fixture.pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO media_assets(id,school_id,owner_id,mime_type,size_bytes) SELECT id,school_id,owner_id,mime_type,size_bytes FROM file_assets WHERE id=$1")
-        .bind(legacy).execute(&fixture.pool).await.unwrap();
     let retried = fixture
         .app
         .media
@@ -391,26 +369,13 @@ async fn feedback_upload_recovers_processed_assets_and_preserves_legacy_ready_fi
             &fixture.actor,
             fixture.school,
             "feedback_evidence",
-            bytes.clone(),
-            legacy_key,
+            bytes,
+            key,
         )
         .await
         .unwrap();
-    assert_eq!(retried["id"], legacy.to_string());
-    assert_eq!(retried["mime_type"], "image/png");
-    assert_eq!(
-        fixture
-            .app
-            .media
-            .get(&fixture.actor, fixture.school, legacy)
-            .await
-            .unwrap()
-            .1,
-        bytes
-    );
-    fixture.app.operations.execute(&fixture.actor, Some(fixture.school), linjian_api::operations::south::port::Command::Submit {
-        input: serde_json::from_value(json!({"feedback_type":"other","content":"历史附件","contact":"测试","images":[retried["url"]],"submission_key":Uuid::new_v4()})).unwrap(), ip: None,
-    }).await.unwrap();
+    assert_eq!(retried["id"], asset.to_string());
+    assert_eq!(retried["mime_type"], "image/jpeg");
     fixture.close().await;
 }
 
@@ -491,7 +456,7 @@ async fn binary_upload_http_supports_both_sessions_and_recovers_interrupted_asse
     let key = Uuid::new_v4();
     let processed =
         linjian_api::media::domain::post_image::prepare(&bytes, 8192, 8192, 24_000_000).unwrap();
-    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,upload_sha256,processing_version) VALUES($1,$2,$3,'post_image',$4,'image/jpeg',$5,2,2,$6,'uploading',$7,now()+interval '1 day',$8,'post_jpeg_v1')")
+    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,upload_sha256,processing_version) VALUES($1,$2,$3,'post_image',$4,'image/jpeg',$5,2,2,$6,'uploading',$7,now()+interval '1 day',$8,'post_jpeg_v2')")
         .bind(asset).bind(fixture.school).bind(fixture.actor.id).bind(fixture.app.media.0.1.store_id)
         .bind(processed.bytes.len() as i64).bind(linjian_api::media::south::adapter::filesystem::digest(&processed.bytes)).bind(key)
         .bind(linjian_api::media::south::adapter::filesystem::digest(&bytes))
