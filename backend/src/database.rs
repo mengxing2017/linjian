@@ -18,6 +18,14 @@ impl From<sqlx::Error> for crate::business::Error {
         {
             Self::Conflict
         } else {
+            tracing::error!(
+                database_code = ?e.as_database_error().and_then(|error| error.code()),
+                pool_timeout = matches!(e, sqlx::Error::PoolTimedOut),
+                pool_closed = matches!(e, sqlx::Error::PoolClosed),
+                io = matches!(e, sqlx::Error::Io(_)),
+                tls = matches!(e, sqlx::Error::Tls(_)),
+                "forum database operation failed"
+            );
             Self::Database(e.to_string())
         }
     }

@@ -45,6 +45,10 @@ pub struct Config {
     database_ssl_mode: PgSslMode,
     #[arg(long, env = "LINJIAN_DATABASE_MAX_CONNECTIONS", default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=100))]
     database_max_connections: u32,
+    #[arg(long, env = "LINJIAN_DATABASE_STATEMENT_TIMEOUT_MS", default_value_t = 15000, value_parser = clap::value_parser!(u32).range(1000..=120000))]
+    database_statement_timeout_ms: u32,
+    #[arg(long, env = "LINJIAN_DATABASE_LOCK_TIMEOUT_MS", default_value_t = 2000, value_parser = clap::value_parser!(u32).range(100..=30000))]
+    database_lock_timeout_ms: u32,
 }
 
 impl Config {
@@ -62,7 +66,17 @@ impl Config {
         PgPoolOptions::new()
             .max_connections(self.database_max_connections)
             .acquire_timeout(Duration::from_secs(5))
-            .connect_with(options)
+            .connect_with(options.options([
+                (
+                    "statement_timeout",
+                    format!("{}ms", self.database_statement_timeout_ms),
+                ),
+                (
+                    "lock_timeout",
+                    format!("{}ms", self.database_lock_timeout_ms),
+                ),
+                ("idle_in_transaction_session_timeout", "30s".to_owned()),
+            ]))
             .await
     }
 }
