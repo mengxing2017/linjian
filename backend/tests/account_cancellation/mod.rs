@@ -39,7 +39,13 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         .unwrap();
     let school = app
         .schools
-        .create(&actor, "注销测试学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "注销测试学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .clone();

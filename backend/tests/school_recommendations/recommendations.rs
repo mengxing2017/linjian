@@ -378,7 +378,7 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         )
         .await
         .unwrap();
-    let (_, actor) = app
+    let (token, actor) = app
         .identity
         .0
         .session(
@@ -388,6 +388,41 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         )
         .await
         .unwrap();
+    let valid = json!({"name":"零坐标","latitude":0,"longitude":0,"province":"广东省","city":"广州市","area":"天河区"});
+    let router = linjian_api::http::app_router(app.clone());
+    for key in ["province", "city", "area", "latitude", "longitude"] {
+        let mut missing = valid.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/schools")
+                    .header("Cookie", format!("linjian_session={token}"))
+                    .header("Origin", "http://localhost:5173")
+                    .header("X-CSRF-Token", &actor.csrf)
+                    .header("Content-Type", "application/vnd.api+json")
+                    .body(Body::from(
+                        json!({"data":{"type":"schools","attributes":missing}}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "missing {key}"
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM schools")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
     for input in [
         json!({"name":"空学校"}),
         json!({"name":"缺经度","latitude":0}),
@@ -407,7 +442,7 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         .save_school(
             &actor,
             None,
-            json!({"name":"零坐标","latitude":0,"longitude":0}),
+            json!({"name":"零坐标","latitude":0,"longitude":0,"province":"广东省","city":"广州市","area":"天河区"}),
         )
         .await
         .unwrap();
@@ -423,6 +458,45 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         .unwrap();
     assert_eq!(updated.latitude, 0.0);
     assert_eq!(updated.longitude, 0.0);
+    assert_eq!(updated.province, "广东省");
+    assert_eq!(updated.city, "广州市");
+    assert_eq!(updated.area, "天河区");
+    for key in ["province", "city", "area", "latitude", "longitude"] {
+        for value in [Value::Null, json!(""), json!(" \t\n ")] {
+            let mut attributes = json!({"revision":updated.revision});
+            attributes[key] = value;
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("PUT")
+                        .uri(format!("/api/v1/schools/{}", school.id))
+                        .header("Cookie", format!("linjian_session={token}"))
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-CSRF-Token", &actor.csrf)
+                        .header("Content-Type", "application/vnd.api+json")
+                        .body(Body::from(
+                            json!({"data":{"type":"schools","attributes":attributes}}).to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "clear {key}"
+            );
+        }
+    }
+    let unchanged = app
+        .schools
+        .0
+        .school_detail(&actor, school.id)
+        .await
+        .unwrap();
+    assert_eq!(unchanged.revision, updated.revision);
+    assert_eq!(unchanged.area, "天河区");
     assert!(
         app.schools
             .0
@@ -440,6 +514,43 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
             .await
             .is_err()
     );
+    // Old blank regions remain readable, but a subsequent write must complete them.
+    sqlx::query("UPDATE schools SET area='' WHERE id=$1")
+        .bind(school.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        app.schools
+            .0
+            .school_detail(&actor, school.id)
+            .await
+            .unwrap()
+            .area,
+        ""
+    );
+    assert!(
+        app.schools
+            .0
+            .save_school(
+                &actor,
+                Some(school.id),
+                json!({"revision":updated.revision,"short_name":"新简称"})
+            )
+            .await
+            .is_err()
+    );
+    let repaired = app
+        .schools
+        .0
+        .save_school(
+            &actor,
+            Some(school.id),
+            json!({"revision":updated.revision,"area":"天河区"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(repaired.area, "天河区");
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
         .execute(&admin)

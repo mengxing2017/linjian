@@ -33,7 +33,13 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "通知统计校", 23.1, 113.3)
+        .create(
+            &actor,
+            "通知统计校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -42,7 +48,13 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "通知隔离校", 23.1, 113.3)
+        .create(
+            &actor,
+            "通知隔离校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

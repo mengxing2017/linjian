@@ -69,7 +69,13 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "入驻学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "入驻学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -78,7 +84,13 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "另一学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "另一学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

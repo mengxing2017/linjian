@@ -110,7 +110,13 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "手机号测试校", 23.1, 113.3)
+        .create(
+            &actor,
+            "手机号测试校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

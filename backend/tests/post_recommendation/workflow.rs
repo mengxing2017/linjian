@@ -67,7 +67,13 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "人工推荐校", 23.1, 113.3)
+        .create(
+            &actor,
+            "人工推荐校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -76,7 +82,13 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "其他学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

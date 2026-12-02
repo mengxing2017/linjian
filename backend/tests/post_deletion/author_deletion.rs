@@ -42,7 +42,13 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&manager, "作者删除学校", 0.0, 0.0)
+        .create(
+            &manager,
+            "作者删除学校",
+            0.0,
+            0.0,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -51,7 +57,13 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&manager, "另一学校", 0.0, 0.0)
+        .create(
+            &manager,
+            "另一学校",
+            0.0,
+            0.0,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

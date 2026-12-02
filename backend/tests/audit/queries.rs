@@ -36,7 +36,13 @@ async fn audit_queries_preserve_platform_scope_pagination_and_atomic_writes() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "审计学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "审计学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -45,7 +51,13 @@ async fn audit_queries_preserve_platform_scope_pagination_and_atomic_writes() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "审计隔离校", 23.1, 113.3)
+        .create(
+            &actor,
+            "审计隔离校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

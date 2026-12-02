@@ -62,7 +62,13 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     let reviewer = actor(&app, "reviewer").await;
     let school: Uuid = app
         .schools
-        .create(&root, "服务测试学校", 23.1, 113.3)
+        .create(
+            &root,
+            "服务测试学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -71,7 +77,13 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&root, "其他学校", 23.1, 113.3)
+        .create(
+            &root,
+            "其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -83,7 +95,13 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     );
     let outside: Uuid = app
         .schools
-        .create(&root, "未授权目标学校", 23.1, 113.3)
+        .create(
+            &root,
+            "未授权目标学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -544,7 +562,13 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
     let root = actor(&app, "batch-root").await;
     let school: Uuid = app
         .schools
-        .create(&root, "批量操作学校", 23.1, 113.3)
+        .create(
+            &root,
+            "批量操作学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -553,7 +577,13 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&root, "其他报表学校", 23.1, 113.3)
+        .create(
+            &root,
+            "其他报表学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

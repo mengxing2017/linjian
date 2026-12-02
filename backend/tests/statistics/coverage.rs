@@ -65,7 +65,13 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     }
     let s: Uuid = app
         .schools
-        .create(&actor, "统计甲校", 23.1, 113.3)
+        .create(
+            &actor,
+            "统计甲校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -74,7 +80,13 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "统计乙校", 23.1, 113.3)
+        .create(
+            &actor,
+            "统计乙校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

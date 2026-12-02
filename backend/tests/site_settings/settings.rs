@@ -81,7 +81,13 @@ async fn site_settings_are_public_atomic_and_platform_only() {
 
     let school: Uuid = app
         .schools
-        .create(&actor, "站点校", 23.1, 113.3)
+        .create(
+            &actor,
+            "站点校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

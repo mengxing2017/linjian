@@ -45,7 +45,13 @@ impl Fixture {
             .unwrap();
         let school = app
             .schools
-            .create(&root, "会话学校", 23.1, 113.3)
+            .create(
+                &root,
+                "会话学校",
+                23.1,
+                113.3,
+                ["广东省", "广州市", "天河区"],
+            )
             .await
             .unwrap()["id"]
             .clone();

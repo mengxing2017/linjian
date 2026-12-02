@@ -62,7 +62,13 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "搜索测试校", 23.1, 113.3)
+        .create(
+            &actor,
+            "搜索测试校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -71,7 +77,13 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "另一学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "另一学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

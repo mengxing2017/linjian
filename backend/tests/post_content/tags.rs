@@ -44,7 +44,13 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "标签测试校", 23.1, 113.3)
+        .create(
+            &actor,
+            "标签测试校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -53,7 +59,13 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "其他学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

@@ -142,7 +142,13 @@ async fn setup(name: &str) -> (PgPool, linjian_api::bootstrap::Application, Acto
         .unwrap();
     let school = app
         .schools
-        .create(&actor, "仿真发帖测试校", 23.1, 113.3)
+        .create(
+            &actor,
+            "仿真发帖测试校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -395,7 +401,13 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
     );
     let other: Uuid = app
         .schools
-        .create(&actor, "其他学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

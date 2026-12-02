@@ -235,7 +235,13 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "全文审核校", 23.1, 113.3)
+        .create(
+            &actor,
+            "全文审核校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -244,7 +250,13 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "其他校", 23.1, 113.3)
+        .create(
+            &actor,
+            "其他校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -454,7 +466,13 @@ async fn forum_migration_auth_and_outbox() {
         .unwrap();
     let school = app
         .schools
-        .create(&actor, "甲学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "甲学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -463,7 +481,13 @@ async fn forum_migration_auth_and_outbox() {
         .unwrap();
     let other = app
         .schools
-        .create(&actor, "乙学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "乙学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -751,7 +775,13 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "来源消息校", 23.1, 113.3)
+        .create(
+            &actor,
+            "来源消息校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -760,7 +790,13 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "另一校", 23.1, 113.3)
+        .create(
+            &actor,
+            "另一校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -958,7 +994,13 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "发布测试校", 23.1, 113.3)
+        .create(
+            &actor,
+            "发布测试校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -1396,7 +1438,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "甲校", 23.1, 113.3)
+        .create(&actor, "甲校", 23.1, 113.3, ["广东省", "广州市", "天河区"])
         .await
         .unwrap()["id"]
         .as_str()
@@ -1405,7 +1447,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "乙校", 23.1, 113.3)
+        .create(&actor, "乙校", 23.1, 113.3, ["广东省", "广州市", "天河区"])
         .await
         .unwrap()["id"]
         .as_str()
@@ -1923,7 +1965,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
         .save_school(
             &actor,
             None,
-            json!({"name":"另一学校","latitude":23.1,"longitude":113.3}),
+            json!({"name":"另一学校","latitude":23.1,"longitude":113.3,"province":"广东省","city":"广州市","area":"天河区"}),
         )
         .await
         .unwrap();
@@ -2291,7 +2333,13 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "自动审核校", 23.1, 113.3)
+        .create(
+            &actor,
+            "自动审核校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -2300,7 +2348,13 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "其他学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -2992,7 +3046,13 @@ async fn case_management_projection_and_handling() {
     .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "案件所属学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "案件所属学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -3001,7 +3061,13 @@ async fn case_management_projection_and_handling() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "其他学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -3352,7 +3418,13 @@ async fn post_management_order_status_import_and_live_permissions() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "管理甲校", 23.1, 113.3)
+        .create(
+            &actor,
+            "管理甲校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -3361,7 +3433,13 @@ async fn post_management_order_status_import_and_live_permissions() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "管理乙校", 23.1, 113.3)
+        .create(
+            &actor,
+            "管理乙校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -4026,7 +4104,7 @@ async fn home_menu_scope_import_and_revision_fencing() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "甲校", 23.1, 113.3)
+        .create(&actor, "甲校", 23.1, 113.3, ["广东省", "广州市", "天河区"])
         .await
         .unwrap()["id"]
         .as_str()
@@ -4035,7 +4113,7 @@ async fn home_menu_scope_import_and_revision_fencing() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "乙校", 23.1, 113.3)
+        .create(&actor, "乙校", 23.1, 113.3, ["广东省", "广州市", "天河区"])
         .await
         .unwrap()["id"]
         .as_str()
@@ -4160,7 +4238,7 @@ async fn blocked_words_scope_import_and_order_fencing() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "甲校", 23.1, 113.3)
+        .create(&actor, "甲校", 23.1, 113.3, ["广东省", "广州市", "天河区"])
         .await
         .unwrap()["id"]
         .as_str()
@@ -4169,7 +4247,7 @@ async fn blocked_words_scope_import_and_order_fencing() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "乙校", 23.1, 113.3)
+        .create(&actor, "乙校", 23.1, 113.3, ["广东省", "广州市", "天河区"])
         .await
         .unwrap()["id"]
         .as_str()
@@ -4329,7 +4407,13 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .unwrap();
     let s: Uuid = app
         .schools
-        .create(&actor, "运营学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "运营学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -4338,7 +4422,13 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "其他学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

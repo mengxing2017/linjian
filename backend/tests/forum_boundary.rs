@@ -406,14 +406,16 @@ async fn school_profile_fixture_matches_rust_and_excludes_active() {
     let actual: serde_json::Value =
         serde_json::from_slice(&to_bytes(response.into_body(), 16384).await.unwrap()).unwrap();
     assert_eq!(actual, expected);
-    let input: serde_json::Value = serde_json::from_str(include_str!(
-        "../../api-contract/fixtures/school-profile-input.json"
-    ))
-    .unwrap();
-    SchoolInput::parse(input["data"]["attributes"].clone())
-        .unwrap()
-        .validate()
-        .unwrap();
+    for fixture in [
+        include_str!("../../api-contract/fixtures/school-profile-input.json"),
+        include_str!("../../api-contract/fixtures/school-profile-create-input.json"),
+    ] {
+        let input: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        SchoolInput::parse(input["data"]["attributes"].clone())
+            .unwrap()
+            .validate()
+            .unwrap();
+    }
 }
 
 #[test]

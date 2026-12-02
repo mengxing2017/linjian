@@ -67,12 +67,24 @@ impl Fixture {
             .unwrap();
         let school = id(&app
             .schools
-            .create(&root, "广告甲校", 23.1, 113.3)
+            .create(
+                &root,
+                "广告甲校",
+                23.1,
+                113.3,
+                ["广东省", "广州市", "天河区"],
+            )
             .await
             .unwrap());
         let other = id(&app
             .schools
-            .create(&root, "广告乙校", 23.1, 113.3)
+            .create(
+                &root,
+                "广告乙校",
+                23.1,
+                113.3,
+                ["广东省", "广州市", "天河区"],
+            )
             .await
             .unwrap());
         let manager_id = app

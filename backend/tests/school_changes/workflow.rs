@@ -83,7 +83,7 @@ impl Fixture {
         {
             schools[index] = app
                 .schools
-                .create(&reviewer, name, 23.1, 113.3)
+                .create(&reviewer, name, 23.1, 113.3, ["广东省", "广州市", "天河区"])
                 .await
                 .unwrap()["id"]
                 .as_str()

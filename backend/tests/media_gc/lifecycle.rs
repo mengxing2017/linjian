@@ -55,7 +55,13 @@ impl Fixture {
             .unwrap();
         let school = app
             .schools
-            .create(&actor, "清理测试校", 23.1, 113.3)
+            .create(
+                &actor,
+                "清理测试校",
+                23.1,
+                113.3,
+                ["广东省", "广州市", "天河区"],
+            )
             .await
             .unwrap()["id"]
             .as_str()

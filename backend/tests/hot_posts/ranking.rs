@@ -72,7 +72,13 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
         .unwrap();
     let school: Uuid = app
         .schools
-        .create(&actor, "热榜学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "热榜学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -81,7 +87,13 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
         .unwrap();
     let other: Uuid = app
         .schools
-        .create(&actor, "其他学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap()["id"]
         .as_str()

@@ -169,7 +169,13 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
         .unwrap();
     let school = app
         .schools
-        .create(&actor, "登录测试学校", 23.1, 113.3)
+        .create(
+            &actor,
+            "登录测试学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
         .await
         .unwrap();
     let school_id: Uuid = school["id"].as_str().unwrap().parse().unwrap();
