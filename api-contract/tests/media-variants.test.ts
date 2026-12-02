@@ -24,7 +24,7 @@ it.each(['post_image', 'feedback_evidence'] as const)('returns stored JPEG metad
   const media = createMediaClient(createClient(transport))
   const bytes = new ArrayBuffer(2 * 1024 * 1024)
   const result = await media.upload(school, bytes, purpose, 'retry-key')
-  expect(result).toMatchObject({ mime_type: 'image/jpeg', size_bytes: 786432, width: 2048, height: 1365 })
+  expect(result).toMatchObject({ mime_type: 'image/jpeg', size_bytes: 786432, width: 1600, height: 1067 })
   expect(result.size_bytes).toBeLessThanOrEqual(1024 * 1024)
   expect(transport.mock.calls[0][0]).toMatchObject({ method: 'POST', path: `/api/v1/schools/${school}/media?purpose=${purpose}&key=retry-key`, headers: { 'Content-Type': 'application/octet-stream' } })
   expect(transport.mock.calls[0][0].body).toBe(bytes)
