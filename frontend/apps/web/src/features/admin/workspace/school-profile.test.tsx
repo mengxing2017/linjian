@@ -22,6 +22,14 @@ it('retains the accepted school receipt and retries refreshing without a second 
  expect(saved).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 4 }))
 })
 function mount(platform:boolean,existing?:School){render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><SchoolForm school={existing} platform={platform} onSaved={async()=>{}}/></QueryClientProvider>)}
+async function selectRegion() {
+ const region = screen.getByLabelText('省份 / 城市 / 区域')
+ fireEvent.mouseDown(region)
+ fireEvent.click(region)
+ fireEvent.click(await screen.findByText('广东省'))
+ fireEvent.click(await screen.findByText('广州市'))
+ fireEvent.click(await screen.findByText('天河区'))
+}
 it('creates with basics only and keeps theme defaults in the payload',async()=>{
  mount(true)
  for(const label of ['名称','简称','省份 / 城市 / 区域','纬度','经度','状态'])expect(screen.getByLabelText(label)).toBeTruthy()
@@ -31,6 +39,7 @@ it('creates with basics only and keeps theme defaults in the payload',async()=>{
  fireEvent.change(screen.getByLabelText('名称'),{target:{value:'新学校'}})
  fireEvent.change(screen.getByLabelText('纬度'),{target:{value:'0'}})
  fireEvent.change(screen.getByLabelText('经度'),{target:{value:'0'}})
+ await selectRegion()
  fireEvent.click(screen.getByRole('button',{name:'创建学校'}))
  await waitFor(()=>expect(workspace.schoolProfiles.create).toHaveBeenCalledWith(expect.objectContaining({name:'新学校',status:'normal',revision:0,theme_primary:'#6A5AF9'})),{timeout:5000})
 })
@@ -41,6 +50,29 @@ it('requires both coordinates and does not permit clearing them',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'创建学校'}))
  expect(await screen.findByText('请填写经度',{}, {timeout:5000})).toBeTruthy()
  expect(workspace.schoolProfiles.create).not.toHaveBeenCalled()
+})
+it.each(['', 'province', 'city'])('rejects an incomplete %s region before creating a school', async level => {
+ mount(true)
+ fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新学校' } })
+ fireEvent.change(screen.getByLabelText('纬度'), { target: { value: '0' } })
+ fireEvent.change(screen.getByLabelText('经度'), { target: { value: '0' } })
+ if (level) {
+  const region = screen.getByLabelText('省份 / 城市 / 区域')
+  fireEvent.mouseDown(region)
+  fireEvent.click(region)
+  fireEvent.click(await screen.findByText('广东省'))
+  if (level === 'city') fireEvent.click(await screen.findByText('广州市'))
+ }
+ fireEvent.click(screen.getByRole('button', { name: '创建学校' }))
+ expect(await screen.findByText('请选择完整的省份 / 城市 / 区域')).toBeTruthy()
+ expect(workspace.schoolProfiles.create).not.toHaveBeenCalled()
+})
+it('requires completing an existing school region before saving other changes', async () => {
+ mount(true, { ...school, area: '' })
+ fireEvent.change(screen.getByLabelText('简称'), { target: { value: '示校' } })
+ fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+ expect(await screen.findByText('请选择完整的省份 / 城市 / 区域')).toBeTruthy()
+ expect(workspace.schoolProfiles.update).not.toHaveBeenCalled()
 })
 it('submits the selected province, city and area names',async()=>{
  mount(true)
@@ -110,6 +142,7 @@ it('closes the create drawer and shows the created school name',async()=>{
  fireEvent.change(await screen.findByLabelText('名称'),{target:{value:'新学校'}})
  fireEvent.change(screen.getByLabelText('纬度'),{target:{value:'23.1'}})
  fireEvent.change(screen.getByLabelText('经度'),{target:{value:'113.3'}})
+ await selectRegion()
  fireEvent.click(screen.getByRole('button',{name:'创建学校'}))
  expect(await screen.findByText(/已创建「新学校」/,{}, {timeout:5000})).toBeTruthy()
  expect(screen.queryByText('资料与图片')).toBeNull()

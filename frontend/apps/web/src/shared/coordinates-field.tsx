@@ -6,6 +6,7 @@ export function CoordinatesField() {
       <Form.Item noStyle name="latitude" rules={[{ required: true, message: '请填写纬度' }]}>
         <InputNumber
           aria-label="纬度"
+          aria-required="true"
           placeholder="纬度"
           min={-90}
           max={90}
@@ -17,6 +18,7 @@ export function CoordinatesField() {
       <Form.Item noStyle name="longitude" rules={[{ required: true, message: '请填写经度' }]}>
         <InputNumber
           aria-label="经度"
+          aria-required="true"
           placeholder="经度"
           min={-180}
           max={180}

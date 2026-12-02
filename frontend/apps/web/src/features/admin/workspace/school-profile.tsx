@@ -292,10 +292,15 @@ export function SchoolForm({
           <Input maxLength={max} />
         </Form.Item>
       ))}
-      <Form.Item className="form-wide" label="省份 / 城市 / 区域" name="region">
+      <Form.Item className="form-wide" label="省份 / 城市 / 区域" name="region" rules={[{
+        required: true,
+        validator: (_, value?: RegionValue) => value?.province.trim() && value.city.trim() && value.area.trim()
+          ? Promise.resolve()
+          : Promise.reject(new Error('请选择完整的省份 / 城市 / 区域')),
+      }]}>
         <RegionField />
       </Form.Item>
-      <Form.Item className="form-wide" label="经纬度">
+      <Form.Item className="form-wide" label="经纬度" required>
         <CoordinatesField />
       </Form.Item>
       <p>经纬度必填，使用 GCJ-02 学校代表校区坐标，最多六位小数；0 是有效坐标。</p>

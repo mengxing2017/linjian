@@ -1,9 +1,9 @@
 export const schoolDefaults = {
   status: 'normal' as const,
   short_name: '',
-  province: '',
-  city: '',
-  area: '',
+  province: '广东省',
+  city: '广州市',
+  area: '天河区',
   latitude: 23.1,
   longitude: 113.3,
   logo_asset_id: null,
