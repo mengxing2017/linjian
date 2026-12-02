@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { navigate } from '../../shared/use-page'
 import LoginShell from './LoginShell.vue'
 import SiteBrand from '../site/SiteBrand.vue'
 import { ref } from 'vue'
@@ -8,6 +7,7 @@ import { credentials } from '../../app/credentials'
 import { form } from './onboarding-form'
 import { resumeReturnTarget } from './resume-target'
 import { loadSchool } from '../school-context/context'
+import { resumeCancellation } from './cancellation-record'
 const { progress, bound, busy, error } = form
 let entry = 0
 let checkingSession: Promise<void> | undefined
@@ -70,6 +70,12 @@ async function submit() {
 defineExpose({
   show: async () => {
     const turn = ++entry
+    try {
+      if (resumeCancellation(credentials.bundle?.user.id ?? session.user?.id ?? '')) {
+        await uni.reLaunch({ url: '/pages/user/cancellationResult' })
+        return
+      }
+    } catch { checking.value = false; entryError.value = '无法恢复注销查询，请检查本地存储后重试'; return }
     await checkSession()
     if (turn !== entry) return
     if (session.ready && session.user?.bound_school_id) {
@@ -99,7 +105,7 @@ defineExpose({
       <text v-if="entryError || error || session.error" class="error">{{ entryError || error || session.error }}</text>
       <button class="primary" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : '微信登录并进入' }}</button>
       <text class="muted">仅首次入驻需要在下一页选择学校并确认协议。</text>
-      <button @tap="navigate('/pages/user/accountSecurity')">账号帮助：注销与申诉</button>
+      <button open-type="contact">登录遇到问题？联系平台申诉</button>
     </template>
   </view>
   </LoginShell>

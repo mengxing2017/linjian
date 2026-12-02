@@ -1,9 +1,13 @@
-<template>
-  <view class="page compact-page"><view class="card menu">
-    <text class="heading">设置</text>
-    <button @tap="navigate('/pages/user/accountSecurity')">账号与安全</button>
-  </view></view>
-</template>
 <script setup lang="ts">
-import { navigate } from '../../shared/use-page'
+import { schoolTheme } from '../../features/school-context/theme'
+import { useProtectedScreen } from '../../app/page-lifecycle'
+import PageStatus from '../../shared/PageStatus.vue'
+import Screen from '../../features/identity/Settings.vue'
+const { screen, allowed, checking, error, retry } = useProtectedScreen()
 </script>
+<template>
+  <view :style="schoolTheme">
+    <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
+    <Screen v-if="allowed" ref="screen" />
+  </view>
+</template>
