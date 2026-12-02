@@ -67,7 +67,7 @@ impl Recorder {
         let mut failure_baseline = 0;
         let mut maintenance_at = std::time::Instant::now() - std::time::Duration::from_secs(3600);
         loop {
-            if maintenance_at.elapsed().as_secs() >= 3600 {
+            if maintenance_at.elapsed().as_secs() >= 60 {
                 if maintain(&pool, &config).await.is_err() {
                     tracing::warn!("statistics maintenance failed");
                 }
@@ -122,7 +122,24 @@ impl Recorder {
                 failure_baseline = failures;
                 registered = false;
             }
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let backlog = self
+                .inner
+                .queue
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .len();
+            tracing::debug!(
+                queued = backlog,
+                batch = events.len(),
+                persisted,
+                "statistics collector progress"
+            );
+            tokio::time::sleep(if persisted && backlog > 0 {
+                std::time::Duration::from_millis(10)
+            } else {
+                std::time::Duration::from_secs(2)
+            })
+            .await;
         }
     }
     async fn flush(
@@ -137,11 +154,16 @@ impl Recorder {
         sqlx::query("SET LOCAL statement_timeout='3s'")
             .execute(&mut *tx)
             .await?;
-        for e in events {
-            let valid:bool=sqlx::query_scalar("WITH inserted AS (INSERT INTO statistics_activity_events(event_id,account_id,school_id,kind,occurred_at,post_id) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING event_id) SELECT EXISTS(SELECT 1 FROM inserted) OR EXISTS(SELECT 1 FROM statistics_activity_events WHERE event_id=$1 AND account_id=$2 AND school_id IS NOT DISTINCT FROM $3 AND kind=$4 AND post_id IS NOT DISTINCT FROM $6)").bind(e.event_id).bind(e.account_id).bind(e.school_id).bind(&e.kind).bind(e.occurred_at).bind(e.post_id).fetch_one(&mut *tx).await?;
-            if !valid {
-                tracing::warn!("conflicting statistics activity identity rejected");
-            }
+        let input = serde_json::Value::Array(events.iter().enumerate().map(|(position,event)| serde_json::json!({"position":position,"event_id":event.event_id,"account_id":event.account_id,"school_id":event.school_id,"kind":event.kind,"occurred_at":event.occurred_at,"post_id":event.post_id})).collect());
+        sqlx::query("INSERT INTO statistics_activity_events(event_id,account_id,school_id,kind,occurred_at,post_id) SELECT DISTINCT ON (event_id) event_id,account_id,school_id,kind,occurred_at,post_id FROM jsonb_to_recordset($1) AS event(position bigint,event_id uuid,account_id uuid,school_id uuid,kind text,occurred_at timestamptz,post_id uuid) ORDER BY event_id,position ON CONFLICT DO NOTHING")
+            .bind(&input).execute(&mut *tx).await?;
+        let conflicts: i64 = sqlx::query_scalar("SELECT count(*) FROM jsonb_to_recordset($1) AS input(event_id uuid,account_id uuid,school_id uuid,kind text,post_id uuid) JOIN statistics_activity_events event USING(event_id) WHERE event.account_id IS DISTINCT FROM input.account_id OR event.school_id IS DISTINCT FROM input.school_id OR event.kind IS DISTINCT FROM input.kind OR event.post_id IS DISTINCT FROM input.post_id")
+            .bind(&input).fetch_one(&mut *tx).await?;
+        if conflicts > 0 {
+            tracing::warn!(
+                conflicts,
+                "conflicting statistics activity identity rejected"
+            );
         }
         sqlx::query("UPDATE statistics_activity_runs SET sealed_at=$2,heartbeat_at=now(),failed=failed OR $3 WHERE id=$1").bind(run_id).bind(cutoff).bind(failed).execute(&mut *tx).await?;
         tx.commit().await?;
@@ -165,11 +187,17 @@ async fn maintain(pool: &PgPool, c: &crate::statistics::config::Config) -> Resul
         let family = "activity";
         sqlx::query("INSERT INTO statistics_coverage(id,family,start_at,status,reason) SELECT $1,$2,$3,'complete','operator_verified' WHERE NOT EXISTS(SELECT 1 FROM statistics_coverage WHERE family=$2 AND start_at=$3 AND reason='operator_verified')").bind(Uuid::new_v4()).bind(family).bind(start).execute(pool).await?;
     }
-    sqlx::query("DELETE FROM statistics_snapshots WHERE expires_at<now()")
+    sqlx::query("DELETE FROM statistics_snapshots WHERE id IN (SELECT id FROM statistics_snapshots WHERE expires_at<now() ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED)")
         .execute(pool)
         .await?;
     let cutoff:chrono::DateTime<Utc>=sqlx::query_scalar("SELECT date_trunc('month',now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai' - make_interval(months=>$1)").bind(c.retention_months).fetch_one(pool).await?;
-    sqlx::query("DELETE FROM statistics_activity_events WHERE event_id IN (SELECT event_id FROM statistics_activity_events WHERE occurred_at<$1 LIMIT 10000)").bind(cutoff).execute(pool).await?;
+    for _ in 0..5 {
+        let deleted = sqlx::query("DELETE FROM statistics_activity_events WHERE event_id IN (SELECT event_id FROM statistics_activity_events WHERE occurred_at<$1 ORDER BY occurred_at LIMIT 10000 FOR UPDATE SKIP LOCKED)").bind(cutoff).execute(pool).await?.rows_affected();
+        if deleted < 10000 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
     Ok(())
 }
 

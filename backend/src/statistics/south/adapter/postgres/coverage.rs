@@ -16,7 +16,7 @@ pub(super) async fn coverage(
     let activity_start:Option<DateTime<Utc>>=sqlx::query_scalar("SELECT min(start_at) FROM statistics_coverage WHERE family='activity' AND status='complete' AND end_at IS NULL").fetch_one(&mut **tx).await?;
     let retained_from:DateTime<Utc>=sqlx::query_scalar("SELECT date_trunc('month',now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai' - make_interval(months=>$1)").bind(retention).fetch_one(&mut **tx).await?;
     let activity_start = activity_start.map(|start| start.max(retained_from));
-    let runs=sqlx::query("SELECT started_at,sealed_at,heartbeat_at,closed_at,failed FROM statistics_activity_runs ORDER BY started_at").fetch_all(&mut **tx).await?;
+    let runs=sqlx::query("SELECT started_at,sealed_at,heartbeat_at,closed_at,failed FROM statistics_activity_runs WHERE closed_at IS NULL OR closed_at>=$1 ORDER BY started_at").bind(retained_from).fetch_all(&mut **tx).await?;
     let mut activity_end = None;
     let mut gaps = Vec::new();
     let mut previous_end = activity_start;

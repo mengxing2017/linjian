@@ -142,25 +142,29 @@ impl Repository {
         };
         let mut school_rows = Vec::new();
         if view == "schools" {
+            let by_key: BTreeMap<&str, _> = all
+                .iter()
+                .map(|bucket| (bucket.window.key.as_str(), bucket))
+                .collect();
             for r in &schools {
                 let id: Uuid = r.get("id");
-                let current = all
-                    .iter()
-                    .find(|b| b.window.key == format!("school-{id}-summary"))
+                let current = by_key
+                    .get(format!("school-{id}-summary").as_str())
+                    .copied()
                     .ok_or(Error::Unavailable)?;
-                let previous = all
-                    .iter()
-                    .find(|b| {
-                        b.window.key
-                            == format!(
-                                "school-{id}-{}",
-                                if plan.period == "year" {
-                                    "year"
-                                } else {
-                                    "previous"
-                                }
-                            )
-                    })
+                let previous = by_key
+                    .get(
+                        format!(
+                            "school-{id}-{}",
+                            if plan.period == "year" {
+                                "year"
+                            } else {
+                                "previous"
+                            }
+                        )
+                        .as_str(),
+                    )
+                    .copied()
                     .map(comparable_metrics)
                     .unwrap_or_default();
                 school_rows.push(SchoolRow {
