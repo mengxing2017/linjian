@@ -37,6 +37,8 @@ Web 默认 `http://localhost:5173`，通过 Vite 代理请求 `LINJIAN_DEV_API_U
 4. 调试/预览：运行 `pnpm --dir frontend build:miniapp`，用微信开发者工具**直接导入 `apps/miniapp/dist/build/mp-weixin`**（自定义 tabBar 需要以产物目录作为小程序根）。`apps/miniapp/src/project.private.config.json` 中的本地 appid、域名校验设置会在构建时复制到产物，该文件已被 `.gitignore` 忽略。需要保存即热更新时，运行 `pnpm --dir frontend dev:miniapp`，直接导入 `apps/miniapp/dist/dev/mp-weixin`。
 5. 用真实身份及隔离学校验收登录、绑定、图片选择、发布、后台审核、详情互动和弱网恢复。构建成功不表示真实微信身份或真机验收完成。
 
+发布与代码质量检查使用 `build:miniapp` 的 `dist/build/mp-weixin` 产物：构建会压缩全部 JS（包括 uni-app 直接复制的原生底栏），并从 manifest 生成开启压缩的微信配置。`dist/dev/mp-weixin` 用于调试，不作为上传或质量检查的发布包；重新构建后在微信开发者工具中重新编译再检查。
+
 默认开启小程序域名检查，关闭 uniStatistics。生产发布与微信审核单独进行，不加入 Compose；Web Dockerfile 安装/构建 contract + web，；使用帮助由 Web public/docs 静态文件随 Web dist 交付。
 
 ### 小程序登录门禁
