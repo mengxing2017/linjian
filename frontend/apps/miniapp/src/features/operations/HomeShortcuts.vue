@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, onUnmounted, getCurrentInstance, nextTick } from 'vue'
+import { ref, shallowRef, onUnmounted, getCurrentInstance, nextTick, watch } from 'vue'
 import { serviceApi, type EffectiveService } from './api'
 import { schoolContext, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
@@ -11,19 +11,22 @@ import OfficialMarketing from './OfficialMarketing.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 const marketing = shallowRef<InstanceType<typeof OfficialMarketing>>(), warm = ref(false)
 const items = shallowRef<EffectiveService[]>([]), paths = ref<Record<string, string>>({})
-const hasServices = ref(false)
+const hasServices = ref(false), error = ref('')
+const displaying = ref(false), displayEntry = ref(0)
+watch([marketing, displaying, displayEntry], ([target, visible, entry]) => {
+  if (target && visible) void Promise.resolve().then(() => { if (displaying.value && entry === displayEntry.value && marketing.value === target) return target.show() }).catch(() => {})
+}, { flush: 'post' })
 const instance = getCurrentInstance()
 let active = false, generation = 0, cycle = '', offset = 0
 const observers = new Map<string, ReturnType<typeof uni.createIntersectionObserver>>()
 const impressions = new Set<string>()
 const imageOwner = {}
 function valid(item: EffectiveService) { return !item.ends_at || Date.parse(item.ends_at) > Date.now() + offset }
-function hide() { active = false; generation++; items.value = []; hasServices.value = false; paths.value = {}; releaseImages(imageOwner); for (const observer of observers.values()) observer.disconnect(); observers.clear(); impressions.clear(); marketing.value?.hide(); warm.value = false }
+function hide() { active = false; displaying.value = false; error.value = ''; generation++; items.value = []; hasServices.value = false; paths.value = {}; releaseImages(imageOwner); for (const observer of observers.values()) observer.disconnect(); observers.clear(); impressions.clear(); marketing.value?.hide(); warm.value = false }
 const stop = onScopeChange(hide)
 onUnmounted(() => { stop(); hide() })
 async function show() {
-  hide(); active = true; cycle = uuid()
-  void marketing.value?.show()
+  hide(); active = true; displaying.value = true; displayEntry.value++; cycle = uuid()
   if (!schoolContext.id || !session.user) return
   const scope = scopeKey(), turn = generation, school = schoolContext.id
   try {
@@ -37,7 +40,7 @@ async function show() {
       } catch { return undefined }
     }, () => active && scope === scopeKey() && turn === generation)
     if (!active || scope !== scopeKey() || turn !== generation) return
-  } catch { if (turn === generation) items.value = [] }
+  } catch { if (turn === generation) { items.value = []; error.value = '服务加载失败，点击重试' } }
 }
 async function loaded(item: EffectiveService) {
   const turn = generation
@@ -61,7 +64,7 @@ function more() { uni.navigateTo({ url: '/pages/operations/services' }) }
 defineExpose({ show, hide, refresh: show })
 </script>
 <template>
-  <view :class="{ warm }"><view v-if="hasServices" class="services-home">
+  <view :class="{ warm }"><view v-if="error" @tap="show">{{ error }}</view><view v-if="hasServices" class="services-home">
     <view class="services-grid"><button v-for="item in items" :id="`service-${item.id}`" :key="item.id" class="service-card" @tap="open(item)">
       <image class="service-image" v-if="paths[item.id]" :src="paths[item.id]" mode="aspectFit" @load="loaded(item)" />
       <view v-else class="service-icon"><AppIcon name="services" :size="40" /></view>
