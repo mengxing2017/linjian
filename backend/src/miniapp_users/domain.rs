@@ -97,6 +97,7 @@ impl Query {
 pub struct ProfileInput {
     pub nickname: String,
     pub avatar_asset_id: Option<Uuid>,
+    pub default_avatar_key: Option<String>,
     pub revision: i64,
 }
 #[derive(Deserialize)]
@@ -157,6 +158,19 @@ pub fn wechat_identity(bytes: &[u8]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn system_avatar_profile_input_matches_the_shared_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../api-contract/fixtures/miniapp-user-default-avatar-input.json"
+        ))
+        .unwrap();
+        let input: ProfileInput =
+            serde_json::from_value(fixture["data"]["attributes"].clone()).unwrap();
+        assert_eq!(input.nickname, "新昵称");
+        assert_eq!(input.avatar_asset_id, None);
+        assert_eq!(input.default_avatar_key.as_deref(), Some("student-v1-07"));
+        assert_eq!(input.revision, 1);
+    }
     #[test]
     fn untrusted_identity_and_profile_fields_are_rejected() {
         for raw in [

@@ -113,11 +113,14 @@ impl Repository {
             .bind(&nickname)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,$2)")
-            .bind(id)
-            .bind(&nickname)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO miniapp_users(account_id,nickname,default_avatar_key) VALUES($1,$2,$3)",
+        )
+        .bind(id)
+        .bind(&nickname)
+        .bind(crate::media::default_avatars::random_key()?)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("INSERT INTO miniapp_identities(app_id,openid,account_id) VALUES($1,$2,$3)")
             .bind(app)
             .bind(openid)

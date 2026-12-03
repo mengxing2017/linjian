@@ -232,6 +232,24 @@ async fn avatar(
     )
         .into_response())
 }
+async fn default_avatar(Path(key): Path<String>) -> Result<Response> {
+    let bytes = crate::media::default_avatars::bytes(&key)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+async fn default_avatars() -> Result<ApiResponse> {
+    Ok(resource(
+        "miniapp-default-avatars",
+        crate::media::default_avatars::catalog()?,
+    ))
+}
 pub fn router() -> Router<Application> {
     Router::new()
         .route(
@@ -272,6 +290,7 @@ pub fn router() -> Router<Application> {
         .route("/api/v1/miniapp/profile/phone-bindings", post(bind_phone))
         .route("/api/v1/miniapp/avatar-assets", post(upload))
         .route("/api/v1/miniapp/avatar-assets/{id}", get(avatar))
+        .route("/api/v1/miniapp/default-avatars", get(default_avatars))
         .layer(DefaultBodyLimit::max(5 * 1024 * 1024))
         .layer(axum::middleware::map_response(
             |mut r: Response| async move {
@@ -281,5 +300,9 @@ pub fn router() -> Router<Application> {
                 );
                 r
             },
+        ))
+        .merge(Router::new().route(
+            "/api/v1/miniapp/default-avatar-assets/{key}",
+            get(default_avatar),
         ))
 }
