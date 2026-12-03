@@ -1,3 +1,4 @@
+import { wechatLoginCode } from '../src/app/wechat-login'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import { component, findAll, mount, tap, text, type TestNode } from './support/vue-component'
@@ -39,6 +40,7 @@ function setup() {
   const dependencies = {
     './api': { ApiError, identityApi },
     '../../app/credentials': { credentials },
+    '../../app/wechat-login': { wechatLoginCode },
     './session': { session, restoreSession },
     '../school-context/context': { schoolContext: { school: { name: '测试学校' } } },
     './cancellation-account': { cancellationAccount, clearCancellationAccount },
@@ -208,5 +210,17 @@ it('keeps only the result navigation available if navigation fails after the ser
   tap(button(mounted.root, '查询已提交的注销结果')); await settle()
   expect(state.identityApi.cancelAccount).toHaveBeenCalledOnce()
   expect(uni.reLaunch).toHaveBeenCalledTimes(2)
+  mounted.unmount()
+})
+
+it('releases cancellation verification when WeChat login never returns a callback', async () => {
+  vi.useFakeTimers()
+  const state = setup(), mounted = state.cancellation()
+  vi.mocked(uni.login).mockReturnValue(new Promise(() => {}))
+  tap(button(mounted.root, '验证当前微信身份')); await settle()
+  await vi.advanceTimersByTimeAsync(10000); await settle()
+  expect(text(mounted.root)).toContain('微信登录超时')
+  expect(button(mounted.root, '验证当前微信身份').props.disabled).toBe(false)
+  expect(state.identityApi.cancellationChallenge).not.toHaveBeenCalled()
   mounted.unmount()
 })

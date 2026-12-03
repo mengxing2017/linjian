@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { ApiError, identityApi, type CancellationChallenge } from './api'
 import { credentials } from '../../app/credentials'
+import { wechatLoginCode } from '../../app/wechat-login'
 import { restoreSession, session } from './session'
 import { schoolContext } from '../school-context/context'
 import { cancellationAccount } from './cancellation-account'
@@ -27,10 +28,9 @@ async function verify() {
   try {
     await restoreSession(true)
     if (!current(turn, account, revision) || session.state !== 'authenticated') return
-    const login = await uni.login({ provider: 'weixin' })
+    const code = await wechatLoginCode()
     if (!current(turn, account, revision)) return
-    if (!login.code) throw new Error('微信未返回有效凭据，请重试')
-    const value = await identityApi.cancellationChallenge(login.code)
+    const value = await identityApi.cancellationChallenge(code)
     if (!current(turn, account, revision)) return
     verifiedAccount = account; verifiedRevision = revision
     expiresAt = Date.now() + value.expires_in * 1000
