@@ -3,6 +3,7 @@ import { credentials } from './credentials'
 import { createDownloadQueue } from '../shared/download-queue'
 import { parseResponseBody } from '../shared/response-body'
 import { recordPerformance } from '../shared/performance'
+import { requiresSession } from './request-policy'
 const active = new Set<{ abort(): void }>()
 const downloads = createDownloadQueue()
 export function cancelRequests() {
@@ -81,14 +82,7 @@ export function createUniTransport(base: string): Transport {
           method: request.method as UniApp.RequestOptions['method'],
           header: {
             ...request.headers,
-            ...(![
-              '/api/v1/site-settings',
-              '/api/v1/auth/miniapp/onboarding/avatar-assets',
-              '/api/v1/auth/miniapp/account-cancellations/status',
-              '/api/v1/auth/miniapp/refresh',
-              '/api/v1/auth/miniapp/logout',
-              '/api/v1/auth/miniapp/reauthenticate',
-            ].includes(request.path) && credentials.token
+            ...(requiresSession(request.path) && credentials.token
               ? { Authorization: `Bearer ${credentials.token}` }
               : {}),
           },
