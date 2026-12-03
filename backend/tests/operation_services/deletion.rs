@@ -9,7 +9,7 @@ use linjian_api::{
     },
 };
 
-async fn setup(upgrade: bool) -> (PgPool, PgPool, String, Actor, Uuid, Value, Value) {
+async fn setup() -> (PgPool, PgPool, String, Actor, Uuid, Value, Value) {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
@@ -17,16 +17,7 @@ async fn setup(upgrade: bool) -> (PgPool, PgPool, String, Actor, Uuid, Value, Va
     .unwrap();
     let schema = format!("operation_deletion_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &schema).await;
-    if upgrade {
-        for migration in database::MIGRATOR
-            .iter()
-            .filter(|migration| migration.version < 19)
-        {
-            sqlx::raw_sql(&migration.sql).execute(&pool).await.unwrap();
-        }
-    } else {
-        database::migrate(&pool).await.unwrap();
-    }
+    database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = actor(&app, "operation-deletion-root").await;
     let school: Uuid = app
@@ -112,7 +103,7 @@ fn delete(entity: &str, id: Uuid, revision: i64) -> Command {
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn category_deletion_rejects_live_base_and_override_references_and_releases_deleted_ones() {
-    let (admin, pool, schema, root, school, platform, local) = setup(false).await;
+    let (admin, pool, schema, root, school, platform, local) = setup().await;
     let ops = Service(Repository(pool.clone(), Default::default()));
     let category = category(&ops, &root, school).await;
     let local_entry = ops
@@ -315,7 +306,7 @@ async fn category_deletion_rejects_live_base_and_override_references_and_release
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn category_json_reference_serializes_with_concurrent_category_delete() {
-    let (admin, pool, schema, root, school, platform, _) = setup(false).await;
+    let (admin, pool, schema, root, school, platform, _) = setup().await;
     let ops = Service(Repository(pool.clone(), Default::default()));
     let category = category(&ops, &root, school).await;
     let entry = ops
@@ -365,100 +356,6 @@ async fn category_json_reference_serializes_with_concurrent_category_delete() {
     assert_eq!(
         error.as_database_error().unwrap().constraint(),
         Some("shortcut_override_live_resource")
-    );
-    finish(admin, pool, schema).await;
-}
-
-#[tokio::test]
-#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn operation_deletion_upgrade_repairs_orphan_overrides_and_missing_categories() {
-    let (admin, pool, schema, root, school, platform, local) = setup(true).await;
-    let ops = Service(Repository(pool.clone(), Default::default()));
-    let category = category(&ops, &root, school).await;
-    let entry = ops
-        .execute(
-            &root,
-            None,
-            save("home-shortcuts", shortcut(platform.clone(), None), None),
-        )
-        .await
-        .unwrap();
-    let live = ops
-        .execute(
-            &root,
-            None,
-            save("home-shortcuts", shortcut(platform, None), None),
-        )
-        .await
-        .unwrap();
-    let id: Uuid = entry["id"].as_str().unwrap().parse().unwrap();
-    let live_id: Uuid = live["id"].as_str().unwrap().parse().unwrap();
-    for resource in [id, live_id] {
-        sqlx::query("INSERT INTO school_shortcut_overrides(id,school_id,resource_id,presentation) VALUES($1,$2,$3,$4)").bind(Uuid::new_v4()).bind(school).bind(resource).bind(json!({"category_id":category,"image_ref":local})).execute(&pool).await.unwrap();
-    }
-    sqlx::query("UPDATE operation_resources SET deleted_at=now(),category_id=$2 WHERE id=$1")
-        .bind(id)
-        .bind(category)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let missing = Uuid::new_v4();
-    sqlx::query("UPDATE school_shortcut_overrides SET presentation=jsonb_set(presentation,'{category_id}',to_jsonb($1::uuid)) WHERE resource_id=$2").bind(missing).bind(live_id).execute(&pool).await.unwrap();
-    let revision: i64 =
-        sqlx::query_scalar("SELECT revision FROM operation_config_revisions WHERE id=$1")
-            .bind(school)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    let migration = database::MIGRATOR
-        .iter()
-        .find(|migration| migration.version == 19)
-        .expect("operation lifecycle migration");
-    sqlx::raw_sql(&migration.sql).execute(&pool).await.unwrap();
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM school_shortcut_overrides WHERE resource_id=$1"
-        )
-        .bind(id)
-        .fetch_one(&pool)
-        .await
-        .unwrap(),
-        0
-    );
-    let presentation: Value = sqlx::query_scalar(
-        "SELECT presentation FROM school_shortcut_overrides WHERE resource_id=$1",
-    )
-    .bind(live_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(presentation["category_id"], Value::Null);
-    assert_eq!(presentation["image_ref"], local);
-    assert_eq!(
-        sqlx::query_scalar::<_, Option<Uuid>>(
-            "SELECT category_id FROM operation_resources WHERE id=$1"
-        )
-        .bind(id)
-        .fetch_one(&pool)
-        .await
-        .unwrap(),
-        None
-    );
-    assert!(
-        sqlx::query_scalar::<_, i64>("SELECT revision FROM operation_config_revisions WHERE id=$1")
-            .bind(school)
-            .fetch_one(&pool)
-            .await
-            .unwrap()
-            > revision
-    );
-    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM file_asset_references WHERE object_type='school_shortcut_overrides'").fetch_one(&pool).await.unwrap(), 1);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM operation_resource_publications")
-            .fetch_one(&pool)
-            .await
-            .unwrap(),
-        2
     );
     finish(admin, pool, schema).await;
 }

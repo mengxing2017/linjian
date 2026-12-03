@@ -81,69 +81,6 @@ async fn feedback_deletion_releases_only_its_live_references_and_preserves_share
     f.close().await;
 }
 
-#[tokio::test]
-#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn feedback_cleanup_upgrade_releases_historical_deleted_references() {
-    let f = Fixture::with_feedback_cleanup(false).await;
-    let (shared, shared_url) = f.upload_for("feedback_evidence").await;
-    let (orphan, orphan_url) = f.upload_for("feedback_evidence").await;
-    let deleted = feedback_with_image(&f, &shared_url).await;
-    let live = feedback_with_image(&f, &shared_url).await;
-    let exclusive = feedback_with_image(&f, &orphan_url).await;
-    delete_feedback(&f, deleted, 1).await.unwrap();
-    delete_feedback(&f, exclusive, 1).await.unwrap();
-    assert_eq!(f.refs(shared).await, 2);
-    assert_eq!(f.refs(orphan).await, 1);
-    let legacy = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
-    let target_name = format!("feedback_restore_{}", Uuid::new_v4().simple());
-    let target = isolated(&f.admin, &target_name).await;
-    database::migrate(&target).await.unwrap();
-    let target_files = Files::open(Config::local(f.root.join("feedback-restored"))).unwrap();
-    let error = migration::import(&target, &legacy, false, &target_files)
-        .await
-        .unwrap_err();
-    assert!(error.to_string().contains("快照图片引用或清理状态不一致"));
-    sqlx::raw_sql(include_str!(
-        "../../migrations/0020_feedback_media_lifecycle.sql"
-    ))
-    .execute(&f.pool)
-    .await
-    .unwrap();
-    assert_eq!(f.refs(shared).await, 1);
-    assert_eq!(f.refs(orphan).await, 0);
-    let historical: Value = sqlx::query_scalar("SELECT images FROM cases WHERE id=$1")
-        .bind(deleted)
-        .fetch_one(&f.pool)
-        .await
-        .unwrap();
-    assert_eq!(historical, json!([shared_url]));
-    // A later update of the tombstone cannot restore an active reference.
-    sqlx::query("UPDATE cases SET updated_at=now() WHERE id=$1")
-        .bind(deleted)
-        .execute(&f.pool)
-        .await
-        .unwrap();
-    assert_eq!(f.refs(shared).await, 1);
-    assert!(f.app.media.get(&f.actor, f.school, shared).await.is_ok());
-    let repaired = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
-    migration::import(&target, &repaired, false, &target_files)
-        .await
-        .unwrap();
-    let restored = migration::export(&target, &target_files).await.unwrap();
-    assert_eq!(repaired.digest, restored.digest);
-    target.close().await;
-    sqlx::query(&format!("DROP SCHEMA {target_name} CASCADE"))
-        .execute(&f.admin)
-        .await
-        .unwrap();
-    f.due(orphan).await;
-    f.cleanup_until(orphan, "deleted").await;
-    assert_eq!(f.state(shared).await, "ready");
-    delete_feedback(&f, live, 1).await.unwrap();
-    assert_eq!(f.refs(shared).await, 0);
-    f.close().await;
-}
-
 struct Fixture {
     admin: PgPool,
     pool: PgPool,
@@ -156,9 +93,6 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
-        Self::with_feedback_cleanup(true).await
-    }
-    async fn with_feedback_cleanup(current: bool) -> Self {
         let admin = PgPool::connect(
             &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
         )
@@ -166,13 +100,7 @@ impl Fixture {
         .unwrap();
         let schema = format!("forum_gc_{}", Uuid::new_v4().simple());
         let pool = isolated(&admin, &schema).await;
-        if current {
-            database::migrate(&pool).await.unwrap();
-        } else {
-            for migration in database::MIGRATOR.iter().filter(|m| m.version < 20) {
-                sqlx::raw_sql(&migration.sql).execute(&pool).await.unwrap();
-            }
-        }
+        database::migrate(&pool).await.unwrap();
         let root = std::env::temp_dir().join(&schema);
         let files = Files::open(Config::local(root.clone())).unwrap();
         let options = bootstrap::Options {

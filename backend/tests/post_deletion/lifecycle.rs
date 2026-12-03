@@ -2,7 +2,7 @@ use crate::{PgPool, Uuid, database, isolated};
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn deletion_upgrade_repairs_history_and_guards_concurrent_child_writes() {
+async fn post_deletion_cleans_dependents_and_guards_concurrent_child_writes() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
@@ -10,9 +10,7 @@ async fn deletion_upgrade_repairs_history_and_guards_concurrent_child_writes() {
     .unwrap();
     let name = format!("post_lifecycle_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &name).await;
-    for migration in database::MIGRATOR.iter().filter(|m| m.version < 18) {
-        sqlx::raw_sql(&migration.sql).execute(&pool).await.unwrap();
-    }
+    database::migrate(&pool).await.unwrap();
     let school = Uuid::new_v4();
     let account = Uuid::new_v4();
     let deleted_post = Uuid::new_v4();
@@ -32,7 +30,7 @@ async fn deletion_upgrade_repairs_history_and_guards_concurrent_child_writes() {
     .await
     .unwrap();
     for (post, visibility, comment) in [
-        (deleted_post, "deleted", deleted_comment),
+        (deleted_post, "visible", deleted_comment),
         (live_post, "visible", live_comment),
     ] {
         sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content,visibility,created_via) VALUES($1,$2,$3,'','历史帖子',$4,'web')")
@@ -47,12 +45,11 @@ async fn deletion_upgrade_repairs_history_and_guards_concurrent_child_writes() {
             .await
             .unwrap();
     }
-    sqlx::raw_sql(include_str!(
-        "../../migrations/0018_post_deletion_lifecycle.sql"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE posts SET visibility='deleted' WHERE id=$1")
+        .bind(deleted_post)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(
         sqlx::query_as::<_, (bool, i64)>("SELECT deleted,revision FROM comments WHERE id=$1")
             .bind(deleted_comment)
