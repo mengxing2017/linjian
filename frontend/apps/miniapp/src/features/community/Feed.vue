@@ -18,7 +18,7 @@ const operations = shallowRef<InstanceType<typeof HomeOperations>>()
 import { shallowRef, ref, computed, onUnmounted, nextTick, watch } from 'vue'
 import { communityApi, homeMenuApi, type HomeMenu, type CommunityPost, type FeedFilter, type PostInteractionState } from './api'
 import { requireSchool, schoolContext, scopeKey } from '../school-context/context'
-import { invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion } from './post-invalidations'
+import { invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion, postRefreshVersion } from './post-invalidations'
 import { session } from '../identity/session'
 import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
@@ -37,7 +37,7 @@ const props = defineProps<{
 const mode = computed(() => props.homePage ? 'feed' : (props.initial ?? 'feed'))
 const discoveryPage = computed(() => mode.value === 'feed')
 const followingPage = computed(() => mode.value === 'following')
-let loadedFollowVersion = 0
+let loadedFollowVersion = 0, loadedRefreshVersion = 0
 let showing: Promise<void> | undefined
 let request: ReturnType<typeof createFileCancellation> | undefined
 const preparing = ref(true), loaded = ref(false), preparationError = ref('')
@@ -105,6 +105,13 @@ async function retryMenu() {
   await loadMenu(true)
   if (turn === pageTurn && scope === scopeKey() && previousTag !== selectedTag.value && !busy.value) void load()
 }
+function filterForPage(page: number): FeedFilter {
+  return {
+    page, pageSize: 10, search: submittedSearch.value, mine: ownPostsPage.value,
+    kind: personalPostsPage.value ? (ownPostsPage.value ? undefined : 'collect') : followingPage.value ? 'following' : undefined,
+    tag: discoveryPage.value ? selectedTag.value : '',
+  }
+}
 function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, schoolReady = false, timeoutMs = 15000, forceSchool = false): Promise<void> {
   preparationError.value = ''
   const started = Date.now()
@@ -127,24 +134,13 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
     if (validateTag) await loadMenu(true)
     if (!current() || visibilityTurn !== pageTurn || generation !== schoolContext.generation || id !== schoolContext.id || user !== session.user?.id) return
     const next = targetPage ?? (reset ? 1 : page.value + 1)
-    const kind: FeedFilter['kind'] =
-      personalPostsPage.value
-        ? (ownPostsPage.value ? undefined : 'collect')
-        : (mode.value === 'collect' || mode.value === 'following' ? mode.value : undefined)
     const stateVersion = postStateVersion()
-    const followsVersion = followVersion(scope, id)
+    const followsVersion = followVersion(scope, id), refreshVersion = postRefreshVersion()
     request?.abort()
     const cancellation = createFileCancellation()
     request = cancellation
     ownRequest = cancellation
-    const pending = communityApi.postSummaries(id, {
-      page: next,
-      pageSize: 10,
-      search: submittedSearch.value,
-      mine: personalPostsPage.value ? !!ownPostsPage.value : mode.value === 'mine',
-      kind,
-      tag: discoveryPage.value ? selectedTag.value : '',
-    }, cancellation.signal)
+    const pending = communityApi.postSummaries(id, filterForPage(next), cancellation.signal)
     if (refreshMenu && !validateTag) void loadMenu()
     const response = await pending
     if (
@@ -154,6 +150,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       id === schoolContext.id &&
       user === session.user?.id
     ) {
+      if (reset) loadedRefreshVersion = refreshVersion
       loaded.value = true
       posts.value = mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(item => mergePostState(scope, feedSummary(item), stateVersion)), next)
       actions.loaded(response.items.map(item => item.id))
@@ -184,14 +181,14 @@ async function syncInvalidated(current: () => boolean) {
   const scope = `${scopeKey()}:${session.user?.id ?? ''}`
   const valid = () => current() && scope === `${scopeKey()}:${session.user?.id ?? ''}`
   const ids = new Set(posts.value.map(item => item.id))
-  const dirty = invalidatedPosts(scope, school).filter(item => ids.has(item.id))
+  const dirty = invalidatedPosts(scope, school, ids)
   if (!dirty.length) return
   const results = await mapConcurrent(dirty, async item => {
     try { return { item, state: await communityApi.interactionState(school, item.id), cause: undefined } }
     catch (cause) { return { item, state: undefined, cause } }
   }, valid)
   if (!valid()) return
-  const latest = new Map(invalidatedPosts(scope, school).map(item => [item.id, item.version]))
+  const latest = new Map(invalidatedPosts(scope, school, ids).map(item => [item.id, item.version]))
   const changes = new Map<string, PostInteractionState | null>()
   const failures: unknown[] = []
   for (const { item, state, cause } of results) {
@@ -240,7 +237,7 @@ function show() {
     const scope = `${scopeKey()}:${session.user?.id ?? ''}`
     const dirty = invalidatedPosts(scope, activeSchool)
     const ids = new Set(posts.value.map(post => post.id))
-    const queryChanged = (followingPage.value && loadedFollowVersion !== followVersion(scope, activeSchool)) || dirty.some(item => item.content || (mode.value === 'following' && item.authorId) || (mode.value === 'collect' && !ids.has(item.id)))
+    const queryChanged = loadedRefreshVersion !== postRefreshVersion() || (followingPage.value && loadedFollowVersion !== followVersion(scope, activeSchool)) || dirty.some(item => item.content || (mode.value === 'following' && item.authorId) || (mode.value === 'collect' && !ids.has(item.id)))
     await (posts.value.length && !queryChanged
       ? run(syncInvalidated, Math.max(1, 15000 - (Date.now() - started)))
       : load(true, true, undefined, true, Math.max(1, 15000 - (Date.now() - started))))

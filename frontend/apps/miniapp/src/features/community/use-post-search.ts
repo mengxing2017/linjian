@@ -9,7 +9,7 @@ import {
   type PostInteractionState,
   type Cancellation,
 } from './api'
-import { acknowledgePost, invalidatedPosts, mergePostState, postStateVersion } from './post-invalidations'
+import { acknowledgePost, invalidatedPosts, mergePostState, postStateVersion, postRefreshVersion } from './post-invalidations'
 
 interface Scope {
   key: string
@@ -61,6 +61,7 @@ export function createPostSearch(env: Environment) {
   const inputError = ref('')
   const visible = ref(false)
   const ready = ref(false)
+  let loadedRefreshVersion = 0
   let revision = 0
   let showTurn = 0
   let disposed = false
@@ -123,7 +124,7 @@ export function createPostSearch(env: Environment) {
       moreError.value = ''
     }
     try {
-      const started = postStateVersion()
+      const started = postStateVersion(), refreshVersion = postRefreshVersion()
       const response = await env.api.postSummaries(
         scope.school,
         { search: keyword, page: next },
@@ -134,6 +135,7 @@ export function createPostSearch(env: Environment) {
         throw new Error('搜索分页信息异常，请重试')
       posts.value = mergePageWindow(posts.value, page.value, response.items.map(item => mergePostState(scope.key, feedSummary(item), started)), next)
       env.onRead?.(response.items.map(item => item.id))
+      if (next === 1) loadedRefreshVersion = refreshVersion
       page.value = next
       hasMore.value = response.page.has_more
       succeeded = true
@@ -210,10 +212,11 @@ export function createPostSearch(env: Environment) {
     )
       return
     const scope = activeScope
+    if (loadedRefreshVersion !== postRefreshVersion()) { await start(submittedKeyword.value); return }
     const current = snapshot()
     const started = postStateVersion()
     const ids = new Set(posts.value.map((item) => item.id))
-    const dirty = invalidatedPosts(scope.key, scope.school).filter((item) => ids.has(item.id))
+    const dirty = invalidatedPosts(scope.key, scope.school, ids)
     if (dirty.some((item) => item.content)) {
       const changed = new Set(dirty.filter((item) => item.content).map((item) => item.id))
       posts.value = posts.value.filter((item) => !changed.has(item.id))
@@ -239,7 +242,7 @@ export function createPostSearch(env: Environment) {
       catch (cause) { return { item, state: undefined, cause } }
     }, current)
     if (!current()) return
-    const latest = new Map(invalidatedPosts(scope.key, scope.school).map(item => [item.id, item.version]))
+    const latest = new Map(invalidatedPosts(scope.key, scope.school, ids).map(item => [item.id, item.version]))
     const changes = new Map<string, PostInteractionState | null>()
     const failures: unknown[] = []
     for (const { item, state, cause } of results) {

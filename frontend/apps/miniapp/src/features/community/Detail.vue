@@ -12,7 +12,7 @@ import { saveReturnTarget, validPostTarget } from '../identity/return-target'
 import { confirm, navigate, handlePageError } from '../../shared/use-page'
 import { createPostDetail } from './use-post-detail'
 import { postShare, formatPostCount } from './sharing'
-import { invalidatePost, invalidatedPosts, clearPostInvalidations } from './post-invalidations'
+import { invalidatePost, invalidatedPosts, clearPostInvalidations, postRefreshVersion } from './post-invalidations'
 import PostGallery from '../media/PostGallery.vue'
 import PageStatus from '../../shared/PageStatus.vue'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
@@ -51,7 +51,7 @@ const menuBusy = ref(false)
 const auxiliaryBusy = ref(false)
 let visible = false
 let displayEpoch = 0
-let contentVersion = 0
+let contentVersion = 0, loadedRefreshVersion = 0
 function hideMenu() {
   if (typeof uni.hideShareMenu === 'function') uni.hideShareMenu({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
 }
@@ -102,8 +102,9 @@ async function load(full = false) {
   try {
     if (!(await prepare()) || turn !== displayEpoch) return
     const target = key()
-    const dirty = invalidatedPosts(invalidationScope(), props.school).find(item => item.id === props.id)
-    const reload = full || !post.value || (dirty?.content && dirty.contentVersion > contentVersion)
+    const refreshVersion = postRefreshVersion()
+    const dirty = invalidatedPosts(invalidationScope(), props.school, [props.id])[0]
+    const reload = full || loadedRefreshVersion !== refreshVersion || !post.value || (dirty?.content && dirty.contentVersion > contentVersion)
     if (reload) await detail.load()
     else await detail.resume()
     if (turn !== displayEpoch || target !== key() || !visible) return
@@ -114,6 +115,7 @@ async function load(full = false) {
       scrollComments(() => { if (turn === displayEpoch && target === key() && visible) commentsLocated = true })
     }
     if (!error.value && post.value && reload) {
+      loadedRefreshVersion = refreshVersion
       contentVersion = dirty?.contentVersion ?? contentVersion
       recordPage('post_open', props.school, props.id)
     }

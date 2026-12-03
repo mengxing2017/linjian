@@ -220,3 +220,13 @@ it('loads and highlights a bounded comment context before scrolling from a messa
   expect(api.commentThreads).toHaveBeenCalledTimes(2)
   mounted.unmount()
 })
+
+it('reloads full detail after an invalidation overflow even if its own record was evicted', async () => {
+  const { mounted, api } = await setup()
+  const calls = api.post.mock.calls.length
+  invalidations.invalidatePost('scope:user', 'school', 'post', true)
+  for (let index = 0; index < 101; index++) invalidations.invalidatePost('scope:user', 'school', String(index), true)
+  await mounted.exposed.value.show()
+  expect(api.post).toHaveBeenCalledTimes(calls + 1)
+  mounted.unmount()
+})

@@ -36,3 +36,17 @@ it('retains content invalidation across count updates without pretending content
   clearPostInvalidations()
   expect(invalidatedPosts('account', 'school')).toEqual([])
 })
+
+it('bounds records and signals full refresh when invalidations are evicted', async () => {
+  const { MAX_PENDING_INVALIDATIONS, postRefreshVersion, MAX_INVALIDATION_SCOPES, invalidateFollow, followVersion } = await import('../src/features/community/post-invalidations')
+  const baseline = postRefreshVersion()
+  for (let index = 0; index <= MAX_PENDING_INVALIDATIONS; index++) invalidatePost('account', 'school', String(index), true)
+  expect(invalidatedPosts('account', 'school')).toHaveLength(MAX_PENDING_INVALIDATIONS)
+  expect(postRefreshVersion()).toBeGreaterThan(baseline)
+  expect(invalidatedPosts('account', 'school', ['0', '100']).map(item => item.id)).toEqual(['100'])
+  const before = postRefreshVersion()
+  for (let index = 0; index <= MAX_INVALIDATION_SCOPES; index++) { invalidatePost(String(index), 'school', 'post'); invalidateFollow(String(index), 'school') }
+  expect(postRefreshVersion()).toBeGreaterThan(before)
+  expect(invalidatedPosts('0', 'school')).toEqual([])
+  expect(followVersion('0', 'school')).toBe(0)
+})

@@ -1,3 +1,4 @@
+import { recordPerformance } from '../../shared/performance'
 import type { CommunityPost, PostInteractionState } from './api'
 
 type Interaction = Pick<PostInteractionState, 'id' | 'school_id' | 'audit_status' | 'visibility' | 'liked' | 'like_count' | 'comment_count' | 'can_interact' | 'can_share' | 'phone_verification_required'>
@@ -28,13 +29,24 @@ export function onPostInvalidated(listener: (event: { scope: string; school: str
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
-let sequence = 0
+export const MAX_INVALIDATION_SCOPES = 16, MAX_PENDING_INVALIDATIONS = 100
+let sequence = 0, refreshVersion = 0
+export const postRefreshVersion = () => refreshVersion
+function boundScopes<Value>(entries: Map<string, Value>) {
+  if (entries.size > MAX_INVALIDATION_SCOPES) {
+    entries.delete(entries.keys().next().value!)
+    refreshVersion = sequence
+  }
+}
 const key = (scope: string, school: string) => JSON.stringify([scope, school])
 export const followVersion = (scope: string, school: string) => follows.get(key(scope, school)) ?? 0
 // Independent of individual post acknowledgements: every following feed must
 // observe relation changes, even if a different list consumed a post update.
 export function invalidateFollow(scope: string, school: string) {
-  follows.set(key(scope, school), ++sequence)
+  const target = key(scope, school)
+  follows.delete(target)
+  follows.set(target, ++sequence)
+  boundScopes(follows)
 }
 export function invalidatePost(scope: string, school: string, id: string, content = false, authorId?: string) {
   if (authorId) invalidateFollow(scope, school)
@@ -42,11 +54,23 @@ export function invalidatePost(scope: string, school: string, id: string, conten
   const items = pending.get(scopeKey) ?? new Map<string, Invalidation>()
   const version = ++sequence
   items.set(id, { id, version, content: content || !!items.get(id)?.content, contentVersion: content ? version : (items.get(id)?.contentVersion ?? 0), authorId: authorId ?? items.get(id)?.authorId })
+  if (items.size > MAX_PENDING_INVALIDATIONS) {
+    items.delete(items.keys().next().value!)
+    refreshVersion = sequence
+  }
+  pending.delete(scopeKey)
   pending.set(scopeKey, items)
+  boundScopes(pending)
   listeners.forEach(listener => listener({ scope, school, id }))
 }
-export function invalidatedPosts(scope: string, school: string) {
-  return [...(pending.get(key(scope, school))?.values() ?? [])]
+export function invalidatedPosts(scope: string, school: string, ids?: Iterable<string>) {
+  const started = Date.now(), items = pending.get(key(scope, school))
+  const result: Invalidation[] = []
+  if (ids) {
+    for (const id of ids) { const item = items?.get(id); if (item) result.push(item) }
+  } else if (items) result.push(...items.values())
+  recordPerformance({ stage: 'invalidation_select', durationMs: Date.now() - started, count: result.length })
+  return result
 }
 export function acknowledgePost(scope: string, school: string, id: string, version: number) {
   const scopeKey = key(scope, school)
@@ -58,4 +82,5 @@ export function clearPostInvalidations() {
   pending.clear()
   snapshots.clear()
   follows.clear()
+  refreshVersion = ++sequence
 }

@@ -348,3 +348,15 @@ it('shows preparation and recoverable school errors, and only shows empty after 
   expect(text(mounted.root)).toContain('暂无内容')
   mounted.unmount()
 })
+
+it('reloads the feed after capped invalidations evict an offscreen content update', async () => {
+  const { mounted, posts } = setup()
+  await mounted.exposed.value.show()
+  for (let index = 0; index <= invalidations.MAX_PENDING_INVALIDATIONS; index++) invalidations.invalidatePost('scope:user', 'school', `other-${index}`, true)
+  expect(invalidations.invalidatedPosts('scope:user', 'school')).toHaveLength(invalidations.MAX_PENDING_INVALIDATIONS)
+  await mounted.exposed.value.show()
+  expect(posts).toHaveBeenCalledTimes(2)
+  await mounted.exposed.value.show()
+  expect(posts).toHaveBeenCalledTimes(2)
+  mounted.unmount()
+})
