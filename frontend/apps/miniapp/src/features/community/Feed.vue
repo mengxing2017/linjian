@@ -284,9 +284,6 @@ defineExpose({
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
       学校暂不可用，请联系管理员
     </text>
-    <view v-if="!homePage && !lockedMode" class="row spread">
-      <text class="heading">{{ school?.name || '校园社区' }}</text>
-    </view>
     <HotPosts v-if="homePage" ref="hotPosts" :active="hotPostsActive" />
     <view v-if="menuError" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
     <text v-if="lockedMode" class="heading">{{ personalPostsPage ? (ownPostsPage ? '我的发布' : '我的收藏') : '关注动态' }}</text>
