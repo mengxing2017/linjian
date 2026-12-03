@@ -67,6 +67,10 @@ export const workspace = {
   getPost: (s: string, id: string) => requestResource<Post>(scope(s, `posts/${part(id)}`)),
   setCommentVisibility: (s: string, id: string, input: SetCommentVisibility) =>
     requestResource<Comment>(scope(s, `comments/${part(id)}/visibility`), 'PUT', input),
+  deleteComment: (s: string, comment: Pick<Comment, 'id' | 'revision'>) =>
+    requestResource<null>(scope(s, `comments/${part(comment.id)}`), 'DELETE', {
+      revision: comment.revision,
+    }),
   comments: (s: string, id: string, page = 1) =>
     requestCollection<Row>(
       scope(s, `posts/${part(id)}/comments`) + `?page[number]=${page}&page[size]=30`,
