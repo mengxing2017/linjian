@@ -1,12 +1,24 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import * as userInfo from '../src/features/community/use-user-info'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
+afterEach(() => vi.unstubAllGlobals())
+
 function setup() {
+  const notify = vi.fn()
+  vi.stubGlobal('uni', { showToast: notify })
   const profile = vi.fn().mockResolvedValue({
     id: 'user', nickname: '我的昵称', avatar_url: null, avatar_asset_id: null,
     school_name: '我的学校', post_count: 3, created_at: '2026-11-24T00:00:00Z', status: 'normal', revision: 1,
+  })
+  const defaultAvatars = vi.fn().mockResolvedValue(Array.from({ length: 30 }, (_, index) => {
+    const id = `student-v1-${String(index + 1).padStart(2, '0')}`
+    return { id, url: `/api/v1/miniapp/default-avatar-assets/${id}` }
+  }))
+  const saveProfile = vi.fn().mockResolvedValue({
+    id: 'user', nickname: '我的昵称', avatar_url: '/api/v1/miniapp/default-avatar-assets/student-v1-07', avatar_asset_id: null,
+    school_name: '我的学校', post_count: 3, status: 'normal', revision: 2,
   })
   const closePhone = vi.fn()
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: closePhone }); return () => h('view', '手机号管理') } })
@@ -14,7 +26,7 @@ function setup() {
   const status = defineComponent({ props: ['error'], emits: ['retry'], setup: (props, { emit }) => () => h('button', { onTap: () => emit('retry') }, props.error) })
   const screen = component(new URL('../src/features/community/UserInfo.vue', import.meta.url), {
     '../identity/session': { restoreSession: vi.fn(), refreshUser: vi.fn(), session: { user: { id: 'user' } } },
-    '../miniapp-users/api': { miniappUserApi: { profile } },
+    '../miniapp-users/api': { miniappUserApi: { profile, defaultAvatars, saveProfile } },
     '../miniapp-users/avatar-files': { uploadAvatar: vi.fn() },
     '../miniapp-users/Avatar.vue': { default: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: phone },
@@ -23,7 +35,7 @@ function setup() {
     '../school-context/context': { scopeKey: () => 'scope', onScopeChange: () => vi.fn() },
     './use-user-info': userInfo,
   })
-  return { mounted: mount(screen), profile, closePhone }
+  return { mounted: mount(screen), profile, closePhone, defaultAvatars, saveProfile, notify }
 }
 
 it('loads only personal information and preserves profile refresh and phone management', async () => {
@@ -54,5 +66,42 @@ it('retries a failed profile read without school, contacts or policy requests', 
   tap(findAll(mounted.root, target => target.type === 'button')[0])
   await vi.waitFor(() => expect(text(mounted.root)).toContain('保存头像昵称'))
   expect(profile).toHaveBeenCalledTimes(2)
+  mounted.unmount()
+})
+
+it('opens all 30 built-in avatars on demand, previews a choice, and saves only after the explicit save button', async () => {
+  const { mounted, defaultAvatars, saveProfile, notify } = setup()
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(defaultAvatars).not.toHaveBeenCalled()
+  const open = findAll(mounted.root, node => node.type === 'button' && text(node) === '选择系统头像')[0]
+  tap(open)
+  await vi.waitFor(() => expect(findAll(mounted.root, node => String(node.props['aria-label']).startsWith('系统头像 '))).toHaveLength(30))
+  const choices = findAll(mounted.root, node => String(node.props['aria-label']).startsWith('系统头像 '))
+  expect(choices[29].props['aria-label']).toBe('系统头像 30')
+  expect(findAll(mounted.root, node => node.type === 'scroll-view')).toHaveLength(1)
+  expect(saveProfile).not.toHaveBeenCalled()
+  tap(choices[6])
+  await nextTick()
+  expect(text(mounted.root)).toContain('已选择系统头像，保存后生效')
+  expect(findAll(mounted.root, node => node.type === 'scroll-view')).toHaveLength(0)
+  expect(saveProfile).not.toHaveBeenCalled()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '保存头像昵称')[0])
+  await vi.waitFor(() => expect(saveProfile).toHaveBeenCalledWith('我的昵称', null, 1, 'student-v1-07'))
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith({ title: '已更新' }))
+  mounted.unmount()
+})
+it('retains an operable catalog retry and cancels the picker without saving', async () => {
+  const { mounted, defaultAvatars, saveProfile } = setup()
+  defaultAvatars.mockRejectedValueOnce(new Error('系统头像读取失败'))
+  await mounted.exposed.value.show(); await nextTick()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '选择系统头像')[0])
+  await vi.waitFor(() => expect(text(mounted.root)).toContain('系统头像读取失败'))
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '重新加载系统头像')[0])
+  await vi.waitFor(() => expect(findAll(mounted.root, node => String(node.props['aria-label']).startsWith('系统头像 '))).toHaveLength(30))
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '取消选择')[0])
+  await nextTick()
+  expect(findAll(mounted.root, node => node.type === 'scroll-view')).toHaveLength(0)
+  expect(saveProfile).not.toHaveBeenCalled()
   mounted.unmount()
 })
