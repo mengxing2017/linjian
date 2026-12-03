@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, onUnmounted, getCurrentInstance, nextTick } from 'vue'
+import { ref, reactive, shallowRef, onUnmounted, getCurrentInstance, nextTick } from 'vue'
 import { serviceApi, type EffectiveService } from './api'
 import { schoolContext, scopeKey, requireSchool, onScopeChange } from '../school-context/context'
 import { imagePath, releaseImages } from '../media/files'
@@ -8,12 +8,13 @@ import { mergePageWindow, windowStart } from '../../shared/page-window'
 import PageWindow from '../../shared/PageWindow.vue'
 import { uuid } from './policy'
 import { sendServiceEvent } from './service-metrics'
-const items = shallowRef<EffectiveService[]>([]), categories = ref<{ id: string; name: string }[]>([]), search = ref(''), category = ref(''), error = ref(''), busy = ref(false), more = ref(false), paths = ref<Record<string, string>>({})
+const items = shallowRef<EffectiveService[]>([]), categories = ref<{ id: string; name: string }[]>([]), search = ref(''), category = ref(''), error = ref(''), busy = ref(false), more = ref(false), paths = reactive<Record<string, string>>({})
 const page = ref(1), imageOwner = {}
 let generation = 0, active = false, cycle = '', offset = 0
 const instance = getCurrentInstance(), observers = new Map<string, ReturnType<typeof uni.createIntersectionObserver>>(), exposed = new Set<string>()
+function clearPaths() { for (const id of Object.keys(paths)) delete paths[id] }
 function disconnect() { for (const observer of observers.values()) observer.disconnect(); observers.clear(); exposed.clear() }
-function hide() { generation++; active = false; busy.value = false; items.value = []; paths.value = {}; disconnect(); releaseImages(imageOwner) }
+function hide() { generation++; active = false; busy.value = false; items.value = []; clearPaths(); disconnect(); releaseImages(imageOwner) }
 const stop = onScopeChange(hide)
 onUnmounted(() => { stop(); hide() })
 async function load(reset = true, targetPage?: number) {
@@ -26,7 +27,7 @@ async function load(reset = true, targetPage?: number) {
   try {
     const value = await serviceApi.catalog(school, { page: next, size: 24, search: search.value, category_id: category.value })
     if (!active || scope !== scopeKey() || turn !== generation) return
-    if (replace) { disconnect(); releaseImages(imageOwner); paths.value = {}; cycle = uuid() }
+    if (replace) { disconnect(); releaseImages(imageOwner); clearPaths(); cycle = uuid() }
     offset = Date.parse(value.server_time) - Date.now()
     items.value = mergePageWindow(reset ? [] : items.value, reset ? 0 : page.value, value.items, next); categories.value = value.categories; more.value = value.has_more; page.value = next
     for (let start = 0; start < value.items.length && current(); start += 3) {
@@ -34,7 +35,7 @@ async function load(reset = true, targetPage?: number) {
         try { return [item.id, await imagePath(school, item.image_url, imageOwner)] as const } catch { return undefined }
       }, current)
       if (!current()) return
-      paths.value = { ...paths.value, ...Object.fromEntries(batch.filter(item => item !== undefined)) }
+      for (const entry of batch) if (entry) paths[entry[0]] = entry[1]
     }
   } catch (cause) { if (scope === scopeKey() && turn === generation) error.value = cause instanceof Error ? cause.message : '服务加载失败' }
   finally { if (turn === generation) busy.value = false }
@@ -46,7 +47,7 @@ async function loaded(item: EffectiveService) {
   const observer = uni.createIntersectionObserver(instance.proxy)
   observers.set(item.id, observer)
   observer.relativeToViewport().observe(`#service-${item.id}`, result => {
-    if (!active || observers.get(item.id) !== observer || result.intersectionRatio <= 0 || exposed.has(item.id) || !paths.value[item.id]) return
+    if (!active || observers.get(item.id) !== observer || result.intersectionRatio <= 0 || exposed.has(item.id) || !paths[item.id]) return
     if (item.ends_at && Date.parse(item.ends_at) <= Date.now() + offset) return
     exposed.add(item.id)
     observer.disconnect()
