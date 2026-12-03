@@ -47,6 +47,13 @@ async fn bump(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, s: Uuid) -> Result
 impl Repository {
     pub async fn home_menu_list(&self, a: &Actor, s: Uuid, public: bool) -> Result<Value> {
         let mut tx = self.0.begin().await?;
+        if public {
+            // Keep authorization fences, but do not let a concurrent management
+            // transaction hold a homepage read (and a pool connection) indefinitely.
+            sqlx::query("SELECT set_config('statement_timeout','1500ms',true), set_config('lock_timeout','500ms',true)")
+                .execute(&mut *tx)
+                .await?;
+        }
         guard(
             &mut tx,
             a,
@@ -60,6 +67,7 @@ impl Repository {
         .await?;
         let settings: Value=sqlx::query_scalar("SELECT jsonb_build_object('latest_label',latest_label,'latest_visible',latest_visible,'revision',revision,'catalog_revision',catalog_revision) FROM home_menu_settings WHERE school_id=$1").bind(s).fetch_optional(&mut *tx).await?.unwrap_or(json!({"latest_label":"最新","latest_visible":true,"revision":1,"catalog_revision":1}));
         let tags: Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',name,'menu_status',menu_status,'source_type',source_type,'enable_status',enable_status,'sort_order',sort_order,'revision',revision,'created_at',created_at) FROM home_menu_tags WHERE school_id=$1 AND deleted_at IS NULL AND (NOT $2 OR (source_type='admin' AND enable_status='enabled' AND menu_status IN ('shown','hot'))) ORDER BY sort_order,id").bind(s).bind(public).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
         Ok(json!({"id":s,"settings":settings,"tags":tags}))
     }
     pub async fn home_menu_save(

@@ -4145,6 +4145,29 @@ async fn home_menu_scope_import_and_revision_fencing() {
         1
     );
     assert!(repo.home_menu_delete(&actor, other, id, 1).await.is_err());
+    // Management may hold the authorization fence exclusively. Public reads must
+    // fail promptly without weakening that fence, then recover after release.
+    let mut blocker = pool.begin().await.unwrap();
+    sqlx::query("SELECT school_id FROM school_authorization_guards WHERE school_id=$1 FOR UPDATE")
+        .bind(school)
+        .fetch_one(&mut *blocker)
+        .await
+        .unwrap();
+    let blocked = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        repo.home_menu_list(&actor, school, true),
+    )
+    .await
+    .expect("menu lock wait must be bounded");
+    assert!(matches!(
+        blocked,
+        Err(linjian_api::business::Error::Database(_))
+    ));
+    blocker.rollback().await.unwrap();
+    assert_eq!(
+        repo.home_menu_list(&actor, school, true).await.unwrap()["tags"][0]["id"],
+        tag["id"]
+    );
     let preview = repo
         .home_menu_import_preview(
             &actor,
