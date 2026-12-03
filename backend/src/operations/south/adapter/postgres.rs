@@ -1,4 +1,4 @@
-use crate::operations::domain::ResourceAction;
+use crate::operations::domain::{MAX_HOME_BANNERS, ResourceAction};
 use crate::{
     business::{Actor, Error, Result, require},
     operations::south::port::{Command, MediaRequest, Store},
@@ -168,7 +168,7 @@ async fn effective_resources_with<
         }
         if r["kind"] == "banner" {
             banners += 1;
-            return banners <= 5;
+            return banners <= MAX_HOME_BANNERS;
         }
         true
     });
@@ -345,6 +345,17 @@ impl Store for Repository {
                     }
                 } else {
                     require(v.revision == 0, "新增不能指定旧版本")?;
+                    // The existing transaction lock above serializes all resource saves,
+                    // including the platform scope. Keep count and insert under that lock.
+                    if kind == "banner" {
+                        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM operation_resources WHERE school_id IS NOT DISTINCT FROM $1 AND kind='banner' AND deleted_at IS NULL")
+                            .bind(s)
+                            .fetch_one(&mut *tx)
+                            .await?;
+                        if count >= MAX_HOME_BANNERS {
+                            return Err(Error::BannerLimitExceeded);
+                        }
+                    }
                 }
                 let ImageRef::Asset { id: asset } = v.image_ref;
                 check_image(&mut tx, s, asset).await?;

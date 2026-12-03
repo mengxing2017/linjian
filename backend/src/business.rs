@@ -21,6 +21,7 @@ pub enum Error {
     Forbidden,
     NotFound,
     Conflict,
+    BannerLimitExceeded,
     RateLimited,
     Policy(&'static str),
     Phone(&'static str),

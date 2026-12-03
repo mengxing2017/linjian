@@ -9,6 +9,9 @@ mod action;
 pub use action::ResourceAction;
 pub mod services;
 
+/// Per configuration scope, including hidden and scheduled resources.
+pub const MAX_HOME_BANNERS: i64 = 9;
+
 pub struct Media {
     pub mime: String,
     pub bytes: Vec<u8>,

@@ -150,6 +150,11 @@ impl IntoResponse for Error {
                 "conflict",
                 "内容已变化，请刷新后重试".into(),
             ),
+            Self::BannerLimitExceeded => (
+                StatusCode::CONFLICT,
+                "banner_limit_exceeded",
+                "当前范围最多配置 9 条首页广告，请先删除不再使用的广告".into(),
+            ),
             Self::Phone(code) => (
                 match code {
                     "phone_verification_required" => StatusCode::FORBIDDEN,
@@ -248,5 +253,26 @@ impl IntoResponse for Error {
             );
         }
         response
+    }
+}
+
+#[cfg(test)]
+mod banner_tests {
+    use super::*;
+    #[tokio::test]
+    async fn capacity_error_matches_the_public_contract() {
+        let result = Error::BannerLimitExceeded.into_response();
+        assert_eq!(result.status(), StatusCode::CONFLICT);
+        let bytes = axum::body::to_bytes(result.into_body(), 8192)
+            .await
+            .unwrap();
+        let actual: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../api-contract/fixtures/operations-banner-limit-error.json"
+        ))
+        .unwrap();
+        for key in ["status", "code", "detail"] {
+            assert_eq!(actual["errors"][0][key], fixture["errors"][0][key]);
+        }
     }
 }
