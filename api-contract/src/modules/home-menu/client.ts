@@ -1,4 +1,4 @@
-import type { Client } from '../../http/client'
+import type { Cancellation, Client } from '../../http/client'
 import { schoolPath } from '../schools/path'
 import { homeMenuQuery } from './query'
 import type {
@@ -26,7 +26,8 @@ export function createHomeMenuClient(client: Client) {
         'POST',
         { digest },
       ),
-    public: (s: string) => client.requestResource<HomeMenu>(path(s, 'home-menu')),
+    public: (s: string, signal?: Cancellation) =>
+      client.requestResource<HomeMenu>(path(s, 'home-menu'), 'GET', undefined, signal),
     list: (s: string) => client.requestResource<HomeMenu>(path(s, 'home-menu-tags')),
     save: (s: string, input: TagInput, id?: string) =>
       client.requestResource<HomeMenuTag>(
