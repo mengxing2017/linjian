@@ -14,7 +14,7 @@ const layout = ref(homeTopbarLayout())
 let visible = true
 let measured = false
 let pendingMeasure: ReturnType<typeof setTimeout> | undefined
-const onWindowResize = () => scheduleMeasure()
+const onWindowResize = () => { measured = false; scheduleMeasure() }
 function measureTopbar() {
   if (!visible) return
   let window
@@ -23,12 +23,12 @@ function measureTopbar() {
     try { window = uni.getSystemInfoSync() } catch { window = undefined }
   }
   try { capsule = uni.getMenuButtonBoundingClientRect() } catch { capsule = undefined }
-  layout.value = homeTopbarLayout(window, capsule)
+  const next = homeTopbarLayout(window, capsule)
+  if (next.statusBarHeight !== layout.value.statusBarHeight || next.rowHeight !== layout.value.rowHeight || next.rightInset !== layout.value.rightInset) layout.value = next
   measured = true
 }
 function scheduleMeasure() {
-  if (!measured) { measureTopbar(); return }
-  if (pendingMeasure !== undefined || !visible) return
+  if (measured || pendingMeasure !== undefined || !visible) return
   pendingMeasure = setTimeout(() => {
     pendingMeasure = undefined
     measureTopbar()

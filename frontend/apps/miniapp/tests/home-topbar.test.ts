@@ -93,6 +93,7 @@ it('assembles one topbar and one spacer, navigates to ordinary search and tracks
   const state = pageSetup()
   state.show()
   state.ready()
+  await new Promise(resolve => setTimeout(resolve, 0))
   await nextTick()
   const spacer = () => findAll(state.mounted.root, target => target.props.class === 'home-topbar-spacer')
   expect(spacer()).toHaveLength(1)
@@ -124,7 +125,7 @@ it('defers remeasure off the show critical path and ignores hidden or unmounted 
   state.hide()
   resize()
   state.ready()
-  expect(state.info).toHaveBeenCalledOnce()
+  expect(state.info).not.toHaveBeenCalled()
   const button = findAll(state.mounted.root, target => target.props['aria-label'] === '搜索帖子')[0]
   tap(button)
   expect(state.navigate).not.toHaveBeenCalled()
@@ -139,7 +140,7 @@ it('defers remeasure off the show critical path and ignores hidden or unmounted 
   expect(state.offResize).toHaveBeenCalledExactlyOnceWith(resize)
   resize()
   await flush()
-  expect(state.info).toHaveBeenCalledTimes(2)
+  expect(state.info).toHaveBeenCalledOnce()
 })
 
 it('uses legacy window info or safe defaults when device APIs fail', async () => {
@@ -147,10 +148,12 @@ it('uses legacy window info or safe defaults when device APIs fail', async () =>
   state.info.mockImplementation(() => { throw new Error('unsupported') })
   state.capsule.mockImplementation(() => { throw new Error('unsupported') })
   state.show()
+  await new Promise(resolve => setTimeout(resolve, 0))
   await nextTick()
   const spacer = () => findAll(state.mounted.root, target => target.props.class === 'home-topbar-spacer')[0]
   expect(spacer().props.style).toEqual({ height: '64px' })
   state.system.mockImplementation(() => { throw new Error('unsupported') })
+  ;(state.onResize.mock.calls[0][0] as () => void)()
   state.show()
   await new Promise(resolve => setTimeout(resolve, 0))
   await nextTick()
@@ -163,4 +166,16 @@ it('limits custom top navigation to the home page and preserves native navigatio
   expect(config.pages.filter((page: { style: { navigationStyle?: string } }) => page.style.navigationStyle === 'custom').map((page: { path: string }) => page.path)).toEqual(['pages/index/index'])
   expect(config.globalStyle.navigationStyle).toBeUndefined()
   expect(config.pages[0].style.enablePullDownRefresh).toBe(true)
+})
+
+it('coalesces initial show and ready and reuses layout until resize', async () => {
+  const state = pageSetup()
+  state.show(); state.ready(); state.show()
+  expect(state.info).not.toHaveBeenCalled()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(state.info).toHaveBeenCalledOnce()
+  state.hide(); state.show(); state.ready()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(state.info).toHaveBeenCalledOnce()
+  state.mounted.unmount()
 })
