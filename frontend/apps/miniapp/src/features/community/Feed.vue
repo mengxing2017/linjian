@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { recordPerformance } from '../../shared/performance'
+import { createFileCancellation } from '../../shared/file-cache'
 import { mergePageWindow } from '../../shared/page-window'
 import PageWindow from '../../shared/PageWindow.vue'
 import { feedSummary } from './post-feed-card'
@@ -13,7 +15,7 @@ const pageVisible = ref(false)
 let pageTurn = 0
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const operations = shallowRef<InstanceType<typeof HomeOperations>>()
-import { shallowRef, ref, computed, onUnmounted, nextTick } from 'vue'
+import { shallowRef, ref, computed, onUnmounted, nextTick, watch } from 'vue'
 import { communityApi, homeMenuApi, type HomeMenu, type CommunityPost, type FeedFilter, type PostInteractionState } from './api'
 import { requireSchool, schoolContext, scopeKey } from '../school-context/context'
 import { invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion } from './post-invalidations'
@@ -37,7 +39,8 @@ const discoveryPage = computed(() => mode.value === 'feed')
 const followingPage = computed(() => mode.value === 'following')
 let loadedFollowVersion = 0
 let showing: Promise<void> | undefined
-let settling: Promise<void> | undefined
+let request: ReturnType<typeof createFileCancellation> | undefined
+const preparing = ref(true), loaded = ref(false), preparationError = ref('')
 const search = ref(''),
   submittedSearch = ref(''),
   posts = shallowRef<CommunityPost[]>([]),
@@ -61,7 +64,11 @@ const school = computed(() => schoolContext.school)
 const ownPostsPage = computed(() => mode.value === 'mine')
 const personalPostsPage = computed(() => mode.value === 'mine' || mode.value === 'collect')
 const hotPostsActive = computed(() => pageVisible.value && !!session.user && !!school.value && isHotPostsHome(!!props.homePage, !!props.searchPage, mode.value, search.value, selectedTag.value))
-const { busy, error, run } = usePage(() => {
+const { busy, error, run, cancel } = usePage(() => {
+  request?.abort()
+  loaded.value = false
+  preparing.value = false
+  preparationError.value = '页面环境已变化，请重试'
   actions.reset()
   clearPostInvalidations()
   posts.value = []
@@ -73,6 +80,14 @@ const { busy, error, run } = usePage(() => {
   menuTurn++
   menuError.value = ''
 })
+for (const child of [hotPosts, operations, shortcuts]) {
+  watch([child, pageVisible], ([target, active], previous) => {
+    if (target && active && (!previous || target !== previous[0] || !previous[1])) {
+      const turn = pageTurn
+      void Promise.resolve().then(() => { if (turn === pageTurn && pageVisible.value && child.value === target) return target.show() }).catch(() => {})
+    }
+  }, { flush: 'post' })
+}
 async function loadMenu(validateSelection = false) {
   const turn = ++menuTurn, scope = scopeKey(), school = schoolContext.id
   menuError.value = ''
@@ -90,12 +105,16 @@ async function retryMenu() {
   await loadMenu(true)
   if (turn === pageTurn && scope === scopeKey() && previousTag !== selectedTag.value && !busy.value) void load()
 }
-function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, schoolReady = false): Promise<void> {
+function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, schoolReady = false, timeoutMs = 15000, forceSchool = false): Promise<void> {
+  preparationError.value = ''
+  const started = Date.now()
+  let ownRequest: ReturnType<typeof createFileCancellation> | undefined
   return run(async (current) => {
-    const visibilityTurn = pageTurn
-    if (!schoolReady && !(await requireSchool())) return
+    const visibilityTurn = pageTurn, startingScope = scopeKey()
+    preparing.value = false
+    if (!schoolReady && !(await requireSchool(undefined, forceSchool))) throw new Error('学校检查未完成，请重试')
     if (!current()) {
-      if (retryAfterScopeRefresh) void load(true, false)
+      if (retryAfterScopeRefresh && visibilityTurn === pageTurn && startingScope !== scopeKey()) void load(true, false)
       return
     }
     const id = schoolContext.id,
@@ -114,6 +133,10 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
         : (mode.value === 'collect' || mode.value === 'following' ? mode.value : undefined)
     const stateVersion = postStateVersion()
     const followsVersion = followVersion(scope, id)
+    request?.abort()
+    const cancellation = createFileCancellation()
+    request = cancellation
+    ownRequest = cancellation
     const pending = communityApi.postSummaries(id, {
       page: next,
       pageSize: 10,
@@ -121,7 +144,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       mine: personalPostsPage.value ? !!ownPostsPage.value : mode.value === 'mine',
       kind,
       tag: discoveryPage.value ? selectedTag.value : '',
-    })
+    }, cancellation.signal)
     if (refreshMenu && !validateTag) void loadMenu()
     const response = await pending
     if (
@@ -131,6 +154,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       id === schoolContext.id &&
       user === session.user?.id
     ) {
+      loaded.value = true
       posts.value = mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(item => mergePostState(scope, feedSummary(item), stateVersion)), next)
       actions.loaded(response.items.map(item => item.id))
       page.value = next
@@ -138,6 +162,9 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       loadedFollowVersion = followsVersion
       if (reset) dirty.forEach(item => acknowledgePost(scope, id, item.id, item.version))
     }
+  }, timeoutMs).finally(() => {
+    ownRequest?.abort()
+    recordPerformance({ stage: 'feed_load', durationMs: Date.now() - started, outcome: error.value ? 'error' : 'settled' })
   })
 }
 function selectTag(tag: string) {
@@ -188,55 +215,58 @@ async function syncInvalidated(current: () => boolean) {
 function detail(post: CommunityPost, comments = false) {
   navigate(`/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`)
 }
-onUnmounted(() => { actions.reset(); pageTurn++; menuTurn++; pageVisible.value = false; hotPosts.value?.hide() })
+onUnmounted(() => { request?.abort(); cancel?.(); actions.reset(); pageTurn++; menuTurn++; pageVisible.value = false; hotPosts.value?.hide() })
 function show() {
   if (showing) return showing
-  const previous = settling
   const operation = (async () => {
-    const turn = ++pageTurn
-    await previous?.catch(() => {})
+    const turn = ++pageTurn, started = Date.now()
+    preparing.value = true; preparationError.value = ''
+    let schoolReady = false
+    await run(async current => {
+      schoolReady = await requireSchool()
+      if (!current()) return
+      if (!schoolReady) throw new Error('学校检查未完成，请重试')
+    }, 15000)
+    recordPerformance({ stage: 'feed_prepare', durationMs: Date.now() - started, outcome: error.value ? 'error' : 'settled' })
     if (turn !== pageTurn) return
-    if (!(await requireSchool())) return
-    if (turn !== pageTurn) return
+    preparing.value = false
+    if (error.value) return
+    if (!schoolReady || !schoolContext.id) { preparationError.value = '学校检查未完成，请重试'; return }
+    preparationError.value = ''
     const activeSchool = schoolContext.id
     pageVisible.value = true
     uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
-    void hotPosts.value?.show()
-    void operations.value?.show()
-    void shortcuts.value?.show()
+
     const scope = `${scopeKey()}:${session.user?.id ?? ''}`
     const dirty = invalidatedPosts(scope, activeSchool)
     const ids = new Set(posts.value.map(post => post.id))
     const queryChanged = (followingPage.value && loadedFollowVersion !== followVersion(scope, activeSchool)) || dirty.some(item => item.content || (mode.value === 'following' && item.authorId) || (mode.value === 'collect' && !ids.has(item.id)))
     await (posts.value.length && !queryChanged
-      ? run(syncInvalidated)
-      : load(true, true, undefined, true))
+      ? run(syncInvalidated, Math.max(1, 15000 - (Date.now() - started)))
+      : load(true, true, undefined, true, Math.max(1, 15000 - (Date.now() - started))))
     if (turn !== pageTurn || activeSchool !== schoolContext.id || error.value) return
     await nextTick()
     if (turn !== pageTurn || activeSchool !== schoolContext.id) return
     if (!error.value && activeSchool === schoolContext.id) recordPage('feed_open', activeSchool)
   })()
   showing = operation
-  settling = operation
   void operation.finally(() => {
     if (showing === operation) showing = undefined
-    if (settling === operation) settling = undefined
   }).catch(() => {})
   return operation
 }
 defineExpose({
   share: actions.share,
-  hide: () => { pageTurn++; menuTurn++; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
+  hide: () => { request?.abort(); cancel?.(); preparing.value = false; pageTurn++; menuTurn++; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
   show,
   refresh: async () => {
-    const turn = ++pageTurn
-    if (!(await requireSchool(undefined, true)) || turn !== pageTurn) return
-    const auxiliary = Promise.allSettled([hotPosts.value?.refresh(), operations.value?.refresh(), shortcuts.value?.refresh()])
-    await load(true, true, undefined, true)
+    request?.abort(); cancel?.()
+    const turn = ++pageTurn, wasVisible = pageVisible.value
+    await load(true, true, undefined, false, 15000, true)
     if (turn !== pageTurn || error.value) return
-    await nextTick()
-    if (turn !== pageTurn) return
-    await auxiliary
+    pageVisible.value = true
+    if (!wasVisible) return
+    for (const child of [hotPosts, operations, shortcuts]) void Promise.resolve().then(() => child.value?.refresh()).catch(() => {})
   },
   loadMore: () => {
     if (more.value) return load(false)
@@ -284,8 +314,8 @@ defineExpose({
       <PageWindow :page="page" :busy="busy" @previous="target => load(false, true, target)" />
       <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" />
     </view>
-    <PageStatus :busy="busy" :error="error" :empty="!followingPage && !posts.length" @retry="load()" />
-    <view v-if="followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">
+    <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
+    <view v-if="loaded && followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">
       <text>暂无关注内容，可去首页发现感兴趣的人</text>
       <button size="mini" @tap="navigate('/pages/index/index')">去首页看看</button>
     </view>

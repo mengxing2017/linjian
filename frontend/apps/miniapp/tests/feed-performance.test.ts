@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive, ref } from 'vue'
 import * as pageWindow from '../src/shared/page-window'
+import * as fileCache from '../src/shared/file-cache'
 import * as concurrency from '../src/shared/concurrency'
 import * as feedCopy from '../src/features/community/post-feed-card'
 import * as invalidations from '../src/features/community/post-invalidations'
@@ -45,6 +46,8 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
     './post-feed-card': feedCopy,
     '../../shared/concurrency': concurrency,
+    '../../shared/file-cache': fileCache,
+    '../../shared/performance': { recordPerformance: vi.fn() },
     '../statistics/activity': { recordPage: vi.fn() },
     '../operations/HomeOperations.vue': { default: operations },
     '../operations/HomeShortcuts.vue': { default: blank },
@@ -56,8 +59,16 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     './use-post-list-actions': actions,
     '../miniapp-users/PhoneBindingPanel.vue': { default: blank },
     '../identity/session': { session: { user: { id: 'user', bound_school_id: 'school' } } },
-    '../../shared/use-page': { navigate, handlePageError: (cause: unknown) => String(cause), usePage: () => ({ busy: ref(false), error: ref(''), run: async (action: (current: () => boolean) => Promise<void>) => action(() => true) }) },
-    '../../shared/PageStatus.vue': { default: blank },
+    '../../shared/use-page': { navigate, handlePageError: (cause: unknown) => String(cause), usePage: () => {
+      const busy = ref(false), error = ref(''); let generation = 0
+      return { busy, error, cancel: () => { generation++; busy.value = false }, run: async (action: (current: () => boolean) => Promise<void>) => {
+        if (busy.value) return
+        const turn = ++generation; busy.value = true; error.value = ''
+        try { await action(() => turn === generation) } catch (cause) { if (turn === generation) error.value = String(cause) }
+        finally { if (turn === generation) busy.value = false }
+      } }
+    } },
+    '../../shared/PageStatus.vue': { default: component(new URL('../src/shared/PageStatus.vue', import.meta.url)) },
     '../../shared/AppIcon.vue': { default: blank },
     './PostFeedCard.vue': { default: card },
   })
@@ -101,7 +112,8 @@ it('starts auxiliary regions independently of a slow list and ignores hidden-pag
 it('keeps auxiliary regions available when the main list fails', async () => {
   const { mounted, posts, auxiliaryShow } = setup()
   posts.mockRejectedValueOnce(new Error('帖子暂不可用'))
-  await expect(mounted.exposed.value.show()).rejects.toThrow('帖子暂不可用')
+  await mounted.exposed.value.show(); await nextTick()
+  expect(text(mounted.root)).toContain('帖子暂不可用')
   expect(auxiliaryShow).toHaveBeenCalledTimes(3)
   mounted.unmount()
 })
@@ -131,7 +143,7 @@ it('limits feed models and mounted cards, and avoids a duplicate school read dur
   expect(cards()).toHaveLength(3)
   await mounted.exposed.value.loadMore(); await nextTick()
   expect(cards()).toHaveLength(1)
-  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ page: 4 }))
+  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ page: 4 }), expect.any(Object))
   mounted.unmount()
 })
 
@@ -142,7 +154,7 @@ it('renders summaries without waiting for the menu and starts the list first', a
   await mounted.exposed.value.show()
   await nextTick()
   expect(posts.mock.invocationCallOrder[0]).toBeLessThan(homeMenu.mock.invocationCallOrder[0])
-  expect(posts).toHaveBeenCalledWith('school', expect.objectContaining({ pageSize: 10 }))
+  expect(posts).toHaveBeenCalledWith('school', expect.objectContaining({ pageSize: 10 }), expect.any(Object))
   expect(findAll(mounted.root, target => target.props.class === 'test-card')).toHaveLength(1)
   finish({ tags: [], settings: { latest_visible: true, latest_label: '最新' } })
   await nextTick()
@@ -237,10 +249,10 @@ it.each(personalViews)('searches only $title and preserves the submitted keyword
   ])
   const button = findAll(mounted.root, target => target.type === 'button' && text(target) === '搜索')[0]
   await (button.props.onTap as () => Promise<void>)()
-  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ page: 1, mine, kind, search: '尚未提交的新关键词' }))
+  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ page: 1, mine, kind, search: '尚未提交的新关键词' }), expect.any(Object))
   write('')
   await submit()
-  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ page: 1, mine, kind, search: '' }))
+  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ page: 1, mine, kind, search: '' }), expect.any(Object))
   expect(homeMenu).not.toHaveBeenCalled()
   mounted.unmount()
 })
@@ -264,7 +276,7 @@ it('loads only following content once on overlapping shows and keeps submitted s
   await Promise.all([mounted.exposed.value.show(), mounted.exposed.value.show()])
   await nextTick()
   expect(posts).toHaveBeenCalledOnce()
-  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ kind: 'following', mine: false, tag: '' }))
+  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ kind: 'following', mine: false, tag: '' }), expect.any(Object))
   expect(homeMenu).not.toHaveBeenCalled()
   expect(auxiliaryShow).not.toHaveBeenCalled()
   const input = findAll(mounted.root, target => target.type === 'input')[0]
@@ -273,7 +285,7 @@ it('loads only following content once on overlapping shows and keeps submitted s
   await (input.props.onConfirm as () => Promise<void>)()
   ;(input.props.onInput as (event: unknown) => void)({ detail: { value: '未提交' } })
   await mounted.exposed.value.loadMore()
-  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ kind: 'following', search: '作者内容', page: 2, tag: '' }))
+  expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ kind: 'following', search: '作者内容', page: 2, tag: '' }), expect.any(Object))
   tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '管理关注')[0])
   expect(navigate).toHaveBeenCalledWith('/pages/user/attentions')
   mounted.unmount()
@@ -305,7 +317,7 @@ it('does not refresh following for another account or school relation change', a
   mounted.unmount()
 })
 
-it('waits for a hidden initial request before reloading on a quick return', async () => {
+it('reloads on quick return without waiting for a hidden request', async () => {
   const { mounted, posts } = setup(undefined, { initial: 'following', lockedMode: true })
   let finish!: (value: Awaited<ReturnType<typeof posts>>) => void
   posts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
@@ -313,10 +325,26 @@ it('waits for a hidden initial request before reloading on a quick return', asyn
   await vi.waitFor(() => expect(posts).toHaveBeenCalledOnce())
   mounted.exposed.value.hide()
   const second = mounted.exposed.value.show()
-  expect(posts).toHaveBeenCalledOnce()
+  await second
+  expect(posts).toHaveBeenCalledTimes(2)
   finish({ items: [], page: { has_more: false } })
   await Promise.all([first, second]); await nextTick()
   expect(posts).toHaveBeenCalledTimes(2)
   expect(findAll(mounted.root, target => target.props.class === 'test-card')).toHaveLength(1)
+  mounted.unmount()
+})
+
+it('shows preparation and recoverable school errors, and only shows empty after a successful list response', async () => {
+  const { mounted, requireSchool, posts } = setup()
+  expect(text(mounted.root)).not.toContain('暂无内容')
+  expect(text(mounted.root)).toContain('正在加载')
+  requireSchool.mockRejectedValueOnce(new Error('学校网络失败'))
+  await mounted.exposed.value.show()
+  expect(text(mounted.root)).toContain('学校网络失败')
+  expect(text(mounted.root)).not.toContain('暂无内容')
+  expect(posts).not.toHaveBeenCalled()
+  posts.mockResolvedValueOnce({ items: [], page: { has_more: false } })
+  await mounted.exposed.value.show(); await nextTick()
+  expect(text(mounted.root)).toContain('暂无内容')
   mounted.unmount()
 })
