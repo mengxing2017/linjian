@@ -312,6 +312,9 @@ async fn feedback_http_compresses_before_binding_and_retries_without_a_verified_
         "mime_type='image/png'",
         "size_bytes=1048577",
         "processing_version='unknown'",
+        "processing_version='post_jpeg_v1'",
+        "processing_version='feedback_jpeg_v1'",
+        "processing_version=NULL",
     ] {
         assert!(
             sqlx::query(&format!("UPDATE file_assets SET {invalid} WHERE id=$1"))
@@ -715,8 +718,10 @@ async fn post_upload_caps_storage_metadata_and_enforces_processing() {
     for invalid in [
         "upload_sha256=NULL",
         "upload_sha256='invalid'",
-        "processing_version=NULL",
         "processing_version='unknown'",
+        "processing_version='post_jpeg_v1'",
+        "processing_version='feedback_jpeg_v1'",
+        "processing_version=NULL",
         "mime_type='image/png'",
         "size_bytes=0",
     ] {

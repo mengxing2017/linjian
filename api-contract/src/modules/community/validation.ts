@@ -14,8 +14,8 @@ function imageItems(value: unknown, school: string): value is PostImage[] {
       count(image.width) && Number(image.width) > 0 && Number(image.width) <= 8192 &&
       count(image.height) && Number(image.height) > 0 && Number(image.height) <= 8192 &&
       Number(image.width) * Number(image.height) <= 24000000 &&
-      count(image.size_bytes) && Number(image.size_bytes) > 0 && Number(image.size_bytes) <= 5242880 &&
-      ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(String(image.mime_type)))
+      count(image.size_bytes) && Number(image.size_bytes) > 0 && Number(image.size_bytes) <= 1048576 &&
+      image.mime_type === 'image/jpeg')
 }
 export function readPost(resource: ResourceObject, school: string, id?: string): CommunityPost {
   const value = decodeResource(resource)
