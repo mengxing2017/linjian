@@ -135,3 +135,43 @@ it('automatically uses fresh WeChat identity on natural expiry without feature c
     vi.unstubAllGlobals()
   }
 })
+
+it('unblocks all homepage reads after a stalled WeChat renewal and keeps public settings independent', async () => {
+  vi.useFakeTimers()
+  let late!: (value: { code: string }) => void
+  vi.stubGlobal('uni', {
+    setStorageSync: vi.fn(), removeStorageSync: vi.fn(),
+    login: vi.fn().mockReturnValueOnce(new Promise(resolve => { late = resolve })).mockResolvedValue({ code: 'retry-code' }),
+  })
+  const next = { ...sessionCredentials('c'), refresh_token: 'd'.repeat(64), family_id: 'next-family' }
+  const { id, ...attributes } = next
+  const headers = { 'content-type': 'application/vnd.api+json' }
+  credentials.accept({ ...sessionCredentials(), access_expires_at: new Date(0).toISOString() })
+  send.mockImplementation(async request => {
+    if (request.path === '/api/v1/auth/miniapp/refresh') return { status: 401, headers, body: { errors: [{ code: 'refresh_expired' }] } }
+    if (request.path === '/api/v1/site-settings') return { status: 200, headers, body: { data: null } }
+    if (request.path === '/api/v1/auth/miniapp/reauthenticate') return { status: 200, headers, body: { data: { type: 'sessions', id, attributes } } }
+    if (request.path === '/api/v1/schools/s/home-menu') return { status: 200, headers, body: { data: { type: 'home-menu', id: 's', attributes: { tags: [], settings: { latest_label: '最新', latest_visible: true } } } } }
+    throw new Error('business request must not precede completed authentication')
+  })
+  try {
+    const blocked = Promise.allSettled([communityApi.postSummaries('s'), homeMenuApi.public('s'), communityApi.hotPosts('s')])
+    await expect(client.requestResource('/api/v1/site-settings')).resolves.toBeNull()
+    await vi.advanceTimersByTimeAsync(10000)
+    const results = await blocked
+    expect(results.every(result => result.status === 'rejected' && result.reason.code === 'wechat_login_timeout')).toBe(true)
+    expect(uni.login).toHaveBeenCalledOnce()
+    expect(send.mock.calls.map(([value]) => value.path)).not.toContain('/api/v1/auth/miniapp/reauthenticate')
+    late({ code: 'late-code' })
+    for (let turn = 0; turn < 8; turn++) await Promise.resolve()
+    expect(credentials.token).toBe('a'.repeat(64))
+    expect((await homeMenuApi.public('s')).tags).toEqual([])
+    const refresh = send.mock.calls.find(([value]) => value.path.endsWith('/refresh'))![0]
+    const reauth = send.mock.calls.find(([value]) => value.path.endsWith('/reauthenticate'))![0]
+    expect(JSON.parse(reauth.body).data.attributes.request_key).toBe(JSON.parse(refresh.body).data.attributes.request_key)
+    expect(uni.login).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    credentials.clear(); send.mockReset(); vi.unstubAllGlobals(); vi.useRealTimers()
+  }
+})

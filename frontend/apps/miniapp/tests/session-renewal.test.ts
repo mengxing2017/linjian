@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { credentials } from '../src/app/credentials'
 import { createSessionCoordinator } from '../src/app/session-renewal'
+import { createCancellation } from '../src/shared/cancellation'
 import {
   ApiError,
   type MiniappCredentials,
@@ -43,6 +44,80 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+it('cancels a page waiting for shared renewal without cancelling another page', async () => {
+  credentials.accept(bundle())
+  let finish!: (value: MiniappCredentials) => void
+  const coordinator = createSessionCoordinator({ refresh: () => new Promise(resolve => { finish = resolve }), reauthenticate: vi.fn() })
+  const signal = createCancellation()
+  const send = vi.fn<Transport>().mockResolvedValue(ok)
+  const transport = coordinator.transport(send)
+  const cancelled = vi.fn(), succeeded = vi.fn()
+  const first = transport({ ...request, signal: signal.signal }).then(succeeded, cancelled)
+  const second = transport(request)
+  signal.abort()
+  for (let turn = 0; turn < 8; turn++) await Promise.resolve()
+  const rejectedBeforeRenewal = cancelled.mock.calls.length
+  finish(bundle('c', 'd', 7200_000))
+  await Promise.all([first, second])
+  expect(rejectedBeforeRenewal).toBe(1)
+  expect(succeeded).not.toHaveBeenCalled()
+  expect(send).toHaveBeenCalledOnce()
+})
+
+it('loads public branding and onboarding schools without waiting for an old account renewal', async () => {
+  credentials.accept(bundle())
+  let finish!: (value: MiniappCredentials) => void
+  const coordinator = createSessionCoordinator({ refresh: () => new Promise(resolve => { finish = resolve }), reauthenticate: vi.fn() })
+  const send = vi.fn<Transport>().mockResolvedValue(ok)
+  const transport = coordinator.transport(send)
+  const protectedRead = transport(request)
+  const branding = transport({ ...request, path: '/api/v1/site-settings' })
+  const schools = transport({ ...request, path: '/api/v1/onboarding/schools?query=校园&page=1' })
+  for (let turn = 0; turn < 8; turn++) await Promise.resolve()
+  const earlyPaths = send.mock.calls.map(([value]) => value.path)
+  finish(bundle('c', 'd', 7200_000))
+  await Promise.all([protectedRead, branding, schools])
+  expect(earlyPaths).toEqual(['/api/v1/site-settings', '/api/v1/onboarding/schools?query=校园&page=1'])
+})
+
+it.each(['/api/v1/platform/site-settings', '/api/v1/school-directory?page=1', '/api/v1/legal-documents/privacy_policy/other', '/api/v1/auth/miniapp/cancellation-challenges'])(
+  'still renews protected %s instead of treating a similar public path as authorization', async path => {
+    credentials.accept(bundle())
+    const refresh = vi.fn().mockResolvedValue(bundle('c', 'd', 7200_000))
+    const send = vi.fn<Transport>().mockResolvedValue(ok)
+    await createSessionCoordinator({ refresh, reauthenticate: vi.fn() }).transport(send)({ ...request, path })
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledOnce()
+  },
+)
+
+it('ends a stalled reauthentication before HTTP and refuses its late result', async () => {
+  vi.useFakeTimers()
+  try {
+    credentials.accept(bundle())
+    let complete!: (value: MiniappCredentials) => void
+    const reauthenticate = vi.fn(() => new Promise<MiniappCredentials>(resolve => { complete = resolve }))
+    const coordinator = createSessionCoordinator({
+      refresh: vi.fn().mockRejectedValue(new ApiError(401, 'refresh_expired', 'expired')),
+      reauthenticate,
+    }, { renewalTimeoutMs: 1000 })
+    const failed = vi.fn()
+    const pending = coordinator.ensure().catch(failed)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(failed).toHaveBeenCalledOnce()
+    expect(failed.mock.calls[0][0]).toMatchObject({ code: 'session_renewal_timeout' })
+    expect(credentials.token).toBe('a'.repeat(64))
+    complete({ ...bundle('c', 'd', 7200_000), family_id: 'replacement' })
+    await pending
+    for (let turn = 0; turn < 8; turn++) await Promise.resolve()
+    expect(credentials.token).toBe('a'.repeat(64))
+    reauthenticate.mockResolvedValueOnce({ ...bundle('e', 'f', 7200_000), family_id: 'replacement' })
+    await coordinator.ensure()
+    expect(credentials.token).toBe('e'.repeat(64))
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
 it('coalesces concurrent renewal and does not emit an identity change', async () => {
   credentials.accept(bundle())
   const epoch = credentials.revision
@@ -71,7 +146,7 @@ it('keeps the same persisted request key after response loss and process restore
   const key = refresh.mock.calls[0][1]
   credentials.restore()
   await coordinator.ensure()
-  expect(refresh.mock.calls[1]).toEqual(['b'.repeat(64), key])
+  expect(refresh.mock.calls[1].slice(0, 2)).toEqual(['b'.repeat(64), key])
   expect(credentials.token).toBe('c'.repeat(64))
 })
 
@@ -230,7 +305,7 @@ it('persists reauthentication mode so a lost response retries with a fresh WeCha
   credentials.restore()
   await coordinator.ensure()
   expect(refresh).toHaveBeenCalledOnce()
-  expect(reauthenticate.mock.calls[0]).toEqual(reauthenticate.mock.calls[1])
+  expect(reauthenticate.mock.calls[0].slice(0, 2)).toEqual(reauthenticate.mock.calls[1].slice(0, 2))
 })
 
 it.each(['session_revoked', 'refresh_reused', 'miniapp_user_banned'])(

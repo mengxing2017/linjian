@@ -88,6 +88,33 @@ it('does not accept a late login result after logout', async () => {
   expect(api.startOnboarding).not.toHaveBeenCalled()
   expect(credentials.token).toBe('')
 })
+
+it('releases login busy state when WeChat never responds and allows a manual retry', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.mocked(uni.login).mockReturnValueOnce(new Promise(() => {}) as never)
+    const pending = startLogin()
+    const failed = expect(pending).rejects.toThrow('微信登录超时')
+    await vi.advanceTimersByTimeAsync(10000)
+    await failed
+    expect(session.busy).toBe(false)
+    expect(api.startOnboarding).not.toHaveBeenCalled()
+    api.startOnboarding.mockResolvedValueOnce({ state: 'consent_required', ticket: 'retry' })
+    await expect(startLogin()).resolves.toMatchObject({ ticket: 'retry' })
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
+it('does not let cancellation of an old WeChat login overwrite a newly accepted session', async () => {
+  vi.mocked(uni.login).mockReturnValueOnce(new Promise(() => {}) as never)
+  const pending = startLogin()
+  acceptLogin({ ...sessionCredentials('c'), state: 'ready', user })
+  await expect(pending).rejects.toThrow('已取消')
+  expect(session.user?.id).toBe('u')
+  expect(session.error).toBe('')
+  expect(session.state).toBe('authenticated')
+  expect(api.startOnboarding).not.toHaveBeenCalled()
+})
 it('allows restore retry after a transient network error and does not invent an authenticated user', async () => {
   credentials.accept(sessionCredentials())
   api.session.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ user, csrf: '' })

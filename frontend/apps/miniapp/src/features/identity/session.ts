@@ -2,6 +2,8 @@ import { reactive } from 'vue'
 import { clearReturnTarget } from './return-target'
 import { credentials, validCredentials } from '../../app/credentials'
 import { redirectToLogin } from '../../app/auth-navigation'
+import { wechatLoginCode } from '../../app/wechat-login'
+import { createCancellation } from '../../shared/cancellation'
 import { identityApi, type User, type OnboardingResult, type OnboardingReady } from './api'
 type SessionState =
   | 'guest'
@@ -82,17 +84,19 @@ export function startLogin() {
       session.busy = true
       session.error = ''
       const revision = credentials.revision
+      const cancellation = createCancellation()
+      const stop = credentials.subscribe(() => cancellation.abort())
       try {
-        const result = await uni.login({ provider: 'weixin' })
+        const code = await wechatLoginCode(cancellation.signal)
         if (revision !== credentials.revision) throw new Error('登录操作已取消')
-        if (!result.code) throw new Error('微信登录未返回有效凭证，请重试')
-        const value = await identityApi.startOnboarding(result.code)
+        const value = await identityApi.startOnboarding(code)
         if (revision !== credentials.revision) throw new Error('登录操作已取消')
         return value
       } catch (error) {
-        session.error = error instanceof Error ? error.message : '登录失败'
+        if (revision === credentials.revision) session.error = error instanceof Error ? error.message : '登录失败'
         throw error
       } finally {
+        stop()
         session.busy = false
       }
     })().finally(() => {
