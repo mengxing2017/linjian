@@ -76,6 +76,26 @@ it('opens the current original first and offers the full group explicitly withou
   mounted.unmount()
 })
 
+it('uses a bounded contain slot for upload previews through loading, errors and retry', async () => {
+  const { image, imagePath, previewImage } = setup()
+  imagePath.mockRejectedValueOnce(new Error('offline'))
+  const mounted = mount(image, { school: 'school', source: 'portrait', thumbnail: true })
+  const slot = () => findAll(mounted.root, target => String(target.props.class).includes('upload-image-slot'))[0]
+  expect(slot()).toBeTruthy()
+  await settle()
+  expect(text(mounted.root)).toContain('图片加载失败')
+  expect(slot()).toBeTruthy()
+  tap(findAll(mounted.root, target => target.props.role === 'button')[0])
+  await settle()
+  const rendered = findAll(mounted.root, target => target.type === 'image')[0]
+  expect(rendered.props.mode).toBe('aspectFit')
+  expect(slot()).toBeTruthy()
+  tap(rendered)
+  await settle()
+  expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/image'], current: '/private/image' })
+  mounted.unmount()
+})
+
 it('does not open a late preview on another page and reloads when the page returns', async () => {
   const { image, imagePath, previewImage, hide, show } = setup()
   const mounted = mount(image, { school: 'school', source: 'image', variant: 'feed' })

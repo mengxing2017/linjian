@@ -134,7 +134,7 @@ function choose() {
 <template>
   <view class="image-grid">
     <view v-for="(src, i) in modelValue" :key="src">
-      <PrivateImage :school="schoolContext.id" :source="assetIds ? mediaApi.source(schoolContext.id, src) : src" />
+      <PrivateImage :school="schoolContext.id" :source="assetIds ? mediaApi.source(schoolContext.id, src) : src" thumbnail />
       <button size="mini" :disabled="busy || disabled" @tap="result = ''; emit('update:modelValue', modelValue.filter((_, n) => n !== i))"><AppIcon name="close" :size="28" />移除</button>
       <button v-if="i > 0" size="mini" :disabled="busy || disabled" @tap="emit('update:modelValue', [...modelValue.slice(0, i - 1), src, modelValue[i - 1]!, ...modelValue.slice(i + 1)])">前移</button>
     </view>

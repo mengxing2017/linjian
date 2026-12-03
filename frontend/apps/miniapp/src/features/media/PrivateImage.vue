@@ -3,7 +3,7 @@ import { ref, watch, onMounted, onUnmounted, getCurrentInstance } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import { imagePath, releaseImages, invalidateImage } from './files'
 import { onScopeChange } from '../school-context/context'
-const props = withDefaults(defineProps<{ school: string; source: string; sources?: string[]; gallery?: boolean; variant?: 'detail' | 'feed' }>(), { variant: 'detail' })
+const props = withDefaults(defineProps<{ school: string; source: string; sources?: string[]; gallery?: boolean; thumbnail?: boolean; variant?: 'detail' | 'feed' }>(), { variant: 'detail' })
 const local = ref(''),
   error = ref(false)
 let generation = 0
@@ -116,8 +116,8 @@ async function previewAll() {
 }
 </script>
 <template>
-  <view class="private-image-slot" :class="{ 'gallery-slot': gallery }">
-  <image v-if="local && !error" class="post-image" :class="{ 'feed-image': variant === 'feed' }" :src="local" aria-label="查看单张原图" :mode="variant === 'feed' || gallery ? 'aspectFill' : 'widthFix'" @error="failed" @tap.stop="preview" />
+  <view class="private-image-slot" :class="{ 'gallery-slot': gallery || thumbnail, 'upload-image-slot': thumbnail }">
+  <image v-if="local && !error" class="post-image" :class="{ 'feed-image': variant === 'feed' }" :src="local" aria-label="查看单张原图" :mode="thumbnail ? 'aspectFit' : variant === 'feed' || gallery ? 'aspectFill' : 'widthFix'" @error="failed" @tap.stop="preview" />
   <view v-else class="image-placeholder" :class="{ 'feed-placeholder': variant === 'feed' }" :role="error ? 'button' : undefined" :aria-label="error ? '图片加载失败，点击重试' : '图片加载中'" @tap.stop="error && load()">
     {{ error ? '图片加载失败，点击重试' : '图片加载中…' }}
   </view>
@@ -128,6 +128,7 @@ async function previewAll() {
 .gallery-slot { position: relative; width: 100%; height: 0; padding-bottom: 100%; min-width: 0; overflow: hidden; border-radius: 12rpx; }
 .all-images { position: absolute; bottom: 0; right: 0; z-index: 1; font-size: 20rpx; padding: 0 8rpx; }
 .gallery-slot .post-image, .gallery-slot .image-placeholder { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; box-sizing: border-box; }
+.upload-image-slot .image-placeholder { display: flex; align-items: center; justify-content: center; padding: 8rpx; font-size: var(--linjian-font-caption); }
 .feed-image, .feed-placeholder {
   display: flex;
   align-items: center;
