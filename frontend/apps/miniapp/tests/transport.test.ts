@@ -4,6 +4,8 @@ import { createUniTransport, trustedOrigin } from '../src/app/transport'
 import { ApiError, createClient } from '../src/features/identity/api/contract'
 import { credentials } from '../src/app/credentials'
 import { createNotificationSummary } from '../src/features/community/notification-summary'
+import { createHotPosts } from '../src/features/community/use-hot-posts'
+import { createCancellation } from '../src/shared/cancellation'
 const uniMock = {
   getStorageSync: vi.fn(),
   setStorageSync: vi.fn(),
@@ -16,6 +18,64 @@ beforeEach(() => {
   uniMock.request.mockReset()
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+it.each(['home-menu', 'hot-posts', 'post-summaries'])('ends a frozen %s request even when the platform emits no callbacks', async endpoint => {
+  vi.useFakeTimers()
+  try {
+    const abort = vi.fn()
+    uniMock.request.mockReturnValue({ abort })
+    const transport = createUniTransport('https://api.example.com')
+    const signal = createCancellation()
+    const remove = vi.spyOn(signal.signal, 'removeEventListener')
+    const pending = transport({ path: `/api/v1/schools/s/${endpoint}`, method: 'GET', headers: {}, signal: signal.signal })
+    const failure = expect(pending).rejects.toMatchObject({ code: 'network_timeout' })
+    await vi.advanceTimersByTimeAsync(15000)
+    await failure
+    expect(abort).toHaveBeenCalledOnce()
+    expect(remove).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+    // Late callbacks and scope changes must not parse data or abort twice.
+    uniMock.request.mock.calls[0][0].success({ statusCode: 200, header: {}, data: 'invalid json' })
+    uniMock.request.mock.calls[0][0].complete()
+    signal.abort()
+    credentials.clear()
+    expect(abort).toHaveBeenCalledOnce()
+    const retry = transport({ path: `/api/v1/schools/s/${endpoint}`, method: 'GET', headers: {} })
+    uniMock.request.mock.calls[1][0].success({ statusCode: 200, header: {}, data: '{}' })
+    await expect(retry).resolves.toMatchObject({ status: 200 })
+    // Cleanup cannot depend on complete(), which can also be missing.
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
+it('releases hot-posts loading on a missing network callback and cancels the next read on hide', async () => {
+  vi.useFakeTimers()
+  try {
+    const abort = vi.fn()
+    uniMock.request.mockReturnValue({ abort })
+    const client = createClient(createUniTransport('https://api.example.com'))
+    const failure = vi.fn()
+    const board = createHotPosts({
+      scope: () => ({ key: 'account:s', school: 's' }), failure, navigate: vi.fn(),
+      read: (_school, _query, signal) => client.requestResource('/api/v1/schools/s/hot-posts', 'GET', undefined, signal),
+    })
+    const initial = board.show()
+    await vi.advanceTimersByTimeAsync(15000)
+    await initial
+    expect(board.loading.value).toBe(false)
+    expect(failure).toHaveBeenCalledOnce()
+    expect(abort).toHaveBeenCalledOnce()
+    // Polling stays serial, with the existing minute interval after completion.
+    expect(uniMock.request).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(uniMock.request).toHaveBeenCalledTimes(2)
+    board.hide()
+    await Promise.resolve()
+    expect(abort).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+    board.dispose()
+  } finally { vi.useRealTimers() }
+})
 it('budgets binary requests across transport instances without blocking JSON', async () => {
   uniMock.request.mockImplementation(() => ({ abort: vi.fn() }))
   const firstTransport = createUniTransport('https://api.example.com')

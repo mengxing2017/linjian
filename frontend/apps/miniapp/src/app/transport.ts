@@ -40,73 +40,106 @@ export function createUniTransport(base: string): Transport {
         reject(new Error('请求已取消'))
         return
       }
-      const abort = () => {
-        outcome = 'cancelled'
-        task.abort()
-        cleanup()
-        reject(new Error(revision !== credentials.revision ? '会话已更新' : '请求已取消'))
-      }
-      const cancellation = { abort }
+      let settled = false
+      let task: UniApp.RequestTask | undefined
       const cleanup = () => {
+        clearTimeout(deadline)
         active.delete(cancellation)
         request.signal?.removeEventListener('abort', abort)
       }
-      const task = uni.request({
-        url: origin + request.path,
-        method: request.method as UniApp.RequestOptions['method'],
-        header: {
-          ...request.headers,
-          ...(![
-            '/api/v1/site-settings',
-            '/api/v1/auth/miniapp/onboarding/avatar-assets',
-            '/api/v1/auth/miniapp/account-cancellations/status',
-            '/api/v1/auth/miniapp/refresh',
-            '/api/v1/auth/miniapp/logout',
-            '/api/v1/auth/miniapp/reauthenticate',
-          ].includes(request.path) && credentials.token
-            ? { Authorization: `Bearer ${credentials.token}` }
-            : {}),
-        },
-        data: request.body,
-        responseType: request.binary ? 'arraybuffer' : 'text',
-        dataType: 'text',
-        timeout: request.timeoutMs ?? 15000,
-        success(response) {
-          status = response.statusCode; outcome = status >= 400 ? 'http_error' : 'response'
-          if (response.data instanceof ArrayBuffer) responseBytes = response.data.byteLength
-          if (revision !== credentials.revision) {
-            reject(new Error('会话已更新'))
-            return
-          }
-          let body: unknown
-          const parsing = Date.now()
-          try { body = parseResponseBody(response.data, response.statusCode, !!request.binary) }
-          catch (cause) { outcome = 'parse_error'; reject(cause); return }
-          finally { recordPerformance({ stage: 'response_parse', durationMs: Date.now() - parsing, path: request.path.split('?')[0], status: response.statusCode, bytes: responseBytes }) }
-          resolve({
-            status: response.statusCode,
-            headers: response.header as Record<string, string>,
-            body,
-          })
-        },
-        fail(error) {
-          if (outcome !== 'cancelled') outcome = 'network_error'
-          reject(
-            new ApiError(
-              0,
-              'network_error',
-              `网络请求失败（${error.errMsg}），请检查网络、API 域名或开发者工具域名校验`,
-            ),
-          )
-        },
-        complete() {
-          recordPerformance({ stage: 'request', path: request.path.split('?')[0], durationMs: Date.now() - started, status, outcome })
-          if (request.binary) recordPerformance({ stage: 'download_network', durationMs: Date.now() - started, bytes: responseBytes, priority: request.priority })
-          cleanup()
-        },
-      })
+      const finish = () => {
+        if (settled) return false
+        settled = true
+        cleanup()
+        recordPerformance({ stage: 'request', path: request.path.split('?')[0], durationMs: Date.now() - started, status, outcome })
+        if (request.binary) recordPerformance({ stage: 'download_network', durationMs: Date.now() - started, bytes: responseBytes, priority: request.priority })
+        return true
+      }
+      const abort = () => {
+        if (settled) return
+        outcome = 'cancelled'
+        finish()
+        reject(new Error(revision !== credentials.revision ? '会话已更新' : '请求已取消'))
+        task?.abort()
+      }
+      const cancellation = { abort }
+      const timeoutMs = request.timeoutMs ?? 15000
+      // Some platform/network failures never call fail/complete. Bound our own
+      // promise and release the physical request even when those callbacks vanish.
+      const deadline = setTimeout(() => {
+        if (settled) return
+        outcome = 'timeout'
+        finish()
+        reject(new ApiError(0, 'network_timeout', '网络请求超时，请重试'))
+        task?.abort()
+      }, timeoutMs)
       active.add(cancellation)
       request.signal?.addEventListener('abort', abort, { once: true })
+      try {
+        task = uni.request({
+          url: origin + request.path,
+          method: request.method as UniApp.RequestOptions['method'],
+          header: {
+            ...request.headers,
+            ...(![
+              '/api/v1/site-settings',
+              '/api/v1/auth/miniapp/onboarding/avatar-assets',
+              '/api/v1/auth/miniapp/account-cancellations/status',
+              '/api/v1/auth/miniapp/refresh',
+              '/api/v1/auth/miniapp/logout',
+              '/api/v1/auth/miniapp/reauthenticate',
+            ].includes(request.path) && credentials.token
+              ? { Authorization: `Bearer ${credentials.token}` }
+              : {}),
+          },
+          data: request.body,
+          responseType: request.binary ? 'arraybuffer' : 'text',
+          dataType: 'text',
+          timeout: timeoutMs,
+          success(response) {
+            if (settled) return
+            status = response.statusCode; outcome = status >= 400 ? 'http_error' : 'response'
+            if (response.data instanceof ArrayBuffer) responseBytes = response.data.byteLength
+            if (revision !== credentials.revision) {
+              outcome = 'cancelled'; finish()
+              reject(new Error('会话已更新'))
+              return
+            }
+            let body: unknown
+            const parsing = Date.now()
+            try { body = parseResponseBody(response.data, response.statusCode, !!request.binary) }
+            catch (cause) { outcome = 'parse_error'; finish(); reject(cause); return }
+            finally { recordPerformance({ stage: 'response_parse', durationMs: Date.now() - parsing, path: request.path.split('?')[0], status: response.statusCode, bytes: responseBytes }) }
+            finish()
+            resolve({
+              status: response.statusCode,
+              headers: response.header as Record<string, string>,
+              body,
+            })
+          },
+          fail(error) {
+            if (settled) return
+            outcome = 'network_error'
+            finish()
+            reject(
+              new ApiError(
+                0,
+                'network_error',
+                `网络请求失败（${error.errMsg}），请检查网络、API 域名或开发者工具域名校验`,
+              ),
+            )
+          },
+          complete() {
+            // success/fail settle and clean up independently of this callback.
+          },
+        })
+      } catch (cause) {
+        if (!settled) {
+          outcome = 'network_error'
+          finish()
+          reject(cause)
+        }
+      }
     })
   return (request) => {
     if (!request.binary) return send(request)
