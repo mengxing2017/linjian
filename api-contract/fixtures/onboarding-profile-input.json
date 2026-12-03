@@ -1,0 +1,16 @@
+{
+  "data": {
+    "type": "onboarding",
+    "attributes": {
+      "ticket": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "school_id": "11111111-1111-4111-8111-111111111111",
+      "request_key": "22222222-2222-4222-8222-222222222222",
+      "profile": {
+        "nickname": "校园小林",
+        "avatar": {
+          "kind": "default"
+        }
+      }
+    }
+  }
+}

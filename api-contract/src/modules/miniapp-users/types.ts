@@ -1,3 +1,4 @@
+export interface DefaultAvatar { id: string; url: string }
 export interface MiniappUser {
   lifecycle_state?: 'active' | 'closing' | 'cancelled'
   id: string

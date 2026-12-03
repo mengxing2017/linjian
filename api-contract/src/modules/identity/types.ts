@@ -24,6 +24,8 @@ export interface MiniappCredentials {
 }
 export interface LegalAcceptance { kind: LegalDocumentKind; revision: number }
 export interface OnboardingSchool { id: string; name: string; short_name: string; province: string; city: string }
+export type RegistrationAvatar = { kind: 'default' } | { kind: 'uploaded'; asset_id: string }
+export interface RegistrationProfile { nickname: string; avatar: RegistrationAvatar }
 export interface OnboardingProgress {
   id: string
   state: 'consent_required' | 'school_required'
@@ -32,11 +34,12 @@ export interface OnboardingProgress {
   documents: LegalSummary[]
   accepted: LegalAcceptance[]
   first_login: boolean
+  registration_profile?: { default_avatar_url: string; nickname_required: boolean; upload_allowed: boolean } | null
   school_id: string | null
 }
 export interface OnboardingReady extends MiniappCredentials { state: 'ready' }
 export type OnboardingResult = OnboardingProgress | OnboardingReady
-export interface OnboardingInput { ticket: string; acceptances?: LegalAcceptance[]; school_id?: string; request_key?: string }
+export interface OnboardingInput { ticket: string; acceptances?: LegalAcceptance[]; school_id?: string; request_key?: string; profile?: RegistrationProfile }
 export interface CancellationChallenge {
   challenge: string
   notice_version: string

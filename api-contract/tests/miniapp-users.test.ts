@@ -94,3 +94,21 @@ it('sends mobile searches in the request body rather than the URL', async () => 
     },
   })
 })
+
+it('reads the full built-in catalog and writes an optional selected default without changing legacy saves', async () => {
+  const catalog = fixture('miniapp-default-avatars')
+  const transport = vi.fn().mockResolvedValueOnce({
+    status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: catalog,
+  }).mockResolvedValue({
+    status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: fixture('miniapp-user'),
+  })
+  const api = createMiniappUsersClient(createClient(transport))
+  const avatars = await api.defaultAvatars()
+  expect(avatars).toHaveLength(30)
+  expect(avatars[29]).toEqual({ id: 'student-v1-30', url: '/api/v1/miniapp/default-avatar-assets/student-v1-30' })
+  expect(transport.mock.calls[0][0].path).toBe('/api/v1/miniapp/default-avatars')
+  await api.saveProfile('新昵称', null, 1, 'student-v1-07')
+  expect(JSON.parse(transport.mock.calls[1][0].body)).toEqual(fixture('miniapp-user-default-avatar-input'))
+  await api.saveProfile('新昵称', null, 1)
+  expect(JSON.parse(transport.mock.calls[2][0].body)).toEqual(fixture('miniapp-user-profile-input'))
+})
