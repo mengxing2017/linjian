@@ -32,6 +32,7 @@ pub const TABLES: &[&str] = &[
     "comment_reactions",
     "follows",
     "notifications",
+    "comment_notification_deliveries",
     "moderation_events",
     "forum_publication_snapshots",
     "publication_snapshot_images",
@@ -136,7 +137,7 @@ pub async fn export(
     tx.commit().await?;
     lock.release().await?;
     Ok(Snapshot {
-        schema_version: 12,
+        schema_version: 13,
         digest: digest(&tables),
         tables,
         files: payloads,
@@ -149,7 +150,7 @@ pub async fn import(
     files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<Value> {
     require(
-        snapshot.schema_version == 12 && snapshot.digest == digest(&snapshot.tables),
+        snapshot.schema_version == 13 && snapshot.digest == digest(&snapshot.tables),
         "快照版本或摘要不匹配",
     )?;
     require(
