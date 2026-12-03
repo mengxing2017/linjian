@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ImagePicker } from './image-picker'
+import { useState } from 'react'
 
 class TestResizeObserver {
   observe() {}
@@ -167,4 +168,18 @@ it('balances busy callbacks without decrementing again when an idle picker unmou
   expect(onBusyChange.mock.calls.map(([busy]) => busy)).toEqual([true, false])
   unmount()
   expect(onBusyChange.mock.calls.map(([busy]) => busy)).toEqual([true, false])
+})
+
+it('provides selected and uploaded metadata to optional previews without rejecting picture proportions', async () => {
+  const upload = vi.fn().mockResolvedValue({ id: 'uploaded', width: 1500, height: 500, size_bytes: 200000 })
+  const load = vi.fn().mockResolvedValue({ items: [{ id: 'square', width: 800, height: 800, size_bytes: 600000 }] })
+  function Fixture() {
+    const [selected, setSelected] = useState<string | null>('square')
+    return <ImagePicker scope="banner-school" label="广告图片" value={selected} onChange={setSelected} load={load} upload={upload} source={id => `/assets/${id}`} renderPreview={picture => <output>{`${picture.id}:${picture.width}×${picture.height}:${picture.size_bytes}`}</output>} />
+  }
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Fixture /></QueryClientProvider>)
+  await screen.findByText('square:800×800:600000')
+  choosePicture()
+  await screen.findByText('uploaded:1500×500:200000')
+  expect(upload).toHaveBeenCalledOnce()
 })

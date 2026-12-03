@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Select, Space, Upload } from 'antd'
 import { notifySuccess } from './notify'
 import { useOperationScope } from './use-operation-scope'
 export interface Picture { id: string; url?: string; width?: number; height?: number; size_bytes?: number; mime_type?: string }
 interface ImagePickerProps {
+  renderPreview?: (picture: Picture) => ReactNode
   pictureProblem?: (picture: Picture) => string | undefined
   accept?: string; hint?: string; validateFile?: (file: File) => Promise<void>; prepare?: (id: string) => Promise<void>
   scope: string; label: string; value: string | null; onChange: (id: string | null) => void
@@ -15,7 +16,7 @@ interface ImagePickerProps {
 export function ImagePicker(props: ImagePickerProps) {
   return <ScopedImagePicker key={props.scope} {...props} />
 }
-function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, upload, source, pictureProblem, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
+function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, upload, source, pictureProblem, renderPreview, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
   const [page, setPage] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [retry, setRetry] = useState<File>(), pending = useRef(false)
   const busyCallback = useRef(onBusyChange)
@@ -28,6 +29,10 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
   }, [])
   const capture = useOperationScope(scope)
   const q = useQuery({ queryKey: ['linjian', 'image-picker', scope, page, accept], queryFn: () => load(page) })
+  const [pictures, setPictures] = useState<Record<string, Picture>>({})
+  useEffect(() => {
+    if (q.data) setPictures(previous => ({ ...previous, ...Object.fromEntries(q.data.items.map(picture => [picture.id, picture])) }))
+  }, [q.data])
   const loaded = q.data !== undefined
   const hasPrev = page > 1
   const hasNext = q.data?.page?.has_more === true
@@ -45,6 +50,7 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
       if (!active()) return
       await prepare?.(picture.id)
       if (!active()) return
+      setPictures(previous => ({ ...previous, [picture.id]: picture }))
       onChange(picture.id); setRetry(undefined)
       notifySuccess(`${label}已上传，保存表单后生效`)
       try {
@@ -104,7 +110,7 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
     <span>{hint}</span>
     {retry && <Button disabled={busy} onClick={() => void send(retry)}>重试上传</Button>}
     {error.includes('素材列表刷新失败') && <Button disabled={q.isFetching} onClick={() => { setError(''); void q.refetch() }}>重新加载素材列表</Button>}
-    {value && <img alt={label} src={source(value)} style={{ maxWidth: 220, maxHeight: 180 }} />}
+    {value && (renderPreview ? renderPreview({ ...pictures[value], id: value, url: source(value) }) : <img alt={label} src={source(value)} style={{ maxWidth: 220, maxHeight: 180 }} />)}
     {(error || q.error) && <Alert type="error" title={error || q.error?.message} />}
   </Space>
 }

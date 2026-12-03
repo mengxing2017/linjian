@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { OperationResources } from './resources'
 import { OperationFeedback } from './feedback'
 import { operationsApi as api, type OperationResource } from './api'
-vi.mock('./api', () => ({ operationsApi: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), feedback: vi.fn(), feedbackDetail: vi.fn(), deleteFeedback: vi.fn() }, workspace: { list: vi.fn() } }))
+vi.mock('./api', async importOriginal => ({ ...await importOriginal<object>(), operationsApi: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), feedback: vi.fn(), feedbackDetail: vi.fn(), deleteFeedback: vi.fn() }, workspace: { list: vi.fn() } }))
 vi.mock('./media-picker', () => ({ MediaPicker: () => <div>本范围图片</div> }))
 class Resize { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal('ResizeObserver', Resize)
@@ -13,9 +13,10 @@ Object.defineProperty(window, 'matchMedia', { writable: true, value: () => ({ ma
 const record: OperationResource = { id: 'ad', school_id: 'school', school_name: '本校', kind: 'banner', revision: 2, title: '校内广告', content: '', image_ref: { kind: 'asset', id: 'image' }, action: { kind: 'none' }, active: true, sort_order: 0, starts_at: null, ends_at: null, popup_strategy: 'daily', popup_interval_days: 1, image_url: null, views: 9, clicks: 3 }
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(api.list).mockResolvedValue({ items: [record] }) })
 afterEach(cleanup)
-function show(node: React.ReactNode, role = 'admin') { render(<PermissionFixture role={role}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider></PermissionFixture>) }
-it('shows all banner business columns and keeps operators read only', async () => {
-  show(<OperationResources school="school" platformAdmin={false} schoolAdmin={false} module="home-banners" />, 'operator')
+const bannerGrants = ['operation.banner.read', 'operation.banner.create', 'operation.banner.update', 'operation.banner.delete']
+function show(node: React.ReactNode, role = 'admin', grants: string[] = bannerGrants) { render(<PermissionFixture role={role} grants={grants}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider></PermissionFixture>) }
+it('shows all banner business columns with only explicitly granted read permission', async () => {
+  show(<OperationResources school="school" platformAdmin={false} schoolAdmin={false} module="home-banners" />, 'operator', ['operation.banner.read'])
   await screen.findByText('校内广告')
   expect(screen.getAllByRole('columnheader').map(v => v.textContent)).toEqual(['标题', '所属学校', '图片', '点击后去哪里', '目标内容', '状态', '开始展示时间', '结束展示时间', '曝光量', '点击量', '操作'])
   expect(screen.queryByRole('button', { name: /^添\s*加$/ })).toBeNull()
@@ -59,5 +60,34 @@ it('keeps feedback status read only and shows its explicit type', async () => {
   expect(await screen.findByText('bug反馈')).toBeTruthy()
   expect(screen.getByText('未记录')).toBeTruthy()
   expect(screen.getByText('已驳回')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /删\s*除/ })).toBeNull()
+})
+
+it('lets an explicitly authorized school operator manage banners with a real 3:1 preview and clear quota errors', async () => {
+  vi.mocked(api.save).mockRejectedValue(new Error('当前范围最多配置 9 条首页广告，请先删除不再使用的广告'))
+  show(<OperationResources school="school" platformAdmin={false} schoolAdmin={false} module="home-banners" />, 'operator')
+  await screen.findByText('校内广告')
+  expect(screen.getByRole('button', { name: /^添\s*加$/ })).toBeTruthy()
+  const row = screen.getByText('校内广告').closest('tr')!
+  expect(within(row).getByRole('button', { name: /删\s*除/ })).toBeTruthy()
+  fireEvent.click(within(row).getByRole('button', { name: /编\s*辑/ }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByRole('button', { name: '预览效果' }))
+  const image = dialog.getByAltText('广告横幅预览')
+  expect(image.style.objectFit).toBe('contain')
+  expect(image.closest('[style*="aspect-ratio"]')?.getAttribute('style')).toContain('aspect-ratio: 3')
+  expect(dialog.getByText(/站内跳转由独立/)).toBeTruthy()
+  fireEvent.click(dialog.getByRole('button', { name: /^保\s*存$/ }))
+  await dialog.findByText('当前范围最多配置 9 条首页广告，请先删除不再使用的广告')
+  expect(dialog.getByLabelText('标题')).toHaveProperty('value', '校内广告')
+  expect(api.save).toHaveBeenCalledWith('school', 'home-banners', expect.any(Object), 'ad')
+})
+
+it.each(['admin', 'operator'])('does not grant banner configuration to the %s role alone', async role => {
+  show(<OperationResources school="school" platformAdmin={false} schoolAdmin={role === 'admin'} module="home-banners" />, role, [])
+  await screen.findByText('尚未获得此项权限，请联系平台管理员授权。')
+  expect(api.list).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: /^添\s*加$/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /编\s*辑/ })).toBeNull()
   expect(screen.queryByRole('button', { name: /删\s*除/ })).toBeNull()
 })

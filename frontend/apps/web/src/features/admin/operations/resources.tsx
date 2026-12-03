@@ -10,6 +10,8 @@ import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
+import { BannerArtworkPreview } from './banner-artwork-preview'
+import { HOME_BANNER_HINT } from './api'
 const strategyLabels = { always: '每次进入都弹出', daily: '每天首次弹出', interval: '按间隔天数弹出' }
 const actionLabels = { none: '不跳转', internal_page: '打开站内页面' }
 const localDate = (v: string | null) => v ? new Date(new Date(v).getTime() - new Date(v).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
@@ -28,7 +30,8 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
   const canEdit = defaults ? platformAdmin : can(`${prefix}.update`)
   const canCreate = defaults ? platformAdmin : can(`${prefix}.create`)
   const canDelete = defaults ? platformAdmin : can(`${prefix}.delete`)
-  const q = useQuery({ queryKey: ['linjian', 'operations', module, selected, scope, filters], queryFn: ({ signal }) => api.list(selected, module, { ...filters, defaults: defaults && !platformAdmin }, signal), enabled: platformAdmin || !!school })
+  const canRead = platformAdmin || can(`${prefix}.read`)
+  const q = useQuery({ queryKey: ['linjian', 'operations', module, selected, scope, filters], queryFn: ({ signal }) => api.list(selected, module, { ...filters, defaults: defaults && !platformAdmin }, signal), enabled: canRead && (platformAdmin || !!school) })
   const title = module === 'group-qrcodes' ? '群二维码' : '首页广告位'
   function removeResource(resource: OperationResource) {
     const active = capture()
@@ -45,7 +48,9 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
     } })
   }
   function change(v: Partial<Filters>) { setFilters({ ...filters, ...v, page: 1 }) }
+  if (!canRead) return <section><h2>{title}</h2><p>尚未获得此项权限，请联系平台管理员授权。</p></section>
   return <section><h2>{title}</h2>
+    {module === 'home-banners' && <p>每所学校独立配置最多 9 条广告（隐藏、未开始及已到期但未删除的记录仍占名额）。学校管理员和操作员均须平台管理员授权后才能管理本校广告；平台默认广告另行管理，首页按本校优先、平台补充，合计最多展示 9 条。</p>}
     <Space wrap>
       <Select aria-label="配置范围" style={{ width: 150 }} value={scope} options={[...(school ? [{ value: 'school', label: '当前学校' }] : []), { value: 'platform', label: '平台默认' }]} onChange={v => { setScope(v); setFilters({ page: 1, size: 20 }); setOpen(false) }} />
       <Input.Search aria-label="名称查询" placeholder="按名称查询" value={filters.search ?? ''} onChange={e => change({ search: e.target.value })} />
@@ -89,6 +94,7 @@ function OperationEditor({ school, module, item, readOnly, onSaved }: { school?:
   const posts = useQuery({ queryKey: ['linjian', 'operations-posts', school, postSearch], queryFn: () => api.postOptions(school!, item ? 'operation.banner.update' : 'operation.banner.create', postSearch), enabled: !!school && form.action.kind === 'internal_page' && form.action.page === 'post' })
   function change(v: Partial<OperationInput>) { setForm({ ...form, ...v }); setPreview(false) }
   const qr = module === 'group-qrcodes', action = form.action
+  const imageSource = form.image_ref.id ? `${school ? `/api/v1/schools/${school}` : '/api/v1/platform'}/resource-artwork/${form.image_ref.id}${school ? `?context=operation.banner.${item ? 'update' : 'create'}` : ''}` : undefined
   function validate() {
     if (uploading) throw new Error('请等待图片上传完成')
     if (!form.title.trim() || !form.image_ref.id) throw new Error('请填写名称并选择图片')
@@ -130,8 +136,9 @@ function OperationEditor({ school, module, item, readOnly, onSaved }: { school?:
       <label className="form-wide">{qr ? '名称' : '标题'}<Input aria-label={qr ? '名称' : '标题'} value={form.title} maxLength={100} onChange={e => change({ title: e.target.value })} /></label>
       <label className="form-wide">展示说明<Input.TextArea value={form.content} maxLength={qr ? 255 : 20000} onChange={e => change({ content: e.target.value })} /></label>
       <div className="form-wide">
+        {!qr && readOnly && <p>{HOME_BANNER_HINT}</p>}
         {!readOnly && <MediaPicker qrCode={qr} context={`${qr ? 'operation.qrcode' : 'operation.banner'}.${item ? 'update' : 'create'}`} onBusyChange={setUploading} school={school} value={form.image_ref.id || null} onChange={id => change({ image_ref: { kind: 'asset', id: id ?? '' } })} label="图片" />}
-        {readOnly && item?.image_url && <img src={item.image_url} alt={item.title} style={{ maxWidth: 250 }} />}
+        {readOnly && item?.image_url && (qr ? <img src={item.image_url} alt={item.title} style={{ maxWidth: 250 }} /> : <BannerArtworkPreview title={item.title} details={item.action.kind === 'internal_page'} picture={{ id: item.image_ref.id, url: item.image_url }} />)}
       </div>
       {qr ? (
         <div className="form-pair">
@@ -158,6 +165,7 @@ function OperationEditor({ school, module, item, readOnly, onSaved }: { school?:
       {error && <Alert type={written ? 'warning' : 'error'} title={error} />}
       {written && <Button loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button>}
       {preview ? <Alert type="info" title={`预览：${form.title}`} description={`${form.active ? '正常' : '隐藏'}；${time(form.starts_at)} 至 ${time(form.ends_at)}；${qr ? strategyLabels[form.popup_strategy] : target(action)}。预览不会保存，可直接保存。`} /> : null}
+      {preview && !qr && imageSource && <BannerArtworkPreview key={form.image_ref.id} title={form.title} details={action.kind === 'internal_page'} picture={{ id: form.image_ref.id, url: imageSource }} />}
       <Space>
         <Button disabled={busy} onClick={() => { try { validate(); setError(''); setPreview(true) } catch (e) { setError((e as Error).message) } }}>预览效果</Button>
         <Button type="primary" loading={busy} disabled={written} onClick={save}>保存</Button>

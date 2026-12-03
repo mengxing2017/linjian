@@ -8,6 +8,6 @@ export const permissionCatalog = catalog.data.attributes
 export function rolePermissions(role: string): string[] {
   return permissionCatalog.permissions.filter(item => item.applicable_roles.includes(role) && item.default_by_role[role as 'admin' | 'operator']).map(item => item.key)
 }
-export function PermissionFixture({ children, role = 'admin' }: { children: ReactNode; role?: string }) {
-  return <SchoolPermissionsContext.Provider value={{ platform: false, effective: rolePermissions(role) }}>{children}</SchoolPermissionsContext.Provider>
+export function PermissionFixture({ children, role = 'admin', grants = [] }: { children: ReactNode; role?: string; grants?: string[] }) {
+  return <SchoolPermissionsContext.Provider value={{ platform: false, effective: [...rolePermissions(role), ...grants] }}>{children}</SchoolPermissionsContext.Provider>
 }

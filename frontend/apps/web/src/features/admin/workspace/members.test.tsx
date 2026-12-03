@@ -7,7 +7,7 @@ import { Members } from './members'
 
 const api = vi.hoisted(() => ({ catalog: vi.fn(), mine: vi.fn(), members: vi.fn(), candidates: vi.fn(), detail: vi.fn(), save: vi.fn(), action: vi.fn(), recommendation: vi.fn() }))
 vi.mock('./api', () => ({ browserClient: {}, createSchoolPermissionsClient: () => api }))
-const member = { id:'operator', school_id:'school', username:'operator', display_name:'运营', active:true, role:'operator', mode:'school', revision:'1', catalog_version:'2026-12-01.1', overrides:[], effective_permissions:rolePermissions('operator') }
+const member = { id:'operator', school_id:'school', username:'operator', display_name:'运营', active:true, role:'operator', mode:'school', revision:'1', catalog_version:permissionCatalog.catalog_version, overrides:[], effective_permissions:rolePermissions('operator') }
 class ResizeObserver { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal('ResizeObserver', ResizeObserver)
 Object.defineProperty(window,'matchMedia',{writable:true,value:()=>({matches:false,addListener:vi.fn(),removeListener:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()})})

@@ -26,3 +26,4 @@ export type { ImageRef } from '@linjian/api-contract/business'
 export { serviceApi, operationsApi } from './client'
 
 export type { BannerAction } from '@linjian/api-contract/operations'
+export { HOME_BANNER_RATIO, HOME_BANNER_HINT, homeBannerWarnings } from '@linjian/api-contract/operations'
