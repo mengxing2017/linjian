@@ -19,7 +19,9 @@ pub struct Admission {
     login: Budget,
     heavy: Budget,
     pool: Option<sqlx::PgPool>,
-    home_read_timeout: std::time::Duration,
+    read_timeout: std::time::Duration,
+    request_timeout: std::time::Duration,
+    long_request_timeout: std::time::Duration,
 }
 
 impl Default for Admission {
@@ -30,7 +32,9 @@ impl Default for Admission {
             login: Budget::new("http_login", 8),
             heavy: Budget::new("http_heavy", 2),
             pool: None,
-            home_read_timeout: std::time::Duration::from_secs(8),
+            read_timeout: std::time::Duration::from_secs(8),
+            request_timeout: std::time::Duration::from_secs(12),
+            long_request_timeout: std::time::Duration::from_secs(110),
         }
     }
 }
@@ -138,22 +142,40 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
     if let Some(endpoint) = endpoint {
         tracing::info!(endpoint, route, "home read request started");
     }
-    // Covers authentication, every pool acquisition/query and privacy projection;
-    // a per-statement DB timeout alone does not bound the complete request.
-    let response = if let Some(endpoint) = endpoint {
-        match tokio::time::timeout(admission.home_read_timeout, next.run(request)).await {
-            Ok(response) => response,
-            Err(_) => {
-                tracing::warn!(endpoint, route, "home read request deadline exceeded");
-                super::error::response(
-                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                    "unavailable",
-                    "首页内容读取超时，请稍后重试",
-                )
-            }
-        }
+    // Bound the entire API chain: authentication, pool acquisition, all queries,
+    // external calls and privacy projection. A statement timeout alone is not enough.
+    let timeout = if matches!(
+        *request.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    ) {
+        admission.read_timeout
+    } else if login {
+        admission.request_timeout
+    } else if upload || heavy {
+        admission.long_request_timeout
     } else {
-        next.run(request).await
+        admission.request_timeout
+    };
+    let response = match tokio::time::timeout(timeout, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => {
+            tracing::warn!(
+                endpoint,
+                route,
+                timeout_ms = timeout.as_millis() as u64,
+                "API request deadline exceeded"
+            );
+            let mut response = super::error::response(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+                "请求处理超时，请稍后重试",
+            );
+            response.headers_mut().insert(
+                axum::http::header::CACHE_CONTROL,
+                axum::http::HeaderValue::from_static("no-store"),
+            );
+            response
+        }
     };
     let pool_size = admission.pool.as_ref().map(sqlx::PgPool::size);
     let pool_idle = admission.pool.as_ref().map(sqlx::PgPool::num_idle);
@@ -212,6 +234,67 @@ mod tests {
         deadline_cancels_work_and_releases_request_capacity("hot-posts").await;
     }
 
+    #[tokio::test]
+    async fn other_api_requests_also_bound_inner_middleware_and_release_capacity() {
+        for (method, path) in [
+            ("POST", "/api/v1/auth/miniapp/refresh"),
+            ("GET", "/api/v1/miniapp/notification-summary"),
+            ("GET", "/api/v1/miniapp/phone-binding"),
+            ("GET", "/api/v1/site-settings"),
+            ("POST", "/api/v1/schools/test/posts"),
+            ("POST", "/api/v1/schools/test/media"),
+            ("POST", "/api/v1/schools/test/post-seed"),
+        ] {
+            let admission = Admission {
+                requests: Budget::new("test", 1),
+                login: Budget::new("test-login", 1),
+                read_timeout: std::time::Duration::from_millis(10),
+                request_timeout: std::time::Duration::from_millis(10),
+                long_request_timeout: std::time::Duration::from_millis(10),
+                ..Default::default()
+            };
+            let router = Router::new()
+                .route(path, get(|| async { "ok" }).post(|| async { "ok" }))
+                .route("/api/v1/items", get(|| async { "items" }))
+                .layer(axum::middleware::from_fn(
+                    |request: Request, next: Next| async move {
+                        if request.uri().path() != "/api/v1/items" {
+                            std::future::pending::<()>().await;
+                        }
+                        next.run(request).await
+                    },
+                ))
+                .layer(axum::middleware::from_fn_with_state(admission, admit));
+            let result = tokio::time::timeout(
+                std::time::Duration::from_millis(100),
+                router.clone().oneshot(
+                    HttpRequest::builder()
+                        .method(method)
+                        .uri(path)
+                        .header("content-type", "application/vnd.api+json")
+                        .body(Body::empty())
+                        .unwrap(),
+                ),
+            )
+            .await;
+            let response = result
+                .unwrap_or_else(|_| panic!("unbounded API request: {path}"))
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
+            drop(response);
+            let response = router
+                .oneshot(
+                    HttpRequest::builder()
+                        .uri("/api/v1/items")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "capacity leaked: {path}");
+        }
+    }
+
     async fn deadline_cancels_work_and_releases_request_capacity(endpoint: &str) {
         use std::sync::{
             Arc,
@@ -227,7 +310,7 @@ mod tests {
         let probe = cancelled.clone();
         let admission = Admission {
             requests: Budget::new("test", 1),
-            home_read_timeout: std::time::Duration::from_millis(10),
+            read_timeout: std::time::Duration::from_millis(10),
             ..Default::default()
         };
         let router = Router::new()
