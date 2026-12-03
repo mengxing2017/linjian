@@ -177,3 +177,28 @@ it('restores a matching pending cancellation from a cold protected-page entry be
   expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/user/cancellationResult' })
   page.mounted.unmount()
 })
+
+it('dispatches once when the native ref arrives after onReady and authentication', async () => {
+  state.token = 'authenticated'; state.user = { bound_school_id: 'school' }
+  let page!: ReturnType<typeof useProtectedScreen>
+  const mounted = mount(defineComponent({ setup() { page = useProtectedScreen(); return () => h('view') } }))
+  for (const [callback] of hooks.onShow.mock.calls) callback()
+  for (const [callback] of hooks.onReady.mock.calls) callback()
+  await settle()
+  expect(page.allowed.value).toBe(true)
+  const show = vi.fn()
+  page.screen.value = { show }
+  await settle()
+  expect(show).toHaveBeenCalledOnce()
+  for (const [callback] of hooks.onReady.mock.calls) callback()
+  await settle()
+  expect(show).toHaveBeenCalledOnce()
+  for (const [callback] of hooks.onHide.mock.calls) callback()
+  page.screen.value = { show }
+  await settle()
+  expect(show).toHaveBeenCalledOnce()
+  for (const [callback] of hooks.onShow.mock.calls) callback()
+  await settle()
+  expect(show).toHaveBeenCalledTimes(2)
+  mounted.unmount()
+})

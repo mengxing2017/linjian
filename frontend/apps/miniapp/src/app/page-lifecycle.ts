@@ -1,4 +1,4 @@
-import { shallowRef, ref, nextTick, onUnmounted } from 'vue'
+import { shallowRef, ref, nextTick, onUnmounted, watch } from 'vue'
 import { restoreSession, session } from '../features/identity/session'
 import { credentials } from './credentials'
 import { resumeCancellation } from '../features/identity/cancellation-record'
@@ -39,6 +39,15 @@ export function useProtectedScreen(share = false, suspend = () => false, account
   onLoad(query => {
     if (share && validPostTarget(String(query?.school ?? ''), String(query?.id ?? ''))) saveReturnTarget(String(query?.school), String(query?.id), String(query?.comment ?? ''), String(query?.intent ?? ''))
   })
+  let prepared = false
+  async function dispatch() {
+    if (!visible || !allowed.value || !prepared || dispatched || !screen.value) return
+    dispatched = true
+    const turn = generation
+    try { await screen.value.show?.() }
+    catch (failure) { if (turn === generation) reportFailure(failure) }
+  }
+  watch(screen, () => { void dispatch() }, { flush: 'post' })
   function enter() {
     if (entering) return entering
     const turn = ++generation
@@ -48,6 +57,7 @@ export function useProtectedScreen(share = false, suspend = () => false, account
       try { await redirectToLogin() }
       catch { if (current()) error.value = '登录页未能打开，请重试' }
     }
+    prepared = false
     checking.value = true
     error.value = ''
     const operation = (async () => {
@@ -72,11 +82,7 @@ export function useProtectedScreen(share = false, suspend = () => false, account
         }
         allowed.value = true
         await nextTick()
-        if (current() && screen.value) {
-          dispatched = true
-          try { await screen.value.show?.() }
-          catch (failure) { if (current()) reportFailure(failure) }
-        }
+        if (current()) { prepared = true; await dispatch() }
       } catch (failure) {
         if (!current()) return
         allowed.value = false
@@ -106,7 +112,7 @@ export function useProtectedScreen(share = false, suspend = () => false, account
   })
   onReachBottom(() => { if (allowed.value) void Promise.resolve().then(() => screen.value?.loadMore?.()).catch(reportFailure) })
   if (share) onShareAppMessage(event => visible && allowed.value ? screen.value?.share?.(event) ?? { title: '校园社区', path: '/pages/user/login' } : { title: '校园社区', path: '/pages/user/login' })
-  return { screen, allowed, checking, error, retry: enter }
+  return { screen, allowed, checking, error, retry: () => { dispatched = false; return enter() } }
 }
 /** Uni page hooks belong to registered page wrappers, not child components. */
 export function useScreen(share = false) {
@@ -114,26 +120,28 @@ export function useScreen(share = false) {
   let pendingShow = false
   let dispatched = false
   let visible = true
-  onReady(() => {
-    if (visible && (pendingShow || !dispatched)) {
+  function dispatchPublic() {
+    if (screen.value && visible && (pendingShow || !dispatched)) {
       pendingShow = false
       dispatched = true
-      void screen.value?.show?.()
+      try { void Promise.resolve(screen.value.show?.()).catch(reportPublicFailure) } catch (failure) { reportPublicFailure(failure) }
     }
-  })
+  }
+  function reportPublicFailure(failure: unknown) { if (visible) uni.showToast({ title: failure instanceof Error ? failure.message : '页面加载失败，请重试', icon: 'none' }) }
+  watch(screen, dispatchPublic, { flush: 'post' })
+  onReady(dispatchPublic)
   onShow(() => {
     visible = true
     if (!screen.value) { pendingShow = true; return }
-    pendingShow = false
-    dispatched = true
-    void screen.value?.show?.()
+    dispatched = false
+    dispatchPublic()
   })
-  onHide(() => { visible = false; pendingShow = false; screen.value?.hide?.() })
+  onHide(() => { visible = false; dispatched = false; pendingShow = false; screen.value?.hide?.() })
   onPullDownRefresh(() => {
-    Promise.resolve(screen.value?.refresh?.()).finally(() => uni.stopPullDownRefresh())
+    void Promise.resolve().then(() => screen.value?.refresh?.()).catch(reportPublicFailure).finally(() => uni.stopPullDownRefresh())
   })
   onReachBottom(() => {
-    void screen.value?.loadMore?.()
+    void Promise.resolve().then(() => screen.value?.loadMore?.()).catch(reportPublicFailure)
   })
   if (share)
     onShareAppMessage(
