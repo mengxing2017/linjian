@@ -70,7 +70,12 @@ impl FromRequestParts<Application> for Actor {
     type Rejection = Error;
     async fn from_request_parts(parts: &mut Parts, state: &Application) -> Result<Self> {
         let (token, kind) = credentials(&parts.headers)?;
-        let mut actor = state.identity.authenticate(token, kind).await?;
+        let mut actor = post_summary_stage(
+            parts.uri.path(),
+            "authenticate",
+            state.identity.authenticate(token, kind),
+        )
+        .await?;
         let segments: Vec<_> = parts
             .uri
             .path()
@@ -87,7 +92,12 @@ impl FromRequestParts<Application> for Actor {
                 && actor.platform_admin
                 && (entity || artwork || statistics))
             {
-                state.schools.require_active(id).await?;
+                post_summary_stage(
+                    parts.uri.path(),
+                    "school_guard",
+                    state.schools.require_active(id),
+                )
+                .await?;
             }
         }
         actor.request_id = parts
@@ -115,6 +125,25 @@ impl FromRequestParts<Application> for Actor {
         }
         Ok(actor)
     }
+}
+async fn post_summary_stage<T>(
+    path: &str,
+    stage: &'static str,
+    work: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    if !path.ends_with("/post-summaries") {
+        return work.await;
+    }
+    let started = std::time::Instant::now();
+    tracing::info!(stage, "post summaries stage started");
+    let result = work.await;
+    tracing::info!(
+        stage,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        succeeded = result.is_ok(),
+        "post summaries stage completed"
+    );
+    result
 }
 fn credentials(headers: &HeaderMap) -> Result<(&str, SessionKind)> {
     let mut cookies = headers

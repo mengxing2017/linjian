@@ -8,6 +8,7 @@ pub(super) async fn post_summaries(
 ) -> Result<axum::response::Response> {
     use axum::response::IntoResponse;
     let started = std::time::Instant::now();
+    tracing::info!("school post summaries read started");
     let result = app
         .community
         .post_summaries(&actor, school, page.clone())

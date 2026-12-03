@@ -19,6 +19,7 @@ pub struct Admission {
     login: Budget,
     heavy: Budget,
     pool: Option<sqlx::PgPool>,
+    post_summary_timeout: std::time::Duration,
 }
 
 impl Default for Admission {
@@ -29,6 +30,7 @@ impl Default for Admission {
             login: Budget::new("http_login", 8),
             heavy: Budget::new("http_heavy", 2),
             pool: None,
+            post_summary_timeout: std::time::Duration::from_secs(8),
         }
     }
 }
@@ -130,7 +132,28 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
         .get::<axum::extract::MatchedPath>()
         .map(|path| path.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".into());
-    let response = next.run(request).await;
+    let post_summary = request.method() == axum::http::Method::GET
+        && route == "/api/v1/schools/{school}/post-summaries";
+    if post_summary {
+        tracing::info!(route, "post summaries request started");
+    }
+    // Covers authentication, every pool acquisition/query and privacy projection;
+    // a per-statement DB timeout alone does not bound the complete request.
+    let response = if post_summary {
+        match tokio::time::timeout(admission.post_summary_timeout, next.run(request)).await {
+            Ok(response) => response,
+            Err(_) => {
+                tracing::warn!(route, "post summaries request deadline exceeded");
+                super::error::response(
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    "unavailable",
+                    "帖子列表读取超时，请稍后重试",
+                )
+            }
+        }
+    } else {
+        next.run(request).await
+    };
     let pool_size = admission.pool.as_ref().map(sqlx::PgPool::size);
     let pool_idle = admission.pool.as_ref().map(sqlx::PgPool::num_idle);
     tracing::debug!(
@@ -141,6 +164,15 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
         pool_idle,
         "http request completed"
     );
+    if post_summary {
+        tracing::info!(
+            status = response.status().as_u16(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            pool_size,
+            pool_idle,
+            "post summaries request completed"
+        );
+    }
     let (parts, body) = response.into_parts();
     Response::from_parts(parts, Body::new(AdmittedBody { body, permits }))
 }
@@ -161,6 +193,76 @@ mod tests {
             .route("/api/v1/auth/admin-login", post(|| async { "login" }))
             .route("/api/v1/schools/test/media", post(|| async { "upload" }))
             .layer(axum::middleware::from_fn_with_state(admission, admit))
+    }
+
+    #[tokio::test]
+    async fn post_summary_deadline_cancels_work_and_releases_request_capacity() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        struct Cancelled(Arc<AtomicBool>);
+        impl Drop for Cancelled {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let probe = cancelled.clone();
+        let admission = Admission {
+            requests: Budget::new("test", 1),
+            post_summary_timeout: std::time::Duration::from_millis(10),
+            ..Default::default()
+        };
+        let router = Router::new()
+            .route(
+                "/api/v1/schools/{school}/post-summaries",
+                get(|| async { "posts" }),
+            )
+            .route("/api/v1/items", get(|| async { "items" }))
+            // Simulate a wait in an inner middleware, outside the route handler.
+            .layer(axum::middleware::from_fn(
+                move |request: Request, next: Next| {
+                    let probe = probe.clone();
+                    async move {
+                        if request.uri().path().ends_with("/post-summaries") {
+                            let _cancelled = Cancelled(probe);
+                            std::future::pending::<()>().await;
+                        }
+                        next.run(request).await
+                    }
+                },
+            ))
+            .layer(axum::middleware::from_fn_with_state(admission, admit));
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            router.clone().oneshot(
+                HttpRequest::builder()
+                    .uri("/api/v1/schools/test/post-summaries")
+                    .body(Body::empty())
+                    .unwrap(),
+            ),
+        )
+        .await
+        .expect("request must terminate")
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(cancelled.load(Ordering::SeqCst));
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(document["errors"][0]["code"], "unavailable");
+        let recovered = router
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/v1/items")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(recovered.status(), StatusCode::OK);
     }
 
     #[tokio::test]
