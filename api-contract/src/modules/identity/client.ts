@@ -18,8 +18,8 @@ export function createIdentityClient(client: Client) {
     registrationBlocks: (page = 1) => client.requestResource<RegistrationBlock[]>(`/api/v1/miniapp-registration-blocks?page=${page}`),
     createRegistrationBlock: (account_id: string, reason: string, admin_password: string) => client.requestResource<{ id: string; status: 'active' }>('/api/v1/miniapp-registration-blocks', 'POST', { account_id, reason, admin_password, confirmation_text: '确认禁止注册' }),
     revokeRegistrationBlock: (id: string, revision: number, reason: string, admin_password: string) => client.requestResource<null>(`/api/v1/miniapp-registration-blocks/${encodeURIComponent(id)}/revoke`, 'POST', { revision, reason, admin_password }),
-    reauthenticateMiniapp: (refresh_token: string, request_key: string, code: string) => client.requestResource<MiniappCredentials>('/api/v1/auth/miniapp/reauthenticate', 'POST', { refresh_token, request_key, code }),
-    refreshMiniapp: (refresh_token: string, request_key: string) => client.requestResource<MiniappCredentials>('/api/v1/auth/miniapp/refresh', 'POST', { refresh_token, request_key }),
+    reauthenticateMiniapp: (refresh_token: string, request_key: string, code: string, signal?: Cancellation) => client.requestResource<MiniappCredentials>('/api/v1/auth/miniapp/reauthenticate', 'POST', { refresh_token, request_key, code }, signal),
+    refreshMiniapp: (refresh_token: string, request_key: string, signal?: Cancellation) => client.requestResource<MiniappCredentials>('/api/v1/auth/miniapp/refresh', 'POST', { refresh_token, request_key }, signal),
     logoutMiniapp: (refresh_token: string) => client.requestResource<null>('/api/v1/auth/miniapp/logout', 'POST', { refresh_token }),
     uploadOnboardingAvatar: (ticket: string, bytes: ArrayBuffer, requestKey: string) =>
       client.requestResource<{ id: string; url: string }>(
