@@ -81,8 +81,10 @@ watch(
   schedule,
   { immediate: true },
 )
+let opening = false
 async function preview() {
-  if (!local.value || !visible) return
+  if (!local.value || !visible || opening) return
+  opening = true
   const turn = generation
   try {
     const path = await imagePath(props.school, props.source, owner, undefined, 'interaction')
@@ -94,11 +96,12 @@ async function preview() {
     previewing = false
     if (!visible) releaseImages(owner)
     if (turn === generation) uni.showToast({ title: '高清图加载失败，请重试', icon: 'none' })
-  }
+  } finally { opening = false }
 }
 async function previewAll() {
   const turn = generation
-  if (!visible) return
+  if (!visible || opening) return
+  opening = true
   try {
     const paths = await Promise.all((props.sources ?? [props.source]).map(source => imagePath(props.school, source, owner, undefined, 'interaction')))
     if (turn === generation) {
@@ -109,7 +112,7 @@ async function previewAll() {
     previewing = false
     if (!visible) releaseImages(owner)
     if (turn === generation) uni.showToast({ title: '组图加载失败，可点击图片查看单张原图', icon: 'none' })
-  }
+  } finally { opening = false }
 }
 </script>
 <template>

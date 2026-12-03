@@ -11,15 +11,14 @@ let observer: ReturnType<typeof uni.createIntersectionObserver> | undefined
 function disconnect() { generation++; observer?.disconnect(); observer = undefined }
 function observe() {
   disconnect()
-  if (!mounted || !visible || ready.value || !props.sources.length) return
+  if (!props.feed || !mounted || !visible || !props.sources.length) return
   if (!instance?.proxy || typeof uni.createIntersectionObserver !== 'function') { ready.value = true; return }
   const turn = generation
   try {
     observer = uni.createIntersectionObserver(instance.proxy)
     observer.relativeToViewport({ top: 300, bottom: 300 }).observe('.post-gallery', result => {
-      if (generation !== turn || result.intersectionRatio <= 0) return
-      disconnect()
-      ready.value = true
+      if (generation !== turn) return
+      ready.value = !props.feed || result.intersectionRatio > 0
     })
   } catch { disconnect(); ready.value = true }
 }
