@@ -162,13 +162,6 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             )
             .await
             .unwrap();
-            let dry = app
-                .identity
-                .0
-                .backfill_registration_blocks(true, 100)
-                .await
-                .unwrap();
-            assert_eq!(dry["candidates"], 0);
         }
         if banned {
             assert!(matches!(

@@ -83,7 +83,7 @@ pub async fn ensure_block(
         return Err(Error::Policy("identity_evidence_missing"));
     }
     let key = Fingerprint::from_env()?;
-    let existing: Option<Uuid>=sqlx::query_scalar("SELECT id FROM miniapp_registration_blocks WHERE source_account_id=$1 AND status='active' AND ((origin IN ('account_ban','backfill') AND $2 IN ('account_ban','backfill')) OR origin=$2) LIMIT 1").bind(account).bind(origin).fetch_optional(&mut *connection).await?;
+    let existing: Option<Uuid>=sqlx::query_scalar("SELECT id FROM miniapp_registration_blocks WHERE source_account_id=$1 AND status='active' AND origin=$2 LIMIT 1").bind(account).bind(origin).fetch_optional(&mut *connection).await?;
     let id = existing.unwrap_or_else(Uuid::now_v7);
     if existing.is_none() {
         sqlx::query("INSERT INTO miniapp_registration_blocks(id,source_account_id,origin,reason,created_by) VALUES($1,$2,$3,$4,$5)").bind(id).bind(account).bind(origin).bind(reason).bind(actor).execute(&mut *connection).await?;
@@ -149,29 +149,6 @@ impl Repository {
             .bind(value)
             .fetch_one(&self.0)
             .await?)
-    }
-
-    pub async fn backfill_registration_blocks(&self, dry_run: bool, batch: i64) -> Result<Value> {
-        let accounts:Vec<Uuid>=sqlx::query_scalar("SELECT a.id FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.account_kind='ordinary' AND u.status='banned' AND EXISTS(SELECT 1 FROM miniapp_identities i WHERE i.account_id=a.id) AND NOT EXISTS(SELECT 1 FROM miniapp_registration_blocks b WHERE b.source_account_id=a.id AND b.origin IN ('account_ban','backfill')) ORDER BY a.id LIMIT $1").bind(batch.clamp(1,500)).fetch_all(&self.0).await?;
-        let missing:i64=sqlx::query_scalar("SELECT count(*) FROM miniapp_users u JOIN accounts a ON a.id=u.account_id WHERE u.status='banned' AND a.account_kind='ordinary' AND NOT EXISTS(SELECT 1 FROM miniapp_identities i WHERE i.account_id=a.id) AND a.lifecycle_state='active'").fetch_one(&self.0).await?;
-        if dry_run {
-            return Ok(
-                json!({"candidates":accounts.len(),"missing_identity":missing,"dry_run":true}),
-            );
-        }
-        let mut completed = 0;
-        for account in accounts {
-            let mut tx = self.0.begin().await?;
-            lock_account_identity(&mut tx, account).await?;
-            let status:Option<String>=sqlx::query_scalar("SELECT u.status FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 FOR UPDATE OF a,u").bind(account).fetch_optional(&mut *tx).await?;
-            if status.as_deref() == Some("banned") {
-                ensure_block(&mut tx, account, None, "历史封禁补齐", "backfill").await?;
-                revoke_credentials(&mut tx, account).await?;
-                completed += 1;
-            }
-            tx.commit().await?;
-        }
-        Ok(json!({"completed":completed,"missing_identity":missing,"dry_run":false}))
     }
 
     pub async fn cleanup_cancelled_account(&self) -> Result<bool> {

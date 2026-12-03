@@ -151,19 +151,6 @@ async fn serve_inner(
     let lifecycle_cleanup = application.identity.0.clone();
     let lifecycle_task = tokio::spawn(async move {
         loop {
-            if let Err(error) = crate::resources::background(
-                lifecycle_cleanup.backfill_registration_blocks(false, 25),
-            )
-            .await
-            {
-                if let crate::business::Error::Configuration(message) = error {
-                    tracing::warn!(configuration = %message, "registration block backfill configuration failed");
-                } else {
-                    tracing::warn!(
-                        "registration block backfill failed; inspect database and identity evidence"
-                    );
-                }
-            }
             for _ in 0..10 {
                 match crate::resources::background(lifecycle_cleanup.cleanup_cancelled_account())
                     .await

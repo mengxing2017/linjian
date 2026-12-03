@@ -53,7 +53,7 @@ export function RegistrationBlocks({ accountId }: { accountId?: string }) {
       <Button danger disabled={!accountId || !reason.trim() || !password || confirmation.trim() !== '确认禁止注册' || busy} loading={busy} onClick={() => void run()}>禁止当前选中用户的微信身份重新注册</Button>
       {!accountId && <p>请先从用户列表打开目标详情，再执行指定微信身份处置。不按昵称或手工 OpenID 猜测身份。</p>}
       <Table<RegistrationBlock> rowKey="id" dataSource={query.data ?? []} loading={query.isFetching} pagination={false} columns={[
-        { title: '处置编号', dataIndex: 'id' }, { title: '来源', render: (_, block) => ({ account_ban: '账号封禁', platform: '平台指定', backfill: '历史补齐' })[block.origin] }, { title: '原因', dataIndex: 'reason' },
+        { title: '处置编号', dataIndex: 'id' }, { title: '来源', render: (_, block) => ({ account_ban: '账号封禁', platform: '平台指定' })[block.origin] }, { title: '原因', dataIndex: 'reason' },
         { title: '状态', render: (_, block) => <Tag>{block.status === 'active' ? '禁止注册' : '已解除'}</Tag> },
         { title: '操作', fixed: 'right', width: 130, render: (_, block) => block.status === 'active' && <Button disabled={busy || !reason.trim() || !password || confirmation.trim() !== '确认解除禁令'} onClick={() => void run(block)}>解除此条禁令</Button> },
       ]} />

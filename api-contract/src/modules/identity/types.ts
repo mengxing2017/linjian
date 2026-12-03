@@ -60,7 +60,7 @@ export interface CancellationReceipt {
 }
 export interface RegistrationBlock {
   id: string
-  origin: 'account_ban' | 'platform' | 'backfill'
+  origin: 'account_ban' | 'platform'
   status: 'active' | 'revoked'
   reason: string
   created_at: string
