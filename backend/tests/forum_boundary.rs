@@ -641,7 +641,9 @@ async fn notification_query_serialization_matches_shared_fixtures() {
             "id": format!("00000000-0000-4000-8000-0000000000{id}"),
             "school_id": "00000000-0000-4000-8000-000000000001",
             "account_id": "00000000-0000-4000-8000-000000000002",
-            "kind": kind, "object_id": object_id, "target_post_id": target_post_id, "created_at": created_at, "read_at": read_at
+            "kind": kind, "object_id": object_id, "target_post_id": target_post_id,
+            "target_comment_id": if kind == "comment" { object_id.clone() } else { Value::Null },
+            "created_at": created_at, "read_at": read_at
         })
     };
     let object = json!("00000000-0000-4000-8000-000000000003");

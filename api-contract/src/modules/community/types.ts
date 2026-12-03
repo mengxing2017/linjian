@@ -82,8 +82,8 @@ export type Notification = Row & {
   payload?: SchoolChangeResult | null
   kind: string
   object_id: string | null
-  target_post_id?: string | null
-  target_comment_id?: string | null
+  target_post_id: string | null
+  target_comment_id: string | null
   created_at: string
   read_at: string | null
 }

@@ -10,7 +10,8 @@
         "object_id": "00000000-0000-4000-8000-000000000003",
         "created_at": "2026-11-24T02:30:00Z",
         "read_at": null,
-        "target_post_id": null
+        "target_post_id": null,
+        "target_comment_id": null
       }
     }
   ],

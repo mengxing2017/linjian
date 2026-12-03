@@ -1,5 +1,6 @@
 import type { Client } from '../../http/client'
 import { invalidDocument, decodeResource } from '../../http/protocol'
+import { readNotification } from './validation'
 import { pageQuery } from './query'
 import type { Notification, NotificationKind, SchoolChangeResult } from './types'
 
@@ -17,6 +18,7 @@ export interface AccountNotificationSummary {
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function readNotice(value: Notification): AccountNotification {
+  readNotification(value)
   if (value.scope === 'school' && typeof value.school_id === 'string' && uuid.test(value.school_id) && value.payload === null) return value as AccountNotification
   const payload = value.payload
   if (value.scope !== 'account' || value.school_id !== null || value.kind !== 'school_change_result' || !payload || payload.version !== 1 ||

@@ -1,6 +1,6 @@
 import { decodeResource, invalidDocument, object, type ResourceObject } from '../../http/protocol'
 import type { PostImage } from '../media/types'
-import type { CommunityPost, PostInteractionState, PostSummary } from './types'
+import type { CommunityPost, PostInteractionState, PostSummary, Notification } from './types'
 function count(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
@@ -82,4 +82,11 @@ export function readInteractionState(
   )
     return invalidDocument()
   return value as unknown as PostInteractionState
+}
+
+export function readNotification(value: Notification): Notification {
+  for (const target of [value.target_post_id, value.target_comment_id]) {
+    if (target !== null && (typeof target !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(target))) return invalidDocument()
+  }
+  return value
 }

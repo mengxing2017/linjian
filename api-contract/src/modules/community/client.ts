@@ -16,7 +16,7 @@ import type {
   Reaction,
   Row,
 } from './types'
-import { readInteractionState, readPost, readPostSummary } from './validation'
+import { readInteractionState, readPost, readPostSummary, readNotification } from './validation'
 import { normalizePostContent } from './post-content'
 import { normalizePostSearch } from './post-search'
 import { readNotificationSummary } from './notification-summary'
@@ -134,7 +134,8 @@ export function createCommunityClient(client: Client) {
     async notifications(s: string, page = 1, filter: NotificationFilter = {}) {
       if (filter.category !== undefined) throw new Error('学校消息接口不支持聚合分类')
       if (filter.kind !== undefined && !['comment', 'like', 'follow', 'moderation'].includes(filter.kind)) throw new Error('消息分类无效')
-      return client.requestCollection<Notification>(scope(s, 'notifications') + `?${pageQuery(page)}${filter.kind === undefined ? '' : `&kind=${part(filter.kind)}`}`)
+      const result = await client.requestCollection<Notification>(scope(s, 'notifications') + `?${pageQuery(page)}${filter.kind === undefined ? '' : `&kind=${part(filter.kind)}`}`)
+      return { ...result, items: result.items.map(readNotification) }
     },
     async notificationSummary(school: string, signal?: Cancellation) {
       return readNotificationSummary(await client.requestDocument(scope(school, 'notification-summary'), 'GET', undefined, signal), school)
