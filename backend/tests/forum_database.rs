@@ -13,6 +13,8 @@ mod account_cancellation_tests;
 mod admin_login_tests;
 #[path = "audit/mod.rs"]
 mod audit_tests;
+#[path = "comment_threads/mod.rs"]
+mod comment_threads_tests;
 #[path = "hot_posts/mod.rs"]
 mod hot_posts_tests;
 #[path = "legal_onboarding/mod.rs"]
@@ -141,7 +143,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        (1..=12).collect::<Vec<_>>()
+        (1..=13).collect::<Vec<_>>()
     );
     let router = linjian_api::http::app_router(bootstrap::build_application(
         pool.clone(),

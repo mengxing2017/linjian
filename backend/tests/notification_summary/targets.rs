@@ -1,6 +1,6 @@
 use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
-    bootstrap, database, isolated, json, to_bytes,
+    bootstrap, database, isolated, json, phone_bindings_tests, to_bytes,
 };
 use linjian_api::business::{Error, Page, SessionKind};
 
@@ -81,6 +81,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         .session(user, SessionKind::Miniapp, None)
         .await
         .unwrap();
+    phone_bindings_tests::verify_fixture_phone(&pool, user).await;
     let post = Uuid::new_v4();
     let foreign_post = Uuid::new_v4();
     for (id, scope) in [(post, school), (foreign_post, other)] {
@@ -102,7 +103,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         let comment = app
             .community
             .comment(
-                &actor,
+                &member,
                 school,
                 post,
                 serde_json::from_value(json!({"content":"通知来源验证"})).unwrap(),
@@ -179,14 +180,15 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         assert!(target(*id).is_null());
     }
     assert!(!rows.iter().any(|row| row["id"] == json!(notice_ids[8])));
-    assert_eq!(rows.len(), 8);
+    // The verified commenter also receives the manual moderation result.
+    assert_eq!(rows.len(), 9);
     assert_eq!(
         app.community
             .notification_summary(&member, school)
             .await
             .unwrap()
             .unread_count,
-        8
+        9
     );
 
     // HTTP serialization must preserve a comment ID distinct from the shared post target.
@@ -223,6 +225,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         "account_id",
         "object_id",
         "target_post_id",
+        "target_comment_id",
         "created_at",
     ] {
         expected["attributes"][key] = item["attributes"][key].clone();
