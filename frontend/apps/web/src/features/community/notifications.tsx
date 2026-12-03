@@ -4,6 +4,8 @@ import { formatDate } from '../../shared/format-date'
 import { label } from '../../shared/label'
 import { workspace, type Row } from './api'
 import type { CommunityAction } from './actions'
+import { Link } from 'react-router-dom'
+import { notificationTarget } from './notification-target'
 
 export function Notifications({
   school: s,
@@ -29,6 +31,7 @@ export function Notifications({
       {items.map((n) => (
         <p key={n.id}>
           {label(n.kind)} · {formatDate(n.created_at)}{' '}
+          {notificationTarget(n, s) && <Link to={notificationTarget(n, s)!}>{n.kind === 'comment' ? '查看评论' : '查看帖子'}</Link>}{' '}
           <Button
             disabled={busy || !!n.read_at}
             onClick={() =>
