@@ -295,7 +295,7 @@ pub async fn import(
         .execute(&mut *tx)
         .await?;
     }
-    let invalid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_asset_references r JOIN file_assets f ON f.id=r.asset_id LEFT JOIN posts p ON r.object_type='posts' AND p.id=r.object_id WHERE f.state<>'ready' OR NOT f.ever_bound OR f.gc_after IS NOT NULL OR (r.object_type='posts' AND (p.id IS NULL OR p.visibility='deleted')))")
+    let invalid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_asset_references r JOIN file_assets f ON f.id=r.asset_id LEFT JOIN posts p ON r.object_type='posts' AND p.id=r.object_id LEFT JOIN cases c ON r.object_type='cases' AND c.id=r.object_id WHERE f.state<>'ready' OR NOT f.ever_bound OR f.gc_after IS NOT NULL OR (r.object_type='posts' AND (p.id IS NULL OR p.visibility='deleted')) OR (r.object_type='cases' AND (c.id IS NULL OR (c.kind='feedback' AND c.deleted_at IS NOT NULL))))")
         .fetch_one(&mut *tx).await?;
     require(!invalid, "快照图片引用或清理状态不一致")?;
     // Exact restoration never creates replacement events or drops request idempotency.

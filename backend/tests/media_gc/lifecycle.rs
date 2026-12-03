@@ -11,6 +11,139 @@ use linjian_api::{
 };
 use std::path::PathBuf;
 
+async fn feedback_with_image(f: &Fixture, url: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO cases(id,school_id,account_id,kind,content,feedback_type,images) VALUES($1,$2,$3,'feedback','删除附件回归','bug_report',$4)")
+        .bind(id).bind(f.school).bind(f.actor.id).bind(json!([url])).execute(&f.pool).await.unwrap();
+    id
+}
+
+async fn delete_feedback(
+    f: &Fixture,
+    id: Uuid,
+    revision: i64,
+) -> linjian_api::business::Result<Value> {
+    f.app
+        .operations
+        .execute(
+            &f.actor,
+            Some(f.school),
+            linjian_api::operations::south::port::Command::FeedbackDelete { id, revision },
+        )
+        .await
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn feedback_deletion_releases_only_its_live_references_and_preserves_shared_assets() {
+    let f = Fixture::new().await;
+    let (asset, url) = f.upload_for("feedback_evidence").await;
+    let first = feedback_with_image(&f, &url).await;
+    let second = feedback_with_image(&f, &url).await;
+    assert_eq!(f.refs(asset).await, 2);
+
+    assert!(matches!(
+        delete_feedback(&f, first, 99).await,
+        Err(linjian_api::business::Error::Conflict)
+    ));
+    assert_eq!(f.refs(asset).await, 2);
+    delete_feedback(&f, first, 1).await.unwrap();
+    assert_eq!(f.refs(asset).await, 1);
+    assert!(f.app.media.get(&f.actor, f.school, asset).await.is_ok());
+    let gc: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT gc_after FROM file_assets WHERE id=$1")
+            .bind(asset)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert!(gc.is_none());
+    // Retain the historical row and URLs without treating them as active protection.
+    let images: Value = sqlx::query_scalar("SELECT images FROM cases WHERE id=$1")
+        .bind(first)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(images, json!([url]));
+
+    delete_feedback(&f, second, 1).await.unwrap();
+    assert_eq!(f.refs(asset).await, 0);
+    assert!(f.app.media.get(&f.actor, f.school, asset).await.is_err());
+    let scheduled: bool =
+        sqlx::query_scalar("SELECT gc_after IS NOT NULL FROM file_assets WHERE id=$1")
+            .bind(asset)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert!(scheduled);
+    assert!(delete_feedback(&f, second, 1).await.is_err());
+    f.due(asset).await;
+    f.cleanup_until(asset, "deleted").await;
+    f.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn feedback_cleanup_upgrade_releases_historical_deleted_references() {
+    let f = Fixture::with_feedback_cleanup(false).await;
+    let (shared, shared_url) = f.upload_for("feedback_evidence").await;
+    let (orphan, orphan_url) = f.upload_for("feedback_evidence").await;
+    let deleted = feedback_with_image(&f, &shared_url).await;
+    let live = feedback_with_image(&f, &shared_url).await;
+    let exclusive = feedback_with_image(&f, &orphan_url).await;
+    delete_feedback(&f, deleted, 1).await.unwrap();
+    delete_feedback(&f, exclusive, 1).await.unwrap();
+    assert_eq!(f.refs(shared).await, 2);
+    assert_eq!(f.refs(orphan).await, 1);
+    let legacy = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
+    let target_name = format!("feedback_restore_{}", Uuid::new_v4().simple());
+    let target = isolated(&f.admin, &target_name).await;
+    database::migrate(&target).await.unwrap();
+    let target_files = Files::open(Config::local(f.root.join("feedback-restored"))).unwrap();
+    let error = migration::import(&target, &legacy, false, &target_files)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("快照图片引用或清理状态不一致"));
+    sqlx::raw_sql(include_str!(
+        "../../migrations/0020_feedback_media_lifecycle.sql"
+    ))
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(f.refs(shared).await, 1);
+    assert_eq!(f.refs(orphan).await, 0);
+    let historical: Value = sqlx::query_scalar("SELECT images FROM cases WHERE id=$1")
+        .bind(deleted)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(historical, json!([shared_url]));
+    // A later update of the tombstone cannot restore an active reference.
+    sqlx::query("UPDATE cases SET updated_at=now() WHERE id=$1")
+        .bind(deleted)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(f.refs(shared).await, 1);
+    assert!(f.app.media.get(&f.actor, f.school, shared).await.is_ok());
+    let repaired = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
+    migration::import(&target, &repaired, false, &target_files)
+        .await
+        .unwrap();
+    let restored = migration::export(&target, &target_files).await.unwrap();
+    assert_eq!(repaired.digest, restored.digest);
+    target.close().await;
+    sqlx::query(&format!("DROP SCHEMA {target_name} CASCADE"))
+        .execute(&f.admin)
+        .await
+        .unwrap();
+    f.due(orphan).await;
+    f.cleanup_until(orphan, "deleted").await;
+    assert_eq!(f.state(shared).await, "ready");
+    delete_feedback(&f, live, 1).await.unwrap();
+    assert_eq!(f.refs(shared).await, 0);
+    f.close().await;
+}
+
 struct Fixture {
     admin: PgPool,
     pool: PgPool,
@@ -23,6 +156,9 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::with_feedback_cleanup(true).await
+    }
+    async fn with_feedback_cleanup(current: bool) -> Self {
         let admin = PgPool::connect(
             &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
         )
@@ -30,7 +166,13 @@ impl Fixture {
         .unwrap();
         let schema = format!("forum_gc_{}", Uuid::new_v4().simple());
         let pool = isolated(&admin, &schema).await;
-        database::migrate(&pool).await.unwrap();
+        if current {
+            database::migrate(&pool).await.unwrap();
+        } else {
+            for migration in database::MIGRATOR.iter().filter(|m| m.version < 20) {
+                sqlx::raw_sql(&migration.sql).execute(&pool).await.unwrap();
+            }
+        }
         let root = std::env::temp_dir().join(&schema);
         let files = Files::open(Config::local(root.clone())).unwrap();
         let options = bootstrap::Options {
@@ -80,6 +222,9 @@ impl Fixture {
         }
     }
     async fn upload(&self) -> (Uuid, String) {
+        self.upload_for("post_image").await
+    }
+    async fn upload_for(&self, purpose: &str) -> (Uuid, String) {
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(2, 2)
             .write_to(&mut png, image::ImageFormat::Png)
@@ -90,7 +235,7 @@ impl Fixture {
             .put(
                 &self.actor,
                 self.school,
-                "post_image",
+                purpose,
                 png.into_inner(),
                 Uuid::new_v4(),
             )
@@ -963,7 +1108,25 @@ async fn draft_expiry_and_immutable_history_protect_files() {
         "immutable snapshot must keep its reference"
     );
     f.due(historic).await;
-    f.app.media.0.cleanup().await.unwrap();
+    // Cleanup can skip while another integration test holds the database-wide
+    // backup lock. Wait until it actually resets this protected file's schedule.
+    let mut protected = false;
+    for _ in 0..100 {
+        f.app.media.0.cleanup().await.unwrap();
+        protected = sqlx::query_scalar("SELECT gc_after IS NULL FROM file_assets WHERE id=$1")
+            .bind(historic)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+        if protected {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(
+        protected,
+        "snapshot protection must clear the deletion schedule"
+    );
     assert_eq!(f.state(historic).await, "ready");
     assert!(f.root.join(format!("{historic}.blob")).is_file());
     assert!(
