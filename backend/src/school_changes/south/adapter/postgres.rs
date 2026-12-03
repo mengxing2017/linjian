@@ -107,6 +107,24 @@ pub async fn finish(
         .bind(request).bind(status).bind(reviewer).bind(code).bind(reason).fetch_optional(&mut **tx).await?.ok_or(Error::Policy("school_change_conflict"))?;
     sqlx::query("UPDATE miniapp_school_change_documents d SET purge_after=CASE WHEN r.status='approved' THEN r.closed_at ELSE r.closed_at+r.document_retention_seconds*interval '1 second' END FROM miniapp_school_change_requests r WHERE d.request_id=r.id AND r.id=$1").bind(request).execute(&mut **tx).await?;
     sqlx::query("UPDATE miniapp_school_change_events SET purge_after=now()+$2::bigint*interval '1 second' WHERE request_id=$1").bind(request).bind(seconds).execute(&mut **tx).await?;
+    if matches!(status, "approved" | "rejected" | "invalidated") {
+        let row = sqlx::query("SELECT r.account_id,r.to_school_id,s.name,r.closed_at FROM miniapp_school_change_requests r JOIN schools s ON s.id=r.to_school_id WHERE r.id=$1").bind(request).fetch_one(&mut **tx).await?;
+        use sqlx::Row;
+        crate::community::north::local::account_notifications::record_school_change_result(
+            tx,
+            row.get("account_id"),
+            crate::community::domain::account_notifications::SchoolChangeResult {
+                version: 1,
+                request_id: request,
+                status: status.into(),
+                reason_code: code.into(),
+                to_school_id: row.get("to_school_id"),
+                to_school_name: row.get("name"),
+                closed_at: row.get("closed_at"),
+            },
+        )
+        .await?;
+    }
     event(tx, Some(request), None, actor, status, code, seconds).await
 }
 

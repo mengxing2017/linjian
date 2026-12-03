@@ -13,3 +13,5 @@ mod reviews;
 
 #[derive(Clone)]
 pub struct Service<R>(pub R);
+
+pub mod account_notifications;

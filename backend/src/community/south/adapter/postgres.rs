@@ -23,3 +23,5 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 #[derive(Clone)]
 pub struct Repository(pub PgPool);
+
+mod account_notifications;

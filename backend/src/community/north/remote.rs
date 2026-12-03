@@ -12,6 +12,7 @@ use axum::{
     routing::{get, post, put},
 };
 use uuid::Uuid;
+mod account_notifications;
 mod cases;
 mod comments;
 mod interaction;
@@ -30,6 +31,18 @@ use reviews::{moderate, moderate_comment, review, reviews};
 
 pub fn router() -> Router<Application> {
     Router::new()
+        .route(
+            "/api/v1/miniapp/notifications",
+            get(account_notifications::account_notices),
+        )
+        .route(
+            "/api/v1/miniapp/notification-summary",
+            get(account_notifications::account_summary),
+        )
+        .route(
+            "/api/v1/miniapp/notifications/{id}/read",
+            post(account_notifications::account_read),
+        )
         .merge(hot_posts::router())
         .route(
             "/api/v1/schools/{school}/posts/{id}/interaction-state",

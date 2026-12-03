@@ -22,3 +22,6 @@ pub use post_management::PostManagementStore;
 pub use post_queries::PostQueries;
 pub use post_recommendation::PostRecommendationStore;
 pub use reviews::ReviewStore;
+
+mod account_notifications;
+pub use account_notifications::{AccountNotificationStore, SchoolChangeResultWriter};

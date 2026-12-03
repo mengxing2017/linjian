@@ -23,3 +23,5 @@ pub use comment::{CommentInput, CommentVisibility, SetCommentVisibility};
 pub use post::{CreatePostInput, PostInput, UpdatePostInput};
 
 pub mod comment_projection;
+
+pub mod account_notifications;
