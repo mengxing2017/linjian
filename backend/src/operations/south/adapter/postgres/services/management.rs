@@ -229,9 +229,6 @@ pub(super) async fn delete(
     } else {
         let used: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM operation_resources WHERE category_id=$1 AND deleted_at IS NULL) OR EXISTS(SELECT 1 FROM school_shortcut_overrides o JOIN operation_resources r ON r.id=o.resource_id WHERE o.presentation->>'category_id'=$1::text AND r.deleted_at IS NULL)").bind(id).fetch_one(&mut **tx).await?;
         require(!used, "分类仍被入口引用，请先移除引用或停用分类")?;
-        // Upgraded databases may still contain category links on old tombstones.
-        sqlx::query("UPDATE operation_resources SET category_id=NULL,revision=revision+1 WHERE category_id=$1 AND deleted_at IS NOT NULL")
-            .bind(id).execute(&mut **tx).await?;
         sqlx::query("DELETE FROM operation_service_categories WHERE id=$1")
             .bind(id)
             .execute(&mut **tx)

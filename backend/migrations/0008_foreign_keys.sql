@@ -597,3 +597,11 @@ ALTER TABLE ONLY statistics_snapshots
 
 ALTER TABLE ONLY statistics_snapshots
     ADD CONSTRAINT statistics_snapshots_school_id_fkey FOREIGN KEY (school_id) REFERENCES schools(id) DEFERRABLE;
+
+ALTER TABLE comments ADD CONSTRAINT comments_root_id_fkey FOREIGN KEY(root_id) REFERENCES comments(id) DEFERRABLE;
+ALTER TABLE comment_notification_deliveries ADD FOREIGN KEY(school_id) REFERENCES schools(id) DEFERRABLE;
+ALTER TABLE comment_notification_deliveries ADD FOREIGN KEY(comment_id) REFERENCES comments(id) DEFERRABLE;
+ALTER TABLE comment_notification_deliveries ADD FOREIGN KEY(account_id) REFERENCES accounts(id) DEFERRABLE;
+
+ALTER TABLE miniapp_onboarding_avatar_uploads ADD FOREIGN KEY(account_id) REFERENCES accounts(id);
+ALTER TABLE miniapp_onboarding_avatar_uploads ADD FOREIGN KEY(asset_id) REFERENCES file_assets(id) ON DELETE SET NULL;

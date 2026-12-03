@@ -219,6 +219,7 @@ CREATE TABLE miniapp_token_cache (
 );
 
 CREATE TABLE miniapp_users (
+    default_avatar_key text CHECK (default_avatar_key ~ '^student-v1-(0[1-9]|[12][0-9]|30)$'),
     account_id uuid NOT NULL,
     nickname text NOT NULL,
     avatar_asset_id uuid,
@@ -290,6 +291,8 @@ CREATE TABLE miniapp_legal_acceptances (
 );
 
 CREATE TABLE miniapp_onboarding_attempts (
+    default_avatar_key text CHECK (default_avatar_key ~ '^student-v1-(0[1-9]|[12][0-9]|30)$'),
+    completion_profile_hash text,
     token_hash text NOT NULL,
     app_id text NOT NULL,
     openid text NOT NULL,
@@ -356,14 +359,14 @@ CREATE TABLE miniapp_registration_blocks (
     revoke_reason text,
     revision bigint DEFAULT 1 NOT NULL,
     CONSTRAINT miniapp_registration_blocks_check CHECK (((status = 'revoked'::text) = (revoked_at IS NOT NULL))),
-    CONSTRAINT miniapp_registration_blocks_origin_check CHECK ((origin = ANY (ARRAY['account_ban'::text, 'platform'::text, 'backfill'::text]))),
+    CONSTRAINT miniapp_registration_blocks_origin_check CHECK ((origin = ANY (ARRAY['account_ban'::text, 'platform'::text]))),
     CONSTRAINT miniapp_registration_blocks_status_check CHECK ((status = ANY (ARRAY['active'::text, 'revoked'::text]))),
     CONSTRAINT miniapp_registration_blocks_pkey PRIMARY KEY (id)
 );
 
 CREATE UNIQUE INDEX registration_block_platform_source ON miniapp_registration_blocks USING btree (source_account_id) WHERE ((status = 'active'::text) AND (origin = 'platform'::text));
 
-CREATE UNIQUE INDEX registration_block_source ON miniapp_registration_blocks USING btree (source_account_id) WHERE ((status = 'active'::text) AND (origin = ANY (ARRAY['account_ban'::text, 'backfill'::text])));
+CREATE UNIQUE INDEX registration_block_source ON miniapp_registration_blocks USING btree (source_account_id) WHERE ((status = 'active'::text) AND (origin = ANY (ARRAY['account_ban'::text])));
 
 CREATE TABLE miniapp_registration_block_keys (
     block_id uuid NOT NULL,
@@ -374,3 +377,18 @@ CREATE TABLE miniapp_registration_block_keys (
 );
 
 CREATE INDEX registration_block_lookup ON miniapp_registration_block_keys USING btree (app_id, key_version, fingerprint);
+
+CREATE TABLE miniapp_onboarding_avatar_uploads (
+    account_id uuid NOT NULL,
+    attempt_hash text NOT NULL,
+    request_key uuid NOT NULL,
+    asset_id uuid UNIQUE,
+    input_sha256 text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    decode_attempts smallint NOT NULL DEFAULT 0 CHECK (decode_attempts BETWEEN 0 AND 10),
+    lease_token uuid,
+    lease_expires_at timestamptz,
+    PRIMARY KEY (account_id, request_key)
+);
+CREATE INDEX miniapp_onboarding_avatar_uploads_quota
+    ON miniapp_onboarding_avatar_uploads(account_id, created_at);

@@ -39,12 +39,17 @@ CREATE TABLE file_assets (
     artwork_permission text,
     upload_sha256 text NOT NULL,
     processing_version text,
-    CONSTRAINT file_assets_artwork_permission_check CHECK ((artwork_permission = ANY (ARRAY['resource.school.write'::text, 'school.profile.update'::text, 'operation.qrcode.create'::text, 'operation.qrcode.update'::text, 'operation.banner.create'::text, 'operation.banner.update'::text]))),
+    CONSTRAINT file_assets_artwork_permission_check CHECK ((artwork_permission = ANY (ARRAY['school.profile.update'::text, 'operation.qrcode.create'::text, 'operation.qrcode.update'::text, 'operation.banner.create'::text, 'operation.banner.update'::text]))),
     CONSTRAINT file_assets_check CHECK ((((width)::bigint * height) <= 24000000)),
     CONSTRAINT file_assets_check1 CHECK (((purpose = ANY (ARRAY['avatar'::text, 'operation_artwork'::text])) OR (school_id IS NOT NULL))),
     CONSTRAINT file_assets_check2 CHECK (((purpose <> 'avatar'::text) OR (school_id IS NULL))),
     CONSTRAINT file_assets_height_check CHECK (((height >= 1) AND (height <= 8192))),
-    CONSTRAINT file_assets_image_processing_check CHECK ((((purpose <> ALL (ARRAY['post_image'::text, 'feedback_evidence'::text])) AND (processing_version IS NULL)) OR ((purpose = 'post_image'::text) AND (processing_version IS NOT NULL) AND (processing_version = 'post_jpeg_v1'::text) AND (mime_type = 'image/jpeg'::text) AND ((size_bytes >= 1) AND (size_bytes <= 1048576))) OR ((purpose = 'feedback_evidence'::text) AND ((processing_version IS NULL) OR ((processing_version = 'feedback_jpeg_v1'::text) AND (mime_type = 'image/jpeg'::text) AND ((size_bytes >= 1) AND (size_bytes <= 1048576))))))),
+    CONSTRAINT file_assets_image_processing_check CHECK (
+        (purpose NOT IN ('post_image','feedback_evidence') AND processing_version IS NULL)
+        OR (purpose IN ('post_image','feedback_evidence') AND processing_version IS NOT NULL
+            AND processing_version = CASE purpose WHEN 'post_image' THEN 'post_jpeg_v2' ELSE 'feedback_jpeg_v2' END
+            AND mime_type='image/jpeg' AND size_bytes BETWEEN 1 AND 1048576)
+    ),
     CONSTRAINT file_assets_mime_type_check CHECK ((mime_type = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/gif'::text, 'image/webp'::text]))),
     CONSTRAINT file_assets_purpose_check CHECK ((purpose = ANY (ARRAY['post_image'::text, 'feedback_evidence'::text, 'operation_artwork'::text, 'avatar'::text]))),
     CONSTRAINT file_assets_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),

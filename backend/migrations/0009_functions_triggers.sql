@@ -289,9 +289,8 @@ CREATE FUNCTION forum_guard_source_version() RETURNS trigger
 BEGIN RAISE EXCEPTION 'historical source versions are immutable'; END $$;
 
 CREATE FUNCTION forum_permission_catalog() RETURNS jsonb
-    LANGUAGE sql IMMUTABLE
-    AS $$
- SELECT '[{"id":"P01","key":"content.post.read","name":"查看帖子","description":"管理列表、筛选、详情、待审/隐藏内容、审核记录及授权附件；推荐记录只读，不含重试/终止 Outbox","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P02","key":"content.post.review","name":"审核帖子","description":"通过、驳回帖子；不含修改正文或上下架","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":false},{"id":"P03","key":"content.post.edit","name":"编辑帖子","description":"修改已有本校帖子的正文、标题、图片与标签；不含平台代发/导入","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":false},{"id":"P04","key":"content.post.visibility","name":"帖子上架/下架","description":"改变帖子展示状态；不替代审核，不包含删除","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":false},{"id":"P05","key":"content.post.pin","name":"帖子置顶与排序","description":"置顶、取消置顶及帖子管理排序","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":false},{"id":"P06","key":"content.post.delete","name":"删除帖子","description":"删除已有帖子；不授予恢复或清库能力","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":true},{"id":"P07","key":"post.recommend","name":"推荐/重推帖子","description":"允许预览并提交帖子推荐；帖子仍需满足发布要求、操作频率限制和接收方配置要求，系统会检查重复提交","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["content.post.read"],"high_risk":true},{"id":"P08","key":"content.comment.read","name":"查看评论","description":"评论管理列表、筛选、正文、审核记录及所属帖子最小上下文","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P09","key":"content.comment.review","name":"审核评论","description":"通过、驳回评论","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.comment.read"],"high_risk":false},{"id":"P10","key":"content.comment.visibility","name":"评论显示/隐藏","description":"隐藏、恢复展示；不等于审核或删除","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.comment.read"],"high_risk":false},{"id":"P11","key":"content.comment.delete","name":"删除评论","description":"管理员删除本校评论；运营获授权也可执行；不影响社区删除本人评论规则","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.comment.read"],"high_risk":true},{"id":"P12","key":"content.case.read","name":"查看举报与反馈工单","description":"case 列表、详情、联系信息及证据；不附赠目标帖子完整管理读取","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P13","key":"content.case.resolve","name":"处理举报与反馈工单","description":"resolved/dismissed 与处理说明；不包含删除工单、直接删帖或封禁","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.case.read"],"high_risk":false},{"id":"P14","key":"operation.qrcode.read","name":"查看群二维码","description":"本校二维码列表、详情和管理图片","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P15","key":"operation.qrcode.create","name":"新增群二维码","description":"新建本校二维码，含该业务必需上传；不含平台默认二维码","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.qrcode.read"],"high_risk":false},{"id":"P16","key":"operation.qrcode.update","name":"编辑群二维码","description":"修改、启停、展示时机与排序字段","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.qrcode.read"],"high_risk":false},{"id":"P17","key":"operation.qrcode.delete","name":"删除群二维码","description":"删除本校二维码","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.qrcode.read"],"high_risk":true},{"id":"P18","key":"operation.banner.read","name":"查看首页广告位","description":"本校广告列表、详情、图片和已有曝光/点击汇总","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P19","key":"operation.banner.create","name":"新增首页广告位","description":"新建本校广告和必需上传；只可选择本校已发布可见帖作为落地目标","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.banner.read"],"high_risk":false},{"id":"P20","key":"operation.banner.update","name":"编辑首页广告位","description":"修改、启停、投放时间和排序字段","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.banner.read"],"high_risk":false},{"id":"P21","key":"operation.banner.delete","name":"删除首页广告位","description":"删除本校广告","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.banner.read"],"high_risk":true},{"id":"P22","key":"operation.feedback.read","name":"查看投诉反馈","description":"运营投诉列表、详情及授权图片；与 case 工单区分","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P23","key":"operation.feedback.delete","name":"删除投诉反馈","description":"删除运营投诉记录；不提供 case 删除或用户封禁","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.feedback.read"],"high_risk":true},{"id":"P26","key":"school.home_menu.read","name":"查看首页菜单/话题","description":"标签菜单、筛选项及现有配置读取","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P27","key":"school.home_menu.write","name":"新增/编辑首页菜单","description":"标签名称、展示状态、启用状态；不包含删除、批量排序或导入","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read"],"high_risk":false},{"id":"P28","key":"school.home_menu.delete","name":"删除首页菜单项","description":"删除本校菜单标签","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read"],"high_risk":true},{"id":"P29","key":"school.home_menu.reorder","name":"调整首页菜单顺序","description":"现有菜单排序提交","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read"],"high_risk":false},{"id":"P30","key":"school.home_menu.settings.update","name":"修改首页菜单设置","description":"菜单模块现有独立设置，不等于学校审核策略","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read"],"high_risk":false},{"id":"P31","key":"school.home_menu.import","name":"导入首页菜单","description":"本项目现有导入预览及确认；不连接 wxrobot 数据库或服务","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read","school.home_menu.write"],"high_risk":false},{"id":"P32","key":"school.blocked_word.read","name":"查看屏蔽词","description":"本校词库及对本校生效的平台规则只读","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P33","key":"school.blocked_word.write","name":"新增/编辑屏蔽词","description":"本校词条、备注、启停；不改变平台词库","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.blocked_word.read"],"high_risk":false},{"id":"P34","key":"school.blocked_word.delete","name":"删除屏蔽词","description":"删除本校词条","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.blocked_word.read"],"high_risk":true},{"id":"P35","key":"school.blocked_word.reorder","name":"调整屏蔽词顺序","description":"本校现有排序流程","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.blocked_word.read"],"high_risk":false},{"id":"P36","key":"school.blocked_word.import","name":"导入屏蔽词","description":"词库导入预览与确认","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.blocked_word.read","school.blocked_word.write"],"high_risk":false},{"id":"P37","key":"school.profile.read","name":"查看学校后台资料","description":"本校后台资料；公开目录另走公开/社区规则","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P38","key":"school.profile.update","name":"修改学校展示资料","description":"学校名称、地区、图标、主题等学校可改字段；不含创建、启停、删除学校","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.profile.read"],"high_risk":false},{"id":"P39","key":"school.review_settings.update","name":"修改帖子/评论审核策略","description":"手动/自动审核设置，字段白名单严格分离","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.profile.read"],"high_risk":true},{"id":"P40","key":"school.user.read","name":"查看本校用户","description":"用户列表、详情、已有状态历史和授权头像；不包含平台范围搜索","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P41","key":"school.user.status.update","name":"封禁/解封本校用户","description":"本校用户状态修改；不含手机号纠正、学校纠正、后台账号启停","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.user.read"],"high_risk":true},{"id":"P42","key":"school.member.read","name":"查看本校后台成员与权限","description":"本校后台成员及业务权限，不含全局候选账号、密码和跨校授权","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":[],"high_risk":false},{"id":"P43","key":"school.member.recommendation.assign","name":"为运营配置推荐权限","description":"本校管理员的受限推荐授权，不能改其他权限或给本人授权","group":"学校与管理","applicable_roles":["admin"],"default_by_role":{"admin":true,"operator":false},"requires":["school.member.read","post.recommend"],"high_risk":true},{"id":"P44","key":"statistics.school.read","name":"查看本校业务统计","description":"查看本校统计和已生成且有权查看的报告；不包含全站汇总或跨校比较","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P45","key":"statistics.school.export","name":"导出本校业务统计","description":"将已生成的本校统计报告导出为 CSV，下载时会再次检查查看和导出权限","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["statistics.school.read"],"high_risk":false},{"id":"P46","key":"content.simulation.manage","name":"管理仿真发帖","description":"学校管理员及运营发布和管理仿真帖子、模拟作者与批次；不含审核或来源推送","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":true},{"id":"P47","key":"operation.shortcut.read","name":"服务入口：查看","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P48","key":"operation.shortcut.create","name":"服务入口：创建","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.shortcut.read"],"high_risk":false},{"id":"P49","key":"operation.shortcut.update","name":"服务入口：更新","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.shortcut.read"],"high_risk":false},{"id":"P50","key":"operation.shortcut.delete","name":"服务入口：删除","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.shortcut.read"],"high_risk":false},{"id":"P51","key":"operation.shortcut.preview","name":"服务入口：预览","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.shortcut.read"],"high_risk":false},{"id":"P52","key":"operation.category.read","name":"服务分类：查看","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P53","key":"operation.category.create","name":"服务分类：创建","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.category.read"],"high_risk":false},{"id":"P54","key":"operation.category.update","name":"服务分类：更新","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.category.read"],"high_risk":false},{"id":"P55","key":"operation.category.delete","name":"服务分类：删除","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.category.read"],"high_risk":false},{"id":"P56","key":"operation.report.read","name":"运营报表：查看","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P57","key":"operation.report.export","name":"运营报表：导出","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":false,"operator":false},"requires":["operation.report.read"],"high_risk":true},{"id":"P58","key":"operation.marketing.read","name":"官方营销：查看","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":[],"high_risk":false},{"id":"P59","key":"operation.marketing.update","name":"官方营销：更新","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.marketing.read"],"high_risk":false},{"id":"P60","key":"school.message_advertisement.read","name":"消息尾部广告：查看","description":"查看本校广告配置、修订与审核记录，不授予来源路由或发送权限","group":"消息广告","applicable_roles":["admin"],"default_by_role":{"admin":true,"operator":false},"requires":[],"high_risk":false},{"id":"P61","key":"school.message_advertisement.manage","name":"消息尾部广告：管理","description":"管理本校广告草稿、提交、撤回和删除，不包含平台审核","group":"消息广告","applicable_roles":["admin"],"default_by_role":{"admin":true,"operator":false},"requires":["school.message_advertisement.read"],"high_risk":false}]'::jsonb
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+SELECT '[{"id":"P01","key":"content.post.read","name":"查看帖子","description":"管理列表、筛选、详情、待审/隐藏内容、审核记录及授权附件；推荐记录只读，不含重试/终止 Outbox","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P02","key":"content.post.review","name":"审核帖子","description":"通过、驳回帖子；不含修改正文或上下架","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":false},{"id":"P03","key":"content.post.edit","name":"编辑帖子","description":"修改已有本校帖子的正文、标题、图片与标签；不含平台代发/导入","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":false},{"id":"P04","key":"content.post.visibility","name":"帖子上架/下架","description":"改变帖子展示状态；不替代审核，不包含删除","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":false},{"id":"P05","key":"content.post.pin","name":"帖子置顶与排序","description":"置顶、取消置顶及帖子管理排序","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":false},{"id":"P06","key":"content.post.delete","name":"删除帖子","description":"删除已有帖子；不授予恢复或清库能力","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":true},{"id":"P07","key":"post.recommend","name":"推荐/重推帖子","description":"允许预览并提交帖子推荐；帖子仍需满足发布要求、操作频率限制和接收方配置要求，系统会检查重复提交","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["content.post.read"],"high_risk":true},{"id":"P08","key":"content.comment.read","name":"查看评论","description":"评论管理列表、筛选、正文、审核记录及所属帖子最小上下文","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P09","key":"content.comment.review","name":"审核评论","description":"通过、驳回评论","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.comment.read"],"high_risk":false},{"id":"P10","key":"content.comment.visibility","name":"评论显示/隐藏","description":"隐藏、恢复展示；不等于审核或删除","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.comment.read"],"high_risk":false},{"id":"P11","key":"content.comment.delete","name":"删除评论","description":"管理员删除本校评论；运营获授权也可执行；不影响社区删除本人评论规则","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.comment.read"],"high_risk":true},{"id":"P12","key":"content.case.read","name":"查看举报与反馈工单","description":"case 列表、详情、联系信息及证据；不附赠目标帖子完整管理读取","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P13","key":"content.case.resolve","name":"处理举报与反馈工单","description":"resolved/dismissed 与处理说明；不包含删除工单、直接删帖或封禁","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.case.read"],"high_risk":false},{"id":"P14","key":"operation.qrcode.read","name":"查看群二维码","description":"本校二维码列表、详情和管理图片","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P15","key":"operation.qrcode.create","name":"新增群二维码","description":"新建本校二维码，含该业务必需上传；不含平台默认二维码","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.qrcode.read"],"high_risk":false},{"id":"P16","key":"operation.qrcode.update","name":"编辑群二维码","description":"修改、启停、展示时机与排序字段","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.qrcode.read"],"high_risk":false},{"id":"P17","key":"operation.qrcode.delete","name":"删除群二维码","description":"删除本校二维码","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.qrcode.read"],"high_risk":true},{"id":"P18","key":"operation.banner.read","name":"查看首页广告位","description":"本校广告列表、详情、图片和已有曝光/点击汇总","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":false,"operator":false},"requires":[],"high_risk":false},{"id":"P19","key":"operation.banner.create","name":"新增首页广告位","description":"新建本校广告和必需上传；只可选择本校已发布可见帖作为落地目标","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":false,"operator":false},"requires":["operation.banner.read"],"high_risk":false},{"id":"P20","key":"operation.banner.update","name":"编辑首页广告位","description":"修改、启停、投放时间和排序字段","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":false,"operator":false},"requires":["operation.banner.read"],"high_risk":false},{"id":"P21","key":"operation.banner.delete","name":"删除首页广告位","description":"删除本校广告","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":false,"operator":false},"requires":["operation.banner.read"],"high_risk":true},{"id":"P22","key":"operation.feedback.read","name":"查看投诉反馈","description":"运营投诉列表、详情及授权图片；与 case 工单区分","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P23","key":"operation.feedback.delete","name":"删除投诉反馈","description":"删除运营投诉记录；不提供 case 删除或用户封禁","group":"运营展示","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.feedback.read"],"high_risk":true},{"id":"P26","key":"school.home_menu.read","name":"查看首页菜单/话题","description":"标签菜单、筛选项及现有配置读取","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P27","key":"school.home_menu.write","name":"新增/编辑首页菜单","description":"标签名称、展示状态、启用状态；不包含删除、批量排序或导入","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read"],"high_risk":false},{"id":"P28","key":"school.home_menu.delete","name":"删除首页菜单项","description":"删除本校菜单标签","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read"],"high_risk":true},{"id":"P29","key":"school.home_menu.reorder","name":"调整首页菜单顺序","description":"现有菜单排序提交","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read"],"high_risk":false},{"id":"P30","key":"school.home_menu.settings.update","name":"修改首页菜单设置","description":"菜单模块现有独立设置，不等于学校审核策略","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read"],"high_risk":false},{"id":"P31","key":"school.home_menu.import","name":"导入首页菜单","description":"本项目现有导入预览及确认；不连接 wxrobot 数据库或服务","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.home_menu.read","school.home_menu.write"],"high_risk":false},{"id":"P32","key":"school.blocked_word.read","name":"查看屏蔽词","description":"本校词库及对本校生效的平台规则只读","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P33","key":"school.blocked_word.write","name":"新增/编辑屏蔽词","description":"本校词条、备注、启停；不改变平台词库","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.blocked_word.read"],"high_risk":false},{"id":"P34","key":"school.blocked_word.delete","name":"删除屏蔽词","description":"删除本校词条","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.blocked_word.read"],"high_risk":true},{"id":"P35","key":"school.blocked_word.reorder","name":"调整屏蔽词顺序","description":"本校现有排序流程","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.blocked_word.read"],"high_risk":false},{"id":"P36","key":"school.blocked_word.import","name":"导入屏蔽词","description":"词库导入预览与确认","group":"菜单与屏蔽词","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.blocked_word.read","school.blocked_word.write"],"high_risk":false},{"id":"P37","key":"school.profile.read","name":"查看学校后台资料","description":"本校后台资料；公开目录另走公开/社区规则","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P38","key":"school.profile.update","name":"修改学校展示资料","description":"学校名称、地区、图标、主题等学校可改字段；不含创建、启停、删除学校","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.profile.read"],"high_risk":false},{"id":"P39","key":"school.review_settings.update","name":"修改帖子/评论审核策略","description":"手动/自动审核设置，字段白名单严格分离","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.profile.read"],"high_risk":true},{"id":"P40","key":"school.user.read","name":"查看本校用户","description":"用户列表、详情、已有状态历史和授权头像；不包含平台范围搜索","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P41","key":"school.user.status.update","name":"封禁/解封本校用户","description":"本校用户状态修改；不含手机号纠正、学校纠正、后台账号启停","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["school.user.read"],"high_risk":true},{"id":"P42","key":"school.member.read","name":"查看本校后台成员与权限","description":"本校后台成员及业务权限，不含全局候选账号、密码和跨校授权","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":[],"high_risk":false},{"id":"P43","key":"school.member.recommendation.assign","name":"为运营配置推荐权限","description":"本校管理员的受限推荐授权，不能改其他权限或给本人授权","group":"学校与管理","applicable_roles":["admin"],"default_by_role":{"admin":true,"operator":false},"requires":["school.member.read","post.recommend"],"high_risk":true},{"id":"P44","key":"statistics.school.read","name":"查看本校业务统计","description":"查看本校统计和已生成且有权查看的报告；不包含全站汇总或跨校比较","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P45","key":"statistics.school.export","name":"导出本校业务统计","description":"将已生成的本校统计报告导出为 CSV，下载时会再次检查查看和导出权限","group":"学校与管理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["statistics.school.read"],"high_risk":false},{"id":"P46","key":"content.simulation.manage","name":"管理仿真发帖","description":"学校管理员及运营发布和管理仿真帖子、模拟作者与批次；不含审核或来源推送","group":"内容治理","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":["content.post.read"],"high_risk":true},{"id":"P47","key":"operation.shortcut.read","name":"服务入口：查看","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P48","key":"operation.shortcut.create","name":"服务入口：创建","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.shortcut.read"],"high_risk":false},{"id":"P49","key":"operation.shortcut.update","name":"服务入口：更新","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.shortcut.read"],"high_risk":false},{"id":"P50","key":"operation.shortcut.delete","name":"服务入口：删除","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.shortcut.read"],"high_risk":false},{"id":"P51","key":"operation.shortcut.preview","name":"服务入口：预览","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.shortcut.read"],"high_risk":false},{"id":"P52","key":"operation.category.read","name":"服务分类：查看","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P53","key":"operation.category.create","name":"服务分类：创建","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.category.read"],"high_risk":false},{"id":"P54","key":"operation.category.update","name":"服务分类：更新","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.category.read"],"high_risk":false},{"id":"P55","key":"operation.category.delete","name":"服务分类：删除","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.category.read"],"high_risk":false},{"id":"P56","key":"operation.report.read","name":"运营报表：查看","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":true},"requires":[],"high_risk":false},{"id":"P57","key":"operation.report.export","name":"运营报表：导出","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":false,"operator":false},"requires":["operation.report.read"],"high_risk":true},{"id":"P58","key":"operation.marketing.read","name":"官方营销：查看","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":[],"high_risk":false},{"id":"P59","key":"operation.marketing.update","name":"官方营销：更新","description":"仅限当前学校，不授予平台目标审核或合作凭据访问权限","group":"服务运营","applicable_roles":["admin","operator"],"default_by_role":{"admin":true,"operator":false},"requires":["operation.marketing.read"],"high_risk":false},{"id":"P60","key":"school.message_advertisement.read","name":"消息尾部广告：查看","description":"查看本校广告配置、修订与审核记录，不授予来源路由或发送权限","group":"消息广告","applicable_roles":["admin"],"default_by_role":{"admin":true,"operator":false},"requires":[],"high_risk":false},{"id":"P61","key":"school.message_advertisement.manage","name":"消息尾部广告：管理","description":"管理本校广告草稿、提交、撤回和删除，不包含平台审核","group":"消息广告","applicable_roles":["admin"],"default_by_role":{"admin":true,"operator":false},"requires":["school.message_advertisement.read"],"high_risk":false}]'::jsonb;
 $$;
 
 CREATE FUNCTION forum_has_permission(actor uuid, school uuid, permission text) RETURNS boolean
@@ -434,7 +433,8 @@ BEGIN
  SELECT coalesce(array_agg(asset_id),'{}') INTO previous FROM file_asset_references WHERE object_type=TG_TABLE_NAME AND object_id=object;
 
  scope := (v->>'school_id')::uuid;
- IF TG_OP='DELETE' OR (TG_TABLE_NAME='posts' AND v->>'visibility'='deleted') THEN
+ IF TG_OP='DELETE' OR (TG_TABLE_NAME='posts' AND v->>'visibility'='deleted')
+  OR (TG_TABLE_NAME='cases' AND v->>'kind'='feedback' AND v->>'deleted_at' IS NOT NULL) THEN
   ids := '{}';
  ELSIF TG_TABLE_NAME='posts' THEN
   expected := 'post_image'; ids := linjian_post_image_ids(object);
@@ -442,7 +442,7 @@ BEGIN
   expected := 'post_image';
   SELECT coalesce(array_agg(asset_id),'{}') INTO ids FROM publication_snapshot_images WHERE snapshot_id=object;
  ELSIF TG_TABLE_NAME='cases' THEN
-  expected := CASE WHEN TG_TABLE_NAME='cases' THEN 'feedback_evidence' ELSE 'post_image' END;
+  expected := 'feedback_evidence';
   SELECT coalesce(array_agg(DISTINCT split_part(x,'/',7)::uuid),'{}') INTO ids
    FROM jsonb_array_elements_text(coalesce(v->'images','[]')) x;
  ELSIF TG_TABLE_NAME='schools' THEN
@@ -624,57 +624,28 @@ BEGIN
 END $$;
 
 CREATE FUNCTION linjian_privacy_projection(document jsonb) RETURNS jsonb
-    LANGUAGE plpgsql STABLE
-    AS $$
-DECLARE result jsonb; field record; subject text; private boolean := false; related_private boolean := false;
+LANGUAGE plpgsql STABLE AS $$
+DECLARE subjects uuid[]; accounts_map jsonb; posts_map jsonb; comments_map jsonb;
 BEGIN
- IF jsonb_typeof(document)='array' THEN
-  SELECT coalesce(jsonb_agg(linjian_privacy_projection(value)),'[]') INTO result FROM jsonb_array_elements(document);
-  RETURN result;
- END IF;
- IF jsonb_typeof(document)<>'object' THEN RETURN document; END IF;
- subject:=coalesce(document->>'_privacy_subject_id',document->>'author_id',document->>'account_id',document->>'actor_id',document->>'id');
- IF subject IS NOT NULL THEN
-  SELECT EXISTS(SELECT 1 FROM accounts WHERE id::text=subject AND lifecycle_state<>'active') INTO private;
- END IF;
- IF NOT private AND document ? 'id' THEN
-  SELECT candidate.author_id INTO subject FROM (
-   SELECT p.author_id::text FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.id::text=document->>'id' AND a.lifecycle_state<>'active'
+ WITH RECURSIVE nodes(value) AS (
+  SELECT document
+  UNION ALL
+  SELECT child.value FROM nodes CROSS JOIN LATERAL (
+   SELECT value FROM jsonb_each(CASE WHEN jsonb_typeof(nodes.value)='object' THEN nodes.value ELSE '{}'::jsonb END)
    UNION ALL
-   SELECT c.author_id::text FROM comments c JOIN accounts a ON a.id=c.author_id WHERE c.id::text=document->>'id' AND a.lifecycle_state<>'active'
-  ) candidate LIMIT 1;
-  private:=subject IS NOT NULL;
- END IF;
- result:='{}';
- SELECT EXISTS(SELECT 1 FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.id::text=coalesce(document->>'post_id',document->>'object_id') AND a.lifecycle_state<>'active')
- OR EXISTS(SELECT 1 FROM comments c JOIN accounts a ON a.id=c.author_id WHERE c.id::text=document->>'object_id' AND a.lifecycle_state<>'active')
- OR EXISTS(SELECT 1 FROM accounts a WHERE a.id::text=document->>'object_id' AND a.lifecycle_state<>'active') INTO related_private;
- FOR field IN SELECT key,value FROM jsonb_each(document) LOOP
-  IF field.key='_privacy_subject_id' THEN CONTINUE;
-  ELSIF private AND field.key='attributes' AND jsonb_typeof(field.value)='object' THEN
-   result:=result||jsonb_build_object(field.key,linjian_privacy_projection(field.value||jsonb_build_object('_privacy_subject_id',subject)));
-  ELSIF related_private AND field.key IN ('post_display_label','content','title','body','text','excerpt','summary','review_note','reason','resolution','result_reason') THEN
-   result:=result||jsonb_build_object(field.key,'内容隐私处理中');
-  ELSIF (private OR related_private) AND field.key='message' THEN
-   result:=result||jsonb_build_object(field.key,CASE WHEN jsonb_typeof(field.value)='string' THEN to_jsonb('内容隐私处理中'::text) ELSE 'null'::jsonb END);
-  ELSIF private AND field.key='tags' THEN
-   result:=result||jsonb_build_object(field.key,'[]'::jsonb);
-  ELSIF (private OR related_private) AND field.key IN ('detail','publication','preparation','payload','request_body','receipt_summary','cover_image','link','content_snapshot') THEN
-   result:=result||jsonb_build_object(field.key,'null'::jsonb);
-  ELSIF private AND field.key IN ('author_id','account_id','actor_id','avatar_url','avatar_asset_id','mobile','phone','masked_phone','username','school_name','declared_student_name','declared_student_number','submitted_ip','documents','history','detail','images','image_asset_ids','image_items','image_previews','cover','source_projection','author_avatar','author_avatar_url') THEN
-   result:=result||jsonb_build_object(field.key,CASE WHEN field.key IN ('images','image_asset_ids','image_items','image_previews','documents','history') THEN '[]'::jsonb ELSE 'null'::jsonb END);
-  ELSIF private AND field.key='contact' THEN
-   result:=result||jsonb_build_object(field.key,'');
-  ELSIF private AND field.key IN ('nickname','display_name','author_nickname','author_name') THEN
-   result:=result||jsonb_build_object(field.key,'账号已注销');
-  ELSIF private AND field.key IN ('content','title','display_label','post_display_label','body','text','message','excerpt','summary','review_note','reason','resolution','result_reason') THEN
-   result:=result||jsonb_build_object(field.key,'内容隐私处理中');
-  ELSE
-   result:=result||jsonb_build_object(field.key,linjian_privacy_projection(field.value));
-  END IF;
- END LOOP;
- IF private THEN result:=result||jsonb_build_object('account_state','cancelled'); END IF;
- RETURN result;
+   SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(nodes.value)='array' THEN nodes.value ELSE '[]'::jsonb END)
+  ) child
+ )
+ SELECT coalesce(array_agg(DISTINCT field.value::uuid),'{}'::uuid[]) INTO subjects
+ FROM nodes CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(nodes.value)='object' THEN nodes.value ELSE '{}'::jsonb END) field
+ WHERE field.key IN ('_privacy_subject_id','author_id','account_id','actor_id','id','post_id','object_id')
+ AND field.value ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+ SELECT
+  coalesce((SELECT jsonb_object_agg(id::text,true) FROM accounts WHERE id=ANY(subjects || ARRAY(SELECT author_id FROM posts WHERE id=ANY(subjects) UNION SELECT author_id FROM comments WHERE id=ANY(subjects))) AND lifecycle_state<>'active'),'{}'::jsonb),
+  coalesce((SELECT jsonb_object_agg(p.id::text,p.author_id::text) FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.id=ANY(subjects) AND a.lifecycle_state<>'active'),'{}'::jsonb),
+  coalesce((SELECT jsonb_object_agg(c.id::text,c.author_id::text) FROM comments c JOIN accounts a ON a.id=c.author_id WHERE c.id=ANY(subjects) AND a.lifecycle_state<>'active'),'{}'::jsonb)
+ INTO accounts_map,posts_map,comments_map;
+ RETURN linjian_privacy_apply(document,accounts_map,posts_map,comments_map);
 END $$;
 
 CREATE FUNCTION linjian_post_image_items(object uuid) RETURNS jsonb
@@ -888,6 +859,201 @@ END $$;
 
 ALTER TABLE school_message_advertisement_revisions ADD CONSTRAINT school_message_advertisement_revisions_content_check CHECK (linjian_message_advertisement_text_valid(content));
 
+CREATE FUNCTION linjian_privacy_apply(document jsonb, accounts_map jsonb, posts_map jsonb, comments_map jsonb) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    AS $$
+DECLARE result jsonb; field record; subject text; private boolean := false; related_private boolean := false;
+BEGIN
+ IF jsonb_typeof(document)='array' THEN
+  SELECT coalesce(jsonb_agg(linjian_privacy_apply(value, accounts_map, posts_map, comments_map)),'[]') INTO result FROM jsonb_array_elements(document);
+  RETURN result;
+ END IF;
+ IF jsonb_typeof(document)<>'object' THEN RETURN document; END IF;
+ subject:=coalesce(document->>'_privacy_subject_id',document->>'author_id',document->>'account_id',document->>'actor_id',document->>'id');
+ IF subject IS NOT NULL THEN
+  private:=accounts_map ? subject;
+ END IF;
+ IF NOT private AND document ? 'id' THEN
+  subject:=coalesce(posts_map->>(document->>'id'),comments_map->>(document->>'id'));
+  private:=subject IS NOT NULL;
+ END IF;
+ result:='{}';
+ related_private:=coalesce(posts_map ? coalesce(document->>'post_id',document->>'object_id'),false) OR coalesce(comments_map ? (document->>'object_id'),false) OR coalesce(accounts_map ? (document->>'object_id'),false);
+ FOR field IN SELECT key,value FROM jsonb_each(document) LOOP
+  IF field.key='_privacy_subject_id' THEN CONTINUE;
+  ELSIF private AND field.key='attributes' AND jsonb_typeof(field.value)='object' THEN
+   result:=result||jsonb_build_object(field.key,linjian_privacy_apply(field.value||jsonb_build_object('_privacy_subject_id',subject), accounts_map, posts_map, comments_map));
+  ELSIF related_private AND field.key='reply_context' THEN
+   result:=result||jsonb_build_object(field.key,CASE WHEN jsonb_typeof(field.value)='object' THEN '{"state":"unavailable"}'::jsonb ELSE 'null'::jsonb END);
+  ELSIF related_private AND field.key='root' THEN
+   result:=result||jsonb_build_object(field.key,'null'::jsonb);
+  ELSIF related_private AND field.key IN ('post_display_label','content','title','body','text','excerpt','summary','review_note','reason','resolution','result_reason') THEN
+   result:=result||jsonb_build_object(field.key,'内容隐私处理中');
+  ELSIF (private OR related_private) AND field.key='message' THEN
+   result:=result||jsonb_build_object(field.key,CASE WHEN jsonb_typeof(field.value)='string' THEN to_jsonb('内容隐私处理中'::text) ELSE 'null'::jsonb END);
+  ELSIF private AND field.key='tags' THEN
+   result:=result||jsonb_build_object(field.key,'[]'::jsonb);
+  ELSIF (private OR related_private) AND field.key IN ('detail','publication','preparation','payload','request_body','receipt_summary','cover_image','link','content_snapshot') THEN
+   result:=result||jsonb_build_object(field.key,'null'::jsonb);
+  ELSIF private AND field.key IN ('author_id','account_id','actor_id','avatar_url','avatar_asset_id','mobile','phone','masked_phone','username','school_name','declared_student_name','declared_student_number','submitted_ip','documents','history','detail','images','image_asset_ids','image_items','image_previews','cover','source_projection','author_avatar','author_avatar_url') THEN
+   result:=result||jsonb_build_object(field.key,CASE WHEN field.key IN ('images','image_asset_ids','image_items','image_previews','documents','history') THEN '[]'::jsonb ELSE 'null'::jsonb END);
+  ELSIF private AND field.key='contact' THEN
+   result:=result||jsonb_build_object(field.key,'');
+  ELSIF private AND field.key IN ('nickname','display_name','author_nickname','author_name') THEN
+   result:=result||jsonb_build_object(field.key,'账号已注销');
+  ELSIF private AND field.key IN ('content','title','display_label','post_display_label','body','text','message','excerpt','summary','review_note','reason','resolution','result_reason') THEN
+   result:=result||jsonb_build_object(field.key,'内容隐私处理中');
+  ELSE
+   result:=result||jsonb_build_object(field.key,linjian_privacy_apply(field.value, accounts_map, posts_map, comments_map));
+  END IF;
+ END LOOP;
+ IF result->'reply_context'->>'account_state'='cancelled' THEN
+  result:=jsonb_set(result,'{reply_context}','{"state":"unavailable"}'::jsonb);
+ END IF;
+ IF result->'root'->>'account_state'='cancelled' THEN
+  result:=jsonb_set(result,'{root}','null'::jsonb);
+ END IF;
+ IF private THEN result:=result||jsonb_build_object('account_state','cancelled'); END IF;
+ RETURN result;
+END $$;
+
+CREATE FUNCTION linjian_comment_root_assign() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE parent_root uuid;
+BEGIN
+ IF TG_OP='UPDATE' THEN
+  IF (NEW.id,NEW.school_id,NEW.post_id,NEW.parent_id,NEW.root_id) IS DISTINCT FROM (OLD.id,OLD.school_id,OLD.post_id,OLD.parent_id,OLD.root_id) THEN
+   RAISE EXCEPTION 'Comment identity and reply relation are immutable' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+ END IF;
+ IF NEW.parent_id IS NULL THEN NEW.root_id:=NEW.id;
+ ELSE
+  SELECT root_id INTO parent_root FROM comments WHERE id=NEW.parent_id AND school_id=NEW.school_id AND post_id=NEW.post_id FOR KEY SHARE;
+  -- Exact versioned snapshots may restore children before parents; deferred validation follows.
+  NEW.root_id:=coalesce(parent_root,NEW.root_id);
+ END IF;
+ RETURN NEW;
+END $$;
+
+CREATE FUNCTION linjian_comment_root_validate() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE reached_root boolean;
+BEGIN
+ WITH RECURSIVE chain AS (
+  SELECT c.id,c.parent_id,ARRAY[c.id] AS path FROM comments c WHERE c.id=NEW.id
+  UNION ALL
+  SELECT p.id,p.parent_id,c.path||p.id FROM chain c JOIN comments p ON p.id=c.parent_id
+  WHERE p.school_id=NEW.school_id AND p.post_id=NEW.post_id AND NOT p.id=ANY(c.path) AND cardinality(c.path)<1024
+ )
+ SELECT EXISTS(SELECT 1 FROM chain WHERE id=NEW.root_id AND parent_id IS NULL) INTO reached_root;
+ IF NOT reached_root THEN
+  RAISE EXCEPTION 'Invalid, cyclic, or too deep comment parent chain (1024)' USING ERRCODE='23514';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM comments r WHERE r.id=NEW.root_id AND r.school_id=NEW.school_id AND r.post_id=NEW.post_id AND r.parent_id IS NULL AND r.root_id=r.id)
+ OR (NEW.parent_id IS NULL AND NEW.root_id<>NEW.id)
+ OR (NEW.parent_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM comments p WHERE p.id=NEW.parent_id AND p.school_id=NEW.school_id AND p.post_id=NEW.post_id AND p.root_id=NEW.root_id)) THEN
+  RAISE EXCEPTION 'Invalid comment thread relation' USING ERRCODE='23514';
+ END IF;
+ RETURN NULL;
+END $$;
+
+CREATE FUNCTION linjian_comment_notifications(comment_uuid uuid) RETURNS void LANGUAGE sql AS $$
+ WITH recipients AS (
+  SELECT c.school_id,c.id AS comment_id,c.author_id AS sender,p.author_id AS recipient
+  FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id
+  WHERE c.id=comment_uuid AND c.audit_status='approved' AND c.visibility='visible' AND NOT c.deleted
+  UNION
+  SELECT c.school_id,c.id,c.author_id,parent.author_id
+  FROM comments c JOIN comments parent ON parent.id=c.parent_id AND parent.school_id=c.school_id AND parent.post_id=c.post_id
+  WHERE c.id=comment_uuid AND c.audit_status='approved' AND c.visibility='visible' AND NOT c.deleted
+ ), delivered AS (
+  INSERT INTO comment_notification_deliveries(school_id,comment_id,account_id)
+  SELECT DISTINCT r.school_id,r.comment_id,r.recipient FROM recipients r JOIN accounts a ON a.id=r.recipient
+  WHERE r.recipient<>r.sender AND a.lifecycle_state='active'
+  ON CONFLICT DO NOTHING RETURNING *
+ )
+ INSERT INTO notifications(id,school_id,account_id,kind,object_id)
+ SELECT gen_random_uuid(),school_id,account_id,'comment',comment_id FROM delivered;
+$$;
+
+CREATE FUNCTION linjian_comment_document(c comments) RETURNS jsonb LANGUAGE sql STABLE AS $$
+ SELECT to_jsonb(c)||jsonb_build_object(
+  'author_name',coalesce((SELECT nickname FROM miniapp_users WHERE account_id=c.author_id),(SELECT display_name FROM accounts WHERE id=c.author_id)),
+  'reply_context',CASE WHEN c.parent_id IS NULL THEN NULL ELSE coalesce((
+   SELECT jsonb_build_object('state','available','id',parent.id,'author_id',parent.author_id,'author_name',coalesce(u.nickname,a.display_name),'excerpt',parent.content)
+   FROM comments parent JOIN accounts a ON a.id=parent.author_id LEFT JOIN miniapp_users u ON u.account_id=a.id
+   JOIN posts p ON p.id=parent.post_id AND p.school_id=parent.school_id
+   JOIN accounts owner ON owner.id=p.author_id AND owner.lifecycle_state='active'
+   WHERE parent.id=c.parent_id AND parent.school_id=c.school_id AND parent.post_id=c.post_id
+    AND parent.audit_status='approved' AND parent.visibility='visible' AND NOT parent.deleted
+    AND a.lifecycle_state='active' AND p.audit_status='approved' AND p.visibility='visible'
+  ),jsonb_build_object('state','unavailable')) END
+ );
+$$;
+
+CREATE FUNCTION linjian_comment_readable(c comments, viewer uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT NOT c.deleted AND c.visibility='visible' AND (c.audit_status='approved' OR c.author_id=viewer)
+ AND EXISTS(SELECT 1 FROM accounts a WHERE a.id=c.author_id AND a.lifecycle_state='active');
+$$;
+
+CREATE FUNCTION linjian_comment_thread(r comments, viewer uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
+ SELECT jsonb_build_object('id',r.id,'school_id',r.school_id,'post_id',r.post_id,
+  'root',CASE WHEN linjian_comment_readable(r,viewer) THEN linjian_comment_document(r) ELSE NULL END,
+  'reply_count',(SELECT count(*) FROM comments c WHERE c.root_id=r.id AND c.id<>r.id AND c.school_id=r.school_id AND c.post_id=r.post_id AND c.audit_status='approved' AND linjian_comment_readable(c,viewer)),
+  'replies',coalesce((SELECT jsonb_agg(doc ORDER BY created_at,id) FROM (
+   SELECT linjian_comment_document(c) AS doc,c.created_at,c.id FROM comments c WHERE c.root_id=r.id AND c.id<>r.id AND c.school_id=r.school_id AND c.post_id=r.post_id AND linjian_comment_readable(c,viewer)
+   ORDER BY c.created_at,c.id LIMIT 2
+  ) preview),'[]'::jsonb));
+$$;
+
+CREATE FUNCTION linjian_delete_post_dependents() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ UPDATE comments SET deleted=true,revision=revision+1
+ WHERE school_id=NEW.school_id AND post_id=NEW.id AND NOT deleted;
+ DELETE FROM post_reactions WHERE school_id=NEW.school_id AND post_id=NEW.id;
+ RETURN NEW;
+END $$;
+
+CREATE FUNCTION linjian_live_post_dependent() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE parent_visibility text;
+BEGIN
+ IF TG_TABLE_NAME='comments' AND (to_jsonb(NEW)->>'deleted')::boolean THEN
+  RETURN NEW;
+ END IF;
+ SELECT visibility INTO parent_visibility FROM posts
+ WHERE school_id=NEW.school_id AND id=NEW.post_id FOR SHARE;
+ IF parent_visibility IS NULL OR parent_visibility='deleted' THEN
+  RAISE EXCEPTION 'Deleted post cannot have live dependents'
+   USING ERRCODE='23514',CONSTRAINT='live_post_dependent';
+ END IF;
+ RETURN NEW;
+END $$;
+
+CREATE FUNCTION linjian_shortcut_override_links() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ PERFORM 1 FROM operation_resources r WHERE r.id=NEW.resource_id AND r.kind='shortcut'
+  AND r.school_id IS NULL AND r.deleted_at IS NULL FOR SHARE;
+ IF NOT FOUND THEN
+  RAISE EXCEPTION 'override requires a live platform shortcut' USING ERRCODE='23503',CONSTRAINT='shortcut_override_live_resource';
+ END IF;
+ IF NEW.presentation->>'category_id' IS NOT NULL THEN
+  PERFORM 1 FROM operation_service_categories c WHERE c.id::text=NEW.presentation->>'category_id'
+   AND (c.school_id IS NULL OR c.school_id=NEW.school_id) FOR KEY SHARE;
+  IF NOT FOUND THEN
+   RAISE EXCEPTION 'override category is unavailable' USING ERRCODE='23503',CONSTRAINT='shortcut_override_category';
+  END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+
+CREATE FUNCTION linjian_category_override_delete_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM school_shortcut_overrides o JOIN operation_resources r ON r.id=o.resource_id
+  WHERE o.presentation->>'category_id'=OLD.id::text AND r.deleted_at IS NULL) THEN
+  RAISE EXCEPTION 'category is referenced by a school shortcut override' USING ERRCODE='23503',CONSTRAINT='shortcut_override_category';
+ END IF;
+ RETURN OLD;
+END $$;
+
 CREATE TRIGGER aaa_snapshot_images AFTER INSERT ON forum_publication_snapshots FOR EACH ROW EXECUTE FUNCTION linjian_snapshot_images();
 
 CREATE TRIGGER account_kind_immutable BEFORE UPDATE ON accounts FOR EACH ROW EXECUTE FUNCTION linjian_guard_account_kind();
@@ -1035,3 +1201,23 @@ CREATE TRIGGER site_settings_logo_reference AFTER INSERT OR DELETE OR UPDATE ON 
 CREATE TRIGGER snapshot_images_immutable BEFORE INSERT OR DELETE OR UPDATE ON publication_snapshot_images FOR EACH ROW EXECUTE FUNCTION linjian_snapshot_images_immutable();
 
 CREATE TRIGGER statistics_registration AFTER INSERT ON miniapp_users FOR EACH ROW EXECUTE FUNCTION statistics_capture_registration();
+
+CREATE TRIGGER comment_root_assign BEFORE INSERT OR UPDATE ON comments FOR EACH ROW EXECUTE FUNCTION linjian_comment_root_assign();
+
+CREATE CONSTRAINT TRIGGER comment_root_validate AFTER INSERT OR UPDATE ON comments DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION linjian_comment_root_validate();
+
+CREATE TRIGGER post_delete_dependents AFTER UPDATE OF visibility ON posts
+FOR EACH ROW WHEN (OLD.visibility IS DISTINCT FROM NEW.visibility AND NEW.visibility='deleted')
+EXECUTE FUNCTION linjian_delete_post_dependents();
+
+CREATE TRIGGER comment_live_post BEFORE INSERT OR UPDATE ON comments
+FOR EACH ROW EXECUTE FUNCTION linjian_live_post_dependent();
+
+CREATE TRIGGER reaction_live_post BEFORE INSERT OR UPDATE ON post_reactions
+FOR EACH ROW EXECUTE FUNCTION linjian_live_post_dependent();
+
+CREATE TRIGGER shortcut_override_links BEFORE INSERT OR UPDATE ON school_shortcut_overrides
+FOR EACH ROW EXECUTE FUNCTION linjian_shortcut_override_links();
+
+CREATE TRIGGER category_override_delete_guard BEFORE DELETE ON operation_service_categories
+FOR EACH ROW EXECUTE FUNCTION linjian_category_override_delete_guard();

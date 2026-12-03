@@ -86,6 +86,7 @@ CREATE TABLE comments (
     post_id uuid NOT NULL,
     author_id uuid NOT NULL,
     parent_id uuid,
+    root_id uuid NOT NULL,
     content text NOT NULL,
     audit_status text DEFAULT 'pending'::text NOT NULL,
     deleted boolean DEFAULT false NOT NULL,
@@ -138,12 +139,20 @@ CREATE INDEX moderation_object_history ON moderation_events USING btree (school_
 
 CREATE TABLE notifications (
     id uuid NOT NULL,
-    school_id uuid NOT NULL,
+    school_id uuid,
     account_id uuid NOT NULL,
+    scope text NOT NULL DEFAULT 'school',
+    payload jsonb,
     kind text NOT NULL,
     object_id uuid,
     read_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT notifications_scope_check CHECK (
+    (scope='school' AND school_id IS NOT NULL AND payload IS NULL)
+    OR (scope='account' AND school_id IS NULL AND kind='school_change_result'
+        AND object_id IS NOT NULL AND payload IS NOT NULL
+        AND jsonb_typeof(payload)='object')
+),
     CONSTRAINT notifications_pkey PRIMARY KEY (id)
 );
 
@@ -335,3 +344,18 @@ CREATE TABLE publication_snapshot_images (
 );
 
 CREATE INDEX publication_snapshot_images_asset ON publication_snapshot_images USING btree (asset_id, snapshot_id);
+
+CREATE INDEX comment_thread_replies ON comments(school_id,post_id,root_id,created_at,id);
+CREATE INDEX comment_thread_roots ON comments(school_id,post_id,created_at DESC,id DESC) WHERE parent_id IS NULL;
+
+CREATE TABLE comment_notification_deliveries (
+ school_id uuid NOT NULL,
+ comment_id uuid NOT NULL,
+ account_id uuid NOT NULL,
+ PRIMARY KEY(school_id,comment_id,account_id)
+);
+
+CREATE UNIQUE INDEX notifications_school_change_result_unique ON notifications(account_id,kind,object_id)
+    WHERE scope='account' AND kind='school_change_result';
+CREATE INDEX notifications_account_order ON notifications(account_id,created_at DESC,id DESC);
+CREATE INDEX notifications_account_unread ON notifications(account_id,scope) WHERE read_at IS NULL;
