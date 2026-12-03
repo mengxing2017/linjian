@@ -14,10 +14,14 @@ export function createDownloadQueue(limit = 2, maxWaitMs = 15000) {
   function pump() {
     while (running < limit && pending.length) {
       const now = Date.now()
-      pending.sort((left, right) =>
-        (left.priority - Math.floor((now - left.queuedAt) / 2000)) -
-        (right.priority - Math.floor((now - right.queuedAt) / 2000)) || left.queuedAt - right.queuedAt)
-      pending.shift()?.start()
+      const started = Date.now()
+      let best = 0
+      const score = (index: number) => pending[index].priority - Math.floor((now - pending[index].queuedAt) / 2000)
+      for (let index = 1; index < pending.length; index++) {
+        if (score(index) < score(best) || (score(index) === score(best) && pending[index].queuedAt < pending[best].queuedAt)) best = index
+      }
+      recordPerformance({ stage: 'queue_select', durationMs: Date.now() - started, count: pending.length })
+      pending.splice(best, 1)[0].start()
     }
   }
   function run<T>(work: () => Promise<T>, signal?: Signal, priority: DownloadPriority = 'visible'): Promise<T> {

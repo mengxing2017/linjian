@@ -1,3 +1,4 @@
+import { recordPerformance } from '../../shared/performance'
 import { uploadKey } from './api'
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -25,7 +26,8 @@ function remove(path: string) {
 async function prepare(path: string, current: () => boolean): Promise<Prepared> {
   const generated = new Set<string>()
   let selected = path
-  let accepted = false
+  let accepted = false, attempts = 0
+  const started = Date.now()
   try {
     let size = await imageFileSize(path)
     if (!current()) throw new Error('学校、登录状态或页面已改变')
@@ -42,6 +44,7 @@ async function prepare(path: string, current: () => boolean): Promise<Prepared> 
         for (const [edge, quality] of [[1600, 72], [1280, 62], [1024, 55]]) {
           const ratio = Math.min(1, edge / Math.max(info.width, info.height))
           if (!current()) throw new Error('学校、登录状态或页面已改变')
+          attempts++
           let output: string
           try {
             output = await new Promise<string>((resolve, reject) => uni.compressImage({
@@ -71,6 +74,7 @@ async function prepare(path: string, current: () => boolean): Promise<Prepared> 
     accepted = true
     return { path: selected, owned: generated.has(selected) }
   } finally {
+    recordPerformance({ stage: 'image_prepare', durationMs: Date.now() - started, count: attempts, outcome: accepted ? 'success' : 'error' })
     for (const output of generated) if (!accepted || output !== selected) remove(output)
   }
 }
