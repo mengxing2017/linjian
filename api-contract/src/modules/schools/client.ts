@@ -25,9 +25,9 @@ export function createSchoolsClient(
     update: (school: string, body: SchoolUpdateInput) =>
       client.requestResource<School>(schoolPath(school), 'PUT', body),
     bind: (school: string) => client.requestResource<null>(`${schoolPath(school)}/bind`, 'POST'),
-    branding: (school: string, slot: 'logo' | 'header') =>
+    branding: (school: string, slot: 'logo' | 'header', signal?: Cancellation) =>
       client.requestBinary(
-        `/api/v1/school-directory/${encodeURIComponent(school)}/branding/${slot}`,
+        `/api/v1/school-directory/${encodeURIComponent(school)}/branding/${slot}`, signal,
       ),
     artwork: (school: string, id: string) =>
       client.requestBinary(

@@ -65,3 +65,11 @@ it("preserves school directory pagination and encodes search without school mana
     "search=%E5%90%8D%E7%A7%B0%20%26",
   );
 });
+
+it('passes cancellation through the school branding binary download', async () => {
+  const requestBinary = vi.fn().mockResolvedValue(new ArrayBuffer(1))
+  const api = createSchoolsClient({ requestBinary, requestResource: vi.fn(), requestCollection: vi.fn() })
+  const signal = { aborted: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+  await api.branding('school', 'logo', signal)
+  expect(requestBinary).toHaveBeenCalledWith('/api/v1/school-directory/school/branding/logo', signal)
+})
