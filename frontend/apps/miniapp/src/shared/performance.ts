@@ -1,9 +1,10 @@
 export interface PerformanceSample {
-  stage: 'request' | 'feed_prepare' | 'feed_load' | 'download_queue' | 'download_network' | 'download_total' | 'image_write' | 'file_cache'
+  stage: 'queue_select' | 'response_parse' | 'tag_restore' | 'invalidation_select' | 'image_prepare' | 'request' | 'feed_prepare' | 'feed_load' | 'download_queue' | 'download_network' | 'download_total' | 'image_write' | 'file_cache'
   durationMs: number
   path?: string
   status?: number
   outcome?: string
+  count?: number
   bytes?: number
   cacheHit?: boolean
   shared?: boolean
