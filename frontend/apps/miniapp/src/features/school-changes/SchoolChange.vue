@@ -24,6 +24,7 @@ const submissionResult = ref(''), uncertain = ref(false)
 const temporary = new Set<string>()
 let submissionKey = createSubmissionKeys()
 let visible = true, lifetime = 0
+let previewing = false
 const processed = '申请已处理，请前往消息－系统查看'
 function clearFiles() {
   for (const path of temporary) uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} })
@@ -50,6 +51,7 @@ watch([target, studentName, studentNumber, reason, relationship, consent, docume
 const canApply = computed(() => !!session.user?.bound_school_id && !!policy.value && request.value?.status !== 'pending')
 async function load() {
   visible = true
+  previewing = false
   await run(async current => {
     await restoreSession()
     if (!session.user) return
@@ -151,11 +153,20 @@ function preview(id: string) {
     await new Promise<void>((resolve, reject) => uni.getFileSystemManager().writeFile({ filePath: path, data: bytes, success: () => resolve(), fail: reject }))
     temporary.add(path)
     if (!current() || !visible || turn !== lifetime) { clearFiles(); return }
-    uni.previewImage({ urls: [path] })
+    previewing = true
+    try { await uni.previewImage({ urls: [path] }) }
+    catch (failure) { previewing = false; if (!visible) clearFiles(); throw failure }
   })
 }
-function hide() { visible = false; lifetime++; uploadResult.value = ''; submissionResult.value = ''; clearFiles() }
-onUnmounted(hide)
+async function previewUpload(id: string) {
+  const path = previews.value[id]
+  if (!path || !visible) return
+  previewing = true
+  try { await uni.previewImage({ urls: [path], current: path }) }
+  catch { previewing = false; if (!visible) clearFiles(); uni.showToast({ title: '材料预览失败，请重试', icon: 'none' }) }
+}
+function hide() { visible = false; lifetime++; uploadResult.value = ''; submissionResult.value = ''; if (!previewing) clearFiles() }
+onUnmounted(() => { previewing = false; hide() })
 defineExpose({ show: load, refresh: load, hide })
 </script>
 <template>
@@ -193,7 +204,7 @@ defineExpose({ show: load, refresh: load, hide })
       <textarea v-model="reason" class="input" maxlength="500" placeholder="选错学校、转学、升学等原因；勿填写无关个人信息" />
       <text>材料仅用于本次审核，审核通过后自动删除。请提供能证明目标学校在读或新生关系的材料，具体要求见处理告知，可遮盖无关信息。格式 JPEG/PNG/WebP，单张 {{ Math.floor(policy.max_file_bytes / 1024) }} KiB，最多 {{ policy.max_documents }} 张。</text>
       <view v-for="document in documents" :key="document.id">
-        <image v-if="previews[document.id]" :src="previews[document.id]" mode="widthFix" style="width: 200rpx" />
+        <image v-if="previews[document.id]" :src="previews[document.id]" mode="aspectFit" style="width: 200rpx; height: 200rpx" aria-label="查看完整证明材料" @tap="previewUpload(document.id)" />
         <button :disabled="busy" @tap="documents = documents.filter(item => item.id !== document.id); uploadResult = ''">移除此材料</button>
       </view>
       <button :disabled="busy || documents.length >= policy.max_documents" @tap="upload">上传证明</button>
