@@ -111,15 +111,17 @@ it('ignores a late policy response after leaving the profile', async () => {
   mounted.unmount()
 })
 
-it('places one personal content group before settings and preserves canonical destinations', async () => {
+it('places personal content before account security without a duplicate settings entry', async () => {
   const { mounted, navigate } = setup()
   await nextTick()
   const content = text(mounted.root)
-  expect(content.indexOf('我的内容')).toBeLessThan(content.indexOf('设置'))
+  expect(content.indexOf('我的内容')).toBeLessThan(content.indexOf('账号与安全'))
+  expect(findAll(mounted.root, target => target.type === 'button' && text(target) === '设置')).toHaveLength(0)
   for (const [title, path] of [
     ['我的发布', '/pages/index/search?view=mine'],
     ['我的收藏', '/pages/index/search?view=collect'],
     ['关注的人', '/pages/user/attentions'],
+    ['账号与安全', '/pages/user/accountSecurity'],
   ]) {
     const entries = findAll(mounted.root, target => target.type === 'button' && text(target) === title)
     expect(entries).toHaveLength(1)

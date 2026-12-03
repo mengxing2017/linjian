@@ -80,8 +80,7 @@ defineExpose({
     <text v-if="signoutError" class="error">{{ signoutError }}</text>
     <view v-if="session.user" class="card menu profile-menu">
       <MenuItem title="个人信息" icon="person" @activate="navigate('/pages/user/userInfo')" />
-      <MenuItem title="账号与安全" icon="person" @activate="navigate('/pages/user/accountSecurity')" />
-      <MenuItem title="设置" icon="person" @activate="navigate('/pages/user/settings')" />
+      <MenuItem title="账号与安全" icon="privacy" @activate="navigate('/pages/user/accountSecurity')" />
       <MenuItem title="我的学校" icon="school" @activate="navigate('/pages/plugin/index')" />
       <MenuItem v-if="session.user.bound_school_id" title="换校申请与审核结果" icon="application" @activate="navigate('/pages/user/schoolChange')" />
       <MenuItem title="投诉反馈" icon="posts" @activate="navigate('/pages/user/feedback')" />
