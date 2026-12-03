@@ -171,6 +171,25 @@ it('keeps the default feed readable when the menu fails', async () => {
   mounted.unmount()
 })
 
+it('aborts superseded and hidden menu reads and ignores their late data', async () => {
+  const { mounted, homeMenu } = setup()
+  let finish!: (value: unknown) => void
+  homeMenu.mockReturnValue(new Promise(resolve => { finish = resolve }))
+  await mounted.exposed.value.show()
+  const first = homeMenu.mock.calls[0][1]
+  expect(first.aborted).toBe(false)
+  await mounted.exposed.value.refresh()
+  expect(first.aborted).toBe(true)
+  const second = homeMenu.mock.calls[1][1]
+  expect(second.aborted).toBe(false)
+  mounted.exposed.value.hide()
+  expect(second.aborted).toBe(true)
+  finish({ tags: [{ name: '旧分类', menu_status: 'hot' }], settings: { latest_visible: true, latest_label: '最新' } })
+  await nextTick()
+  expect(text(mounted.root)).not.toContain('旧分类')
+  mounted.unmount()
+})
+
 it('does not show school unavailability before the initial school response or while retrying', async () => {
   const schoolContext = reactive({ id: '', generation: 0, school: undefined as { id: string; name: string } | undefined, loaded: false })
   const { mounted } = setup(schoolContext)

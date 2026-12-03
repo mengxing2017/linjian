@@ -40,6 +40,7 @@ const followingPage = computed(() => mode.value === 'following')
 let loadedFollowVersion = 0, loadedRefreshVersion = 0
 let showing: Promise<void> | undefined
 let request: ReturnType<typeof createFileCancellation> | undefined
+let menuRequest: ReturnType<typeof createFileCancellation> | undefined
 const preparing = ref(true), loaded = ref(false), preparationError = ref('')
 const search = ref(''),
   submittedSearch = ref(''),
@@ -66,6 +67,7 @@ const personalPostsPage = computed(() => mode.value === 'mine' || mode.value ===
 const hotPostsActive = computed(() => pageVisible.value && !!session.user && !!school.value && isHotPostsHome(!!props.homePage, !!props.searchPage, mode.value, search.value, selectedTag.value))
 const { busy, error, run, cancel } = usePage(() => {
   request?.abort()
+  menuRequest?.abort()
   loaded.value = false
   preparing.value = false
   preparationError.value = '页面环境已变化，请重试'
@@ -90,14 +92,19 @@ for (const child of [hotPosts, operations, shortcuts]) {
 }
 async function loadMenu(validateSelection = false) {
   const turn = ++menuTurn, scope = scopeKey(), school = schoolContext.id
+  menuRequest?.abort()
+  const cancellation = createFileCancellation()
+  menuRequest = cancellation
   menuError.value = ''
   try {
-    const loaded = await homeMenuApi.public(school)
+    const loaded = await homeMenuApi.public(school, cancellation.signal)
     if (turn !== menuTurn || scope !== scopeKey()) return
     menu.value = loaded
     if (validateSelection && selectedTag.value && !loaded.tags.some(tag => tag.name === selectedTag.value)) selectedTag.value = ''
   } catch (cause) {
     if (turn === menuTurn && scope === scopeKey()) menuError.value = handlePageError(cause)
+  } finally {
+    if (menuRequest === cancellation) menuRequest = undefined
   }
 }
 async function retryMenu() {
@@ -212,7 +219,7 @@ async function syncInvalidated(current: () => boolean) {
 function detail(post: CommunityPost, comments = false) {
   navigate(`/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`)
 }
-onUnmounted(() => { request?.abort(); cancel?.(); actions.reset(); pageTurn++; menuTurn++; pageVisible.value = false; hotPosts.value?.hide() })
+onUnmounted(() => { pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); actions.reset(); pageVisible.value = false; hotPosts.value?.hide() })
 function show() {
   if (showing) return showing
   const operation = (async () => {
@@ -254,10 +261,10 @@ function show() {
 }
 defineExpose({
   share: actions.share,
-  hide: () => { request?.abort(); cancel?.(); preparing.value = false; pageTurn++; menuTurn++; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
+  hide: () => { pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); preparing.value = false; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
   show,
   refresh: async () => {
-    request?.abort(); cancel?.()
+    menuTurn++; menuRequest?.abort(); request?.abort(); cancel?.()
     const turn = ++pageTurn, wasVisible = pageVisible.value
     await load(true, true, undefined, false, 15000, true)
     if (turn !== pageTurn || error.value) return
