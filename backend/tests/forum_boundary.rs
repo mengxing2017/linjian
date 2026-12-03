@@ -631,12 +631,17 @@ async fn notification_query_serialization_matches_shared_fixtures() {
     use linjian_api::business::Page;
     use serde_json::{Value, json};
 
-    let row = |id: &str, kind: &str, object_id: Value, created_at: &str, read_at: Value| {
+    let row = |id: &str,
+               kind: &str,
+               object_id: Value,
+               target_post_id: Value,
+               created_at: &str,
+               read_at: Value| {
         json!({
             "id": format!("00000000-0000-4000-8000-0000000000{id}"),
             "school_id": "00000000-0000-4000-8000-000000000001",
             "account_id": "00000000-0000-4000-8000-000000000002",
-            "kind": kind, "object_id": object_id, "created_at": created_at, "read_at": read_at
+            "kind": kind, "object_id": object_id, "target_post_id": target_post_id, "created_at": created_at, "read_at": read_at
         })
     };
     let object = json!("00000000-0000-4000-8000-000000000003");
@@ -644,10 +649,18 @@ async fn notification_query_serialization_matches_shared_fixtures() {
     for (rows, page, fixture) in [
         (
             vec![
-                row("11", "like", object.clone(), created, Value::Null),
+                row(
+                    "11",
+                    "like",
+                    object.clone(),
+                    object.clone(),
+                    created,
+                    Value::Null,
+                ),
                 row(
                     "12",
                     "future",
+                    Value::Null,
                     Value::Null,
                     "2026-11-23T02:30:00Z",
                     json!("2026-11-23T03:00:00Z"),
@@ -661,8 +674,22 @@ async fn notification_query_serialization_matches_shared_fixtures() {
         ),
         (
             vec![
-                row("13", "comment", object.clone(), created, Value::Null),
-                row("15", "comment", object.clone(), created, Value::Null),
+                row(
+                    "13",
+                    "comment",
+                    json!("00000000-0000-4000-8000-000000000004"),
+                    object.clone(),
+                    created,
+                    Value::Null,
+                ),
+                row(
+                    "15",
+                    "comment",
+                    json!("00000000-0000-4000-8000-000000000004"),
+                    object.clone(),
+                    created,
+                    Value::Null,
+                ),
             ],
             Page {
                 page: Some(2),
@@ -676,6 +703,7 @@ async fn notification_query_serialization_matches_shared_fixtures() {
                 "14",
                 "moderation",
                 object.clone(),
+                Value::Null,
                 created,
                 Value::Null,
             )],
