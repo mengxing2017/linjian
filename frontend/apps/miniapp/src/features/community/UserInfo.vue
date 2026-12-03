@@ -47,10 +47,22 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
       <text v-if="refreshWarning" class="error">{{ refreshWarning }}</text>
       <button v-if="refreshWarning" :disabled="busy" @tap="info.retryRefresh">重试刷新显示信息</button>
       <PhoneBindingPanel ref="phone" manage />
-      <text>所属学校：{{ profile.school_name || '未绑定学校' }}</text>
-      <text>发帖数：{{ profile.post_count }}</text>
-      <text>创建时间：{{ new Date(profile.created_at).toLocaleString() }}</text>
-      <text>状态：{{ profile.status === 'normal' ? '正常' : '封禁' }}</text>
+      <view class="profile-details">
+        <view class="profile-detail-row">
+          <text class="profile-detail-label">所属学校：</text>
+          <text class="profile-detail-value">{{ profile.school_name || '未绑定学校' }}</text>
+        </view>
+        <view class="profile-detail-row">
+          <text class="profile-detail-label">发帖数：</text>
+          <text class="profile-detail-value">{{ profile.post_count }}</text>
+        </view>
+      </view>
     </view>
   </view>
 </template>
+<style scoped>
+.profile-details { display: flex; flex-direction: column; gap: 16rpx; margin-top: 24rpx; }
+.profile-detail-row { display: flex; align-items: flex-start; gap: 12rpx; min-width: 0; }
+.profile-detail-label { flex-shrink: 0; }
+.profile-detail-value { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+</style>
