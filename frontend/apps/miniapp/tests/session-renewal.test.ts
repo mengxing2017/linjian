@@ -375,3 +375,67 @@ it('does not replay cancellation writes when the network result is unknown', asy
   expect(send).toHaveBeenCalledOnce()
   expect(refresh).not.toHaveBeenCalled()
 })
+
+it('counts shared renewal against each caller deadline without cancelling another caller or clearing credentials', async () => {
+  vi.useFakeTimers()
+  try {
+    credentials.accept(bundle())
+    let complete!: (value: MiniappCredentials) => void
+    const refresh = vi.fn(() => new Promise<MiniappCredentials>(resolve => { complete = resolve }))
+    const coordinator = createSessionCoordinator({ refresh, reauthenticate: vi.fn() })
+    const send = vi.fn<Transport>().mockResolvedValue(ok)
+    const short = coordinator.transport(send)({ ...request, timeoutMs: 200 })
+    const expired = expect(short).rejects.toMatchObject({ code: 'network_timeout' })
+    const long = coordinator.transport(send)({ ...request, timeoutMs: 1000 })
+    await vi.advanceTimersByTimeAsync(200)
+    await expired
+    expect(credentials.token).toBe('a'.repeat(64))
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(send).not.toHaveBeenCalled()
+    complete(bundle('c', 'd', 7200_000))
+    await long
+    expect(send).toHaveBeenCalledOnce()
+    expect(credentials.token).toBe('c'.repeat(64))
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
+it('uses the remaining deadline after renewal instead of restarting the network budget', async () => {
+  vi.useFakeTimers()
+  try {
+    credentials.accept(bundle())
+    const refresh = vi.fn(() => new Promise<MiniappCredentials>(resolve => setTimeout(() => resolve(bundle('c', 'd', 7200_000)), 400)))
+    const coordinator = createSessionCoordinator({ refresh, reauthenticate: vi.fn() })
+    const send = vi.fn<Transport>().mockImplementation(() => new Promise(() => {}))
+    const pending = coordinator.transport(send)({ ...request, timeoutMs: 1000 })
+    const expired = expect(pending).rejects.toMatchObject({ code: 'network_timeout' })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(send.mock.calls[0][0].timeoutMs).toBe(600)
+    await vi.advanceTimersByTimeAsync(600)
+    await expired
+    expect(send.mock.calls[0][0].signal?.aborted).toBe(true)
+    expect(credentials.token).toBe('c'.repeat(64))
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
+it('does not grant its one safe 401 replay a new request deadline', async () => {
+  vi.useFakeTimers()
+  try {
+    credentials.accept(bundle('a', 'b', 7200_000))
+    const refresh = vi.fn(() => new Promise<MiniappCredentials>(resolve => setTimeout(() => resolve(bundle('c', 'd', 7200_000)), 400)))
+    const coordinator = createSessionCoordinator({ refresh, reauthenticate: vi.fn() })
+    const send = vi.fn<Transport>()
+      .mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve({ ...unauthorized, body: { errors: [{ code: 'session_expired' }] } }), 400)))
+      .mockImplementationOnce(() => new Promise(() => {}))
+    const pending = coordinator.transport(send)({ ...request, method: 'POST', timeoutMs: 1000 })
+    const expired = expect(pending).rejects.toMatchObject({ code: 'network_timeout' })
+    await vi.advanceTimersByTimeAsync(800)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[1][0].timeoutMs).toBe(200)
+    await vi.advanceTimersByTimeAsync(200)
+    await expired
+    expect(credentials.token).toBe('c'.repeat(64))
+    expect(refresh).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
+})

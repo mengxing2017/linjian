@@ -91,31 +91,56 @@ export function createSessionCoordinator(operations: Operations, options: { rene
   function transport(send: Transport): Transport {
     return async (request: TransportRequest) => {
       const epoch = credentials.revision
-      if (request.signal?.aborted) throw new ApiError(0, 'cancelled', '请求已取消')
-      if (requiresSession(request.path)) await awaitCancellation(ensure(), request.signal)
-      if (epoch !== credentials.revision || request.signal?.aborted)
-        throw new ApiError(0, 'cancelled', '请求已取消')
-      const generation = credentials.generation
-      const response = await send(request)
-      if (epoch !== credentials.revision) throw new ApiError(0, 'cancelled', '登录状态已改变')
-      if (!requiresSession(request.path)) return response
-      const code = codeOf(response.body)
-      if (['session_revoked', 'refresh_reused', 'miniapp_user_banned'].includes(code)) {
-        credentials.clear()
-        return response
+      const cancellation = createCancellation()
+      const abort = () => cancellation.abort()
+      const timeoutMs = request.timeoutMs ?? 15000
+      const deadline = Date.now() + timeoutMs
+      let timedOut = false
+      const timer = setTimeout(() => { timedOut = true; cancellation.abort() }, timeoutMs)
+      request.signal?.addEventListener('abort', abort, { once: true })
+      if (request.signal?.aborted) cancellation.abort()
+      const signal = cancellation.signal
+      const sendWithinBudget = () => {
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) { timedOut = true; cancellation.abort() }
+        if (signal.aborted) throw new ApiError(0, 'cancelled', '请求已取消')
+        return awaitCancellation(send({ ...request, signal, timeoutMs: remaining }), signal)
       }
-      if (response.status !== 401) return response
-      if (!credentials.bundle) return response
-      if (generation === credentials.generation) await awaitCancellation(ensure(true), request.signal)
-      if (epoch !== credentials.revision || request.signal?.aborted)
-        throw new ApiError(0, 'cancelled', '请求已取消')
-      const safe = ['GET', 'HEAD'].includes(request.method) || code === 'session_expired'
-      if (!safe) return response
-      const retry = await send(request)
-      if (epoch !== credentials.revision) throw new ApiError(0, 'cancelled', '登录状态已改变')
-      if (retry.status === 401 || ['session_revoked', 'refresh_reused', 'miniapp_user_banned'].includes(codeOf(retry.body)))
-        credentials.clear()
-      return retry
+      try {
+        if (signal.aborted) throw new ApiError(0, 'cancelled', '请求已取消')
+        // A request's deadline includes shared renewal, queueing and its one
+        // permitted replay. Cancelling this waiter must not cancel shared renewal.
+        if (requiresSession(request.path)) await awaitCancellation(ensure(), signal)
+        if (epoch !== credentials.revision || signal.aborted)
+          throw new ApiError(0, 'cancelled', '请求已取消')
+        const generation = credentials.generation
+        const response = await sendWithinBudget()
+        if (epoch !== credentials.revision) throw new ApiError(0, 'cancelled', '登录状态已改变')
+        if (!requiresSession(request.path)) return response
+        const code = codeOf(response.body)
+        if (['session_revoked', 'refresh_reused', 'miniapp_user_banned'].includes(code)) {
+          credentials.clear()
+          return response
+        }
+        if (response.status !== 401) return response
+        if (!credentials.bundle) return response
+        if (generation === credentials.generation) await awaitCancellation(ensure(true), signal)
+        if (epoch !== credentials.revision || signal.aborted)
+          throw new ApiError(0, 'cancelled', '请求已取消')
+        const safe = ['GET', 'HEAD'].includes(request.method) || code === 'session_expired'
+        if (!safe) return response
+        const retry = await sendWithinBudget()
+        if (epoch !== credentials.revision) throw new ApiError(0, 'cancelled', '登录状态已改变')
+        if (retry.status === 401 || ['session_revoked', 'refresh_reused', 'miniapp_user_banned'].includes(codeOf(retry.body)))
+          credentials.clear()
+        return retry
+      } catch (cause) {
+        if (timedOut) throw new ApiError(0, 'network_timeout', '请求超时，请刷新记录核对操作结果')
+        throw cause
+      } finally {
+        clearTimeout(timer)
+        request.signal?.removeEventListener('abort', abort)
+      }
     }
   }
   return { ensure, transport }
