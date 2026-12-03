@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 it('shows the complete image, allows zoom and pan, and restores its initial scale', async () => {
-  const preview = component(new URL('../src/features/operations/BannerPreview.vue', import.meta.url))
+  const preview = component(new URL('../src/features/operations/BannerPreview.vue', import.meta.url), { './ImagePreview.vue': { default: component(new URL('../src/features/operations/ImagePreview.vue', import.meta.url)) } })
   let closed = false
   const mounted = mount(preview, { source: '/private-local-image', title: '校园广告', onClose: () => { closed = true } })
   const image = findAll(mounted.root, node => node.type === 'image')[0]
