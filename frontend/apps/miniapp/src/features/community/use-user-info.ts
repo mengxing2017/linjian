@@ -1,8 +1,8 @@
 import { computed, ref, shallowRef } from 'vue'
-import type { miniappUserApi, MiniappUser } from '../miniapp-users/api'
+import type { miniappUserApi, MiniappUser, DefaultAvatar } from '../miniapp-users/api'
 
 interface Environment {
-  api: Pick<typeof miniappUserApi, 'profile' | 'saveProfile' | 'registerMobile'>
+  api: Pick<typeof miniappUserApi, 'profile' | 'saveProfile' | 'registerMobile' | 'defaultAvatars'>
   restore: () => Promise<boolean>
   refreshUser: (current: () => boolean) => Promise<void>
   upload: (path: string) => Promise<{ id: string; url: string }>
@@ -22,6 +22,9 @@ export function createUserInfo(env: Environment) {
   const mobile = ref('')
   const asset = ref<string | null>(null)
   const avatar = ref<string | null>(null)
+  const defaultAvatarKey = ref<string>()
+  const defaultAvatars = shallowRef<DefaultAvatar[]>([])
+  const avatarPickerOpen = ref(false), avatarPickerError = ref('')
   const uploadResult = ref('')
   const operation = ref('')
   const error = ref('')
@@ -30,7 +33,9 @@ export function createUserInfo(env: Environment) {
   const writeUncertain = ref(false)
   const length = computed(() => Array.from(name.value.trim()).length)
   const busy = computed(() => !!operation.value)
-  const canSave = computed(() => !!profile.value && !busy.value && !conflict.value && !writeUncertain.value && length.value > 0 && length.value <= 100)
+  const canSave = computed(() => !!profile.value && !busy.value && !avatarPickerOpen.value && !conflict.value && !writeUncertain.value && length.value > 0 && length.value <= 100)
+  const canEdit = computed(() => !!profile.value && !busy.value && !conflict.value && !writeUncertain.value)
+  const selectedDefaultAvatar = computed(() => defaultAvatarKey.value ?? (!asset.value ? avatar.value?.split('/default-avatar-assets/')[1] : undefined))
   let generation = 0
   let visible = false
   let disposed = false
@@ -46,6 +51,9 @@ export function createUserInfo(env: Environment) {
     mobile.value = value.mobile ?? ''
     if (replaceDraft) {
       uploadResult.value = ''
+      avatarPickerOpen.value = false
+      avatarPickerError.value = ''
+      defaultAvatarKey.value = undefined
       name.value = value.nickname
       asset.value = value.avatar_asset_id
       avatar.value = value.avatar_url
@@ -89,6 +97,8 @@ export function createUserInfo(env: Environment) {
   }
 
   function hide() {
+    avatarPickerOpen.value = false
+    avatarPickerError.value = ''
     uploadResult.value = ''
     visible = false
     generation++
@@ -96,6 +106,10 @@ export function createUserInfo(env: Environment) {
   }
 
   function reset() {
+    defaultAvatarKey.value = undefined
+    defaultAvatars.value = []
+    avatarPickerOpen.value = false
+    avatarPickerError.value = ''
     uploadResult.value = ''
     generation++
     operation.value = ''
@@ -111,15 +125,53 @@ export function createUserInfo(env: Environment) {
   }
 
   function choose(path: string) {
-    if (!path) return Promise.resolve()
+    if (!canEdit.value || !path) return Promise.resolve()
     return run('uploading', async (current) => {
       uploadResult.value = ''
       const value = await env.upload(path)
       if (!current()) return
+      defaultAvatarKey.value = undefined
+      avatarPickerOpen.value = false
       asset.value = value.id
       avatar.value = value.url
       uploadResult.value = '头像已上传，保存后生效'
     })
+  }
+
+  function openAvatarPicker() {
+    if (!canEdit.value || !visible || disposed) return Promise.resolve()
+    error.value = ''
+    avatarPickerOpen.value = true
+    avatarPickerError.value = ''
+    if (defaultAvatars.value.length) return Promise.resolve()
+    return run('avatar-catalog', async (current) => {
+      try {
+        const values = await env.api.defaultAvatars()
+        if (!current()) return
+        if (!values.length) throw new Error('暂无可选系统头像，请重试')
+        defaultAvatars.value = values
+      } catch (cause) {
+        if (!current()) return
+        const message = env.failure(cause)
+        if (current()) avatarPickerError.value = message
+      }
+    })
+  }
+
+  function closeAvatarPicker() {
+    avatarPickerOpen.value = false
+    if (operation.value === 'avatar-catalog') { generation++; operation.value = '' }
+  }
+
+  function chooseDefaultAvatar(id: string) {
+    if (!canEdit.value || !visible || disposed || !avatarPickerOpen.value) return
+    const chosen = defaultAvatars.value.find(value => value.id === id)
+    if (!chosen) return
+    defaultAvatarKey.value = chosen.id
+    asset.value = null
+    avatar.value = chosen.url
+    uploadResult.value = '已选择系统头像，保存后生效'
+    avatarPickerOpen.value = false
   }
 
   async function refresh(current: () => boolean) {
@@ -133,11 +185,13 @@ export function createUserInfo(env: Environment) {
 
   function save() {
     if (!canSave.value || !profile.value) return Promise.resolve()
-    const draft = { nickname: name.value, asset: asset.value, revision: profile.value.revision }
+    const draft = { nickname: name.value, asset: asset.value, defaultAvatarKey: defaultAvatarKey.value, revision: profile.value.revision }
     return run('saving', async (current) => {
       let value: MiniappUser
       try {
-        value = await env.api.saveProfile(draft.nickname, draft.asset, draft.revision)
+        value = draft.defaultAvatarKey === undefined
+          ? await env.api.saveProfile(draft.nickname, draft.asset, draft.revision)
+          : await env.api.saveProfile(draft.nickname, draft.asset, draft.revision, draft.defaultAvatarKey)
       } catch (cause) {
         if (!current()) return
         if (status(cause) === 409) {
@@ -189,9 +243,9 @@ export function createUserInfo(env: Environment) {
   }
 
   return {
-    profile, name, mobile, asset, avatar, uploadResult, busy, operation, error, conflict,
+    profile, name, mobile, asset, avatar, defaultAvatarKey, defaultAvatars, avatarPickerOpen, avatarPickerError, selectedDefaultAvatar, canEdit, uploadResult, busy, operation, error, conflict,
     refreshWarning, writeUncertain, length, canSave,
-    show, hide, reset, choose, save, reload, retryRefresh, registerMobile,
+    show, hide, reset, choose, openAvatarPicker, closeAvatarPicker, chooseDefaultAvatar, save, reload, retryRefresh, registerMobile,
     dispose() { hide(); disposed = true },
   }
 }

@@ -21,7 +21,7 @@ const info = createUserInfo({
   confirm,
   notify: (title) => uni.showToast({ title }),
 })
-const { profile, name, avatar, uploadResult, busy, error, conflict, refreshWarning, writeUncertain, length, canSave } = info
+const { profile, name, avatar, defaultAvatars, avatarPickerOpen, avatarPickerError, selectedDefaultAvatar, canEdit, uploadResult, busy, error, conflict, refreshWarning, writeUncertain, length, canSave } = info
 const stop = onScopeChange(() => { info.reset() })
 onUnmounted(() => { stop(); info.dispose() })
 function choose(event: { detail: { avatarUrl?: string } }) {
@@ -35,11 +35,27 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
     <PageStatus v-if="!profile" :busy="busy" :error="error" @retry="info.show" />
     <view v-if="profile" class="card">
       <Avatar :source="avatar" />
-      <button open-type="chooseAvatar" :disabled="busy" @chooseavatar="choose">上传头像</button>
-      <text class="muted">可选择自己的图片，上传后点击保存生效。</text>
+      <button :disabled="!canEdit" @tap="info.openAvatarPicker">选择系统头像</button>
+      <button open-type="chooseAvatar" :disabled="!canEdit" @chooseavatar="choose">上传头像</button>
+      <text class="muted">可选择系统头像或自己的图片，点击保存后生效。</text>
+      <view v-if="avatarPickerOpen" class="avatar-picker" role="group" aria-label="系统头像选择">
+        <text class="title">选择系统头像</text>
+        <text v-if="busy" class="muted">正在加载系统头像…</text>
+        <text v-if="avatarPickerError" class="error">{{ avatarPickerError }}</text>
+        <button v-if="avatarPickerError" :disabled="busy" @tap="info.openAvatarPicker">重新加载系统头像</button>
+        <scroll-view v-if="defaultAvatars.length" scroll-y class="avatar-picker-scroll">
+          <view class="avatar-picker-grid">
+            <button v-for="(item, index) in defaultAvatars" :key="item.id" class="avatar-picker-option" :class="{ 'avatar-picker-selected': selectedDefaultAvatar === item.id }" :disabled="!canEdit" :aria-label="`系统头像 ${index + 1}`" :aria-pressed="selectedDefaultAvatar === item.id" @tap="info.chooseDefaultAvatar(item.id)">
+              <Avatar :source="item.url" />
+              <text>{{ selectedDefaultAvatar === item.id ? '✓ 已选' : `头像 ${index + 1}` }}</text>
+            </button>
+          </view>
+        </scroll-view>
+        <button @tap="info.closeAvatarPicker">取消选择</button>
+      </view>
       <text v-if="uploadResult">{{ uploadResult }}</text>
       <text>昵称</text>
-      <input v-model="name" type="nickname" :maxlength="-1" :disabled="busy" class="input" placeholder="昵称" />
+      <input v-model="name" type="nickname" :maxlength="-1" :disabled="!canEdit" class="input" placeholder="昵称" />
       <text class="muted">{{ length }}/100 个字符，昵称允许重名。</text>
       <text v-if="error" class="error">{{ error }}</text>
       <button v-if="conflict || writeUncertain" :disabled="busy" @tap="info.reload">重新读取资料</button>
@@ -61,6 +77,12 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
   </view>
 </template>
 <style scoped>
+.avatar-picker { display: flex; flex-direction: column; gap: 20rpx; }
+.avatar-picker-scroll { height: 540rpx; }
+.avatar-picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16rpx; padding: 4rpx; }
+.avatar-picker-option { display: flex; flex-direction: column; align-items: center; gap: 8rpx; padding: 12rpx 4rpx; border: 2rpx solid transparent; border-radius: 16rpx; font-size: 24rpx; line-height: 1.5; }
+.avatar-picker-selected { border-color: #48a9a6; background: #e7f5f2; }
+
 .profile-details { display: flex; flex-direction: column; gap: 16rpx; margin-top: 24rpx; }
 .profile-detail-row { display: flex; align-items: flex-start; gap: 12rpx; min-width: 0; }
 .profile-detail-label { flex-shrink: 0; }
