@@ -1,8 +1,8 @@
 # 管理工作区
 
-`index.tsx` 是公开入口，只接入会话并导出兼容接口。业务模块不从入口反向导入。
+`index.tsx` 是公开入口，只接入会话并导出公开接口。业务模块不从入口反向导入。
 
-- `workspace-shell.tsx`：导航、URL 兼容、学校选择、访问权限及工作区缓存刷新。
+- `workspace-shell.tsx`：导航、URL 参数、学校选择、访问权限及工作区缓存刷新。
 - `school-workspace-page.tsx`：已授权学校页面的显式分发；新增业务页面在此接入，不将导航键强转为 API 资源名。
 - `content-moderation.tsx`：审核模式和帖子、评论页签；具体审核分别由 `post-reviews.tsx`、`comment-reviews.tsx` 处理。
 - `cases.tsx`、`audit-log.tsx`：举报处理及操作审计。运营广告、二维码和服务入口由 operations feature 维护。
