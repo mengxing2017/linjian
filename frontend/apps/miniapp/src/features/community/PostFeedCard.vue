@@ -23,10 +23,10 @@ const copy = computed(() => postFeedCopy(props.post))
     </view>
     <PostGallery :school="school" :sources="post.images" feed />
     <view class="feed-counts">
-      <button :disabled="busy || post.can_interact !== true" :loading="busy" :aria-label="`${post.liked === true ? '取消点赞' : '点赞'}，${post.like_count} 个赞`" :class="{ liked: post.liked === true }" @tap.stop="emit('like', post)"><AppIcon name="like" :selected="post.liked === true" :size="26" />{{ post.liked === true ? '已赞' : '赞' }}{{ post.like_count ? ` ${formatPostCount(post.like_count)}` : '' }}</button>
-      <button :aria-label="`查看 ${post.comment_count} 条评论`" @tap.stop="emit('comment', post)"><AppIcon name="comment" :size="26" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
-      <button v-if="post.can_share === true && !error" open-type="share" :data-post-id="post.id" :data-school="school" @tap.stop>分享</button>
-      <button v-else disabled @tap.stop>暂不可分享</button>
+      <button class="count-button" :disabled="busy || post.can_interact !== true" :loading="busy" :aria-label="`${post.liked === true ? '取消点赞' : '点赞'}，${post.like_count} 个赞`" :class="{ liked: post.liked === true }" @tap.stop="emit('like', post)"><AppIcon name="like" :selected="post.liked === true" :size="26" />{{ post.liked === true ? '已赞' : '赞' }}{{ post.like_count ? ` ${formatPostCount(post.like_count)}` : '' }}</button>
+      <button class="count-button" :aria-label="`查看 ${post.comment_count} 条评论`" @tap.stop="emit('comment', post)"><AppIcon name="comment" :size="26" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
+      <button class="count-button" v-if="post.can_share === true && !error" open-type="share" :data-post-id="post.id" :data-school="school" @tap.stop>分享</button>
+      <button class="count-button" v-else disabled @tap.stop>暂不可分享</button>
     </view>
     <view v-if="error" class="feed-error" @tap.stop><text role="alert">{{ error }}</text><button :disabled="busy" @tap.stop="emit('retry', post)">重试核对</button></view>
     <text v-if="mine" class="feed-status">{{ postFeedStatus(post) }}</text>
@@ -104,9 +104,9 @@ const copy = computed(() => postFeedCopy(props.post))
   font-size: var(--linjian-font-caption);
   line-height: 1.4;
 }
-.feed-counts button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6rpx; min-width: 44px; min-height: 44px; padding: 0; margin: 0; font-size: inherit; color: inherit; background: transparent; line-height: 1.4; }
-.feed-counts button::after { border: 0; }
-.feed-counts button.liked { color: #dc2626; }
+.feed-counts .count-button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6rpx; min-width: 44px; min-height: 44px; padding: 0; margin: 0; font-size: inherit; color: inherit; background: transparent; line-height: 1.4; }
+.feed-counts .count-button::after { border: 0; }
+.feed-counts .count-button.liked { color: #dc2626; }
 .feed-error { color: #b91c1c; font-size: var(--linjian-font-caption); }
 .feed-status {
   display: block;

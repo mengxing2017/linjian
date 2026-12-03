@@ -199,4 +199,17 @@ button[size='mini'] {
   border-bottom: 1rpx solid #eef1f5;
   border-radius: 0;
 }
+/* 登录/入驻页的按钮规则放在全局样式，组件 wxss 不允许标签与属性选择器。 */
+.login button {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 44rpx;
+  font-size: 28rpx;
+}
+.login button::after {
+  border: none;
+}
+.login .primary[disabled] {
+  opacity: 0.65;
+}
 </style>

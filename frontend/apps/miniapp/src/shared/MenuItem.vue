@@ -5,7 +5,7 @@ withDefaults(defineProps<{ title: string; icon?: IconName; arrow?: boolean; disa
 const emit = defineEmits<{ activate: [] }>()
 </script>
 <template>
-  <button class="menu-item" :class="{ danger, centered }" :disabled="disabled" @tap="!disabled && emit('activate')">
+  <button class="menu-item" :class="{ danger, centered, 'menu-item-disabled': disabled }" :disabled="disabled" @tap="!disabled && emit('activate')">
     <view v-if="icon" class="menu-item-icon" :class="`tone-${icon}`"><AppIcon :name="icon" :size="38" /></view>
     <text class="menu-item-title" :class="{ 'menu-item-title-centered': centered }">{{ title }}</text>
     <AppIcon v-if="arrow" name="next" :size="28" />
@@ -22,5 +22,5 @@ const emit = defineEmits<{ activate: [] }>()
 .menu-item.centered { justify-content: center; text-align: center; }
 .menu-item-title.menu-item-title-centered { flex: 0 1 auto; text-align: center; }
 .danger { color: #bd303c; }
-.menu-item[disabled] { opacity: .55; }
+.menu-item.menu-item-disabled { opacity: .55; }
 </style>

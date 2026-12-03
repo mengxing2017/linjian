@@ -60,8 +60,8 @@ function confirm() {
       </scroll-view>
       <text v-if="notice" class="error">{{ notice }}</text>
       <view class="row tag-picker-actions">
-        <button @tap="close">取消</button>
-        <button class="primary" :disabled="disabled || !!temporary.unresolved.length || count > 10" @tap="confirm">确定</button>
+        <button class="picker-action" @tap="close">取消</button>
+        <button class="picker-action primary" :disabled="disabled || !!temporary.unresolved.length || count > 10" @tap="confirm">确定</button>
       </view>
     </view>
   </page-container>
@@ -75,5 +75,5 @@ function confirm() {
 .tag-picker-option { max-width: 100%; margin: 0; font-size: 28rpx; white-space: normal; overflow-wrap: anywhere; }
 .tag-picker-option.selected { color: var(--primary); border-color: currentColor; }
 .tag-picker-hot { font-size: 22rpx; }
-.tag-picker-actions > button { flex: 1; }
+.tag-picker-actions .picker-action { flex: 1; }
 </style>

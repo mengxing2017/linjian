@@ -264,8 +264,8 @@ defineExpose({
     <text v-if="personalPostsPage" class="muted">{{ ownPostsPage ? '仅展示本人在本校的发布' : '仅展示本人在本校收藏的帖子' }}</text>
     <scroll-view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" scroll-x class="feed-filters" :show-scrollbar="false">
       <view class="filter-strip">
-        <button v-if="menu.settings.latest_visible" size="mini" :disabled="busy" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
-        <button v-for="tag in menu.tags" :key="tag.id" size="mini" :disabled="busy" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
+        <button class="filter-button" v-if="menu.settings.latest_visible" size="mini" :disabled="busy" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
+        <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" size="mini" :disabled="busy" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
       </view>
     </scroll-view>
     <view v-if="!homePage" class="row feed-search">
@@ -302,7 +302,7 @@ defineExpose({
 .feed-list { display: flex; flex-direction: column; gap: var(--linjian-space-list); margin-top: 12rpx; }
 .feed-filters { width: 100%; }
 .filter-strip { display: flex; flex-wrap: nowrap; align-items: center; gap: 8rpx; }
-.filter-strip button { flex-shrink: 0; min-height: 44px; margin: 0; padding: 0 16rpx; display: flex; align-items: center; line-height: 1.4; white-space: nowrap; }
+.filter-strip .filter-button { flex-shrink: 0; min-height: 44px; margin: 0; padding: 0 16rpx; display: flex; align-items: center; line-height: 1.4; white-space: nowrap; }
 .feed-search { flex-wrap: nowrap; }
 .feed-search .input { width: auto; min-width: 0; }
 .hot-tag { margin-right: 8rpx; color: #b45309; font-size: var(--linjian-font-caption); }

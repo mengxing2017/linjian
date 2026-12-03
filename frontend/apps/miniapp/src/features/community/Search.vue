@@ -103,10 +103,10 @@ defineExpose({
         @confirm="search.submit()"
         @blur="focus = false"
       />
-      <button v-if="draftKeyword || submittedKeyword" size="mini" @tap="search.clear()">
+      <button class="search-button" v-if="draftKeyword || submittedKeyword" size="mini" @tap="search.clear()">
         清空
       </button>
-      <button size="mini" :disabled="!ready" @tap="search.submit()">搜索</button>
+      <button class="search-button" size="mini" :disabled="!ready" @tap="search.submit()">搜索</button>
     </view>
     <text v-if="inputError" class="muted" role="alert">{{ inputError }}</text>
     <text v-if="loading" class="search-status">搜索中…</text>
@@ -138,7 +138,7 @@ defineExpose({
   flex-wrap: nowrap;
 }
 .search-bar .input { width: auto; min-width: 0; }
-.search-bar button { flex-shrink: 0; min-height: 44px; }
+.search-bar .search-button { flex-shrink: 0; min-height: 44px; }
 .search-status {
   display: block;
   text-align: center;

@@ -65,6 +65,7 @@ function clear() {
 <template>
   <view class="region-picker">
     <picker
+      class="picker-control"
       mode="multiSelector"
       :range="range"
       :value="value"
@@ -83,7 +84,7 @@ function clear() {
   align-items: center;
   gap: 12rpx;
 }
-.region-picker picker {
+.region-picker .picker-control {
   flex: 1;
 }
 .region-clear {

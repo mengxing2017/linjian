@@ -229,7 +229,7 @@ defineExpose({
         <text v-if="post.title" class="heading">{{ post.title }}</text>
         <view class="row spread">
           <text class="muted">{{ post.author_name || '校园成员' }}</text>
-          <button class="post-more-button" size="mini" aria-label="更多操作" :disabled="busy || auxiliaryBusy || menuBusy" @tap="openMore"><text aria-hidden="true">⋯</text></button>
+          <button class="post-more-button mini-button" size="mini" aria-label="更多操作" :disabled="busy || auxiliaryBusy || menuBusy" @tap="openMore"><text aria-hidden="true">⋯</text></button>
         </view>
         <text v-if="post.visibility !== 'visible'" class="muted">状态：{{ postVisibilityLabel(post.visibility) }}</text>
         <text class="body">{{ post.content }}</text>
@@ -243,17 +243,17 @@ defineExpose({
         <text v-if="reportError" class="error">{{ reportError }}</text>
         <input v-model="reason" class="input" placeholder="请填写举报原因" maxlength="500" :disabled="auxiliaryBusy" />
         <view class="row">
-          <button size="mini" :disabled="busy || auxiliaryBusy" @tap="report">提交举报</button>
-          <button size="mini" :disabled="auxiliaryBusy" @tap="cancelReport">取消</button>
+          <button class="mini-button" size="mini" :disabled="busy || auxiliaryBusy" @tap="report">提交举报</button>
+          <button class="mini-button" size="mini" :disabled="auxiliaryBusy" @tap="cancelReport">取消</button>
         </view>
       </view>
       <view id="post-comments" class="card">
         <text class="title">评论 {{ post.comment_count }}</text>
-        <view v-if="!threads.length && !busy"><text class="muted">还没有评论，来说两句</text><button size="mini" :disabled="!canInteract" @tap="focusComment()">写评论</button></view>
+        <view v-if="!threads.length && !busy"><text class="muted">还没有评论，来说两句</text><button class="mini-button" size="mini" :disabled="!canInteract" @tap="focusComment()">写评论</button></view>
         <view id="post-comments-anchor" />
         <PageWindow :page="page" :busy="busy || loadingMore" anchor="#post-comments-anchor" @previous="detail.loadComments" />
         <text v-if="locating" class="muted">正在定位评论…</text>
-        <view v-if="locateError" class="error"><text>评论定位失败：{{ locateError }}</text><button v-if="props.comment" size="mini" :disabled="locating" @tap="viewConversation(props.comment)">重试定位</button></view>
+        <view v-if="locateError" class="error"><text>评论定位失败：{{ locateError }}</text><button v-if="props.comment" class="mini-button" size="mini" :disabled="locating" @tap="viewConversation(props.comment)">重试定位</button></view>
         <view v-for="thread in threads" :key="thread.id" class="comment-thread">
           <CommentItem v-if="thread.root" :item="thread.root" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === thread.root.id" @reply="focusComment" @remove="detail.removeComment" @context="viewConversation" />
           <text v-else class="muted unavailable-root">原评论已不可用</text>
@@ -262,9 +262,9 @@ defineExpose({
             <text v-if="thread.view.error" class="error">回复加载失败：{{ thread.view.error }}</text>
             <PageWindow v-if="thread.view.expanded" :page="thread.view.page" :busy="thread.view.loading || busy" @previous="page => detail.loadReplies(thread.id, page)" />
             <view class="row thread-controls">
-              <button v-if="!thread.view.expanded && (thread.reply_count || thread.view.items.length)" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id)">展开回复{{ thread.reply_count ? `（${thread.reply_count}）` : '' }}</button>
-              <button v-if="thread.view.expanded && (thread.view.more || thread.view.error)" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id, thread.view.error ? thread.view.requestedPage : thread.view.page + 1)">{{ thread.view.loading ? '正在加载…' : thread.view.error ? '重试加载' : '更多回复' }}</button>
-              <button v-if="thread.view.expanded" size="mini" :disabled="busy" @tap="detail.collapseThread(thread.id)">收起回复</button>
+              <button v-if="!thread.view.expanded && (thread.reply_count || thread.view.items.length)" class="mini-button" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id)">展开回复{{ thread.reply_count ? `（${thread.reply_count}）` : '' }}</button>
+              <button v-if="thread.view.expanded && (thread.view.more || thread.view.error)" class="mini-button" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id, thread.view.error ? thread.view.requestedPage : thread.view.page + 1)">{{ thread.view.loading ? '正在加载…' : thread.view.error ? '重试加载' : '更多回复' }}</button>
+              <button v-if="thread.view.expanded" class="mini-button" size="mini" :disabled="busy" @tap="detail.collapseThread(thread.id)">收起回复</button>
               <text v-if="thread.view.loading" class="muted">正在加载回复…</text>
             </view>
           </view>
@@ -272,17 +272,17 @@ defineExpose({
         <button v-if="more" :disabled="busy || loadingMore" @tap="detail.next()">{{ page % 3 === 0 ? '下一组评论' : '更多评论' }}</button>
       </view>
       <view v-if="!editorOpen && !keyboardHeight" class="post-actions">
-        <button class="write-comment" :disabled="busy || !canInteract" @tap="focusComment()">写评论……</button>
-        <button :disabled="busy || !canInteract" :loading="operation === 'reaction'" :aria-label="`${interaction?.liked ? '取消点赞' : '点赞'}，${post.like_count} 个赞`" @tap="detail.react('like')"><AppIcon name="like" :selected="!!interaction?.liked" :size="28" />{{ interaction?.liked ? '已赞' : '赞' }}{{ post.like_count ? ` ${formatPostCount(post.like_count)}` : '' }}</button>
-        <button :aria-label="`查看 ${post.comment_count} 条评论`" @tap="scrollComments()"><AppIcon name="comment" :size="28" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
-        <button v-if="canShare" open-type="share">分享</button><button v-else disabled>暂不可分享</button>
+        <button class="write-comment action-button" :disabled="busy || !canInteract" @tap="focusComment()">写评论……</button>
+        <button class="action-button" :disabled="busy || !canInteract" :loading="operation === 'reaction'" :aria-label="`${interaction?.liked ? '取消点赞' : '点赞'}，${post.like_count} 个赞`" @tap="detail.react('like')"><AppIcon name="like" :selected="!!interaction?.liked" :size="28" />{{ interaction?.liked ? '已赞' : '赞' }}{{ post.like_count ? ` ${formatPostCount(post.like_count)}` : '' }}</button>
+        <button class="action-button" :aria-label="`查看 ${post.comment_count} 条评论`" @tap="scrollComments()"><AppIcon name="comment" :size="28" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
+        <button class="action-button" v-if="canShare" open-type="share">分享</button><button class="action-button" v-else disabled>暂不可分享</button>
       </view>
       <page-container :show="editorOpen" position="bottom" :round="true" :duration="0" @clickoverlay="closeEditor" @beforeleave="closeEditor">
         <view class="comment-editor" :style="{ paddingBottom: keyboardHeight ? `${keyboardHeight}px` : 'env(safe-area-inset-bottom)' }">
-          <view class="row spread"><text class="title">{{ parent ? `回复 ${parent.authorName}` : '评论帖子' }}</text><button size="mini" @tap="closeEditor">收起</button></view>
-          <view v-if="parent" class="editor-quote"><text>{{ parent.authorName }}：{{ parent.excerpt }}</text><button size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></view>
+          <view class="row spread"><text class="title">{{ parent ? `回复 ${parent.authorName}` : '评论帖子' }}</text><button class="mini-button" size="mini" @tap="closeEditor">收起</button></view>
+          <view v-if="parent" class="editor-quote"><text class="quote-text">{{ parent.authorName }}：{{ parent.excerpt }}</text><button class="mini-button" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></view>
           <text v-if="error" class="error" role="alert">{{ error }}</text>
-          <textarea id="post-comment-input" v-model="content" :focus="focused" :adjust-position="false" :disabled="busy || !canInteract" class="input" maxlength="2000" placeholder="友善交流，留下你的评论" @blur="focused = false" />
+          <textarea id="post-comment-input" v-model="content" :focus="focused" :adjust-position="false" :disabled="busy || !canInteract" class="input comment-input" maxlength="2000" placeholder="友善交流，留下你的评论" @blur="focused = false" />
           <view class="row spread"><text class="muted">{{ [...content].length }}/2000</text><button class="primary" :disabled="busy || !canInteract || !content.trim()" :loading="operation === 'comment'" @tap="submitComment">{{ operation === 'comment' ? '发送中…' : '发送' }}</button></view>
         </view>
       </page-container>
@@ -292,13 +292,13 @@ defineExpose({
 <style scoped>
 .detail-page { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .post-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 8rpx; padding: 12rpx 16rpx calc(12rpx + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #e5e7eb; }
-.post-actions button { display: flex; align-items: center; justify-content: center; gap: 4rpx; min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; background: transparent; font-size: var(--linjian-font-caption); line-height: 1.4; }
-.post-actions button::after { border: 0; }
+.post-actions .action-button { display: flex; align-items: center; justify-content: center; gap: 4rpx; min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; background: transparent; font-size: var(--linjian-font-caption); line-height: 1.4; }
+.post-actions .action-button::after { border: 0; }
 .post-actions .write-comment { flex: 1; background: #f3f4f6; }
 .comment-editor { padding: 24rpx; background: #fff; max-height: 100vh; box-sizing: border-box; overflow-y: auto; }
-.comment-editor textarea { width: 100%; min-height: 160rpx; box-sizing: border-box; margin: 16rpx 0; }
-.detail-page button[size='mini'] { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; line-height: 1.4; }
-.detail-page button.post-more-button { width: 44px; height: 44px; padding: 0; background: transparent; color: #6b7280; font-size: 40rpx; }
+.comment-editor .comment-input { width: 100%; min-height: 160rpx; box-sizing: border-box; margin: 16rpx 0; }
+.detail-page .mini-button { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; line-height: 1.4; }
+.detail-page .post-more-button { width: 44px; height: 44px; padding: 0; background: transparent; color: #6b7280; font-size: 40rpx; }
 .post-more-button::after { border: none; }
 .detail-page .row { gap: 8rpx; }
 .comment-thread { border-bottom: 1px solid #eef2f7; }
@@ -306,5 +306,5 @@ defineExpose({
 .thread-controls { flex-wrap: wrap; padding-bottom: 16rpx; }
 .unavailable-root { display: block; padding: 20rpx 0; }
 .editor-quote { padding: 12rpx; background: #f8fafc; overflow-wrap: anywhere; }
-.editor-quote text { display: block; }
+.editor-quote .quote-text { display: block; }
 </style>

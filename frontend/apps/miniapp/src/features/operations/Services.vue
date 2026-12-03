@@ -63,7 +63,7 @@ defineExpose({ show: () => load(), hide, refresh: () => load(), loadMore: () => 
   <view v-if="error" @tap="load()">{{ error }}，点击重试</view><view v-if="!busy && !error && !items.length">暂无可用服务</view>
   <PageWindow :page="page" :busy="busy" @previous="target => load(false, target)" />
   <view v-for="item in items" :id="`service-${item.id}`" :key="item.id" class="service-row" @tap="open(item)">
-    <image v-if="paths[item.id]" :src="paths[item.id]" mode="aspectFit" @load="loaded(item)" /><view><text>{{ item.title }} {{ item.badge }}</text><view class="muted">{{ item.subtitle }}</view></view>
+    <image class="service-logo" v-if="paths[item.id]" :src="paths[item.id]" mode="aspectFit" @load="loaded(item)" /><view><text>{{ item.title }} {{ item.badge }}</text><view class="muted">{{ item.subtitle }}</view></view>
   </view><button v-if="more" :loading="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
 </view></template>
-<style scoped>.category-list{display:flex;gap:12rpx;white-space:nowrap}.service-row{display:flex;gap:24rpx;padding:24rpx}.service-row image{width:80rpx;height:80rpx}</style>
+<style scoped>.category-list{display:flex;gap:12rpx;white-space:nowrap}.service-row{display:flex;gap:24rpx;padding:24rpx}.service-row .service-logo{width:80rpx;height:80rpx}</style>

@@ -147,7 +147,7 @@ onUnmounted(reset)
       </swiper-item>
     </swiper>
     <view v-if="selectedBanner && selectedBanner.action?.kind === 'internal_page'" class="banner-action">
-      <text>{{ selectedBanner.title }}</text><button size="mini" :disabled="selectedBanner.action_available === false" @tap.stop="details(selectedBanner)">{{ selectedBanner.action_available === false ? '目标内容已不可用' : '查看详情' }}</button>
+      <text class="action-text">{{ selectedBanner.title }}</text><button class="action-button" size="mini" :disabled="selectedBanner.action_available === false" @tap.stop="details(selectedBanner)">{{ selectedBanner.action_available === false ? '目标内容已不可用' : '查看详情' }}</button>
     </view>
     <BannerPreview v-if="previewBanner && paths[previewBanner.id]" :key="previewBanner.id" :source="paths[previewBanner.id]" :title="previewBanner.title" @close="props.overlay.closeBanner(previewBanner.id)" />
   </view>
@@ -157,6 +157,6 @@ onUnmounted(reset)
 .banner-image { width: 100%; height: 100%; }
 .banner-placeholder { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8rpx; font-size: 24rpx; }
 .banner-action { display: flex; align-items: center; gap: 16rpx; margin-bottom: 12rpx; }
-.banner-action text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.banner-action button { flex-shrink: 0; min-height: 44px; }
+.banner-action .action-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.banner-action .action-button { flex-shrink: 0; min-height: 44px; }
 </style>

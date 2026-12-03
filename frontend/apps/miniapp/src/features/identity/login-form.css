@@ -23,24 +23,12 @@
   line-height: 1.6;
   text-align: center;
 }
-.login button {
-  width: 100%;
-  box-sizing: border-box;
-  border-radius: 44rpx;
-  font-size: 28rpx;
-}
-.login button::after {
-  border: none;
-}
 .login .primary {
   color: #fff;
   background: linear-gradient(135deg, #5b8ff9 0%, #48c5bd 100%);
   border: 1rpx solid rgba(255, 255, 255, 0.32);
   box-shadow: 0 18rpx 38rpx rgba(91, 143, 249, 0.22);
   letter-spacing: 2rpx;
-}
-.login .primary[disabled] {
-  opacity: 0.65;
 }
 .login .skip {
   color: #5c6f73;
