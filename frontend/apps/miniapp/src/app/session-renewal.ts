@@ -38,6 +38,7 @@ const publicAuthPaths = new Set([
   '/api/v1/auth/miniapp/onboarding/confirm',
   '/api/v1/auth/miniapp/onboarding/complete',
   '/api/v1/auth/miniapp/onboarding/cancel',
+  '/api/v1/auth/miniapp/onboarding/avatar-assets',
   '/api/v1/auth/miniapp/account-cancellations/status',
 ])
 function protectedRequest(path: string) { return !publicAuthPaths.has(path) }

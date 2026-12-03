@@ -3,5 +3,5 @@ export type { Transport, TransportRequest, Cancellation } from '@linjian/api-con
 export { createIdentityClient } from '@linjian/api-contract/identity'
 export type { User } from '@linjian/api-contract/identity'
 export type { MiniappCredentials } from '@linjian/api-contract/identity'
-export type { LegalAcceptance, OnboardingProgress, OnboardingReady, OnboardingResult, OnboardingInput, OnboardingSchool } from '@linjian/api-contract/identity'
+export type { RegistrationAvatar, RegistrationProfile, LegalAcceptance, OnboardingProgress, OnboardingReady, OnboardingResult, OnboardingInput, OnboardingSchool } from '@linjian/api-contract/identity'
 export type { CancellationChallenge, CancellationInput, CancellationReceipt } from '@linjian/api-contract/identity'

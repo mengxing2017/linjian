@@ -6,6 +6,7 @@ export const identityApi = {
   cancelAccount: api.cancelAccount,
   cancellationStatus: api.cancellationStatus,
   startOnboarding: api.startOnboarding,
+  uploadOnboardingAvatar: api.uploadOnboardingAvatar,
   onboarding: api.onboarding,
   cancelOnboarding: api.cancelOnboarding,
   onboardingSchools: api.onboardingSchools,

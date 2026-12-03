@@ -1,6 +1,7 @@
 import { miniappUserApi } from './api'
 import { onScopeChange, scopeKey } from '../school-context/context'
 import { createFileCache } from '../../shared/file-cache'
+import { readImageFile } from '../../shared/image-file'
 let serial = 0
 function unlink(path: string) {
   uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} })
@@ -10,15 +11,7 @@ onScopeChange(files.clear)
 export const releaseAvatars = files.release
 export async function uploadAvatar(path: string) {
   const scope = scopeKey()
-  const bytes = await new Promise<ArrayBuffer>((resolve, reject) =>
-    uni.getFileSystemManager().readFile({
-      filePath: path,
-      success: (r) =>
-        typeof r.data === 'string' ? reject(new Error('图片读取失败')) : resolve(r.data),
-      fail: reject,
-    }),
-  )
-  if (bytes.byteLength > 5 * 1024 * 1024) throw new Error('头像不能超过 5 MiB')
+  const bytes = await readImageFile(path)
   if (scope !== scopeKey()) throw new Error('登录状态已改变')
   return miniappUserApi.uploadAvatar(bytes)
 }

@@ -1,20 +1,41 @@
 import { computed, ref } from 'vue'
-import { identityApi, type LegalAcceptance, type OnboardingProgress, type OnboardingReady, type OnboardingResult, type OnboardingSchool } from './api'
+import { identityApi, type RegistrationProfile, type OnboardingInput, type LegalAcceptance, type OnboardingProgress, type OnboardingReady, type OnboardingResult, type OnboardingSchool } from './api'
 import { legalDocuments, type LegalSummary } from '../legal-documents/api'
 
 export function createOnboarding(dependencies: {
-  identity: Pick<typeof identityApi, 'onboarding' | 'onboardingSchools' | 'cancelOnboarding'>
+  identity: Pick<typeof identityApi, 'onboarding' | 'onboardingSchools' | 'cancelOnboarding'> & Partial<Pick<typeof identityApi, 'uploadOnboardingAvatar'>>
   documents: Pick<typeof legalDocuments, 'list'>
   start: () => Promise<OnboardingResult>
   ready: (value: OnboardingReady) => Promise<void>
   requestKey: () => string
+  readAvatar?: (path: string) => Promise<ArrayBuffer>
+  releaseAvatar?: (path: string) => void
 }) {
   const documents = ref<LegalSummary[]>([]), schools = ref<OnboardingSchool[]>([])
   const selected = ref(''), bound = ref(''), query = ref(''), page = ref(1), more = ref(false)
   const checked = ref<Record<string, number>>({})
   const progress = ref<OnboardingProgress>()
   const busy = ref(false), error = ref(''), loaded = ref(false)
+  const nickname = ref(''), avatarPath = ref(''), writeUncertain = ref(false)
+  const nicknameLength = computed(() => Array.from(nickname.value.trim()).length)
+  const locked = computed(() => busy.value || writeUncertain.value)
+  let pendingCompletion: OnboardingInput | undefined
+  let uploadKey = '', uploadTicket = '', uploadedId = ''
+  let avatarBytes: ArrayBuffer | undefined
   let generation = 0, key = '', fingerprint = ''
+  function clearAvatar() {
+    if (avatarPath.value) dependencies.releaseAvatar?.(avatarPath.value)
+    avatarPath.value = ''; uploadKey = ''; uploadTicket = ''; uploadedId = ''; avatarBytes = undefined
+  }
+  function chooseAvatar(path: string) {
+    if (locked.value || !path || avatarPath.value === path) return
+    clearAvatar(); avatarPath.value = path
+  }
+  function useDefaultAvatar() { if (!locked.value) clearAvatar() }
+  function resetDraft() {
+    clearAvatar(); nickname.value = ''; pendingCompletion = undefined; writeUncertain.value = false
+    key = ''; fingerprint = ''
+  }
   function reconcile(rows: LegalSummary[], accepted: LegalAcceptance[] = []) {
     const next: Record<string, number> = {}
     for (const row of rows) {
@@ -46,15 +67,15 @@ export function createOnboarding(dependencies: {
     catch (failure) {
       if (turn !== generation) return
       error.value = failure instanceof Error ? failure.message : '请求失败，请重试'
-      if (failure && typeof failure === 'object' && 'status' in failure && failure.status === 401) { progress.value = undefined; checked.value = {}; key = '' }
+      if (failure && typeof failure === 'object' && 'status' in failure && failure.status === 401) { progress.value = undefined; checked.value = {}; resetDraft() }
     } finally { if (turn === generation) busy.value = false }
   }
   async function receive(value: OnboardingResult, current: () => boolean) {
     if (!current()) return false
-    if (value.state === 'ready') { await dependencies.ready(value); return false }
+    if (value.state === 'ready') { pendingCompletion = undefined; writeUncertain.value = false; await dependencies.ready(value); return false }
     apply(value)
     if (!value.first_login && value.school_id) {
-      const result = await complete(value.ticket, value.school_id)
+      const result = await complete(value.ticket, value.school_id, undefined, current)
       if (!current()) return false
       if (result.state !== 'ready') throw new Error('登录尚未完成，请重试')
       await dependencies.ready(result)
@@ -62,10 +83,44 @@ export function createOnboarding(dependencies: {
     }
     return true
   }
-  function complete(ticket: string, school: string) {
-    const nextFingerprint = `${ticket}:${school}`
+  async function sendCompletion(input: OnboardingInput, current: () => boolean) {
+    pendingCompletion = input
+    writeUncertain.value = true
+    try {
+      const result = await dependencies.identity.onboarding('complete', input)
+      if (current()) { pendingCompletion = undefined; writeUncertain.value = false }
+      return result
+    } catch (failure) {
+      const status = failure && typeof failure === 'object' && 'status' in failure ? Number(failure.status) : 0
+      // A transport/server failure may have happened after the transaction committed.
+      if (current() && status >= 400 && status < 500) { pendingCompletion = undefined; writeUncertain.value = false }
+      throw failure
+    }
+  }
+  function complete(ticket: string, school: string, profile: RegistrationProfile | undefined, current: () => boolean) {
+    const nextFingerprint = JSON.stringify([ticket, school, profile])
     if (!key || fingerprint !== nextFingerprint) { key = dependencies.requestKey(); fingerprint = nextFingerprint }
-    return dependencies.identity.onboarding('complete', { ticket, school_id: school, request_key: key })
+    return sendCompletion({ ticket, school_id: school, request_key: key, ...(profile ? { profile } : {}) }, current)
+  }
+  async function registrationProfile(ticket: string, current: () => boolean): Promise<RegistrationProfile | undefined> {
+    if (!progress.value?.first_login) return undefined
+    const name = nickname.value.trim()
+    if (!name || Array.from(name).length > 100) throw new Error('请填写 1～100 个字符的昵称')
+    if (!avatarPath.value) return { nickname: name, avatar: { kind: 'default' } }
+    if (!dependencies.readAvatar || !dependencies.identity.uploadOnboardingAvatar) throw new Error('头像上传暂不可用，请重试或使用系统头像')
+    if (!progress.value.registration_profile?.upload_allowed) throw new Error('请先确认当前协议后再上传头像')
+    if (uploadTicket !== ticket) { uploadKey = ''; uploadedId = ''; uploadTicket = ticket }
+    if (!uploadedId) {
+      const path = avatarPath.value
+      const bytes = avatarBytes ?? await dependencies.readAvatar(path)
+      if (!current()) throw new Error('上传已取消')
+      avatarBytes = bytes
+      if (!uploadKey) uploadKey = dependencies.requestKey()
+      const result = await dependencies.identity.uploadOnboardingAvatar(ticket, bytes, uploadKey)
+      if (!current()) throw new Error('上传已取消')
+      uploadedId = result.id
+    }
+    return { nickname: name, avatar: { kind: 'uploaded', asset_id: uploadedId } }
   }
   function show() {
     return run(async current => {
@@ -91,6 +146,13 @@ export function createOnboarding(dependencies: {
   }
   function submit() {
     return run(async current => {
+      if (pendingCompletion) {
+        const original = pendingCompletion
+        const status = await dependencies.identity.onboarding('status', { ticket: original.ticket })
+        if (!(await receive(status, current))) return
+        await receive(await sendCompletion(original, current), current)
+        return
+      }
       if (!loaded.value) throw new Error('请先重试加载协议与学校')
       if (!progress.value) {
         const result = await dependencies.start()
@@ -98,16 +160,19 @@ export function createOnboarding(dependencies: {
       }
       if (missing.value.length) throw new Error('请阅读并勾选全部已配置的协议与政策')
       if (!selected.value) throw new Error('请选择你的学校')
+      if (progress.value!.first_login && (!nicknameLength.value || nicknameLength.value > 100)) throw new Error('请填写 1～100 个字符的昵称')
       const ticket = progress.value!.ticket
       const confirmation = await dependencies.identity.onboarding('confirm', { ticket, acceptances: documents.value.filter(row => checked.value[row.kind] === row.revision).map(row => ({ kind: row.kind, revision: row.revision })) })
       if (!(await receive(confirmation, current))) return
       if (progress.value?.state === 'consent_required') throw new Error('协议已更新，请重新阅读并确认')
-      const result = await complete(ticket, selected.value)
+      const profile = await registrationProfile(ticket, current)
+      if (!current()) return
+      const result = await complete(ticket, selected.value, profile, current)
       if (await receive(result, current)) throw new Error('协议已更新，请重新阅读并确认')
     })
   }
-  function find(reset = true) { return run(async current => { await search(reset, current) }) }
-  function choose(id: string) { if (!bound.value) selected.value = id }
+  function find(reset = true) { if (!writeUncertain.value) return run(async current => { await search(reset, current) }) }
+  function choose(id: string) { if (!locked.value && !bound.value) selected.value = id }
   async function recommendationTicket() {
     const turn = generation
     if (!progress.value) {
@@ -120,14 +185,16 @@ export function createOnboarding(dependencies: {
     return progress.value.ticket
   }
   function toggle(values: string[]) {
+    if (locked.value) return
     checked.value = Object.fromEntries(documents.value.filter(row => values.includes(row.kind)).map(row => [row.kind, row.revision]))
   }
   async function cancel() {
     const ticket = progress.value?.ticket
-    generation++; busy.value = false; progress.value = undefined; checked.value = {}; selected.value = ''; bound.value = ''; key = ''; error.value = '尚未登录，可重新选择学校并阅读协议后继续。'
+    generation++; busy.value = false; progress.value = undefined; checked.value = {}; selected.value = ''; bound.value = ''; resetDraft(); error.value = '尚未登录，可重新选择学校并阅读协议后继续。'
     const turn = generation
     if (ticket) { try { await dependencies.identity.cancelOnboarding(ticket) } catch { if (turn === generation) error.value = '本次登录已在本机取消，请重新开始；服务端取消未确认。' } }
   }
-  function dispose() { generation++; progress.value = undefined; checked.value = {}; busy.value = false }
-  return { documents, schools, selected, bound, query, more, checked, progress, busy, error, loaded, missing, begin, show, submit, find, choose, toggle, cancel, dispose, recommendationTicket }
+  function dispose() { generation++; progress.value = undefined; checked.value = {}; selected.value = ''; bound.value = ''; busy.value = false; resetDraft() }
+  function hide() { generation++; busy.value = false }
+  return { nickname, nicknameLength, avatarPath, writeUncertain, locked, chooseAvatar, useDefaultAvatar, hide, documents, schools, selected, bound, query, more, checked, progress, busy, error, loaded, missing, begin, show, submit, find, choose, toggle, cancel, dispose, recommendationTicket }
 }
