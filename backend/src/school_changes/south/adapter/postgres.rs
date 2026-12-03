@@ -81,6 +81,38 @@ pub async fn own_session(
     }
     Ok(school)
 }
+/// Pure reads use one repeatable-read snapshot and never fence writers.
+async fn own_read_session(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &Actor,
+) -> Result<Option<Uuid>> {
+    if actor.is_admin_browser() {
+        return Err(Error::Forbidden);
+    }
+    let (school, status, _) =
+        crate::miniapp_users::south::adapter::postgres::read_user(tx, actor.id).await?;
+    if status != "normal" {
+        return Err(Error::MiniappBanned);
+    }
+    crate::miniapp_users::south::adapter::postgres::guard_session(tx, actor).await?;
+    let ordinary: bool =
+        sqlx::query_scalar("SELECT account_kind='ordinary' FROM accounts WHERE id=$1")
+            .bind(actor.id)
+            .fetch_one(&mut **tx)
+            .await?;
+    if !ordinary {
+        return Err(Error::Forbidden);
+    }
+    Ok(school)
+}
+async fn read_transaction(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
 pub async fn event(
     tx: &mut Transaction<'_, Postgres>,
     request: Option<Uuid>,
@@ -149,7 +181,7 @@ pub(crate) async fn expire_pending(
     Ok(!requests.is_empty())
 }
 
-const VIEW: &str = "SELECT jsonb_build_object('id',r.id,'account_id',r.account_id,'from_school_id',r.from_school_id,'from_school_name',fs.name,'to_school_id',r.to_school_id,'to_school_name',ts.name,'status',r.status,'revision',r.revision,'submitted_at',r.submitted_at,'review_due_at',r.review_due_at,'closed_at',r.closed_at,'reviewed_at',r.reviewed_at,'reviewed_by',r.reviewed_by,'declared_student_name',r.declared_student_name,'declared_student_number',r.declared_student_number,'reason',r.reason,'consent_version',r.consent_version,'result_reason_code',r.result_reason_code,'result_reason',r.result_reason,'personal_data_purged',r.personal_data_purged_at IS NOT NULL,'documents',coalesce((SELECT jsonb_agg(jsonb_build_object('id',d.id,'mime',d.mime,'available',d.state='ready' AND (d.purge_after IS NULL OR d.purge_after>now()))) FROM miniapp_school_change_documents d WHERE d.request_id=r.id),'[]'::jsonb),'blocked_reasons',to_jsonb(array_remove(ARRAY[CASE WHEN NOT a.active OR a.account_kind<>'ordinary' OR u.status<>'normal' THEN 'account_unavailable' END,CASE WHEN NOT ts.active THEN 'school_unavailable' END,CASE WHEN a.bound_school_id IS DISTINCT FROM r.from_school_id THEN 'source_changed' END,CASE WHEN EXISTS(SELECT 1 FROM school_memberships m WHERE m.account_id=r.account_id AND m.school_id IN(r.from_school_id,r.to_school_id) AND m.role IN('admin','operator')) THEN 'role_conflict' END,CASE WHEN NOT EXISTS(SELECT 1 FROM miniapp_school_change_documents d WHERE d.request_id=r.id) OR EXISTS(SELECT 1 FROM miniapp_school_change_documents d WHERE d.request_id=r.id AND (d.state<>'ready' OR d.purge_after<=now())) THEN 'document_unavailable' END],NULL))) FROM miniapp_school_change_requests r JOIN schools fs ON fs.id=r.from_school_id JOIN schools ts ON ts.id=r.to_school_id JOIN accounts a ON a.id=r.account_id JOIN miniapp_users u ON u.account_id=r.account_id";
+const VIEW: &str = "SELECT jsonb_build_object('id',r.id,'account_id',r.account_id,'from_school_id',r.from_school_id,'from_school_name',fs.name,'to_school_id',r.to_school_id,'to_school_name',ts.name,'status',r.status,'revision',r.revision,'submitted_at',r.submitted_at,'review_due_at',r.review_due_at,'closed_at',r.closed_at,'reviewed_at',r.reviewed_at,'reviewed_by',r.reviewed_by,'declared_student_name',r.declared_student_name,'declared_student_number',r.declared_student_number,'reason',r.reason,'consent_version',r.consent_version,'result_reason_code',r.result_reason_code,'result_reason',r.result_reason,'personal_data_purged',r.personal_data_purged_at IS NOT NULL,'documents',coalesce((SELECT jsonb_agg(jsonb_build_object('id',d.id,'mime',d.mime,'available',d.state='ready' AND (d.purge_after IS NULL OR d.purge_after>now()) AND r.status<>'approved' AND (r.closed_at IS NULL OR r.closed_at+r.document_retention_seconds*interval '1 second'>statement_timestamp()))) FROM miniapp_school_change_documents d WHERE d.request_id=r.id),'[]'::jsonb),'blocked_reasons',to_jsonb(array_remove(ARRAY[CASE WHEN NOT a.active OR a.account_kind<>'ordinary' OR u.status<>'normal' THEN 'account_unavailable' END,CASE WHEN NOT ts.active THEN 'school_unavailable' END,CASE WHEN a.bound_school_id IS DISTINCT FROM r.from_school_id THEN 'source_changed' END,CASE WHEN EXISTS(SELECT 1 FROM school_memberships m WHERE m.account_id=r.account_id AND m.school_id IN(r.from_school_id,r.to_school_id) AND m.role IN('admin','operator')) THEN 'role_conflict' END,CASE WHEN NOT EXISTS(SELECT 1 FROM miniapp_school_change_documents d WHERE d.request_id=r.id) OR EXISTS(SELECT 1 FROM miniapp_school_change_documents d WHERE d.request_id=r.id AND (d.state<>'ready' OR d.purge_after<=now())) THEN 'document_unavailable' END],NULL))) FROM miniapp_school_change_requests original CROSS JOIN LATERAL jsonb_populate_record(original,CASE WHEN original.status='pending' AND original.review_due_at<=statement_timestamp() THEN jsonb_build_object('status','rejected','revision',original.revision+1,'closed_at',original.review_due_at,'reviewed_at',NULL,'result_reason_code','review_timeout','result_reason','申请超过审核期限未完成审核，已由系统自动驳回，可重新申请。') ELSE '{}'::jsonb END) r JOIN schools fs ON fs.id=r.from_school_id JOIN schools ts ON ts.id=r.to_school_id JOIN accounts a ON a.id=r.account_id JOIN miniapp_users u ON u.account_id=r.account_id";
 async fn view(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Value> {
     let mut value: Value = sqlx::query_scalar(&format!("{VIEW} WHERE r.id=$1"))
         .bind(id)
@@ -177,8 +209,8 @@ async fn view(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Value> {
             .ok_or(Error::Unavailable)?
             .push(json!("relationship_required"));
     }
-    let expired: bool = sqlx::query_scalar("SELECT closed_at IS NOT NULL AND closed_at+personal_retention_seconds*interval '1 second'<=now() FROM miniapp_school_change_requests WHERE id=$1").bind(id).fetch_one(&mut **tx).await?;
-    if expired {
+    let expired: Option<bool> = sqlx::query_scalar("SELECT coalesce(closed_at,CASE WHEN status='pending' AND review_due_at<=statement_timestamp() THEN review_due_at END)+personal_retention_seconds*interval '1 second'<=statement_timestamp() FROM miniapp_school_change_requests WHERE id=$1").bind(id).fetch_one(&mut **tx).await?;
+    if expired == Some(true) {
         for field in [
             "declared_student_name",
             "declared_student_number",
@@ -210,9 +242,8 @@ impl Store for Repository {
         self.submit_request(actor, input).await
     }
     async fn current(&self, actor: &Actor) -> Result<Option<Value>> {
-        let mut tx = self.pool.begin().await?;
-        own_session(&mut tx, actor).await?;
-        expire_pending(&mut tx, actor.id).await?;
+        let mut tx = read_transaction(&self.pool).await?;
+        own_read_session(&mut tx, actor).await?;
         let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM miniapp_school_change_requests WHERE account_id=$1 ORDER BY (status='pending') DESC,submitted_at DESC,id DESC LIMIT 1").bind(actor.id).fetch_optional(&mut *tx).await?;
         let result = if let Some(id) = id {
             Some(view(&mut tx, id).await?)
@@ -223,16 +254,13 @@ impl Store for Repository {
         Ok(result)
     }
     async fn detail(&self, actor: &Actor, id: Uuid, platform: bool) -> Result<Value> {
-        let owner: Uuid = sqlx::query_scalar("SELECT account_id FROM miniapp_school_change_requests WHERE id=$1 AND ($2 OR account_id=$3)").bind(id).bind(platform).bind(actor.id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)?;
-        let mut tx = self.pool.begin().await?;
-        school_binding::lock_accounts(&mut tx, actor, owner).await?;
+        let mut tx = read_transaction(&self.pool).await?;
         if platform {
             school_binding::platform_session(&mut tx, actor).await?;
         } else {
-            own_session(&mut tx, actor).await?;
+            own_read_session(&mut tx, actor).await?;
         }
         sqlx::query("SELECT account_id FROM miniapp_school_change_requests WHERE id=$1 AND ($2 OR account_id=$3)").bind(id).bind(platform).bind(actor.id).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
-        expire_pending(&mut tx, owner).await?;
         let mut result = view(&mut tx, id).await?;
         if platform {
             let guidance: String = sqlx::query_scalar(
@@ -263,6 +291,9 @@ impl Store for Repository {
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+            tx.commit().await?;
+            let mut tx = self.pool.begin().await?;
+            school_binding::platform_session(&mut tx, actor).await?;
             event(
                 &mut tx,
                 Some(id),
@@ -273,6 +304,8 @@ impl Store for Repository {
                 retention,
             )
             .await?;
+            tx.commit().await?;
+            return Ok(result);
         }
         tx.commit().await?;
         Ok(result)
@@ -282,7 +315,7 @@ impl Store for Repository {
         actor: &Actor,
         filters: &crate::school_changes::domain::Filters,
     ) -> Result<Vec<Value>> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = read_transaction(&self.pool).await?;
         school_binding::platform_session(&mut tx, actor).await?;
         let (limit, offset) = filters.page().fetch_bounds()?;
         let mut rows: Vec<Value> = sqlx::query_scalar(&format!("{VIEW} WHERE ($1::text IS NULL OR r.status=$1) AND ($2::timestamptz IS NULL OR r.submitted_at>=$2) AND ($3::timestamptz IS NULL OR r.submitted_at<=$3) AND ($6::uuid IS NULL OR r.account_id=$6) ORDER BY r.submitted_at,r.id LIMIT $4 OFFSET $5"))

@@ -28,15 +28,17 @@ impl Repository {
             own_session(&mut tx, actor).await?;
         }
         let row = sqlx::query("SELECT status,revision,from_school_id,to_school_id FROM miniapp_school_change_requests WHERE id=$1 FOR UPDATE").bind(id).fetch_one(&mut *tx).await?;
+        // Materialize expiry before comparing the client revision: GET may have
+        // already projected the terminal revision without writing it to storage.
+        if row.get::<String, _>("status") == "pending" && expire_pending(&mut tx, owner).await? {
+            tx.commit().await?;
+            return Err(Error::Policy("school_change_review_timeout"));
+        }
         pending(
             &row.get::<String, _>("status"),
             row.get("revision"),
             revision,
         )?;
-        if expire_pending(&mut tx, owner).await? {
-            tx.commit().await?;
-            return Err(Error::Policy("school_change_review_timeout"));
-        }
         let from: Uuid = row.get("from_school_id");
         let target: Uuid = row.get("to_school_id");
         if approve {

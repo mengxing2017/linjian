@@ -26,7 +26,7 @@ struct Fixture {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn notification_reads_share_identity_locks_but_still_wait_for_banning() {
+async fn notification_reads_use_committed_snapshots_without_waiting_for_banning() {
     use std::time::Duration;
     let fixture = Fixture::new().await;
     let mut reader = fixture.pool.begin().await.unwrap();
@@ -69,20 +69,25 @@ async fn notification_reads_share_identity_locks_but_still_wait_for_banning() {
         .execute(&mut *writer)
         .await
         .unwrap();
-    {
-        let summary = fixture
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        fixture
             .app
             .community
-            .account_notification_summary(&fixture.applicant);
-        tokio::pin!(summary);
-        assert!(
-            tokio::time::timeout(Duration::from_millis(50), &mut summary)
-                .await
-                .is_err()
-        );
-        writer.commit().await.unwrap();
-        assert!(matches!(summary.await, Err(Error::MiniappBanned)));
-    }
+            .account_notification_summary(&fixture.applicant),
+    )
+    .await
+    .expect("uncommitted ban must not block a snapshot reader")
+    .unwrap();
+    writer.commit().await.unwrap();
+    assert!(matches!(
+        fixture
+            .app
+            .community
+            .account_notification_summary(&fixture.applicant)
+            .await,
+        Err(Error::MiniappBanned)
+    ));
     fixture.close().await;
 }
 
@@ -514,7 +519,7 @@ async fn overdue_approval_racing_cleanup_cannot_change_school_or_create_two_resu
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn reading_an_overdue_result_closes_it_and_allows_a_new_enrolled_application() {
+async fn reading_an_overdue_result_projects_without_writes_and_allows_a_new_enrolled_application() {
     let fixture = Fixture::new().await;
     let request = fixture.request().await;
     make_overdue(&fixture, id(&request)).await;
@@ -526,6 +531,65 @@ async fn reading_an_overdue_result_closes_it_and_allows_a_new_enrolled_applicati
         .unwrap()
         .unwrap();
     assert_eq!(result["result_reason_code"], "review_timeout");
+    assert_eq!(result["status"], "rejected");
+    assert_eq!(result["revision"], 2);
+    assert_eq!(result["reviewed_at"], Value::Null);
+    let detail = fixture
+        .app
+        .school_changes
+        .detail(&fixture.applicant, id(&request), false)
+        .await
+        .unwrap();
+    assert_eq!(detail["status"], "rejected");
+    let stored: (String, i64) =
+        sqlx::query_as("SELECT status,revision FROM miniapp_school_change_requests WHERE id=$1")
+            .bind(id(&request))
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, ("pending".into(), 1));
+    let notices: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE account_id=$1 AND kind='school_change_result'",
+    )
+    .bind(fixture.applicant.id)
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(notices, 0, "GET must not materialize timeout notifications");
+    fixture.app.school_changes.cleanup().await.unwrap();
+    let stored: (String, i64) =
+        sqlx::query_as("SELECT status,revision FROM miniapp_school_change_requests WHERE id=$1")
+            .bind(id(&request))
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, ("rejected".into(), 2));
+    let materialized = fixture
+        .app
+        .school_changes
+        .current(&fixture.applicant)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(materialized["reviewed_at"], Value::Null);
+    for field in ["status", "revision", "closed_at", "reviewed_at"] {
+        assert_eq!(
+            materialized[field], result[field],
+            "timeout {field} must remain stable after cleanup"
+        );
+    }
+
+    let notices: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE account_id=$1 AND kind='school_change_result'",
+    )
+    .bind(fixture.applicant.id)
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        notices, 1,
+        "background cleanup must materialize the result exactly once"
+    );
     let mut input = fixture.input().await;
     input.student_relationship = linjian_api::school_changes::domain::StudentRelationship::Enrolled;
     let next = fixture
@@ -1764,5 +1828,146 @@ async fn timeout_and_rejection_results_are_deduplicated_and_cancellation_is_sile
             .system,
         2
     );
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn school_change_reads_use_snapshots_and_reject_revoked_actors() {
+    let fixture = Fixture::new().await;
+    let request = fixture.request().await;
+    let document = id(&request["documents"][0]);
+    let mut writer = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+        .bind(fixture.applicant.id)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    sqlx::query("SELECT account_id FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
+        .bind(fixture.applicant.id)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        fixture.app.school_changes.current(&fixture.applicant),
+    )
+    .await
+    .expect("current GET must not wait for identity writer")
+    .unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        fixture
+            .app
+            .school_changes
+            .detail(&fixture.applicant, id(&request), false),
+    )
+    .await
+    .expect("detail GET must not wait for identity writer")
+    .unwrap();
+    writer.rollback().await.unwrap();
+    let mut writer = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT account_id FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
+        .bind(fixture.applicant.id)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        fixture
+            .app
+            .school_changes
+            .document(&fixture.applicant, document, None),
+    )
+    .await
+    .expect("document GET must not wait for identity writer")
+    .unwrap();
+    writer.rollback().await.unwrap();
+    let schema = fixture.schema.clone();
+    let single = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(move |connection, _| {
+            let sql = format!("SET search_path TO {schema}");
+            Box::pin(async move {
+                sqlx::query(&sql).execute(connection).await?;
+                Ok(())
+            })
+        })
+        .connect(&std::env::var("LINJIAN_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let single_repo = linjian_api::school_changes::south::adapter::postgres::Repository::new(
+        single.clone(),
+        fixture.app.school_changes.0.settings.clone(),
+    );
+    use linjian_api::school_changes::south::port::Store;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        single_repo.document(&fixture.applicant, document, None),
+    )
+    .await
+    .expect("private document reads must work with a one-connection pool")
+    .unwrap();
+    single.close().await;
+    sqlx::query("DELETE FROM sessions WHERE token_hash=$1")
+        .bind(&fixture.applicant.session_hash)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        fixture.app.school_changes.current(&fixture.applicant).await,
+        Err(Error::Unauthorized)
+    ));
+    assert!(matches!(
+        fixture
+            .app
+            .school_changes
+            .document(&fixture.applicant, document, None)
+            .await,
+        Err(Error::Unauthorized)
+    ));
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn projected_timeout_revision_cannot_be_used_to_approve_an_expired_request() {
+    let fixture = Fixture::new().await;
+    let request = fixture.request().await;
+    make_overdue(&fixture, id(&request)).await;
+    let projected = fixture
+        .app
+        .school_changes
+        .current(&fixture.applicant)
+        .await
+        .unwrap()
+        .unwrap();
+    let result = fixture
+        .app
+        .school_changes
+        .review(
+            &fixture.reviewer,
+            id(&request),
+            decision(projected["revision"].as_i64().unwrap()),
+            true,
+        )
+        .await;
+    assert!(matches!(
+        result,
+        Err(Error::Policy("school_change_review_timeout"))
+    ));
+    let stored: (String, i64) =
+        sqlx::query_as("SELECT status,revision FROM miniapp_school_change_requests WHERE id=$1")
+            .bind(id(&request))
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, ("rejected".into(), 2));
+    let bound: Uuid = sqlx::query_scalar("SELECT bound_school_id FROM accounts WHERE id=$1")
+        .bind(fixture.applicant.id)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(bound, fixture.schools[0]);
     fixture.close().await;
 }
