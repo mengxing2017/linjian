@@ -23,6 +23,200 @@ struct Fixture {
     schools: [Uuid; 3],
     root: std::path::PathBuf,
 }
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn notification_reads_share_identity_locks_but_still_wait_for_banning() {
+    use std::time::Duration;
+    let fixture = Fixture::new().await;
+    let mut reader = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR SHARE")
+        .bind(fixture.applicant.id)
+        .execute(&mut *reader)
+        .await
+        .unwrap();
+    sqlx::query("SELECT account_id FROM miniapp_users WHERE account_id=$1 FOR SHARE")
+        .bind(fixture.applicant.id)
+        .execute(&mut *reader)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(1), async {
+        fixture
+            .app
+            .community
+            .account_notification_summary(&fixture.applicant)
+            .await
+            .unwrap();
+        fixture
+            .app
+            .community
+            .account_notifications(&fixture.applicant, Default::default())
+            .await
+            .unwrap();
+    })
+    .await
+    .expect("notification reads must not request exclusive identity locks");
+    reader.rollback().await.unwrap();
+
+    let mut writer = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+        .bind(fixture.applicant.id)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE miniapp_users SET status='banned' WHERE account_id=$1")
+        .bind(fixture.applicant.id)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    {
+        let summary = fixture
+            .app
+            .community
+            .account_notification_summary(&fixture.applicant);
+        tokio::pin!(summary);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), &mut summary)
+                .await
+                .is_err()
+        );
+        writer.commit().await.unwrap();
+        assert!(matches!(summary.await, Err(Error::MiniappBanned)));
+    }
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn account_summary_matches_legacy_visibility_without_double_counting() {
+    use sqlx::Row;
+    let fixture = Fixture::new().await;
+    let school = fixture.schools[0];
+    let owner = fixture.applicant.id;
+    let public = Uuid::new_v4();
+    let hidden = Uuid::new_v4();
+    let own = Uuid::new_v4();
+    for (post, author) in [
+        (public, fixture.reviewer.id),
+        (hidden, fixture.reviewer.id),
+        (own, owner),
+    ] {
+        sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,'通知统计测试','正文')")
+            .bind(post).bind(school).bind(author).execute(&fixture.pool).await.unwrap();
+    }
+    crate::approve_post(&fixture.pool, &fixture.reviewer, public).await;
+    crate::approve_post(&fixture.pool, &fixture.reviewer, hidden).await;
+    sqlx::query("UPDATE posts SET visibility='hidden' WHERE id=$1")
+        .bind(hidden)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    // Entity IDs may coincide across tables: a matching post and comment still count once.
+    let own_pending = Uuid::new_v4();
+    let foreign_pending = Uuid::new_v4();
+    let deleted = Uuid::new_v4();
+    let hidden_parent = Uuid::new_v4();
+    for (comment, post, author, status, removed) in [
+        (public, public, fixture.reviewer.id, "approved", false),
+        (own_pending, public, owner, "pending", false),
+        (
+            foreign_pending,
+            public,
+            fixture.reviewer.id,
+            "pending",
+            false,
+        ),
+        (deleted, public, fixture.reviewer.id, "approved", true),
+        (
+            hidden_parent,
+            hidden,
+            fixture.reviewer.id,
+            "approved",
+            false,
+        ),
+    ] {
+        sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status,deleted) VALUES($1,$2,$3,$4,'测试评论',$5,$6)")
+            .bind(comment).bind(school).bind(post).bind(author).bind(status).bind(removed).execute(&fixture.pool).await.unwrap();
+    }
+    for (scope, account, kind, object, read) in [
+        (school, owner, "follow", None, false),
+        (school, owner, "like", Some(hidden), false),
+        (school, owner, "comment", Some(public), false),
+        (school, owner, "comment", Some(own_pending), false),
+        (school, owner, "comment", Some(foreign_pending), false),
+        (school, owner, "comment", Some(deleted), false),
+        (school, owner, "comment", Some(hidden_parent), false),
+        (school, owner, "moderation", Some(hidden), false),
+        (school, owner, "moderation", Some(own), false),
+        (school, owner, "moderation", Some(public), true),
+        (fixture.schools[1], owner, "follow", None, false),
+        (school, fixture.reviewer.id, "follow", None, false),
+    ] {
+        sqlx::query("INSERT INTO notifications(id,school_id,account_id,kind,object_id,read_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN now() ELSE NULL END)")
+            .bind(Uuid::new_v4()).bind(scope).bind(account).bind(kind).bind(object).bind(read).execute(&fixture.pool).await.unwrap();
+    }
+    let request = Uuid::new_v4();
+    let payload = json!({"version":1,"request_id":request,"status":"approved","reason_code":"verified_target_school","to_school_id":school,"to_school_name":"测试学校","closed_at":"2026-12-03T00:00:00Z"});
+    sqlx::query("INSERT INTO notifications(id,account_id,scope,kind,object_id,payload) VALUES($1,$2,'account','school_change_result',$3,$4)")
+        .bind(Uuid::new_v4()).bind(owner).bind(request).bind(payload).execute(&fixture.pool).await.unwrap();
+    let visibility = format!(
+        "n.account_id=$2 AND ((n.scope='account' AND n.kind='school_change_result') OR (n.scope='school' AND ({}) AND EXISTS(SELECT 1 FROM schools s JOIN school_memberships m ON m.school_id=s.id WHERE s.id=$1 AND s.active AND m.account_id=$2 AND m.role<>'revoked')))",
+        include_str!("../../src/community/south/adapter/postgres/notification_visibility.sql")
+    );
+    let original = format!(
+        "SELECT count(*) AS total,count(*) FILTER(WHERE n.kind='comment') AS comment,count(*) FILTER(WHERE n.kind='like') AS likes,count(*) FILTER(WHERE n.kind='follow') AS follow,count(*) FILTER(WHERE n.kind IN ('moderation','school_change_result')) AS system FROM notifications n WHERE ({visibility}) AND n.read_at IS NULL"
+    );
+    for stage in 0..3 {
+        if stage == 1 {
+            sqlx::query("UPDATE posts SET visibility='hidden' WHERE id=$1")
+                .bind(public)
+                .execute(&fixture.pool)
+                .await
+                .unwrap();
+        } else if stage == 2 {
+            sqlx::query("UPDATE schools SET active=false WHERE id=$1")
+                .bind(school)
+                .execute(&fixture.pool)
+                .await
+                .unwrap();
+        }
+        let expected = sqlx::query(&original)
+            .bind(school)
+            .bind(owner)
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+        let actual = fixture
+            .app
+            .community
+            .account_notification_summary(&fixture.applicant)
+            .await
+            .unwrap();
+        assert_eq!(
+            [
+                actual.unread_count,
+                actual.comment,
+                actual.like,
+                actual.follow,
+                actual.system
+            ],
+            [
+                expected.get::<i64, _>("total"),
+                expected.get("comment"),
+                expected.get("likes"),
+                expected.get("follow"),
+                expected.get("system")
+            ]
+        );
+        if stage == 0 {
+            assert_eq!(actual.unread_count, 6);
+        }
+        if stage == 2 {
+            assert_eq!(actual.unread_count, 1);
+        }
+    }
+    fixture.close().await;
+}
 impl Fixture {
     async fn new() -> Self {
         let admin = PgPool::connect(
