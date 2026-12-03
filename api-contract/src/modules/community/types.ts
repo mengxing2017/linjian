@@ -59,9 +59,10 @@ export type NotificationKind = 'comment' | 'like' | 'follow' | 'moderation'
 export interface NotificationFilter {
   kind?: NotificationKind
 }
-export interface Notification extends Row {
+export type Notification = Row & {
   kind: string
-  object_id: string
+  object_id: string | null
+  target_post_id?: string | null
   created_at: string
   read_at: string | null
 }

@@ -49,3 +49,15 @@ it('preserves JSON:API validation and authorization errors', async () => {
     await expect(api.notifications(school, 1, { kind: 'comment' })).rejects.toMatchObject({ status, code, message: '请求失败' })
   }
 })
+
+it('preserves distinct comment and post IDs, nullable targets and old-server responses', async () => {
+  const comment = (await setup(fixture('comment')).api.notifications(school)).items[0]
+  expect(comment.target_post_id).toBe('00000000-0000-4000-8000-000000000003')
+  expect(comment.object_id).not.toBe(comment.target_post_id)
+  const all = (await setup().api.notifications(school)).items
+  expect(all[0].target_post_id).toBe(all[0].object_id)
+  expect(all[1]).toMatchObject({ kind: 'future', object_id: null, target_post_id: null })
+  const legacy = fixture('comment')
+  delete legacy.data[0].attributes.target_post_id
+  expect((await setup(legacy).api.notifications(school)).items[0].target_post_id).toBeUndefined()
+})
