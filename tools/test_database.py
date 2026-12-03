@@ -2,6 +2,7 @@
 """Run forum integration tests against a temporary Unix-socket-only PostgreSQL."""
 import argparse
 import os
+import secrets
 from pathlib import Path
 import subprocess
 import tempfile
@@ -23,6 +24,8 @@ def main():
             subprocess.run([str(pg / 'pg_ctl'), '-D', str(data), '-l', str(root / 'postgres.log'), '-o', f"-c listen_addresses='' -k {root}", '-w', 'start'], check=True)
             started = True
             env = os.environ.copy()
+            # Synthetic, per-run test key; never load a production secret as a fallback.
+            env.setdefault('LINJIAN_IDENTITY_FINGERPRINT_KEYS', secrets.token_hex(32))
             env['LINJIAN_TEST_DATABASE_URL'] = f'postgresql://postgres@localhost/postgres?host={root}'
             subprocess.run(['make', 'test-integration'], env=env, check=True)
         finally:
