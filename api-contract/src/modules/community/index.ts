@@ -4,6 +4,9 @@ export type { HotPostSummary, HotPostsMeta, HotPostsQuery, HotPostsResult } from
 export { pageQuery } from './query'
 export type {
   Comment,
+  CommentReplyContext,
+  CommentThread,
+  CommentContext,
   CommunityPost,
   PostSummary,
   FeedFilter,

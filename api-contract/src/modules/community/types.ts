@@ -34,7 +34,10 @@ export interface PostInteractionState {
   phone_verification_required?: boolean
 }
 export type { CreatePostInput, UpdatePostInput } from './post-content'
-export interface Comment extends Row {
+export type CommentReplyContext =
+  | { state: 'available'; id: string; author_id: string | null; author_name: string; excerpt: string; account_state?: 'cancelled' }
+  | { state: 'unavailable' }
+export type Comment = Row & {
   school_id: string
   post_id: string
   visibility: 'visible' | 'hidden'
@@ -46,6 +49,21 @@ export interface Comment extends Row {
   content: string
   revision: number
   parent_id: string | null
+  root_id?: string
+  reply_context?: CommentReplyContext | null
+}
+export interface CommentThread {
+  id: string
+  school_id: string
+  post_id: string
+  root: Comment | null
+  reply_count: number
+  replies: Comment[]
+}
+export interface CommentContext extends CommentThread {
+  root_id: string
+  target_id: string
+  page: { number: number; size: number; has_more: boolean }
 }
 export interface Reaction extends Row {
   post_id: string
@@ -63,6 +81,7 @@ export type Notification = Row & {
   kind: string
   object_id: string | null
   target_post_id?: string | null
+  target_comment_id?: string | null
   created_at: string
   read_at: string | null
 }

@@ -20,6 +20,7 @@ import { readInteractionState, readPost, readPostSummary } from './validation'
 import { normalizePostContent } from './post-content'
 import { normalizePostSearch } from './post-search'
 import { readNotificationSummary } from './notification-summary'
+import { readCommentContext, readCommentReply, readCommentThread } from './comment-threads'
 export function createCommunityClient(client: Client) {
   const scope = (s: string, p: string) => `${schoolPath(s)}/${p}`
   const part = encodeURIComponent
@@ -94,6 +95,24 @@ export function createCommunityClient(client: Client) {
       client.requestCollection<Comment>(
         scope(s, `posts/${part(id)}/comments`) + `?${pageQuery(page)}`,
       ),
+    async commentThreads(school: string, post: string, page = 1, signal?: Cancellation) {
+      const document = await client.requestDocument(`${scope(school, `posts/${part(post)}/comment-threads`)}?${pageQuery(page, 30)}`, 'GET', undefined, signal)
+      if (!Array.isArray(document.data)) return invalidDocument()
+      const items = document.data.map(item => readCommentThread(item, school, post))
+      if (new Set(items.map(item => item.id)).size !== items.length) return invalidDocument()
+      return { items, page: document.meta?.page }
+    },
+    async commentReplies(school: string, root: string, page = 1, signal?: Cancellation) {
+      const document = await client.requestDocument(`${scope(school, `comment-threads/${part(root)}/replies`)}?${pageQuery(page, 30)}`, 'GET', undefined, signal)
+      if (!Array.isArray(document.data)) return invalidDocument()
+      const items = document.data.map(item => readCommentReply(item, school, root))
+      if (new Set(items.map(item => item.id)).size !== items.length || new Set(items.map(item => item.post_id)).size > 1) return invalidDocument()
+      return { items, page: document.meta?.page }
+    },
+    async commentContext(school: string, post: string, target: string, signal?: Cancellation) {
+      const document = await client.requestDocument(scope(school, `posts/${part(post)}/comments/${part(target)}/context`), 'GET', undefined, signal)
+      return readCommentContext(document.data, school, post, target)
+    },
     comment: (s: string, id: string, content: string, parent_id?: string) =>
       client.requestResource<Comment>(scope(s, `posts/${part(id)}/comments`), 'POST', {
         content,
