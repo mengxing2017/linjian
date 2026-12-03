@@ -37,6 +37,7 @@ function unlink(path: string) {
 const files = createFileCache(unlink)
 onScopeChange(files.clear)
 export const releaseImages = files.release
+export const imageCacheSnapshot = files.snapshot
 export async function uploadImage(school: string, filePath: string, purpose: UploadPurpose = "post_image", key = uploadKey(), current: () => boolean = () => true) {
   const scope = scopeKey()
   const active = () => scope === scopeKey() && current()

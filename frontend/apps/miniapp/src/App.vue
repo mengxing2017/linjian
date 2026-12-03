@@ -6,15 +6,19 @@ import { credentials } from './app/credentials'
 import { installTabbar } from './app/tabbar'
 import { notificationSummary } from './features/community/notification-state'
 import { restoreSession } from './features/identity/session'
+import { performanceSnapshot } from './shared/performance'
+import { imageCacheSnapshot } from './features/media/files'
 import { pagePerformanceSnapshot } from './shared/page-performance'
+const resourceSnapshot = () => ({ stages: performanceSnapshot(), images: imageCacheSnapshot() })
 let lastRestore = 0
 let tabbarInstalled = false
 let tabbarAttempts = 0
 function ensureTabbar() {
   if (tabbarInstalled) return
-  const app = getApp() as unknown as (Parameters<typeof installTabbar>[0] & { linjianPerformanceSnapshot?: typeof pagePerformanceSnapshot }) | undefined
+  const app = getApp() as unknown as (Parameters<typeof installTabbar>[0] & { linjianPerformanceSnapshot?: typeof pagePerformanceSnapshot; linjianResourceSnapshot?: typeof resourceSnapshot }) | undefined
   if (app) {
     app.linjianPerformanceSnapshot = pagePerformanceSnapshot
+    app.linjianResourceSnapshot = resourceSnapshot
     installTabbar(app)
     tabbarInstalled = true
     return

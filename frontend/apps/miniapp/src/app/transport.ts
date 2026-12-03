@@ -33,12 +33,14 @@ export function createUniTransport(base: string): Transport {
       const origin = trustedOrigin(base)
       const revision = credentials.revision
       const started = Date.now()
+      let status: number | undefined, outcome = 'pending'
       let responseBytes: number | undefined
       if (request.signal?.aborted) {
         reject(new Error('请求已取消'))
         return
       }
       const abort = () => {
+        outcome = 'cancelled'
         task.abort()
         cleanup()
         reject(new Error(revision !== credentials.revision ? '会话已更新' : '请求已取消'))
@@ -69,6 +71,7 @@ export function createUniTransport(base: string): Transport {
         dataType: 'text',
         timeout: request.timeoutMs ?? 15000,
         success(response) {
+          status = response.statusCode; outcome = status >= 400 ? 'http_error' : 'response'
           if (response.data instanceof ArrayBuffer) responseBytes = response.data.byteLength
           if (revision !== credentials.revision) {
             reject(new Error('会话已更新'))
@@ -103,6 +106,7 @@ export function createUniTransport(base: string): Transport {
           })
         },
         fail(error) {
+          if (outcome !== 'cancelled') outcome = 'network_error'
           reject(
             new ApiError(
               0,
@@ -112,6 +116,7 @@ export function createUniTransport(base: string): Transport {
           )
         },
         complete() {
+          recordPerformance({ stage: 'request', path: request.path.split('?')[0], durationMs: Date.now() - started, status, outcome })
           if (request.binary) recordPerformance({ stage: 'download_network', durationMs: Date.now() - started, bytes: responseBytes, priority: request.priority })
           cleanup()
         },

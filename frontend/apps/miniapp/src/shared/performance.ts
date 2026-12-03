@@ -1,6 +1,9 @@
 export interface PerformanceSample {
-  stage: 'download_queue' | 'download_network' | 'download_total' | 'image_write' | 'file_cache'
+  stage: 'request' | 'feed_prepare' | 'feed_load' | 'download_queue' | 'download_network' | 'download_total' | 'image_write' | 'file_cache'
   durationMs: number
+  path?: string
+  status?: number
+  outcome?: string
   bytes?: number
   cacheHit?: boolean
   shared?: boolean
