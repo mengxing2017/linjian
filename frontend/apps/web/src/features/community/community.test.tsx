@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Community from './index'
-import { identity, workspace } from './api'
+import { identity, workspace, communityApi } from './api'
 
 vi.mock('../school-context/api', async () => ({ schoolsApi: (await import('./api')).workspace }))
 vi.mock('../identity', () => ({
@@ -16,6 +16,7 @@ vi.mock('../identity', () => ({
 vi.mock('./api', async original => ({
   ...await original<typeof import('./api')>(),
   identity: { profile: vi.fn() },
+  communityApi: { commentThreads: vi.fn(), commentReplies: vi.fn(), commentContext: vi.fn() },
   workspace: {
     schools: vi.fn(),
     directory: vi.fn(),
@@ -38,6 +39,7 @@ beforeEach(() => {
   vi.mocked(workspace.mutate).mockResolvedValue({})
   vi.mocked(workspace.upload).mockResolvedValue({ url: '/api/v1/schools/s/media/40000000-0000-0000-0000-000000000001' })
   vi.mocked(workspace.comments).mockResolvedValue({ items: [] })
+  vi.mocked(communityApi.commentThreads).mockResolvedValue({ items: [], page: undefined })
 })
 afterEach(() => {
   cleanup()

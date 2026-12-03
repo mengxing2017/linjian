@@ -5,7 +5,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSchools, useSchoolDirectory } from '../school-context'
 import { PaginationControls } from '../../shared/pagination-controls'
-import { workspace, type User, type Post } from './api'
+import { workspace, communityApi, type User, type Post } from './api'
 import { PostCards } from './post-cards'
 import { PostComments } from './post-comments'
 import { PostEditor } from './post-editor'
@@ -62,10 +62,15 @@ export function CommunityContent({ user }: { user: User }) {
   })
   const [commentPage, setCommentPage] = useState(1),
     [noticePage, setNoticePage] = useState(1)
+  useEffect(() => {
+    setCommentPage(1)
+    if (params.id) commentForm.resetFields()
+  }, [s, params.id, user.id, commentForm])
   const comments = useQuery({
-    queryKey: ['business', s, 'post-comments', params.id, commentPage],
-    queryFn: () => workspace.comments(s, params.id!, commentPage),
+    queryKey: ['business', s, 'comment-threads', params.id, user.id, commentPage],
+    queryFn: () => communityApi.commentThreads(s, params.id!, commentPage),
     enabled: !!s && !!params.id,
+    gcTime: 0,
   })
   const reactions = useQuery({
     queryKey: ['business', s, 'reactions'],
@@ -248,14 +253,17 @@ export function CommunityContent({ user }: { user: User }) {
                 school={s}
                 postId={params.id}
                 user={user}
-                comments={comments.data?.items ?? []}
+                threads={comments.data?.items ?? []}
                 busy={busy}
                 fetching={comments.isFetching}
                 page={commentPage}
                 more={comments.data?.page?.has_more}
                 onPage={setCommentPage}
                 run={run}
-                error={error}
+                error={error || comments.error?.message}
+                onRetry={() => void comments.refetch()}
+                targetCommentId={new URLSearchParams(location.search).get('comment') ?? ''}
+                refreshVersion={comments.dataUpdatedAt}
               />
             )}
           </>

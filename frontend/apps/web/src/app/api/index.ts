@@ -1,1 +1,1 @@
-export { client, messageAdvertisements } from './client'
+export { client, messageAdvertisements, communityApi } from './client'
