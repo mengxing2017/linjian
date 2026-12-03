@@ -11,7 +11,7 @@ export interface CancellationRecord {
 export function readCancellation(currentAccount: string): CancellationRecord | undefined {
   const saved = uni.getStorageSync(cancellationKey) as CancellationRecord | undefined
   if (!saved) return
-  if (!(saved.expiresAt > Date.now()) || typeof saved.accountScope !== 'string' || !/^[0-9a-f]{64}$/i.test(saved.input?.challenge ?? '') || !saved.input?.request_key) {
+  if (!(saved.expiresAt > Date.now()) || typeof saved.accountScope !== 'string' || !saved.accountScope || !/^[0-9a-f]{64}$/i.test(saved.input?.challenge ?? '') || !saved.input?.request_key) {
     uni.removeStorageSync(cancellationKey)
     return
   }

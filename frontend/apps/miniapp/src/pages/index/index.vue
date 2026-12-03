@@ -19,9 +19,7 @@ function measureTopbar() {
   if (!visible) return
   let window
   let capsule
-  try { window = uni.getWindowInfo() } catch {
-    try { window = uni.getSystemInfoSync() } catch { window = undefined }
-  }
+  try { window = uni.getWindowInfo() } catch { window = undefined }
   try { capsule = uni.getMenuButtonBoundingClientRect() } catch { capsule = undefined }
   const next = homeTopbarLayout(window, capsule)
   if (next.statusBarHeight !== layout.value.statusBarHeight || next.rowHeight !== layout.value.rowHeight || next.rightInset !== layout.value.rightInset) layout.value = next

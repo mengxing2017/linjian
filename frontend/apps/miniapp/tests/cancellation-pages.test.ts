@@ -172,16 +172,15 @@ it('hides an already rendered result immediately when another account logs in', 
   mounted.unmount()
 })
 
-it('retains legacy anonymous pending receipts for guests while refusing access from a new account', async () => {
+it('discards anonymous old cancellation records instead of querying them', async () => {
   saveCancellation({ input, accountScope: '', expiresAt: Date.now() + 60_000 })
-  expect(readCancellation('')).toBeDefined()
-  expect(readCancellation('new-account')).toBeUndefined()
-  expect(storage.has(cancellationKey)).toBe(true)
+  expect(readCancellation('')).toBeUndefined()
+  expect(storage.has(cancellationKey)).toBe(false)
   const state = setup()
   state.session.user = null as unknown as typeof state.session.user
   const mounted = state.result()
   await mounted.exposed.value.show(); await settle()
-  expect(state.identityApi.cancellationStatus).toHaveBeenCalledWith(input.challenge)
+  expect(state.identityApi.cancellationStatus).not.toHaveBeenCalled()
   expect(state.identityApi.cancelAccount).not.toHaveBeenCalled()
   mounted.unmount()
 })

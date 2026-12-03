@@ -143,7 +143,7 @@ it('defers remeasure off the show critical path and ignores hidden or unmounted 
   expect(state.info).toHaveBeenCalledOnce()
 })
 
-it('uses legacy window info or safe defaults when device APIs fail', async () => {
+it('uses safe defaults when device APIs fail', async () => {
   const state = pageSetup()
   state.info.mockImplementation(() => { throw new Error('unsupported') })
   state.capsule.mockImplementation(() => { throw new Error('unsupported') })
@@ -151,7 +151,7 @@ it('uses legacy window info or safe defaults when device APIs fail', async () =>
   await new Promise(resolve => setTimeout(resolve, 0))
   await nextTick()
   const spacer = () => findAll(state.mounted.root, target => target.props.class === 'home-topbar-spacer')[0]
-  expect(spacer().props.style).toEqual({ height: '64px' })
+  expect(spacer().props.style).toEqual({ height: '68px' })
   state.system.mockImplementation(() => { throw new Error('unsupported') })
   ;(state.onResize.mock.calls[0][0] as () => void)()
   state.show()
