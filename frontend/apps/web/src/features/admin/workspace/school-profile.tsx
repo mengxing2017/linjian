@@ -1,4 +1,5 @@
 import { useSchoolPermission } from './permissions-context'
+import { ImageThumbnail, ThumbnailGallery } from '../../../shared/image-thumbnail'
 import { MediaPicker } from '../operations/media-picker'
 import { AuditModeFields } from './audit-modes'
 import { useState, useEffect, useRef } from 'react'
@@ -98,22 +99,31 @@ type SchoolFormValues = Omit<SchoolInput, 'province' | 'city' | 'area' | 'latitu
   longitude: number | null
   region: RegionValue
 }
-export function SchoolImage({
-  school,
-  id,
-  source,
-  alt,
-}: {
+type SchoolImageProps = {
   school: string
   id?: string | null
   source?: string | null
   alt: string
-}) {
+  thumbnail?: boolean
+}
+export function SchoolImage(props: SchoolImageProps) {
+  return <SchoolArtwork key={JSON.stringify([props.school, props.id, props.source])} {...props} />
+}
+function SchoolArtwork({
+  school,
+  id,
+  source,
+  alt,
+  thumbnail = false,
+}: SchoolImageProps) {
   const [url, setUrl] = useState('')
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true,
       object = ''
     setUrl('')
+    setFailed(false)
     if (id || source)
       void (
         id
@@ -126,12 +136,15 @@ export function SchoolImage({
             setUrl(object)
           }
         })
-        .catch(() => {})
+        .catch(() => { if (live) setFailed(true) })
     return () => {
       live = false
       if (object) URL.revokeObjectURL(object)
     }
-  }, [school, id, source])
+  }, [school, id, source, attempt])
+  if (thumbnail && (id || source)) return url
+    ? <ThumbnailGallery key={`${school}:${id}:${source}`} sources={[url]} label={alt} />
+    : <ImageThumbnail label={alt} failed={failed} onOpen={() => {}} onRetry={() => setAttempt(value => value + 1)} />
   return url ? (
     <img src={url} alt={alt} style={{ maxWidth: 200, maxHeight: 90 }} />
   ) : (
@@ -559,7 +572,7 @@ export function Schools({
           {
             title: '图标',
             width: 100,
-            render: (_, s) => <SchoolImage school={s.id} id={s.logo_asset_id} alt="学校图标" />,
+            render: (_, s) => <SchoolImage school={s.id} id={s.logo_asset_id} alt="学校图标" thumbnail />,
           },
           ...(['name', 'short_name'] as const).map((key, i) => ({
             title: ['名称', '简称'][i],

@@ -4,6 +4,7 @@ import { Field } from '../../shared/field'
 import { workspace, normalizePostContent, postFieldError, type Post } from './api'
 import type { CommunityAction } from './actions'
 import { useOperationScope } from '../../shared/use-operation-scope'
+import { ThumbnailGallery } from '../../shared/image-thumbnail'
 
 export function PostEditor({
   school: s,
@@ -116,7 +117,7 @@ export function PostEditor({
       {failed.map((file, i) => <div key={i}>{file.name}：{failureMessages.get(file) ?? '图片上传失败'}<Button disabled={busy} onClick={() => void uploadFiles([file])}>重试此图片</Button><Button disabled={busy} onClick={() => { setResult(undefined); setFailed(items => items.filter((_, n) => n !== i)) }}>移除失败项</Button></div>)}
       {images.map((src, index) => (
         <div key={src}>
-          <img src={src} alt="上传预览" width={100} />
+          <ThumbnailGallery sources={[src]} label="上传预览" width={100} />
           {index > 0 && <Button disabled={busy} onClick={() => { const next = [...images]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; setImages(next) }}>前移</Button>}
           <Button disabled={busy} htmlType="button" onClick={() => setImages(images.filter((v) => v !== src))}>
             移除

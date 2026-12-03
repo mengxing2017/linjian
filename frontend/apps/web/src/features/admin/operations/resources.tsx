@@ -12,6 +12,7 @@ import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 import { BannerArtworkPreview } from './banner-artwork-preview'
 import { HOME_BANNER_HINT } from './api'
+import { ThumbnailGallery } from '../../../shared/image-thumbnail'
 const strategyLabels = { always: '每次进入都弹出', daily: '每天首次弹出', interval: '按间隔天数弹出' }
 const actionLabels = { none: '不跳转', internal_page: '打开站内页面' }
 const localDate = (v: string | null) => v ? new Date(new Date(v).getTime() - new Date(v).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
@@ -66,7 +67,7 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
     <Table<OperationResource> className="linjian-data-table" tableLayout="fixed" rowKey="id" loading={q.isFetching} dataSource={q.data?.items ?? []} pagination={false} scroll={{ x: module === 'group-qrcodes' ? 1340 : 1780 }} columns={[
       { title: module === 'group-qrcodes' ? '名称' : '标题', width: 200, dataIndex: 'title' },
       { title: '所属学校', width: 200, dataIndex: 'school_name' },
-      { title: '图片', width: 100, render: (_, r) => r.image_url ? <img src={r.image_url} alt={r.title} style={{ width: 70, height: 60, objectFit: 'contain' }} /> : '未配置' },
+      { title: '图片', width: 100, render: (_, r) => r.image_url ? <ThumbnailGallery key={`${selected}:${r.id}`} sources={[r.image_url]} label={r.title} width={70} height={60} /> : '未配置' },
       ...(module === 'group-qrcodes' ? [{ title: '展示时机', width: 200, render: (_: unknown, r: OperationResource) => `${strategyLabels[r.popup_strategy]}${r.popup_strategy === 'interval' ? `（${r.popup_interval_days}天）` : ''}` }] : [
         { title: '点击后去哪里', width: 160, render: (_: unknown, r: OperationResource) => actionLabels[r.action.kind] }, { title: '目标内容', width: 280, render: (_: unknown, r: OperationResource) => target(r.action) },
       ]),

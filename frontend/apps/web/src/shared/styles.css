@@ -402,10 +402,15 @@ a:focus-visible {
     transition: background-color 0.2s ease;
   }
 }
-.table-cell-images {
+.table-image-gallery {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  flex-wrap: nowrap;
   gap: 8px;
+}
+.image-thumbnail-status {
+  font-size: 12px;
+  white-space: nowrap;
 }
 .table-title-with-tag {
   display: flex;

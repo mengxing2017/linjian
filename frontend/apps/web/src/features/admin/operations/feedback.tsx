@@ -8,6 +8,7 @@ import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
+import { ThumbnailGallery } from '../../../shared/image-thumbnail'
 const types = { product_suggestion: '产品建议', bug_report: 'bug反馈', other: '其他建议' }
 const states = { open: '待处理', resolved: '已处理', dismissed: '已驳回' }
 export function OperationFeedback({ school, canDelete }: { school: string; canDelete: boolean }) {
@@ -44,7 +45,7 @@ export function OperationFeedback({ school, canDelete }: { school: string; canDe
     <Table<Feedback> className="linjian-data-table" tableLayout="fixed" rowKey="id" loading={q.isFetching} dataSource={q.data?.items} pagination={false} scroll={{ x: 1780 }} columns={[
       { title: '反馈类型', width: 120, render: (_, r) => types[r.feedback_type] },
       { title: '问题和建议', dataIndex: 'content', ellipsis: true, width: 240 }, { title: '联系方式', width: 180, dataIndex: 'contact' },
-      { title: '图片', width: 240, render: (_, r) => <div className="table-cell-images"><Image.PreviewGroup>{r.images.map(src => <Image key={src} src={src} width={50} height={50} />)}</Image.PreviewGroup></div> },
+      { title: '图片', width: 240, render: (_, r) => <ThumbnailGallery key={`${school}:${r.id}`} sources={r.images} label="反馈图片" width={50} showCount /> },
       { title: '反馈用户', width: 220, render: (_, r) => <span>{r.reporter_name}<br />{r.account_id}</span> },
       { title: '处理状态', width: 120, render: (_, r) => states[r.state] }, { title: 'IP', width: 160, render: (_, r) => r.submitted_ip || '未记录' },
       { title: '提交时间', width: 180, render: (_, r) => new Date(r.created_at).toLocaleString() }, { title: '更新时间', width: 180, render: (_, r) => new Date(r.updated_at).toLocaleString() },
