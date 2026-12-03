@@ -2,9 +2,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { recordPage } from '../src/features/statistics/activity'
 import { session } from '../src/features/identity/session'
 import { statisticsApi } from '../src/features/statistics/api'
+import { telemetryQueue } from '../src/app/telemetry'
+vi.mock('../src/features/school-context/context', () => ({ scopeKey: () => 'scope', onScopeChange: vi.fn() }))
 vi.mock('../src/features/identity/session', () => ({ session: { user: null } }))
 vi.mock('../src/features/statistics/api', () => ({ statisticsApi: { activity: vi.fn() } }))
 afterEach(() => {
+  telemetryQueue.clear()
   session.user = null
   vi.useRealTimers()
   vi.clearAllMocks()
