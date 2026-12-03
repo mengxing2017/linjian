@@ -24,6 +24,22 @@ function setup() {
   return { board: createNotificationList(options), options, changeScope: (next: typeof scope) => { scope = next } }
 }
 
+it.each(['show', 'refresh'] as const)('finishes %s and keeps messages usable while the badge request is hung', async method => {
+  const { board, options } = setup()
+  const pending = deferred<void>()
+  options.refreshSummary.mockReturnValueOnce(pending.promise)
+  await board[method]()
+  expect(board.current.value.items.map(row => row.id)).toEqual(['one'])
+  expect(board.current.value.loading).toBe(false)
+  await board.select('comment')
+  expect(board.state.activeTab).toBe('comment')
+  pending.reject(new Error('未读数量更新超时'))
+  await Promise.resolve(); await Promise.resolve()
+  expect(board.state.summaryError).toContain('超时')
+  expect(board.current.value.items).toHaveLength(1)
+  board.dispose()
+})
+
 it('keeps at most three pages per category and permits returning to an earlier group', async () => {
   const { board, options } = setup()
   options.read.mockImplementation(async (_school, page) => result([item(`page-${page}`)], true))

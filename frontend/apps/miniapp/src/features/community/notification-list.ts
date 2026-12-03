@@ -175,13 +175,17 @@ export function createNotificationList(options: {
     sync()
     visible = true
     if (force) for (const tab of notificationTabs) state.categories[tab.id].stale = true
-    await Promise.all([load(), summary(force)])
+    const loading = load()
+    void summary(force)
+    await loading
   }
   async function refresh() {
     if (disposed) return
     sync()
     for (const tab of notificationTabs) state.categories[tab.id].stale = true
-    await Promise.all([load(), summary(true)])
+    const loading = load()
+    void summary(true)
+    await loading
   }
   function dispose() {
     hide()
