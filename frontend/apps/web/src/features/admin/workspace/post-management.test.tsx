@@ -30,6 +30,7 @@ vi.mock('./api', async original => ({
       recommendations: vi.fn().mockResolvedValue({ items: [] }),
     },
     review: vi.fn(),
+    reviewImage: vi.fn(),
     mutate: vi.fn(),
   },
 }))
@@ -87,6 +88,27 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
+  vi.unstubAllGlobals()
+})
+it('keeps cover and nine-image gallery to two bounded thumbnails in the real post table', async () => {
+  const OriginalURL = URL
+  vi.stubGlobal('URL', class extends OriginalURL {
+    static createObjectURL = () => 'blob:post-thumbnail'
+    static revokeObjectURL = vi.fn()
+  })
+  const images = Array.from({ length: 9 }, (_, i) => `/api/v1/schools/school/media/00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)
+  vi.mocked(workspace.postManagement.list).mockResolvedValue({ items: [{ ...post, images, cover_image: images[0]! }], order_revision: 8 })
+  vi.mocked(workspace.reviewImage).mockResolvedValue(new ArrayBuffer(1))
+  mount()
+  const row = within((await screen.findByText('帖子甲')).closest('tr')!)
+  await row.findByAltText('帖子图集')
+  await row.findByAltText('主图')
+  expect(row.getAllByRole('img').filter(image => image.tagName === 'IMG')).toHaveLength(2)
+  expect(row.getByRole('button', { name: '预览主图' }).style.height).toBe('56px')
+  expect(row.getByRole('button', { name: '预览帖子图集' }).style.height).toBe('56px')
+  expect(row.getByRole('button', { name: '查看帖子图集，共 9 张' })).toBeTruthy()
+  expect(workspace.reviewImage).toHaveBeenCalledTimes(2)
+  expect(workspace.reviewImage).toHaveBeenCalledWith('school', '00000000-0000-4000-8000-000000000000', expect.any(AbortSignal), 'feed')
 })
 function mount(platformAdmin = false, effective = rolePermissions('admin')) {
   renderView(

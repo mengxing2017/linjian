@@ -412,6 +412,39 @@ a:focus-visible {
   font-size: 12px;
   white-space: nowrap;
 }
+.private-gallery-grid {
+  display: grid;
+  gap: 8px;
+}
+.private-gallery-slot {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #eef1f5;
+}
+.private-gallery-slot .private-gallery-trigger.ant-btn {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+.private-gallery-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.private-gallery-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  white-space: nowrap;
+}
 .table-title-with-tag {
   display: flex;
   align-items: center;

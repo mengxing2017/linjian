@@ -1,9 +1,8 @@
-import { useState } from 'react'
-import { Button, Dropdown, Image, Tag, Tooltip } from 'antd'
+import { Button, Dropdown, Tag, Tooltip } from 'antd'
 import { DownOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
-import type { PostManagementView } from './api'
-import { ReviewImage } from './review-image'
+import { workspace, postImageAssetIds, type PostManagementView } from './api'
+import { PrivateGallery } from '../../../shared/private-gallery'
 import { formatDate } from '../../../shared/format-date'
 export const postAuditLabels = { pending: '待审核', approved: '已通过', rejected: '已驳回' }
 export const postStatusLabels = {
@@ -95,7 +94,7 @@ export function postColumns(
       width: 160,
       render: (_, r) =>
         r.cover_image ? (
-          <ReviewImage school={school} source={r.cover_image} index={0} attachmentLabel="主图" />
+          <PostGallery school={school} images={[r.cover_image]} cover />
         ) : (
           '—'
         ),
@@ -109,18 +108,7 @@ export function postColumns(
   ]
 }
 
-function PostGallery({ school, images }: { school: string; images: string[] }) {
-  const [open, setOpen] = useState(false)
-  if (!images.length) return '—'
-  return (
-    <Image.PreviewGroup>
-      <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary>{images.length} 张图片</summary>
-        {open &&
-          images.map((source, index) => (
-            <ReviewImage key={`${index}:${source}`} school={school} source={source} index={index} />
-          ))}
-      </details>
-    </Image.PreviewGroup>
-  )
+function PostGallery({ school, images, cover = false }: { school: string; images: string[]; cover?: boolean }) {
+  return <PrivateGallery compact scope={school} sources={images} label={cover ? '主图' : '帖子图集'} showCount={!cover}
+    load={(source, signal, variant) => workspace.reviewImage(school, postImageAssetIds(school, [source])[0]!, signal, variant)} />
 }
