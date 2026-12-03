@@ -9,6 +9,7 @@ import { credentials } from '../../app/credentials'
 import { confirm, usePage } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import { acceptDocumentUpload } from './document-upload'
+import { readLocalFile, writeLocalFile } from '../../shared/local-files'
 
 const policy = shallowRef<SchoolChangePolicy>()
 const request = shallowRef<SchoolChangeRequest | null>(null)
@@ -74,10 +75,7 @@ function findSchools(reset = true) {
     }
   })
 }
-async function readFile(path: string) {
-  return new Promise<ArrayBuffer>((resolve, reject) => uni.getFileSystemManager().readFile({ filePath: path,
-    success: result => typeof result.data === 'string' ? reject(new Error('图片读取失败')) : resolve(result.data), fail: reject }))
-}
+
 function upload() {
   void run(async current => {
     uploadResult.value = ''
@@ -88,7 +86,7 @@ function upload() {
     if (!path) return
     if (!current() || !visible || turn !== lifetime) { uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} }); return }
     temporary.add(path)
-    const bytes = await readFile(path)
+    const bytes = await readLocalFile(path)
     if (!current() || !visible || turn !== lifetime) return
     if (bytes.byteLength > policy.value.max_file_bytes) throw new Error('材料超过单张大小限制')
     const result = await schoolChangesApi.upload(bytes)
@@ -150,7 +148,7 @@ function preview(id: string) {
     const bytes = await schoolChangesApi.document(id)
     if (!current() || !visible || turn !== lifetime || revision !== credentials.revision) return
     const path = `${(uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH}/linjian-school-document-${id}-${Date.now()}.png`
-    await new Promise<void>((resolve, reject) => uni.getFileSystemManager().writeFile({ filePath: path, data: bytes, success: () => resolve(), fail: reject }))
+    await writeLocalFile(path, bytes)
     temporary.add(path)
     if (!current() || !visible || turn !== lifetime) { clearFiles(); return }
     previewing = true

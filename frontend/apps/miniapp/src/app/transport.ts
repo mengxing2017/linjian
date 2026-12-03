@@ -142,6 +142,6 @@ export function createUniTransport(base: string): Transport {
       const remaining = (request.timeoutMs ?? 15000) - Math.max(0, Date.now() - queuedAt)
       if (remaining <= 0) throw new ApiError(0, 'download_timeout', '图片加载超时，请重试')
       return send({ ...request, timeoutMs: remaining })
-    }, request.signal, request.priority)
+    }, request.signal, request.priority, request.timeoutMs ?? 15000)
   }
 }

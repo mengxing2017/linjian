@@ -1,3 +1,4 @@
+import { writeLocalFile } from '../../shared/local-files'
 import { miniappUserApi } from './api'
 import { onScopeChange, scopeKey } from '../school-context/context'
 import { createFileCache } from '../../shared/file-cache'
@@ -17,15 +18,11 @@ export async function uploadAvatar(path: string) {
 }
 export function avatarFile(url: string, owner?: object) {
   const scope = scopeKey()
-  return files.read(`${scope}:${url}`, async () => {
-    const bytes = await miniappUserApi.avatar(url)
+  return files.read(`${scope}:${url}`, async signal => {
+    const bytes = await miniappUserApi.avatar(url, signal)
     if (scope !== scopeKey()) throw new Error('登录状态已改变')
     const path = `${(uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH}/linjian-avatar-${Date.now()}-${serial++}.img`
-    await new Promise<void>((resolve, reject) =>
-      uni
-        .getFileSystemManager()
-        .writeFile({ filePath: path, data: bytes, success: () => resolve(), fail: reject }),
-    )
+    await writeLocalFile(path, bytes, signal)
     if (scope !== scopeKey()) {
       unlink(path)
       throw new Error('登录状态已改变')

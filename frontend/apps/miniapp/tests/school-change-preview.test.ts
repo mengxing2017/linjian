@@ -1,3 +1,4 @@
+import * as localFiles from '../src/shared/local-files'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
@@ -15,6 +16,7 @@ it('opens a fixed-size evidence thumbnail and retains its file across native pre
   })
   const blank = defineComponent({ setup: () => () => h('view') })
   const screen = component(new URL('../src/features/school-changes/SchoolChange.vue', import.meta.url), {
+    '../../shared/local-files': localFiles,
     './api': { schoolChangesApi: {
       policy: async () => ({ max_documents: 3, max_file_bytes: 1024, max_total_bytes: 3072, review_working_days: 3, notice: '告知' }),
       current: async () => null,

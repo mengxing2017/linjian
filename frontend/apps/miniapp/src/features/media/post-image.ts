@@ -1,4 +1,5 @@
 import { recordPerformance } from '../../shared/performance'
+import { platformOperation } from '../../shared/platform-operation'
 import { uploadKey } from './api'
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -9,14 +10,14 @@ export interface UploadImageItem { path: string; key: string }
 type Prepared = { path: string; owned: boolean }
 
 export function imageFileSize(path: string): Promise<number> {
-  return new Promise((resolve, reject) => uni.getFileSystemManager().getFileInfo({
+  return platformOperation<number>((resolve, reject) => uni.getFileSystemManager().getFileInfo({
     filePath: path,
     success: result => {
       if (!Number.isFinite(result.size) || result.size <= 0) reject(new Error('图片为空或大小无效'))
       else resolve(result.size)
     },
     fail: () => reject(new Error('图片临时文件不可用，请重新选择')),
-  }))
+  }), '图片信息读取超时，请重新选择')
 }
 
 function remove(path: string) {
@@ -32,9 +33,9 @@ async function prepare(path: string, current: () => boolean): Promise<Prepared> 
     let size = await imageFileSize(path)
     if (!current()) throw new Error('学校、登录状态或页面已改变')
     if (size > MAX_LOCAL_BYTES) throw new Error('源图片超过 20 MiB，请裁剪后重试')
-    const info = await new Promise<UniNamespace.GetImageInfoSuccessData | undefined>(resolve => uni.getImageInfo({
+    const info = await platformOperation<UniNamespace.GetImageInfoSuccessData | undefined>(resolve => uni.getImageInfo({
       src: path, success: resolve, fail: () => resolve(undefined),
-    }))
+    }), '图片信息读取超时，请重新选择')
     if (!current()) throw new Error('学校、登录状态或页面已改变')
     if (info) {
       if (info.width > 8192 || info.height > 8192 || info.width * info.height > 24_000_000) {
@@ -47,12 +48,12 @@ async function prepare(path: string, current: () => boolean): Promise<Prepared> 
           attempts++
           let output: string
           try {
-            output = await new Promise<string>((resolve, reject) => uni.compressImage({
+            output = await platformOperation<string>((resolve, reject) => uni.compressImage({
               src: path, quality,
               compressedWidth: Math.max(1, Math.round(info.width * ratio)),
               compressedHeight: Math.max(1, Math.round(info.height * ratio)),
               success: result => resolve(result.tempFilePath), fail: reject,
-            }))
+            }), '图片压缩超时，请重试', { late: output => { if (output !== path) remove(output) } })
           } catch {
             break
           }

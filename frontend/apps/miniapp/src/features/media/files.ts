@@ -4,6 +4,8 @@ import { createFileCache } from '../../shared/file-cache'
 import { imageFileSize, MAX_UPLOAD_BYTES } from './post-image'
 import type { DownloadPriority } from '../../shared/download-queue'
 import { recordPerformance } from '../../shared/performance'
+import { readLocalFile, writeLocalFile } from '../../shared/local-files'
+import { platformOperation } from '../../shared/platform-operation'
 let sequence = 0
 const sessionStarted = Date.now()
 let sweeping: Promise<void> | undefined
@@ -12,23 +14,14 @@ function sweepPreviousImages() {
   const manager = uni.getFileSystemManager()
   if (typeof manager.readdir !== 'function') return Promise.resolve()
   const root = (uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH
-  sweeping = new Promise<void>(resolve => manager.readdir({
-    dirPath: root,
-    success: result => {
-      const previous = result.files.filter(name => {
-        const match = /^linjian-(\d+)-\d+\.img$/.exec(name)
-        return match && Number(match[1]) < sessionStarted
-      })
-      let index = 0
-      const next = () => {
-        const name = previous[index++]
-        if (!name) { resolve(); return }
-        manager.unlink({ filePath: `${root}/${name}`, complete: next })
-      }
-      next()
-    },
-    fail: () => resolve(),
-  }))
+  sweeping = platformOperation<{ files: string[] }>((resolve, reject) => manager.readdir({
+    dirPath: root, success: resolve, fail: reject,
+  }), '图片缓存清理超时').then(result => {
+    for (const name of result.files) {
+      const match = /^linjian-(\d+)-\d+\.img$/.exec(name)
+      if (match && Number(match[1]) < sessionStarted) manager.unlink({ filePath: `${root}/${name}`, fail: () => {} })
+    }
+  }).catch(() => {})
   return sweeping
 }
 function unlink(path: string) {
@@ -43,14 +36,7 @@ export async function uploadImage(school: string, filePath: string, purpose: Upl
   const active = () => scope === scopeKey() && current()
   if (await imageFileSize(filePath) > MAX_UPLOAD_BYTES) throw new Error('图片不能超过 5 MiB')
   if (!active()) throw new Error('学校、登录状态或页面已改变')
-  const bytes = await new Promise<ArrayBuffer>((resolve, reject) =>
-    uni.getFileSystemManager().readFile({
-      filePath,
-      success: (r) =>
-        typeof r.data === 'string' ? reject(new Error('图片读取格式错误')) : resolve(r.data),
-      fail: () => reject(new Error('图片读取失败，请重新选择')),
-    }),
-  )
+  const bytes = await readLocalFile(filePath)
   if (!active()) throw new Error('学校、登录状态或页面已改变')
   if (!bytes.byteLength || bytes.byteLength > MAX_UPLOAD_BYTES) throw new Error('图片须为非空文件且不能超过 5 MiB')
   return mediaApi.upload(school, bytes, purpose, key)
@@ -74,11 +60,7 @@ export function imagePath(school: string, source: string, owner?: object, varian
     if (scope !== scopeKey() || signal.aborted) throw new Error('学校或登录状态已改变')
     const path = `${(uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH}/linjian-${Date.now()}-${sequence++}.img`
     const writing = Date.now()
-    await new Promise<void>((resolve, reject) =>
-      uni
-        .getFileSystemManager()
-        .writeFile({ filePath: path, data: bytes, success: () => resolve(), fail: cause => { unlink(path); reject(cause) } }),
-    )
+    await writeLocalFile(path, bytes, signal)
     recordPerformance({ stage: 'image_write', durationMs: Date.now() - writing, bytes: bytes.byteLength })
     if (scope !== scopeKey() || signal.aborted) {
       unlink(path)

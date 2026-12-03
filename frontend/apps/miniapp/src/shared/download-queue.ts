@@ -24,7 +24,7 @@ export function createDownloadQueue(limit = 2, maxWaitMs = 15000) {
       pending.splice(best, 1)[0].start()
     }
   }
-  function run<T>(work: () => Promise<T>, signal?: Signal, priority: DownloadPriority = 'visible'): Promise<T> {
+  function run<T>(work: () => Promise<T>, signal?: Signal, priority: DownloadPriority = 'visible', waitMs = maxWaitMs): Promise<T> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         const index = pending.indexOf(job)
@@ -32,7 +32,7 @@ export function createDownloadQueue(limit = 2, maxWaitMs = 15000) {
         pending.splice(index, 1)
         cleanup()
         reject(new Error('图片排队超时，请重试'))
-      }, maxWaitMs)
+      }, Math.min(maxWaitMs, waitMs))
       const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', job.cancel) }
       const job = {
         priority: priorities[priority],

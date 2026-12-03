@@ -102,3 +102,32 @@ it('skips a redundant permission prompt when already authorized', async () => {
   await location.authorize()
   expect(authorize).not.toHaveBeenCalled()
 })
+
+it.each(['privacy', 'locate'])('does not let late native %s output overwrite manual school selection or start a recommendation request', async phase => {
+  vi.useFakeTimers()
+  let finishPrivacy!: (value: { needAuthorization: boolean }) => void
+  let finishLocation!: (value: { latitude: number; longitude: number }) => void
+  vi.stubGlobal('uni', {
+    getPrivacySetting: (options: { success: typeof finishPrivacy }) => {
+      if (phase === 'privacy') finishPrivacy = options.success
+      else options.success({ needAuthorization: false })
+    },
+    getSetting: vi.fn().mockResolvedValue({ authSetting: { 'scope.userLocation': true } }),
+    getLocation: () => new Promise(resolve => { finishLocation = resolve }),
+  })
+  const request = vi.fn().mockResolvedValue([]), failure = vi.fn()
+  const controller = createSchoolRecommendations({ ...location, request, failure })
+  const pending = controller.recommend()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(controller.state.value).toBe(phase === 'privacy' ? 'authorizing' : 'locating')
+  controller.clear()
+  await pending
+  if (phase === 'privacy') finishPrivacy({ needAuthorization: false })
+  else finishLocation({ latitude: 23, longitude: 113 })
+  await vi.advanceTimersByTimeAsync(1)
+  expect(controller.state.value).toBe('idle')
+  expect(controller.items.value).toEqual([])
+  expect(request).not.toHaveBeenCalled()
+  expect(failure).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+})

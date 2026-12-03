@@ -1,3 +1,5 @@
+import { platformOperation } from '../../shared/platform-operation'
+import type { Cancellation } from './api'
 export type Coordinates = { latitude: number; longitude: number; coordinate_system: 'gcj02' }
 export class LocationFailure extends Error {
   constructor(public readonly reason: 'denied' | 'failed', message: string) { super(message) }
@@ -7,21 +9,27 @@ export function normalizeCoordinates(latitude: number, longitude: number): Coord
   return { latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)), coordinate_system: 'gcj02' }
 }
 export const location = {
-  async privacyRequired() {
+  async privacyRequired(signal?: Cancellation) {
     if (typeof uni.getPrivacySetting !== 'function') throw new LocationFailure('failed', '当前微信版本不支持位置隐私授权，请升级微信或手动选择')
-    return new Promise<boolean>((resolve, reject) => uni.getPrivacySetting({ success: setting => resolve(setting.needAuthorization), fail: reject }))
+    return platformOperation<boolean>((resolve, reject) => uni.getPrivacySetting({
+      success: setting => resolve(setting.needAuthorization), fail: reject,
+    }), '隐私授权状态读取超时，请重试或手动选择学校', { signal })
   },
   async authorize() {
-    const setting = await uni.getSetting({})
+    const setting = await platformOperation<{ authSetting: { 'scope.userLocation'?: boolean } }>((resolve, reject) => {
+      void uni.getSetting({}).then(resolve, reject)
+    }, '权限状态读取超时，请重试或手动选择学校')
     if (setting.authSetting['scope.userLocation'] === false) throw new LocationFailure('denied', '未授权位置，无法推荐学校；仍可手动搜索选择')
     if (!setting.authSetting['scope.userLocation']) {
       try { await uni.authorize({ scope: 'scope.userLocation' }) }
       catch { throw new LocationFailure('denied', '未授权位置，无法推荐学校；仍可手动搜索选择') }
     }
   },
-  async locate(): Promise<Coordinates> {
+  async locate(signal?: Cancellation): Promise<Coordinates> {
     try {
-      const value = await uni.getLocation({ type: 'gcj02', isHighAccuracy: false })
+      const value = await platformOperation<{ latitude: number; longitude: number }>((resolve, reject) => {
+        void uni.getLocation({ type: 'gcj02', isHighAccuracy: false }).then(resolve, reject)
+      }, '定位超时，请重试或手动选择学校', { signal })
       return normalizeCoordinates(value.latitude, value.longitude)
     } catch { throw new LocationFailure('failed', '暂时无法获取位置，请检查系统和微信定位权限，或手动选择') }
   },

@@ -74,3 +74,16 @@ it('cancels queued work without launching it and clears old-scope downloads', as
   expect(work).not.toHaveBeenCalled()
   expect(await queue.run(async () => '新学校')).toBe('新学校')
 })
+
+it('honors a shorter per-request queue deadline without consuming a network slot', async () => {
+  vi.useFakeTimers()
+  const queue = createDownloadQueue(1)
+  let finish!: () => void
+  const active = queue.run(() => new Promise<void>(resolve => { finish = resolve }))
+  const work = vi.fn()
+  const expired = expect(queue.run(work, undefined, 'interaction', 100)).rejects.toThrow('排队超时')
+  await vi.advanceTimersByTimeAsync(100)
+  await expired
+  expect(work).not.toHaveBeenCalled()
+  finish(); await active
+})

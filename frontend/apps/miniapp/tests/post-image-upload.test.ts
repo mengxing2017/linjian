@@ -152,3 +152,31 @@ it('keeps feedback evidence bytes unchanged', async () => {
   expect(platform.compressImage).not.toHaveBeenCalled()
   expect(mocks.upload).toHaveBeenCalledWith('school', expect.any(ArrayBuffer), 'feedback_evidence', 'evidence')
 })
+
+it('ends image preparation if file metadata callbacks disappear before an upload starts', async () => {
+  vi.useFakeTimers()
+  try {
+    const platform = setup()
+    platform.getFileInfo.mockImplementation(() => {})
+    const pending = createPostImagePreparation().prepare({ path: '/source', key: 'item' }, () => true)
+    const expired = expect(pending).rejects.toThrow('信息读取超时')
+    await vi.advanceTimersByTimeAsync(10000); await expired
+    expect(platform.compressImage).not.toHaveBeenCalled()
+    expect(mocks.upload).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+})
+it('cleans a compressed file arriving after its timed-out preparation was rejected', async () => {
+  vi.useFakeTimers()
+  try {
+    const platform = setup(8 * 1024 * 1024)
+    let complete!: (value: { tempFilePath: string }) => void
+    platform.compressImage.mockImplementation(options => { complete = options.success })
+    const pending = createPostImagePreparation().prepare({ path: '/source', key: 'item' }, () => true)
+    const expired = expect(pending).rejects.toThrow('5 MiB')
+    await vi.advanceTimersByTimeAsync(10000); await expired
+    complete({ tempFilePath: '/discarded-late-compression' })
+    expect(platform.unlink).toHaveBeenCalledWith(expect.objectContaining({ filePath: '/discarded-late-compression' }))
+    expect(platform.readFile).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})

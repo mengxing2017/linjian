@@ -67,3 +67,24 @@ it('removes a partial file after a failed write and allows a fresh download', as
   await expect(imagePath('school', source)).resolves.toMatch(/^\/user\/linjian-/)
   expect(mocks.download).toHaveBeenCalledTimes(2)
 })
+
+it('evicts a callback-less write from the shared cache and allows retry without accepting its late file', async () => {
+  vi.useFakeTimers()
+  try {
+    mocks.download.mockClear()
+    let complete!: () => void
+    const files = { writeFile: vi.fn(options => { complete = options.success }), unlink: vi.fn() }
+    vi.stubGlobal('uni', { env: { USER_DATA_PATH: '/user' }, getFileSystemManager: () => files })
+    const source = '/api/v1/schools/school/media/stalled-write'
+    const pending = imagePath('school', source)
+    const expired = expect(pending).rejects.toThrow('保存超时')
+    await vi.advanceTimersByTimeAsync(10000); await expired
+    const oldPath = files.writeFile.mock.calls[0][0].filePath
+    complete()
+    expect(files.unlink).toHaveBeenLastCalledWith(expect.objectContaining({ filePath: oldPath }))
+    files.writeFile.mockImplementation(options => options.success())
+    expect(await imagePath('school', source)).not.toBe(oldPath)
+    expect(mocks.download).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})

@@ -60,6 +60,6 @@ it('removes a file if its write completes after the scope changes', async () => 
   state.scope += ':changed'
   state.changed()
   complete()
-  await expect(pending).rejects.toThrow('学校或账号已变化')
-  expect(unlink).toHaveBeenCalledOnce()
+  await expect(pending).rejects.toThrow('取消')
+  expect(unlink).toHaveBeenCalledTimes(2)
 })

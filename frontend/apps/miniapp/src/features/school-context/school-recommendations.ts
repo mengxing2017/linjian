@@ -4,9 +4,9 @@ import { LocationFailure, type Coordinates } from './location'
 
 type State = 'idle' | 'authorizing' | 'privacy' | 'privacy-denied' | 'locating' | 'loading' | 'success' | 'empty' | 'denied' | 'failed'
 export function createSchoolRecommendations(dependencies: {
-  privacyRequired: () => Promise<boolean>
+  privacyRequired: (signal?: Cancellation) => Promise<boolean>
   authorize: () => Promise<void>
-  locate: () => Promise<Coordinates>
+  locate: (signal?: Cancellation) => Promise<Coordinates>
   request: (coordinates: Coordinates, signal: Cancellation) => Promise<SchoolRecommendation[]>
   failure: (error: unknown) => void
 }) {
@@ -43,13 +43,13 @@ export function createSchoolRecommendations(dependencies: {
     const current = () => turn === generation
     items.value = []; error.value = ''; state.value = 'authorizing'
     try {
-      const privacy = await timed(dependencies.privacyRequired(), 5000)
+      const privacy = await timed(dependencies.privacyRequired(signal), 5000)
       if (!current()) return
       if (privacy) { state.value = 'privacy'; return }
       await dependencies.authorize()
       if (!current()) return
       state.value = 'locating'
-      const coordinates = await timed(dependencies.locate(), 10000)
+      const coordinates = await timed(dependencies.locate(signal), 10000)
       if (!current()) return
       state.value = 'loading'
       const result = await timed(dependencies.request(coordinates, signal), 5000)
