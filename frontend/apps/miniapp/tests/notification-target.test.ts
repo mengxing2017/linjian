@@ -20,3 +20,15 @@ it('rejects malformed, cross-school, unsupported and legacy targets', () => {
   expect(notificationTarget(item, 'invalid-school')).toBeUndefined()
   expect(notificationTarget({ ...item, school_id: undefined }, school)).toBeDefined()
 })
+
+
+it('routes valid comment targets precisely and never interpolates malformed comment IDs', () => {
+  const comment = '00000000-0000-4000-8000-000000000004'
+  expect(notificationTarget({ ...item, target_comment_id: comment }, school)).toBe(`/pages/index/detail?school=${school}&id=${post}&intent=comments&comment=${comment}`)
+  expect(notificationTarget({ ...item, kind: 'like', target_comment_id: comment }, school)).toBe(`/pages/index/detail?school=${school}&id=${post}`)
+  expect(notificationTarget({ ...item, target_post_id: null, target_comment_id: comment }, school)).toBeUndefined()
+  expect(notificationTarget({ ...item, school_id: post, target_comment_id: comment }, school)).toBeUndefined()
+  for (const invalid of ['../../other', `${comment}&school=other`, 'https://evil.invalid', '', null]) {
+    expect(notificationTarget({ ...item, target_comment_id: invalid }, school)).toBe(`/pages/index/detail?school=${school}&id=${post}&intent=comments`)
+  }
+})
