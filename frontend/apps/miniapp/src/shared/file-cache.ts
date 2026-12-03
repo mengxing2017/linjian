@@ -1,15 +1,7 @@
 import { recordPerformance } from './performance'
+import { createCancellation as createFileCancellation } from './cancellation'
+export { createCancellation as createFileCancellation } from './cancellation'
 interface CachedFile { path: string; bytes: number }
-export function createFileCancellation() {
-  let aborted = false
-  const listeners = new Set<() => void>()
-  const signal = {
-    get aborted() { return aborted },
-    addEventListener(_type: 'abort', callback: () => void) { listeners.add(callback) },
-    removeEventListener(_type: 'abort', callback: () => void) { listeners.delete(callback) },
-  }
-  return { signal, abort() { if (aborted) return; aborted = true; for (const listener of listeners) listener(); listeners.clear() } }
-}
 interface Entry {
   promise: Promise<string>
   owners: Set<object>
