@@ -147,11 +147,6 @@ async fn edit_profile(State(a): State<Application>, actor: Actor, v: Input) -> R
             .await?,
     ))
 }
-async fn mobile(_actor: Actor) -> Result<ApiResponse> {
-    Err(crate::business::Error::Phone(
-        "phone_client_upgrade_required",
-    ))
-}
 async fn phone_binding(State(a): State<Application>, actor: Actor) -> Result<ApiResponse> {
     Ok(resource(
         "miniapp-phone-bindings",
@@ -282,7 +277,6 @@ pub fn router() -> Router<Application> {
         )
         .route("/api/v1/platform/miniapp-users/{id}/school", put(school))
         .route("/api/v1/miniapp/profile", get(profile).put(edit_profile))
-        .route("/api/v1/miniapp/profile/mobile", put(mobile))
         .route(
             "/api/v1/miniapp/profile/phone-binding",
             get(phone_binding).delete(revoke_phone),

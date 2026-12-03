@@ -251,7 +251,7 @@ impl Store for Repository {
                 let profile = input
                     .profile
                     .as_ref()
-                    .ok_or_else(|| Error::Invalid("请填写注册昵称，旧版客户端请升级后继续".into()))?
+                    .ok_or_else(|| Error::Invalid("请填写注册昵称".into()))?
                     .normalized()?;
                 let avatar = match profile.avatar {
                     RegistrationAvatar::Default => None,

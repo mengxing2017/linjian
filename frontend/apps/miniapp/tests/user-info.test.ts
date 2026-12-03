@@ -11,7 +11,7 @@ function deferred<Value>() {
   return { promise, resolve }
 }
 async function setup() {
-  const api = { defaultAvatars: vi.fn().mockResolvedValue([{ id: 'student-v1-07', url: '/api/v1/miniapp/default-avatar-assets/student-v1-07' }]), profile: vi.fn().mockResolvedValue(user()), saveProfile: vi.fn().mockResolvedValue(user({ revision: 1 })), registerMobile: vi.fn().mockResolvedValue(user({ revision: 1, mobile: '13800138000' })) }
+  const api = { defaultAvatars: vi.fn().mockResolvedValue([{ id: 'student-v1-07', url: '/api/v1/miniapp/default-avatar-assets/student-v1-07' }]), profile: vi.fn().mockResolvedValue(user()), saveProfile: vi.fn().mockResolvedValue(user({ revision: 1 })) }
   const env = { api, restore: vi.fn().mockResolvedValue(true), refreshUser: vi.fn().mockResolvedValue(undefined), upload: vi.fn().mockResolvedValue({ id: 'new', url: '/new' }), key: vi.fn().mockReturnValue('scope'), failure: (cause: unknown) => cause instanceof Error ? cause.message : '失败', confirm: vi.fn().mockResolvedValue(true), notify: vi.fn() }
   const info = createUserInfo(env)
   await info.show()
@@ -122,17 +122,6 @@ it('does not clear the avatar when only changing nickname and counts Unicode sca
   expect(info.canSave.value).toBe(false)
 })
 
-it('updates revision after mobile registration without destroying profile drafts', async () => {
-  const { info, api } = await setup()
-  info.name.value = '未保存'
-  info.asset.value = 'candidate'
-  info.mobile.value = '13800138000'
-  await info.registerMobile()
-  expect(info.name.value).toBe('未保存')
-  expect(info.asset.value).toBe('candidate')
-  await info.save()
-  expect(api.saveProfile).toHaveBeenCalledWith('未保存', 'candidate', 1)
-})
 
 it.each(['hide', 'dispose', 'scope'])('rejects late results after %s', async (kind) => {
   const { info, api, env } = await setup()

@@ -16,7 +16,9 @@ pub struct Repository(pub PgPool);
 const VIEW: &str = "SELECT o.id,o.post_id,o.sequence,o.payload->>'event_type' AS event_type,o.attempts,o.next_attempt_at,o.receipt_id,o.receipt_status,o.receipt_summary,o.last_error,o.schema_version,o.route_id,o.blocked_reason,o.accepted_at,o.created_at,o.frozen_at,o.binding_version,o.recovery_reason,CASE WHEN o.request_body IS NOT NULL THEN jsonb_build_object('content',o.payload->>'content','characters',length(o.payload->>'content'),'version',o.message_version) ELSE NULL END AS message,CASE WHEN p.event_id IS NOT NULL THEN jsonb_build_object('state',p.state,'revision',p.revision,'attempts',p.attempts,'next_attempt_at',p.next_attempt_at,'error_code',p.last_error_code,'recoverable',o.request_body IS NULL AND p.state IN ('blocked','retry_wait') AND forum_publication_is_current(o.id)) ELSE NULL END AS preparation,CASE WHEN o.attempts=0 AND o.delivery_state IN ('ready','retry_wait') AND o.receipt_id IS NULL AND o.payload->>'event_type'='content.upsert' AND b.active=false THEN 'paused' ELSE o.delivery_state END AS delivery_state FROM forum_outbox o LEFT JOIN school_source_bindings b ON b.school_id=o.school_id LEFT JOIN forum_publication_preparations p ON p.event_id=o.id";
 fn public(mut v: Value) -> Result<Value> {
     v["recoverable"] = json!(recoverable(
-        v["schema_version"].as_i64().unwrap_or(1) as i32,
+        v["schema_version"]
+            .as_i64()
+            .ok_or_else(|| Error::Database("missing outbox schema version".into()))? as i32,
         v["delivery_state"].as_str().unwrap_or("blocked"),
         v["receipt_status"].as_str(),
         v["blocked_reason"].as_str()

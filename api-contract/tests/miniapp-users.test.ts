@@ -29,7 +29,7 @@ it('uses school-scoped user resources and independent profile/status action type
   ).toEqual(fixture('miniapp-user-profile-input'))
   expect(
     writeDocument(
-      '/api/v1/miniapp/profile/mobile',
+      '/api/v1/platform/miniapp-users/user-1/mobile',
       fixture('miniapp-user-mobile-input').data.attributes,
     ),
   ).toEqual(fixture('miniapp-user-mobile-input'))

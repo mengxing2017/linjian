@@ -215,7 +215,7 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::GONE);
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let mut invalid = input(0);
     invalid.code = "invalid".into();
     assert!(matches!(

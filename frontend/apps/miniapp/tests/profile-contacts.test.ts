@@ -135,7 +135,7 @@ it('ignores older profile finally and results when a page is hidden and reentere
 it('does not clear user-info drafts or invoke writes on contact loading, retry, preview and close', async () => {
   const { env } = setup()
   const user = { id: 'user', revision: 1, nickname: '原昵称', avatar_asset_id: null } as MiniappUser
-  const api = { profile: vi.fn().mockResolvedValue(user), saveProfile: vi.fn(), registerMobile: vi.fn() }
+  const api = { profile: vi.fn().mockResolvedValue(user), saveProfile: vi.fn() }
   const info = createUserInfo({ api, restore: async () => true, refreshUser: vi.fn(), upload: vi.fn().mockResolvedValue({ id: 'draft', url: '/draft' }), key: env.key, failure: env.failure, confirm: vi.fn(), notify: vi.fn() })
   const display = vi.fn().mockResolvedValue({ customer: { enabled: true, service: '/service', note: '' } } as Display)
   const contacts = createCustomerContacts({ display, image: vi.fn().mockResolvedValue('/image'), key: env.key, failure: env.failure, notify: vi.fn(), preview: vi.fn().mockResolvedValue(undefined) })
@@ -154,5 +154,4 @@ it('does not clear user-info drafts or invoke writes on contact loading, retry, 
   expect(info.asset.value).toBe('draft')
   expect(api.profile).toHaveBeenCalledOnce()
   expect(api.saveProfile).not.toHaveBeenCalled()
-  expect(api.registerMobile).not.toHaveBeenCalled()
 })

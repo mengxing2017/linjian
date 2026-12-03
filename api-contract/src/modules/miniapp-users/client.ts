@@ -56,11 +56,6 @@ export function createMiniappUsersClient(
         revision,
         ...(default_avatar_key === undefined ? {} : { default_avatar_key }),
       }),
-    registerMobile: (mobile: string, revision: number) =>
-      client.requestResource<MiniappUser>('/api/v1/miniapp/profile/mobile', 'PUT', {
-        mobile,
-        revision,
-      }),
     uploadAvatar: (bytes: ArrayBuffer) =>
       client.requestResource<{ id: string; url: string }>(
         '/api/v1/miniapp/avatar-assets',

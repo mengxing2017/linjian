@@ -2,7 +2,7 @@ import { computed, ref, shallowRef } from 'vue'
 import type { miniappUserApi, MiniappUser, DefaultAvatar } from '../miniapp-users/api'
 
 interface Environment {
-  api: Pick<typeof miniappUserApi, 'profile' | 'saveProfile' | 'registerMobile' | 'defaultAvatars'>
+  api: Pick<typeof miniappUserApi, 'profile' | 'saveProfile' | 'defaultAvatars'>
   restore: () => Promise<boolean>
   refreshUser: (current: () => boolean) => Promise<void>
   upload: (path: string) => Promise<{ id: string; url: string }>
@@ -19,7 +19,6 @@ function status(cause: unknown) {
 export function createUserInfo(env: Environment) {
   const profile = shallowRef<MiniappUser>()
   const name = ref('')
-  const mobile = ref('')
   const asset = ref<string | null>(null)
   const avatar = ref<string | null>(null)
   const defaultAvatarKey = ref<string>()
@@ -46,18 +45,15 @@ export function createUserInfo(env: Environment) {
     return () => !disposed && visible && generation === turn && key === env.key()
   }
 
-  function apply(value: MiniappUser, replaceDraft = true) {
+  function apply(value: MiniappUser) {
     profile.value = value
-    mobile.value = value.mobile ?? ''
-    if (replaceDraft) {
-      uploadResult.value = ''
-      avatarPickerOpen.value = false
-      avatarPickerError.value = ''
-      defaultAvatarKey.value = undefined
-      name.value = value.nickname
-      asset.value = value.avatar_asset_id
-      avatar.value = value.avatar_url
-    }
+    uploadResult.value = ''
+    avatarPickerOpen.value = false
+    avatarPickerError.value = ''
+    defaultAvatarKey.value = undefined
+    name.value = value.nickname
+    asset.value = value.avatar_asset_id
+    avatar.value = value.avatar_url
   }
 
   function fail(cause: unknown) {
@@ -115,7 +111,6 @@ export function createUserInfo(env: Environment) {
     operation.value = ''
     profile.value = undefined
     name.value = ''
-    mobile.value = ''
     asset.value = null
     avatar.value = null
     error.value = ''
@@ -223,29 +218,10 @@ export function createUserInfo(env: Environment) {
     return run('refreshing', (current) => refresh(current))
   }
 
-  function registerMobile() {
-    if (!profile.value || conflict.value || writeUncertain.value) return Promise.resolve()
-    const revision = profile.value.revision
-    const value = mobile.value
-    return run('mobile', async (current) => {
-      try {
-        const result = await env.api.registerMobile(value, revision)
-        if (!current()) return
-        apply(result, false)
-        env.notify('手机号已登记')
-      } catch (cause) {
-        if (!current()) return
-        if (status(cause) === 409) conflict.value = true
-        if (!status(cause) || status(cause) >= 500) writeUncertain.value = true
-        fail(cause)
-      }
-    })
-  }
-
   return {
-    profile, name, mobile, asset, avatar, defaultAvatarKey, defaultAvatars, avatarPickerOpen, avatarPickerError, selectedDefaultAvatar, canEdit, uploadResult, busy, operation, error, conflict,
+    profile, name, asset, avatar, defaultAvatarKey, defaultAvatars, avatarPickerOpen, avatarPickerError, selectedDefaultAvatar, canEdit, uploadResult, busy, operation, error, conflict,
     refreshWarning, writeUncertain, length, canSave,
-    show, hide, reset, choose, openAvatarPicker, closeAvatarPicker, chooseDefaultAvatar, save, reload, retryRefresh, registerMobile,
+    show, hide, reset, choose, openAvatarPicker, closeAvatarPicker, chooseDefaultAvatar, save, reload, retryRefresh,
     dispose() { hide(); disposed = true },
   }
 }

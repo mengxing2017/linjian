@@ -163,7 +163,6 @@ impl IntoResponse for Error {
                     }
                     "phone_binding_rate_limited" => StatusCode::TOO_MANY_REQUESTS,
                     "phone_provider_unavailable" => StatusCode::SERVICE_UNAVAILABLE,
-                    "phone_client_upgrade_required" => StatusCode::GONE,
                     _ => StatusCode::UNPROCESSABLE_ENTITY,
                 },
                 code,
@@ -180,7 +179,6 @@ impl IntoResponse for Error {
                         "微信手机号验证暂不可用，请稍后重试，仍可继续浏览"
                     }
                     "phone_region_unsupported" => "当前仅支持中国大陆手机号，仍可继续浏览",
-                    "phone_client_upgrade_required" => "请更新小程序，通过微信授权验证手机号",
                     _ => "微信授权凭证无效，请重新授权",
                 }
                 .into(),
