@@ -47,7 +47,7 @@ cargo run --locked --manifest-path backend/Cargo.toml --bin forum-snapshot -- im
 
 导入成功后记录 source_import_batches 与 source_imported_posts，delivery_intent 固定为 false。导入历史不建立来源路由投影，不因学校重新启用或配置路由自动补投；真实正文编辑后才开始该内容的实时来源版本。
 
-## 图片生命周期与快照版本 13
+## 图片生命周期与快照版本 14
 
 快照只接受版本 `13`，包含必填的 `upload_sha256` 与帖子图片必填的 `processing_version`，保留资产的 `ever_bound`、`gc_after`、持久化删除状态和素材用途，以及学校成员授权版本与覆盖、学校消息广告修订和审核决定、来源消息广告采用快照。当前没有历史业务数据，不兼容或转换旧快照，不回填缺失字段。学校授权栅栏是派生结构，随学校插入自动生成，不从快照重复导入。导入核验已删除帖子无帖子引用、引用资产处于就绪状态且已标记绑定历史，并校验广告当前指针、审核证据、学校归属和最终消息快照。临时草稿租约和登录会话不迁入；原来由临时保护保留的孤立资产，在目标后台首次核验后获得完整宽限期。
 
@@ -71,11 +71,11 @@ SELECT object_type, count(*) FROM file_asset_references GROUP BY object_type;
 
 ### 帖子图片关联
 
-帖子图片使用 `post_images` 保存同校 `post_image` 资产与连续顺序，发布时通过 `publication_snapshot_images` 冻结图片集合。`posts` 不再持久化 URL 数组；读取 URL 和尺寸等元数据从关联资产投影。快照版本 13 同时导入、导出这两张表和压缩策略元数据，不接受旧格式快照；目标仍必须是空的独立 Linjian 数据库。
+帖子图片使用 `post_images` 保存同校 `post_image` 资产与连续顺序，发布时通过 `publication_snapshot_images` 冻结图片集合。`posts` 不再持久化 URL 数组；读取 URL 和尺寸等元数据从关联资产投影。快照版本 14 同时导入、导出这两张表和压缩策略元数据，不接受旧格式快照；目标仍必须是空的独立 Linjian 数据库。
 
 帖子图片关联已纳入 `backend/migrations/0003_community.sql` 空库基线，相关外键及函数/触发器分别位于 `0008_foreign_keys.sql`、`0009_functions_triggers.sql`。本次整理仅用于已清空的独立数据库，不包含 URL 回填、旧迁移记录或旧客户端兼容。
 
-运营资源使用 `operation_resources`（广告、群二维码、服务入口）和 `operation_resource_publications`（发布快照）。快照版本 13 不包含已删除的普通展示资源或旧混合资源表，不转换旧版本快照。
+运营资源使用 `operation_resources`（广告、群二维码、服务入口）和 `operation_resource_publications`（发布快照）。快照版本 14 不包含已删除的普通展示资源或旧混合资源表，不转换旧版本快照。
 
 
 ### 评论线程与回复通知
@@ -83,3 +83,5 @@ SELECT object_type, count(*) FROM file_asset_references GROUP BY object_type;
 `0013_comment_threads.sql` 为既有评论回填 `root_id`，直接回复仍使用 `parent_id`。历史链存在缺失父记录、跨校跨帖、循环或超过 1024 层时，迁移整体失败；在隔离副本核查并修复关系后重试，不通过清除迁移记录绕过检查。先完成 forward-only migration，再部署新 API 与两端客户端。
 
 版本 13 快照包含评论根关系与 `comment_notification_deliveries`，恢复时一并保留通知去重证据。升级登记历史通知的既有收件人，不向历史父作者补发通知。旧版快照必须在对应版本的独立环境中按既有规则恢复并升级后重新导出，不直接修改 JSON 版本号绕过核验。生产恢复和入口切换仍需显式运维操作；本次编码不执行生产迁移。
+
+账号消息快照保留 scope 和经过白名单处理的非敏感结果 payload；不导出换校证明材料或私密申请详情，结果记录不依赖原申请详情页。只接受版本 14 的同版本完整快照。

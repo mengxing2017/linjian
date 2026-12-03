@@ -1,0 +1,35 @@
+# 小程序账号级消息
+
+个人中心用户名右侧的换校图标只负责申请与待审核操作。换校的最终处理结果直接显示在「消息 → 系统」，不提供独立结果页。申请人主动撤回不重复发通知。
+
+## 接口
+
+所有接口使用有效的小程序 Bearer 会话；后台浏览器身份不允许使用。响应为 JSON:API，成功响应 `Cache-Control: private, no-store`。会话撤销仍需重新认证，现有入驻、登录、会话续期条件不变；学校不可用不妨碍**有效账号会话**查询账号结果。接口不会为已失效会话恢复权限。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/miniapp/notifications` | 本人账号消息及当前绑定学校内仍有权查看的学校消息 |
+| GET | `/api/v1/miniapp/notification-summary` | 与列表相同可见性条件下的未读数量 |
+| POST | `/api/v1/miniapp/notifications/{id}/read` | 幂等已读，保留首次 read_at；不可见或他人消息返回 404 |
+
+列表支持 `page[number]`、`page[size]`，默认 1/30，size 范围 1～100，number 范围 1～100000；TypeScript client 按现有小程序约定默认每页 20。返回 `meta.page.number/size/has_more`，服务端多取一行判断 has_more，按 created_at DESC、id DESC 稳定排序。
+
+不带筛选为全部；`kind` 支持 comment、like、follow、moderation、school_change_result；`category=system` 聚合 moderation 和 school_change_result。kind 与 category 互斥，未知分类、未知参数和重复参数拒绝。不能通过客户端指定学校或账号扩大范围。
+
+返回通知资源 `type=notifications`。学校消息包含 `scope=school`、非空 school_id 和 null payload；账号结果包含 `scope=account`、null school_id、`kind=school_change_result`、申请 ID object_id、null 帖子/评论导航目标和类型化 payload。未知账号事件不默认公开。
+
+payload 仅包含 version=1、request_id、status（approved/rejected/invalidated）、reason_code、to_school_id、to_school_name、closed_at。公开原因码为 verified_target_school/review_rejected/review_timeout/school_changed/account_closed/binding_or_account_changed，其余映射 application_processed；前端用公开文案解释，不传递后台自由文本。
+
+摘要资源 `type=account-notification-summaries`，ID 为当前账号 ID，attributes 为 unread_count、comment、like、follow、system。system 已合计两类事件，不能再次累加 moderation。全部数含未知的既有学校通知类型，因此允许大于各已知分类之和。
+
+错误沿用 JSON:API 错误结构：分页范围及分类错误 422，无法解码/未知/重复查询参数 400，未认证或过期 401，错误身份/权限 403，不可见消息 404；账号停用、封禁、注销沿用现有认证错误。机器可读契约见 `api-contract/community/account-notifications.openapi.yaml`，成功示例见 `api-contract/fixtures/account-notifications.json` 和 `account-notification-summary.json`。
+
+## 事务、兼容与隐私
+
+迁移 `0014_account_notifications.sql` 扩展通知作用域与唯一索引，学校通知默认值不变。统一终态函数在同一事务调用通知公开本地写入契约，覆盖人工审核、超时、学校绑定变动和账号清理产生的申请失效。任一写入失败则整个终态事务回滚；结果按账号、事件类型、申请 ID 去重。账号结果不进入来源 Outbox。
+
+旧学校通知 API 不增加 scope/payload 字段，保持原 JSON 响应；客户端使用新账号 API 后统一服务端分页，禁止前端合并两个列表。
+
+存量仅回填仍在个人数据保留期、未清理且账号仍有效的终态非敏感事实，created_at 和 read_at 都使用 closed_at，不制造未读红点。已清理数据不恢复。结果不含学号、材料、申请理由、审核人员或后台原因自由文本；材料清理后只保留非敏感事件摘要，账号注销时沿用 notifications 清理规则删除。
+
+更换学校撤销原学校权限和会话；重新认证后仍能读取账号结果。学校消息继续严格检查当前绑定、有效成员关系、学校状态及内容可见性。历史目标学校仅是事件快照，不能据此改变当前学校和权限。

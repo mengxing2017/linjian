@@ -28,6 +28,7 @@ export default defineConfig({
           { text: '小程序用户与登录', link: '/guide/miniapp-users' },
           { text: '协议管理与首次入驻', link: '/guide/legal-documents-onboarding' },
           { text: '换校与学生证明审核', link: '/guide/miniapp-school-changes' },
+          { text: '小程序账号级系统消息', link: '/guide/account-notifications' },
           { text: '内容全文审核', link: '/guide/content-review' },
           { text: '帖子评论与回复', link: '/guide/comment-replies' },
           { text: '学校消息尾部广告', link: '/guide/message-advertisements' },
