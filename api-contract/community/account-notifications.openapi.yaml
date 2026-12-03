@@ -1,0 +1,159 @@
+openapi: 3.1.0
+info:
+  title: Linjian miniapp account notifications
+  version: 1.0.0
+security:
+  - miniappBearer: []
+paths:
+  /api/v1/miniapp/notifications:
+    get:
+      operationId: listAccountNotifications
+      description: Own account results plus authorized notifications in the server-derived current school. kind and category are mutually exclusive. Successful responses are private, no-store.
+      parameters:
+        - { name: 'page[number]', in: query, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+        - { name: 'page[size]', in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+        - { name: kind, in: query, schema: { type: string, enum: [comment, like, follow, moderation, school_change_result] } }
+        - { name: category, in: query, schema: { type: string, enum: [system] } }
+      responses:
+        '200':
+          description: Unified paginated inbox
+          headers:
+            Cache-Control: { schema: { const: 'private, no-store' } }
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+                  meta:
+                    type: object
+                    required: [page]
+                    properties:
+                      page:
+                        type: object
+                        required: [number, size, has_more]
+                        properties:
+                          number: { type: integer, minimum: 1 }
+                          size: { type: integer, minimum: 1, maximum: 100 }
+                          has_more: { type: boolean }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/miniapp/notification-summary:
+    get:
+      operationId: getAccountNotificationSummary
+      responses:
+        '200':
+          description: Visible unread counts, with system aggregated once
+          headers:
+            Cache-Control: { schema: { const: 'private, no-store' } }
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [type, id, attributes]
+                    properties:
+                      type: { const: account-notification-summaries }
+                      id: { type: string, format: uuid, description: Current account ID }
+                      attributes:
+                        type: object
+                        required: [unread_count, comment, like, follow, system]
+                        properties:
+                          unread_count: { type: integer, minimum: 0 }
+                          comment: { type: integer, minimum: 0 }
+                          like: { type: integer, minimum: 0 }
+                          follow: { type: integer, minimum: 0 }
+                          system: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/miniapp/notifications/{id}/read:
+    post:
+      operationId: readAccountNotification
+      description: Requires the same owner and visibility as the list; preserves the first read_at.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Marked read, or already read
+          headers:
+            Cache-Control: { schema: { const: 'private, no-store' } }
+          content:
+            application/vnd.api+json:
+              schema: { type: object, required: [data], properties: { data: { type: 'null' } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    miniappBearer: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: Existing JSON:API authentication, authorization or validation error
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [errors]
+            properties:
+              errors:
+                type: array
+                minItems: 1
+                items:
+                  type: object
+                  required: [status, code, detail]
+                  properties:
+                    status: { type: string }
+                    code: { type: string }
+                    detail: { type: string }
+  schemas:
+    SchoolChangeResult:
+      type: object
+      additionalProperties: false
+      required: [version, request_id, status, reason_code, to_school_id, to_school_name, closed_at]
+      properties:
+        version: { const: 1 }
+        request_id: { type: string, format: uuid }
+        status: { type: string, enum: [approved, rejected, invalidated] }
+        reason_code: { type: string, enum: [verified_target_school, review_rejected, review_timeout, school_changed, account_closed, binding_or_account_changed, application_processed] }
+        to_school_id: { type: string, format: uuid }
+        to_school_name: { type: string }
+        closed_at: { type: string, format: date-time }
+    Notification:
+      type: object
+      required: [type, id, attributes]
+      properties:
+        type: { const: notifications }
+        id: { type: string, format: uuid }
+        attributes:
+          allOf:
+            - type: object
+              required: [scope, school_id, account_id, kind, object_id, payload, created_at, read_at, target_post_id, target_comment_id]
+              properties:
+                account_id: { type: string, format: uuid }
+                kind: { type: string }
+                object_id: { type: [string, 'null'], format: uuid }
+                created_at: { type: string, format: date-time }
+                read_at: { type: [string, 'null'], format: date-time }
+                target_post_id: { type: [string, 'null'], format: uuid }
+                target_comment_id: { type: [string, 'null'], format: uuid }
+            - oneOf:
+                - type: object
+                  properties:
+                    scope: { const: school }
+                    school_id: { type: string, format: uuid }
+                    payload: { type: 'null' }
+                - type: object
+                  properties:
+                    scope: { const: account }
+                    school_id: { type: 'null' }
+                    kind: { const: school_change_result }
+                    object_id: { type: string, format: uuid }
+                    target_post_id: { type: 'null' }
+                    target_comment_id: { type: 'null' }
+                    payload: { $ref: '#/components/schemas/SchoolChangeResult' }

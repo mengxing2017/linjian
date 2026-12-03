@@ -1,0 +1,13 @@
+{
+  "data": {
+    "type": "account-notification-summaries",
+    "id": "00000000-0000-4000-8000-000000000002",
+    "attributes": {
+      "unread_count": 1,
+      "comment": 0,
+      "like": 0,
+      "follow": 0,
+      "system": 1
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "data": [
+    {
+      "type": "notifications",
+      "id": "00000000-0000-4000-8000-000000000020",
+      "attributes": {
+        "scope": "account",
+        "school_id": null,
+        "account_id": "00000000-0000-4000-8000-000000000002",
+        "kind": "school_change_result",
+        "object_id": "00000000-0000-4000-8000-000000000004",
+        "payload": {
+          "version": 1,
+          "request_id": "00000000-0000-4000-8000-000000000004",
+          "status": "approved",
+          "reason_code": "verified_target_school",
+          "to_school_id": "00000000-0000-4000-8000-000000000001",
+          "to_school_name": "目标学校",
+          "closed_at": "2026-12-03T00:00:00Z"
+        },
+        "created_at": "2026-12-03T00:00:00Z",
+        "read_at": null,
+        "target_post_id": null,
+        "target_comment_id": null
+      }
+    }
+  ],
+  "meta": {
+    "page": {
+      "number": 1,
+      "size": 20,
+      "has_more": false
+    }
+  }
+}

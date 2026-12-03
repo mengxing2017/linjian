@@ -25,3 +25,7 @@ export { normalizePostContent, postFieldError } from './post-content'
 export { normalizePostSearch } from './post-search'
 
 export { postImageAssetIds } from './post-content'
+
+export { createAccountNotificationsClient } from './account-notifications'
+export type { AccountNotification, AccountNotificationFilter, AccountNotificationSummary } from './account-notifications'
+export type { SchoolChangeResult } from './types'

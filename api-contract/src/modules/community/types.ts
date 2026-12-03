@@ -76,8 +76,10 @@ export interface Follow {
 export type NotificationKind = 'comment' | 'like' | 'follow' | 'moderation'
 export interface NotificationFilter {
   kind?: NotificationKind
+  category?: 'system'
 }
 export type Notification = Row & {
+  payload?: SchoolChangeResult | null
   kind: string
   object_id: string | null
   target_post_id?: string | null
@@ -92,4 +94,14 @@ export interface FeedFilter {
   mine?: boolean
   kind?: 'collect' | 'following'
   tag?: string
+}
+
+export type SchoolChangeResult = {
+  version: 1
+  request_id: string
+  status: 'approved' | 'rejected' | 'invalidated'
+  reason_code: string
+  to_school_id: string
+  to_school_name: string
+  closed_at: string
 }

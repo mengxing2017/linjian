@@ -132,6 +132,7 @@ export function createCommunityClient(client: Client) {
     follow: (s: string, id: string, active: boolean) =>
       client.requestResource<null>(scope(s, `follows/${part(id)}`), active ? 'PUT' : 'DELETE'),
     async notifications(s: string, page = 1, filter: NotificationFilter = {}) {
+      if (filter.category !== undefined) throw new Error('学校消息接口不支持聚合分类')
       if (filter.kind !== undefined && !['comment', 'like', 'follow', 'moderation'].includes(filter.kind)) throw new Error('消息分类无效')
       return client.requestCollection<Notification>(scope(s, 'notifications') + `?${pageQuery(page)}${filter.kind === undefined ? '' : `&kind=${part(filter.kind)}`}`)
     },
