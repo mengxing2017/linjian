@@ -30,10 +30,18 @@ export function createCommentThreads(env: Environment) {
   const locateError = ref('')
   let epoch = 0
   let locationSequence = 0
+  const wrappers = new WeakMap<CommentThread, CommentThread & { view: ReplyPage }>()
   const threads = computed(() => {
     const all = pinned.value && !roots.value.some(item => item.id === pinned.value?.id)
       ? [pinned.value, ...roots.value] : roots.value
-    return all.map(thread => ({ ...thread, view: replies[thread.id] ?? preview(thread) }))
+    return all.map(thread => {
+      const cached = wrappers.get(thread)
+      const view = replies[thread.id] ?? cached?.view ?? preview(thread)
+      if (cached?.view === view) return cached
+      const wrapped = { ...thread, view }
+      wrappers.set(thread, wrapped)
+      return wrapped
+    })
   })
   function preview(thread: CommentThread): ReplyPage {
     return { items: thread.replies, expanded: false, page: 0, more: thread.reply_count > thread.replies.length, loading: false, error: '', sequence: 0, requestedPage: 1 }

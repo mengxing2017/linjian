@@ -97,3 +97,13 @@ it('invalidates hidden-page reply requests while allowing a fresh retry on retur
   await board.loadReplies('root')
   expect(board.threads.value[0]?.view.items[0]?.id).toBe('reply-1')
 })
+
+it('preserves unrelated thread wrapper identity when a reply branch is replaced', () => {
+  const { board } = setup()
+  board.apply([thread('one'), thread('two')], 0, 1)
+  const first = board.threads.value
+  board.collapse('one')
+  const next = board.threads.value
+  expect(next[0]).not.toBe(first[0])
+  expect(next[1]).toBe(first[1])
+})
