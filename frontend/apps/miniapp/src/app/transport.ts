@@ -1,6 +1,7 @@
 import { ApiError, type Transport, type TransportRequest } from '../features/identity/api/contract'
 import { credentials } from './credentials'
 import { createDownloadQueue } from '../shared/download-queue'
+import { parseResponseBody } from '../shared/response-body'
 import { recordPerformance } from '../shared/performance'
 const active = new Set<{ abort(): void }>()
 const downloads = createDownloadQueue()
@@ -77,28 +78,11 @@ export function createUniTransport(base: string): Transport {
             reject(new Error('会话已更新'))
             return
           }
-          let body: unknown = response.data
-          if (response.statusCode >= 400 && body instanceof ArrayBuffer) {
-            try {
-              body = decodeURIComponent(
-                Array.from(
-                  new Uint8Array(body),
-                  (byte) => '%' + byte.toString(16).padStart(2, '0'),
-                ).join(''),
-              )
-            } catch {
-              body = undefined
-            }
-          }
-          if (!request.binary || response.statusCode >= 400) {
-            if (typeof body === 'string') {
-              try {
-                body = JSON.parse(body)
-              } catch {
-                body = undefined
-              }
-            }
-          }
+          let body: unknown
+          const parsing = Date.now()
+          try { body = parseResponseBody(response.data, response.statusCode, !!request.binary) }
+          catch (cause) { outcome = 'parse_error'; reject(cause); return }
+          finally { recordPerformance({ stage: 'response_parse', durationMs: Date.now() - parsing, path: request.path.split('?')[0], status: response.statusCode, bytes: responseBytes }) }
           resolve({
             status: response.statusCode,
             headers: response.header as Record<string, string>,
