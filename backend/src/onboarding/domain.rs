@@ -1,4 +1,4 @@
-use crate::business::{Result, require};
+use crate::business::{Result, require, text};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 #[derive(Clone, Deserialize, Serialize)]
@@ -20,6 +20,37 @@ pub struct Command {
     pub acceptances: Vec<Acceptance>,
     pub school_id: Option<Uuid>,
     pub request_key: Option<Uuid>,
+    pub profile: Option<RegistrationProfile>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistrationProfile {
+    pub nickname: String,
+    pub avatar: RegistrationAvatar,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RegistrationAvatar {
+    Default,
+    Uploaded { asset_id: Uuid },
+}
+
+impl RegistrationProfile {
+    pub fn normalized(&self) -> Result<Self> {
+        Ok(Self {
+            nickname: text(&self.nickname, 1, 100)?,
+            avatar: self.avatar.clone(),
+        })
+    }
+}
+
+pub fn profile_hash(profile: Option<&RegistrationProfile>) -> Result<String> {
+    let normalized = profile.map(RegistrationProfile::normalized).transpose()?;
+    Ok(crate::business::hash(
+        &serde_json::to_string(&normalized).map_err(|_| crate::business::Error::Unavailable)?,
+    ))
 }
 impl Command {
     pub fn validate(&self) -> Result<()> {

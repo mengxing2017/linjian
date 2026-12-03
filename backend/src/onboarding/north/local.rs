@@ -9,6 +9,23 @@ use serde_json::Value;
 #[derive(Clone)]
 pub struct Service<R: Store = Repository>(pub R);
 impl<R: Store> Service<R> {
+    pub async fn upload_avatar(
+        &self,
+        ticket: &str,
+        bytes: Vec<u8>,
+        key: uuid::Uuid,
+        files: crate::media::south::adapter::filesystem::Files,
+    ) -> Result<Value> {
+        Command {
+            ticket: ticket.into(),
+            acceptances: vec![],
+            school_id: None,
+            request_key: None,
+            profile: None,
+        }
+        .validate()?;
+        self.0.upload_avatar(ticket, bytes, key, files).await
+    }
     pub async fn start(&self, app: &str, openid: &str) -> Result<Value> {
         self.0.start(app, openid).await
     }

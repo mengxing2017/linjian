@@ -6,6 +6,7 @@ use crate::{
 };
 use axum::{
     Router,
+    body::Bytes,
     extract::{Path, Query, State},
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
@@ -21,6 +22,33 @@ fn response(value: impl IntoResponse) -> Response {
 }
 async fn no_store(value: Response) -> Response {
     response(value)
+}
+async fn upload_avatar(
+    State(app): State<Application>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response> {
+    if headers.contains_key(header::ORIGIN) {
+        return Err(Error::Forbidden);
+    }
+    let ticket = headers
+        .get("x-linjian-onboarding-ticket")
+        .and_then(|value| value.to_str().ok())
+        .ok_or(Error::Unauthorized)?;
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .ok_or_else(|| Error::Invalid("缺少上传标识".into()))?;
+    let value = app
+        .onboarding
+        .upload_avatar(ticket, bytes.to_vec(), key, app.options.files.clone())
+        .await?;
+    Ok(response(singleton(
+        "miniapp-avatar-assets",
+        value["id"].as_str().ok_or(Error::Unavailable)?,
+        value.clone(),
+    )))
 }
 async fn start(
     State(app): State<Application>,
@@ -90,5 +118,13 @@ pub fn router() -> Router<Application> {
         .route("/api/v1/auth/miniapp/onboarding/{action}", post(command))
         .route("/api/v1/onboarding/schools", get(schools))
         .layer(axum::extract::DefaultBodyLimit::max(16_384))
+        .merge(
+            Router::new()
+                .route(
+                    "/api/v1/auth/miniapp/onboarding/avatar-assets",
+                    post(upload_avatar),
+                )
+                .layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)),
+        )
         .layer(axum::middleware::map_response(no_store))
 }
