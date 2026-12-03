@@ -1,8 +1,9 @@
 import { sessionCredentials } from './session-credentials'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createUniTransport, trustedOrigin } from '../src/app/transport'
-import { ApiError } from '../src/features/identity/api/contract'
+import { ApiError, createClient } from '../src/features/identity/api/contract'
 import { credentials } from '../src/app/credentials'
+import { createNotificationSummary } from '../src/features/community/notification-summary'
 const uniMock = {
   getStorageSync: vi.fn(),
   setStorageSync: vi.fn(),
@@ -163,6 +164,37 @@ it('cancels pending requests and rejects late responses after credentials change
   options.success({ statusCode: 200, header: {}, data: '{}' })
   await expect(pending).rejects.toThrow('会话已更新')
   options.complete()
+})
+it('aborts the real uni notification-summary task at the badge deadline before allowing retry', async () => {
+  vi.useFakeTimers()
+  try {
+    const abort = vi.fn()
+    uniMock.request.mockImplementation(options => ({ abort: () => {
+      abort()
+      options.fail({ errMsg: 'request:fail abort' })
+      options.complete()
+    } }))
+    const client = createClient(createUniTransport('https://api.example.com'))
+    const store = createNotificationSummary({
+      scope: () => ({ key: 'account', school: '' }),
+      read: (_school, signal) => client.requestResource<{ unread_count: number }>('/api/v1/miniapp/notification-summary', 'GET', undefined, signal),
+      failure: vi.fn(), timeoutMs: 1000,
+    })
+    const first = store.refresh()
+    await vi.advanceTimersByTimeAsync(1000)
+    await first
+    expect(abort).toHaveBeenCalledOnce()
+    expect(store.state.error).toContain('超时')
+    await store.refresh()
+    expect(uniMock.request).toHaveBeenCalledOnce()
+    const second = store.refresh(true)
+    await Promise.resolve()
+    expect(uniMock.request).toHaveBeenCalledTimes(2)
+    store.pause()
+    await second
+    expect(abort).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
 })
 it('leaves authentication decisions to the session coordinator on 401', async () => {
   credentials.accept(sessionCredentials())

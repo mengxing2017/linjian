@@ -58,6 +58,12 @@ it('bridges native instances to Vue state without duplicating business state or 
   await nextTick()
   expect(notificationSummary.sync).toHaveBeenCalled()
   expect(notificationSummary.refresh).not.toHaveBeenCalled()
+  schoolContext.id = 'initialized-school'
+  await nextTick()
+  expect(notificationSummary.refresh).not.toHaveBeenCalled()
+  session.user!.bound_school_id = 'new-school'
+  await nextTick()
+  expect(notificationSummary.refresh).toHaveBeenCalledOnce()
   session.user = null
   expect(first.setData).toHaveBeenLastCalledWith(expect.objectContaining({ ready: false }))
   app.linjianTabbar!.detach(first)

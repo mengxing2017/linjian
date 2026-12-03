@@ -30,14 +30,16 @@ onLaunch(() => {
 })
 onShow(() => {
   showSiteSettings()
+  notificationSummary.resume()
   tabbarBootstrap.start()
   if (Date.now() - lastRestore >= 30_000) {
     lastRestore = Date.now()
     void restoreSession(true).then(() => notificationSummary.refresh()).catch(() => {})
-  }
+  } else void notificationSummary.refresh()
 })
 onHide(() => {
   hideSiteSettings()
+  notificationSummary.pause()
   tabbarBootstrap.stop()
 })
 watch(() => siteState.settings.value?.site_name, () => {

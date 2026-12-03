@@ -1,6 +1,6 @@
 import { watch } from 'vue'
 import { session } from '../features/identity/session'
-import { scopeKey, schoolContext } from '../features/school-context/context'
+import { scopeKey } from '../features/school-context/context'
 import { schoolTheme } from '../features/school-context/theme'
 import { notificationSummary } from '../features/community/notification-state'
 import { notificationBadge } from '../features/community/notification-summary'
@@ -41,10 +41,10 @@ export function installTabbar(app: { linjianTabbar?: TabbarBridge }) {
       void operation?.then(update).catch(() => uni.showToast({ title: '页面未能打开，请重试', icon: 'none' }))
     },
   }
-  watch(() => [scopeKey(), session.user?.id], () => {
+  watch(() => [scopeKey(), session.user?.id, session.user?.bound_school_id], () => {
     notificationSummary.sync()
     update()
   }, { flush: 'sync' })
-  watch(() => [session.user?.id, schoolContext.id], () => { void notificationSummary.refresh() })
+  watch(() => [session.user?.id, session.user?.bound_school_id], () => { void notificationSummary.refresh() })
   watch(() => [notificationSummary.state.count, schoolTheme.value, session.user?.bound_school_id], update, { flush: 'sync' })
 }
