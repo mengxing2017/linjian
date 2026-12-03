@@ -14,7 +14,7 @@ pub async fn project(State(pool): State<PgPool>, request: Request, next: Next) -
     ) {
         return next.run(request).await;
     }
-    let post_summary = request.uri().path().ends_with("/post-summaries");
+    let endpoint = super::home_reads::endpoint(request.uri().path());
     let response = next.run(request).await;
     let json = response
         .headers()
@@ -25,8 +25,8 @@ pub async fn project(State(pool): State<PgPool>, request: Request, next: Next) -
     }
     let (mut parts, body) = response.into_parts();
     let started = std::time::Instant::now();
-    if post_summary {
-        tracing::info!("post summaries privacy started");
+    if let Some(endpoint) = endpoint {
+        tracing::info!(endpoint, stage = "privacy", "home read stage started");
     }
     let projected = async {
         let bytes = to_bytes(body, 16 * 1024 * 1024).await.map_err(|_| ())?;
@@ -44,11 +44,13 @@ pub async fn project(State(pool): State<PgPool>, request: Request, next: Next) -
         ))
     }
     .await;
-    if post_summary {
+    if let Some(endpoint) = endpoint {
         tracing::info!(
+            endpoint,
+            stage = "privacy",
             elapsed_ms = started.elapsed().as_millis() as u64,
             succeeded = projected.is_ok(),
-            "post summaries privacy completed"
+            "home read stage completed"
         );
     }
     match projected {

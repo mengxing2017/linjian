@@ -112,7 +112,12 @@ async fn public(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "home-menu",
-        Service::from_pool(a.pool).list(&actor, s, true).await?,
+        crate::http::home_reads::stage(
+            &format!("/api/v1/schools/{s}/home-menu"),
+            "query",
+            Service::from_pool(a.pool).list(&actor, s, true),
+        )
+        .await?,
     ))
 }
 async fn create(

@@ -21,6 +21,7 @@ async fn hot_posts(
     Query(query): Query<HotPostsQuery>,
 ) -> Result<Response> {
     let started = std::time::Instant::now();
+    tracing::info!("school hot posts read started");
     let result = application.community.hot_posts(&actor, school, query).await;
     let error_kind = match result.as_ref().err() {
         None => "none",

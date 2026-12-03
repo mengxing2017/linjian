@@ -19,7 +19,7 @@ pub struct Admission {
     login: Budget,
     heavy: Budget,
     pool: Option<sqlx::PgPool>,
-    post_summary_timeout: std::time::Duration,
+    home_read_timeout: std::time::Duration,
 }
 
 impl Default for Admission {
@@ -30,7 +30,7 @@ impl Default for Admission {
             login: Budget::new("http_login", 8),
             heavy: Budget::new("http_heavy", 2),
             pool: None,
-            post_summary_timeout: std::time::Duration::from_secs(8),
+            home_read_timeout: std::time::Duration::from_secs(8),
         }
     }
 }
@@ -132,22 +132,23 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
         .get::<axum::extract::MatchedPath>()
         .map(|path| path.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".into());
-    let post_summary = request.method() == axum::http::Method::GET
-        && route == "/api/v1/schools/{school}/post-summaries";
-    if post_summary {
-        tracing::info!(route, "post summaries request started");
+    let endpoint = (request.method() == axum::http::Method::GET)
+        .then(|| super::home_reads::endpoint(&route))
+        .flatten();
+    if let Some(endpoint) = endpoint {
+        tracing::info!(endpoint, route, "home read request started");
     }
     // Covers authentication, every pool acquisition/query and privacy projection;
     // a per-statement DB timeout alone does not bound the complete request.
-    let response = if post_summary {
-        match tokio::time::timeout(admission.post_summary_timeout, next.run(request)).await {
+    let response = if let Some(endpoint) = endpoint {
+        match tokio::time::timeout(admission.home_read_timeout, next.run(request)).await {
             Ok(response) => response,
             Err(_) => {
-                tracing::warn!(route, "post summaries request deadline exceeded");
+                tracing::warn!(endpoint, route, "home read request deadline exceeded");
                 super::error::response(
                     axum::http::StatusCode::SERVICE_UNAVAILABLE,
                     "unavailable",
-                    "帖子列表读取超时，请稍后重试",
+                    "首页内容读取超时，请稍后重试",
                 )
             }
         }
@@ -164,13 +165,14 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
         pool_idle,
         "http request completed"
     );
-    if post_summary {
+    if let Some(endpoint) = endpoint {
         tracing::info!(
+            endpoint,
             status = response.status().as_u16(),
             elapsed_ms = started.elapsed().as_millis() as u64,
             pool_size,
             pool_idle,
-            "post summaries request completed"
+            "home read request completed"
         );
     }
     let (parts, body) = response.into_parts();
@@ -197,6 +199,20 @@ mod tests {
 
     #[tokio::test]
     async fn post_summary_deadline_cancels_work_and_releases_request_capacity() {
+        deadline_cancels_work_and_releases_request_capacity("post-summaries").await;
+    }
+
+    #[tokio::test]
+    async fn home_menu_deadline_cancels_work_and_releases_request_capacity() {
+        deadline_cancels_work_and_releases_request_capacity("home-menu").await;
+    }
+
+    #[tokio::test]
+    async fn hot_posts_deadline_cancels_work_and_releases_request_capacity() {
+        deadline_cancels_work_and_releases_request_capacity("hot-posts").await;
+    }
+
+    async fn deadline_cancels_work_and_releases_request_capacity(endpoint: &str) {
         use std::sync::{
             Arc,
             atomic::{AtomicBool, Ordering},
@@ -211,12 +227,12 @@ mod tests {
         let probe = cancelled.clone();
         let admission = Admission {
             requests: Budget::new("test", 1),
-            post_summary_timeout: std::time::Duration::from_millis(10),
+            home_read_timeout: std::time::Duration::from_millis(10),
             ..Default::default()
         };
         let router = Router::new()
             .route(
-                "/api/v1/schools/{school}/post-summaries",
+                &format!("/api/v1/schools/{{school}}/{endpoint}"),
                 get(|| async { "posts" }),
             )
             .route("/api/v1/items", get(|| async { "items" }))
@@ -225,7 +241,7 @@ mod tests {
                 move |request: Request, next: Next| {
                     let probe = probe.clone();
                     async move {
-                        if request.uri().path().ends_with("/post-summaries") {
+                        if super::super::home_reads::endpoint(request.uri().path()).is_some() {
                             let _cancelled = Cancelled(probe);
                             std::future::pending::<()>().await;
                         }
@@ -238,7 +254,7 @@ mod tests {
             std::time::Duration::from_secs(1),
             router.clone().oneshot(
                 HttpRequest::builder()
-                    .uri("/api/v1/schools/test/post-summaries")
+                    .uri(format!("/api/v1/schools/test/{endpoint}"))
                     .body(Body::empty())
                     .unwrap(),
             ),
