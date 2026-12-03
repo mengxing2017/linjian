@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-01.1",
+      "catalog_version": "2026-12-03.2",
       "permissions": [
         {
           "id": "P01",
@@ -331,8 +331,8 @@
             "operator"
           ],
           "default_by_role": {
-            "admin": true,
-            "operator": true
+            "admin": false,
+            "operator": false
           },
           "requires": [],
           "high_risk": false
@@ -348,7 +348,7 @@
             "operator"
           ],
           "default_by_role": {
-            "admin": true,
+            "admin": false,
             "operator": false
           },
           "requires": [
@@ -367,7 +367,7 @@
             "operator"
           ],
           "default_by_role": {
-            "admin": true,
+            "admin": false,
             "operator": false
           },
           "requires": [
@@ -386,7 +386,7 @@
             "operator"
           ],
           "default_by_role": {
-            "admin": true,
+            "admin": false,
             "operator": false
           },
           "requires": [

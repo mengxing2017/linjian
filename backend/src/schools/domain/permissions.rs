@@ -5,7 +5,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const CATALOG_VERSION: &str = "2026-12-01.1";
+pub const CATALOG_VERSION: &str = "2026-12-03.2";
 
 pub fn artwork_context(permission: &str, writing: bool) -> Result<&'static str> {
     match permission {
@@ -281,6 +281,30 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn school_banner_permissions_require_explicit_authorization_for_both_roles() {
+        for role in ["admin", "operator"] {
+            for permission in [
+                "operation.banner.read",
+                "operation.banner.create",
+                "operation.banner.update",
+                "operation.banner.delete",
+            ] {
+                assert!(!resolve(role, &[]).contains(permission));
+                let allowed = Override {
+                    permission_key: permission.into(),
+                    effect: Effect::Allow,
+                };
+                assert!(resolve(role, &[allowed]).contains(permission));
+            }
+            let denied = Override {
+                permission_key: "operation.banner.create".into(),
+                effect: Effect::Deny,
+            };
+            assert!(!resolve(role, &[denied]).contains("operation.banner.create"));
+        }
     }
     #[test]
     fn rejects_unknown_duplicate_and_inapplicable_permissions() {

@@ -9,7 +9,7 @@ it('provides all 59 leaves with valid dependencies and separate role defaults', 
   const keys = new Set(catalog.permissions.map((item: { key: string }) => item.key))
   expect(keys.size).toBe(59)
   for (const definition of catalog.permissions) {
-    expect(definition.default_by_role.admin).toBe(definition.key !== 'operation.report.export')
+    expect(definition.default_by_role.admin).toBe(definition.key !== 'operation.report.export' && !definition.key.startsWith('operation.banner.'))
     for (const dependency of definition.requires) expect(keys.has(dependency)).toBe(true)
   }
   expect(catalog.permissions.find((item: { id: string }) => item.id === 'P43').applicable_roles).toEqual(['admin'])
@@ -37,4 +37,13 @@ it('separates management members from global candidates and sends server filters
   expect(members.searchParams.get('page[number]')).toBe('2')
   expect(members.searchParams.get('has_overrides')).toBe('true')
   expect(transport.mock.calls[1][0].path).toContain('/member-candidates?')
+})
+
+it('requires explicit platform authorization for banner permissions for both school roles', () => {
+  const catalog = fixture('school-permission-catalog').data.attributes
+  for (const key of ['operation.banner.read', 'operation.banner.create', 'operation.banner.update', 'operation.banner.delete']) {
+    const permission = catalog.permissions.find((item: { key: string }) => item.key === key)
+    expect(permission.default_by_role).toEqual({ admin: false, operator: false })
+    expect(permission.applicable_roles).toEqual(['admin', 'operator'])
+  }
 })

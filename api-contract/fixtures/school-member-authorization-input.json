@@ -2,7 +2,7 @@
   "data": {
     "type": "school-member-authorizations",
     "attributes": {
-      "catalog_version": "2026-12-01.1",
+      "catalog_version": "2026-12-03.2",
       "expected_revision": "9007199254740993",
       "role": "operator",
       "overrides": [
