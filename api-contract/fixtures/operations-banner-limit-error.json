@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "status": "409",
+      "code": "banner_limit_exceeded",
+      "title": "Conflict",
+      "detail": "当前范围最多配置 9 条首页广告，请先删除不再使用的广告"
+    }
+  ]
+}

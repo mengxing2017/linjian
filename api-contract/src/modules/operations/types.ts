@@ -92,3 +92,20 @@ export interface Filters {
   ends_at?: string
   defaults?: boolean
 }
+
+/** Applies per school/platform configuration; effective school display also caps at 9. */
+export const MAX_HOME_BANNERS = 9
+export const HOME_BANNER_RATIO = 3
+export const HOME_BANNER_INTERVAL = 4000
+export const HOME_BANNER_DURATION = 400
+export const HOME_BANNER_HINT = '首页广告横幅比例 3:1，推荐 1500×500 px，建议不超过 500 KiB，上传文件最大 5 MiB（实际以上传服务限制为准）。图片会完整显示；比例不符时可能留白。支持最多 9 条广告，多个广告自动轮播，用户可左右滑动，点击图片查看大图。'
+
+export function homeBannerWarnings(image: { width?: number; height?: number; size_bytes?: number }) {
+  const warnings: string[] = []
+  if (image.width && image.height) {
+    if (Math.abs(image.width / image.height - HOME_BANNER_RATIO) / HOME_BANNER_RATIO > 0.02) warnings.push(`当前 ${image.width}×${image.height}，推荐 1500×500；首页完整显示，可能留白`)
+    if (image.width < 900 || image.height < 300) warnings.push('图片尺寸偏小，放大后可能不清晰，建议使用 1500×500 px')
+  } else warnings.push('素材尺寸信息不足，请通过预览确认展示效果')
+  if (image.size_bytes && image.size_bytes > 500 * 1024) warnings.push('图片超过建议的 500 KiB，弱网下加载可能较慢')
+  return warnings
+}

@@ -1,0 +1,243 @@
+{
+  "data": {
+    "type": "operations-display",
+    "id": "current",
+    "attributes": {
+      "server_time": "2026-11-10T09:00:00Z",
+      "qrcode": null,
+      "banners": [
+        {
+          "school_id": "30000000-0000-0000-0000-000000000001",
+          "kind": "banner",
+          "revision": 1,
+          "title": "广告 1",
+          "content": "",
+          "image_ref": {
+            "kind": "asset",
+            "id": "22222222-2222-4222-8222-222222222222"
+          },
+          "image_url": "/api/v1/schools/30000000-0000-0000-0000-000000000001/operation-media/11111111-1111-4111-8111-000000000001",
+          "action": {
+            "kind": "none"
+          },
+          "active": true,
+          "sort_order": 9,
+          "starts_at": null,
+          "ends_at": null,
+          "popup_strategy": "daily",
+          "popup_interval_days": 1,
+          "views": 0,
+          "clicks": 0,
+          "id": "11111111-1111-4111-8111-000000000001",
+          "action_available": true
+        },
+        {
+          "school_id": "30000000-0000-0000-0000-000000000001",
+          "kind": "banner",
+          "revision": 1,
+          "title": "广告 2",
+          "content": "",
+          "image_ref": {
+            "kind": "asset",
+            "id": "22222222-2222-4222-8222-222222222222"
+          },
+          "image_url": "/api/v1/schools/30000000-0000-0000-0000-000000000001/operation-media/11111111-1111-4111-8111-000000000002",
+          "action": {
+            "kind": "none"
+          },
+          "active": true,
+          "sort_order": 8,
+          "starts_at": null,
+          "ends_at": null,
+          "popup_strategy": "daily",
+          "popup_interval_days": 1,
+          "views": 0,
+          "clicks": 0,
+          "id": "11111111-1111-4111-8111-000000000002",
+          "action_available": true
+        },
+        {
+          "school_id": "30000000-0000-0000-0000-000000000001",
+          "kind": "banner",
+          "revision": 1,
+          "title": "广告 3",
+          "content": "",
+          "image_ref": {
+            "kind": "asset",
+            "id": "22222222-2222-4222-8222-222222222222"
+          },
+          "image_url": "/api/v1/schools/30000000-0000-0000-0000-000000000001/operation-media/11111111-1111-4111-8111-000000000003",
+          "action": {
+            "kind": "none"
+          },
+          "active": true,
+          "sort_order": 7,
+          "starts_at": null,
+          "ends_at": null,
+          "popup_strategy": "daily",
+          "popup_interval_days": 1,
+          "views": 0,
+          "clicks": 0,
+          "id": "11111111-1111-4111-8111-000000000003",
+          "action_available": true
+        },
+        {
+          "school_id": "30000000-0000-0000-0000-000000000001",
+          "kind": "banner",
+          "revision": 1,
+          "title": "广告 4",
+          "content": "",
+          "image_ref": {
+            "kind": "asset",
+            "id": "22222222-2222-4222-8222-222222222222"
+          },
+          "image_url": "/api/v1/schools/30000000-0000-0000-0000-000000000001/operation-media/11111111-1111-4111-8111-000000000004",
+          "action": {
+            "kind": "none"
+          },
+          "active": true,
+          "sort_order": 6,
+          "starts_at": null,
+          "ends_at": null,
+          "popup_strategy": "daily",
+          "popup_interval_days": 1,
+          "views": 0,
+          "clicks": 0,
+          "id": "11111111-1111-4111-8111-000000000004",
+          "action_available": true
+        },
+        {
+          "school_id": "30000000-0000-0000-0000-000000000001",
+          "kind": "banner",
+          "revision": 1,
+          "title": "广告 5",
+          "content": "",
+          "image_ref": {
+            "kind": "asset",
+            "id": "22222222-2222-4222-8222-222222222222"
+          },
+          "image_url": "/api/v1/schools/30000000-0000-0000-0000-000000000001/operation-media/11111111-1111-4111-8111-000000000005",
+          "action": {
+            "kind": "none"
+          },
+          "active": true,
+          "sort_order": 5,
+          "starts_at": null,
+          "ends_at": null,
+          "popup_strategy": "daily",
+          "popup_interval_days": 1,
+          "views": 0,
+          "clicks": 0,
+          "id": "11111111-1111-4111-8111-000000000005",
+          "action_available": true
+        },
+        {
+          "school_id": "30000000-0000-0000-0000-000000000001",
+          "kind": "banner",
+          "revision": 1,
+          "title": "广告 6",
+          "content": "",
+          "image_ref": {
+            "kind": "asset",
+            "id": "22222222-2222-4222-8222-222222222222"
+          },
+          "image_url": "/api/v1/schools/30000000-0000-0000-0000-000000000001/operation-media/11111111-1111-4111-8111-000000000006",
+          "action": {
+            "kind": "none"
+          },
+          "active": true,
+          "sort_order": 4,
+          "starts_at": null,
+          "ends_at": null,
+          "popup_strategy": "daily",
+          "popup_interval_days": 1,
+          "views": 0,
+          "clicks": 0,
+          "id": "11111111-1111-4111-8111-000000000006",
+          "action_available": true
+        },
+        {
+          "school_id": null,
+          "kind": "banner",
+          "revision": 1,
+          "title": "广告 7",
+          "content": "",
+          "image_ref": {
+            "kind": "asset",
+            "id": "22222222-2222-4222-8222-222222222222"
+          },
+          "image_url": "/api/v1/schools/30000000-0000-0000-0000-000000000001/operation-media/11111111-1111-4111-8111-000000000007",
+          "action": {
+            "kind": "none"
+          },
+          "active": true,
+          "sort_order": 3,
+          "starts_at": null,
+          "ends_at": null,
+          "popup_strategy": "daily",
+          "popup_interval_days": 1,
+          "views": 0,
+          "clicks": 0,
+          "id": "11111111-1111-4111-8111-000000000007",
+          "action_available": true
+        },
+        {
+          "school_id": null,
+          "kind": "banner",
+          "revision": 1,
+          "title": "广告 8",
+          "content": "",
+          "image_ref": {
+            "kind": "asset",
+            "id": "22222222-2222-4222-8222-222222222222"
+          },
+          "image_url": "/api/v1/schools/30000000-0000-0000-0000-000000000001/operation-media/11111111-1111-4111-8111-000000000008",
+          "action": {
+            "kind": "none"
+          },
+          "active": true,
+          "sort_order": 2,
+          "starts_at": null,
+          "ends_at": null,
+          "popup_strategy": "daily",
+          "popup_interval_days": 1,
+          "views": 0,
+          "clicks": 0,
+          "id": "11111111-1111-4111-8111-000000000008",
+          "action_available": true
+        },
+        {
+          "school_id": null,
+          "kind": "banner",
+          "revision": 1,
+          "title": "广告 9",
+          "content": "",
+          "image_ref": {
+            "kind": "asset",
+            "id": "22222222-2222-4222-8222-222222222222"
+          },
+          "image_url": "/api/v1/schools/30000000-0000-0000-0000-000000000001/operation-media/11111111-1111-4111-8111-000000000009",
+          "action": {
+            "kind": "none"
+          },
+          "active": true,
+          "sort_order": 1,
+          "starts_at": null,
+          "ends_at": null,
+          "popup_strategy": "daily",
+          "popup_interval_days": 1,
+          "views": 0,
+          "clicks": 0,
+          "id": "11111111-1111-4111-8111-000000000009",
+          "action_available": true
+        }
+      ],
+      "customer": {
+        "enabled": false
+      },
+      "shortcuts": [],
+      "categories": [],
+      "config_token": "0:0"
+    }
+  }
+}
