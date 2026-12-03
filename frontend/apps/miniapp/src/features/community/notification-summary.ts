@@ -40,7 +40,8 @@ export function createNotificationSummary(options: {
     const turn = generation
     state.busy = true
     const operation = (async () => {
-      while (pending && turn === generation) {
+      // Coalesce one follow-up read; repeated invalidation must not keep a flight alive forever.
+      for (let pass = 0; pass < 2 && pending && turn === generation; pass++) {
         pending = false
         const version = mutation
         try {
@@ -60,6 +61,7 @@ export function createNotificationSummary(options: {
           }
         }
       }
+      if (turn === generation && pending) validatedAt = undefined
     })()
     flight = operation
     void operation.finally(() => {

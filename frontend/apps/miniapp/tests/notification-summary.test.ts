@@ -18,6 +18,21 @@ function setup() {
 it('formats only valid positive integers and caps presentation at 99+', () => {
   expect([undefined, 0, -1, 0.5, NaN, Number.MAX_SAFE_INTEGER + 1, 1, 99, 100].map(notificationBadge)).toEqual(['', '', '', '', '', '', '1', '99', '99+'])
 })
+it('bounds a read flight when every response causes another invalidation', async () => {
+  const { store, read } = setup()
+  read.mockImplementation(async () => {
+    await Promise.resolve()
+    void store.invalidate()
+    return summary(3)
+  })
+  await store.refresh()
+  expect(read).toHaveBeenCalledTimes(2)
+  expect(store.state.busy).toBe(false)
+  read.mockResolvedValue(summary(2))
+  await store.refresh()
+  expect(read).toHaveBeenCalledTimes(3)
+  expect(store.state.count).toBe(2)
+})
 it('coalesces root page reads and revalidates only when stale', async () => {
   const { store, read, advance } = setup()
   const first = store.refresh()
