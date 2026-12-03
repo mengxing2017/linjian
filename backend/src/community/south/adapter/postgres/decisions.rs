@@ -155,6 +155,9 @@ impl Repository {
         )
         .await?;
         crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
+        if comment {
+            super::comments::lock_live_post(&mut tx, s, id).await?;
+        }
         let current: Value = sqlx::query_scalar(if comment {
             "SELECT to_jsonb(c) FROM comments c WHERE school_id=$1 AND id=$2 AND NOT deleted FOR UPDATE"
         } else {

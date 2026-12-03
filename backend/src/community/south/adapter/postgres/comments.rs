@@ -1,5 +1,16 @@
 use super::*;
 
+pub(super) async fn lock_live_post(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    school: Uuid,
+    comment: Uuid,
+) -> Result<()> {
+    // Keep the same parent -> child lock order as post deletion's cascade.
+    sqlx::query("SELECT p.id FROM posts p WHERE p.school_id=$1 AND p.id=(SELECT c.post_id FROM comments c WHERE c.school_id=$1 AND c.id=$2) AND p.visibility<>'deleted' FOR SHARE OF p")
+        .bind(school).bind(comment).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
+    Ok(())
+}
+
 impl Repository {
     pub async fn comments(
         &self,
@@ -12,7 +23,7 @@ impl Repository {
             .require_active(s)
             .await?;
         let (l, o) = p.fetch_bounds()?;
-        let rows: Vec<Value> = sqlx::query_scalar("SELECT linjian_comment_document(c)||jsonb_build_object('_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)||CASE WHEN $3 THEN forum_decision_details(c.school_id,c.id,'comment',c.decision_revision,c.audit_status) ELSE '{}'::jsonb END FROM comments c JOIN posts p ON p.id=c.post_id JOIN accounts a ON a.id=c.author_id WHERE c.school_id=$1 AND ($2::uuid IS NULL OR c.post_id=$2) AND NOT c.deleted AND ($3 OR (p.visibility='visible' AND p.audit_status='approved' AND c.visibility='visible' AND (c.audit_status='approved' OR c.author_id=$4))) AND ($9::text IS NULL OR $9='' OR c.visibility=$9) AND ($5::text IS NULL OR $5='' OR c.audit_status=$5) AND ($8='%%' OR (a.lifecycle_state='active' AND EXISTS(SELECT 1 FROM accounts owner WHERE owner.id=p.author_id AND owner.lifecycle_state='active'))) AND (c.content ILIKE $8 OR (p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) AND (p.title ILIKE $8 OR p.content ILIKE $8))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7").bind(s).bind(id).bind(a.is_admin_browser() && a.has_permission(s,"content.comment.read")).bind(a.id).bind(p.status).bind(l).bind(o).bind(format!("%{}%",p.search.unwrap_or_default())).bind(p.visibility).fetch_all(&self.0).await?;
+        let rows: Vec<Value> = sqlx::query_scalar("SELECT linjian_comment_document(c)||jsonb_build_object('_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)||CASE WHEN $3 THEN forum_decision_details(c.school_id,c.id,'comment',c.decision_revision,c.audit_status) ELSE '{}'::jsonb END FROM comments c JOIN posts p ON p.id=c.post_id JOIN accounts a ON a.id=c.author_id WHERE c.school_id=$1 AND p.visibility<>'deleted' AND ($2::uuid IS NULL OR c.post_id=$2) AND NOT c.deleted AND ($3 OR (p.visibility='visible' AND p.audit_status='approved' AND c.visibility='visible' AND (c.audit_status='approved' OR c.author_id=$4))) AND ($9::text IS NULL OR $9='' OR c.visibility=$9) AND ($5::text IS NULL OR $5='' OR c.audit_status=$5) AND ($8='%%' OR (a.lifecycle_state='active' AND EXISTS(SELECT 1 FROM accounts owner WHERE owner.id=p.author_id AND owner.lifecycle_state='active'))) AND (c.content ILIKE $8 OR (p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) AND (p.title ILIKE $8 OR p.content ILIKE $8))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7").bind(s).bind(id).bind(a.is_admin_browser() && a.has_permission(s,"content.comment.read")).bind(a.id).bind(p.status).bind(l).bind(o).bind(format!("%{}%",p.search.unwrap_or_default())).bind(p.visibility).fetch_all(&self.0).await?;
         Ok(rows
             .into_iter()
             .map(crate::community::domain::post_text::project_reference)
@@ -89,6 +100,7 @@ impl Repository {
         if !a.is_admin_browser() || !allowed {
             return Err(Error::Forbidden);
         }
+        lock_live_post(&mut tx, s, id).await?;
         let current: Value = sqlx::query_scalar("SELECT to_jsonb(c) FROM comments c WHERE school_id=$1 AND id=$2 AND NOT deleted FOR UPDATE")
             .bind(s).bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
         if current["revision"].as_i64() != Some(v.revision) {
@@ -123,6 +135,7 @@ impl Repository {
             .await?;
         }
         crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
+        lock_live_post(&mut tx, s, id).await?;
         let n=sqlx::query("UPDATE comments SET deleted=true,revision=revision+1 WHERE school_id=$1 AND id=$2 AND revision=$3 AND (author_id=$4 OR $5)").bind(s).bind(id).bind(revision).bind(a.id).bind(a.has_permission(s,"content.comment.delete")).execute(&mut *tx).await?.rows_affected();
         if n == 0 {
             return Err(Error::Conflict);

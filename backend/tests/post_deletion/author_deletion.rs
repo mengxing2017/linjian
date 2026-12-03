@@ -106,6 +106,24 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
         .unwrap();
     let post_id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
     let revision = post["revision"].as_i64().unwrap();
+    let root_comment = Uuid::new_v4();
+    let reply = Uuid::new_v4();
+    for (id, parent, audit, hidden, deleted) in [
+        (root_comment, None, "approved", "visible", false),
+        (reply, Some(root_comment), "pending", "visible", false),
+        (Uuid::new_v4(), Some(reply), "rejected", "hidden", false),
+        (Uuid::new_v4(), None, "approved", "visible", true),
+    ] {
+        sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,parent_id,content,audit_status,visibility,deleted) VALUES($1,$2,$3,$4,$5,'关联评论',$6,$7,$8)")
+            .bind(id).bind(school).bind(post_id).bind(peer.id).bind(parent).bind(audit).bind(hidden).bind(deleted).execute(&pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO post_reactions VALUES($1,$2,$3,'like'),($1,$2,$3,'collect')")
+        .bind(school)
+        .bind(post_id)
+        .bind(peer.id)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert!(matches!(
         app.community
             .delete_post(peer, school, post_id, revision)
@@ -177,6 +195,99 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
     assert_eq!(deleted, ("deleted".to_owned(), false, revision + 1));
     let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE object_id=$1 AND action='post.delete' AND actor_id=$2").bind(post_id).bind(author.id).fetch_one(&pool).await.unwrap();
     assert_eq!(audits, 1);
+    let rows: Vec<(bool, i64)> =
+        sqlx::query_as("SELECT deleted,revision FROM comments WHERE post_id=$1 ORDER BY revision")
+            .bind(post_id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(rows, vec![(true, 1), (true, 2), (true, 2), (true, 2)]);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM post_reactions WHERE post_id=$1")
+            .bind(post_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(
+        app.community
+            .comments(&manager, school, Some(post_id), Default::default())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        app.community
+            .comment_visibility(
+                &manager,
+                school,
+                reply,
+                serde_json::from_value(json!({"revision":2,"visibility":"visible"})).unwrap()
+            )
+            .await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        app.community
+            .moderate(
+                &manager,
+                school,
+                reply,
+                serde_json::from_value(
+                    json!({"revision":2,"decision":"approved","reason":"无效审核"})
+                )
+                .unwrap(),
+                true
+            )
+            .await,
+        Err(Error::NotFound)
+    ));
+    for kind in ["like", "collect"] {
+        for _ in 0..2 {
+            app.community
+                .react(peer, school, post_id, kind, false)
+                .await
+                .unwrap();
+        }
+        assert!(matches!(
+            app.community.react(peer, school, post_id, kind, true).await,
+            Err(Error::NotFound)
+        ));
+    }
+    // The same cascade is shared by the management deletion entry point.
+    let managed = app
+        .community
+        .post(
+            author,
+            school,
+            None,
+            serde_json::from_value(json!({"title":"","content":"后台删除正文"})).unwrap(),
+        )
+        .await
+        .unwrap();
+    let managed_id: Uuid = managed["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content) VALUES($1,$2,$3,$4,'后台关联评论')")
+        .bind(Uuid::new_v4()).bind(school).bind(managed_id).bind(peer.id).execute(&pool).await.unwrap();
+    app.community
+        .management_delete(
+            &manager,
+            school,
+            managed_id,
+            managed["revision"].as_i64().unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM comments WHERE post_id=$1 AND NOT deleted"
+        )
+        .bind(managed_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
         .execute(&admin)

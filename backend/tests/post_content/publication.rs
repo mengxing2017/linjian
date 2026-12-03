@@ -239,16 +239,14 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .comments(&actor, school, Some(id), Default::default())
         .await
         .unwrap();
-    assert_eq!(comments.len(), 3);
-    assert!(
-        comments
-            .iter()
-            .all(|comment| comment["post_display_label"].is_null())
-    );
-    assert!(
-        comments
-            .iter()
-            .all(|comment| comment.get("_post").is_none())
+    assert!(comments.is_empty());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM comments WHERE post_id=$1 AND deleted",)
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        3
     );
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))

@@ -313,6 +313,17 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
             .await,
         Err(Error::NotFound)
     ));
+    app.community
+        .react(&member, school, post, "collect", true)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO post_reactions VALUES($1,$2,$3,'collect')")
+        .bind(school)
+        .bind(post)
+        .bind(root)
+        .execute(&pool)
+        .await
+        .unwrap();
     let mut transaction = pool.begin().await.unwrap();
     sqlx::query("UPDATE posts SET visibility='hidden' WHERE id=$1")
         .bind(post)
@@ -333,6 +344,30 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         app.community.interaction_state(&member, school, post).await,
         Err(Error::NotFound)
     ));
+    // Removing one's own relationship is permitted even after content is hidden.
+    assert!(
+        app.community
+            .react(&member, other, post, "collect", false)
+            .await
+            .is_err()
+    );
+    for kind in ["like", "collect"] {
+        for _ in 0..2 {
+            app.community
+                .react(&member, school, post, kind, false)
+                .await
+                .unwrap();
+        }
+    }
+    let remaining: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT account_id FROM post_reactions WHERE school_id=$1 AND post_id=$2",
+    )
+    .bind(school)
+    .bind(post)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, vec![root]);
     let outbox_after: i64 = sqlx::query_scalar("SELECT count(*) FROM forum_outbox")
         .fetch_one(&pool)
         .await

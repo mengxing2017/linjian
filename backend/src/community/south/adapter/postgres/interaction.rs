@@ -54,11 +54,11 @@ impl Repository {
             crate::miniapp_users::south::adapter::postgres::phone::require_verified(&mut tx, a)
                 .await?;
         }
-        let exists:Option<bool>=sqlx::query_scalar("SELECT true FROM posts WHERE school_id=$1 AND id=$2 AND audit_status='approved' AND visibility='visible' FOR SHARE").bind(s).bind(id).fetch_optional(&mut *tx).await?;
-        if exists.is_none() {
-            return Err(Error::NotFound);
-        }
         if add {
+            let exists:Option<bool>=sqlx::query_scalar("SELECT true FROM posts WHERE school_id=$1 AND id=$2 AND audit_status='approved' AND visibility='visible' FOR SHARE").bind(s).bind(id).fetch_optional(&mut *tx).await?;
+            if exists.is_none() {
+                return Err(Error::NotFound);
+            }
             sqlx::query("WITH changed AS (INSERT INTO post_reactions VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING post_id) INSERT INTO notifications(id,school_id,account_id,kind,object_id) SELECT $5,$1,p.author_id,'like',p.id FROM posts p JOIN changed c ON c.post_id=p.id WHERE p.author_id<>$3 AND $4='like'")
                 .bind(s)
                 .bind(id)
