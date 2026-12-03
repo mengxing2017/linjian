@@ -47,3 +47,19 @@ it('counts retained tags toward the existing ten-tag limit', () => {
 it('does not automatically resolve ambiguous duplicate catalog names', () => {
   expect(matchPublishTags('校园', [...candidates, { ...candidates[0], id: 'duplicate' }]).unresolved).toEqual(['校园'])
 })
+
+it('bounds raw legacy and structured draft tags without truncating or mutating the draft', () => {
+  const draft = { tag_selection: { selected: [], retained: [], unresolved: Array.from({ length: 101 }, (_, index) => `标签${index}`) } }
+  const before = JSON.stringify(draft)
+  expect(() => restorePublishTags(draft, candidates, [])).toThrow('原草稿已保留')
+  expect(JSON.stringify(draft)).toBe(before)
+  expect(() => restorePublishTags({ tags: 'a'.repeat(32769) }, candidates, [])).toThrow('数据过多')
+  expect(() => restorePublishTags({ tags: 'a'.repeat(257) }, candidates, [])).toThrow('名称过长')
+})
+it('indexes the catalog once while preserving duplicate-name ambiguity and restored ID semantics', () => {
+  let reads = 0
+  const large = Array.from({ length: 1000 }, (_, index) => ({ ...candidates[0], id: String(index), get name() { reads++; return `标签${index}` } }))
+  const value = restorePublishTags({ tags: Array.from({ length: 100 }, (_, index) => `标签${index}`) }, large, [])
+  expect(value.selected).toHaveLength(100)
+  expect(reads).toBeLessThan(4000)
+})

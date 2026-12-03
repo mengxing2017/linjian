@@ -188,3 +188,13 @@ it('requires reconfirming refreshed historical selections before an edit can be 
   expect(communityApi.update).toHaveBeenLastCalledWith('school', 'post', expect.objectContaining({ tags: ['校园', '旧标签'], candidate_tag_ids: [] }))
   mounted.unmount()
 })
+
+it('preserves oversized original tag drafts on failed restore and page hide', async () => {
+  const draft = { content: '重要正文', tags: 'a'.repeat(32769) }
+  const { mounted, storage } = setup({ draft })
+  vi.mocked(uni.showModal).mockImplementation((options: any) => options.success({ confirm: true }))
+  await expect(mounted.exposed.value.show()).rejects.toThrow('原草稿已保留')
+  mounted.exposed.value.hide()
+  expect(storage.get(draftState.postDraftKey('account', 'school'))).toEqual(draft)
+  mounted.unmount()
+})

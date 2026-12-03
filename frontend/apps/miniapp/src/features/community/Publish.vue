@@ -164,11 +164,14 @@ function loadData() {
     ) {
       if (key !== scopeKey()) return false
       const v = draft as Record<string, unknown>
+      let restoredTags: PublishTags
+      try { restoredTags = restorePublishTags(v, candidates.value, originalTags.value) }
+      catch (cause) { draftScope = undefined; throw cause }
       if (typeof v.draft_id === 'string') draftId.value = v.draft_id
       title.value = typeof v.title === 'string' ? v.title : ''
       titleExpanded.value = !!title.value
       content.value = typeof v.content === 'string' ? v.content : ''
-      tags.value = restorePublishTags(v, candidates.value, originalTags.value)
+      tags.value = restoredTags
       tagConfirmationRequired.value = v.tags_need_confirmation === true
       images.value = Array.isArray(v.image_asset_ids)
         ? v.image_asset_ids.filter(
