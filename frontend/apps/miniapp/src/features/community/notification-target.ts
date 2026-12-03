@@ -1,0 +1,10 @@
+import type { Notification } from './api'
+import { validPostTarget } from '../identity/return-target'
+
+export function notificationTarget(item: Notification, school: string): string | undefined {
+  if (item.kind !== 'like' && item.kind !== 'comment') return
+  if (item.school_id !== undefined && item.school_id !== school) return
+  if (typeof item.target_post_id !== 'string' || !validPostTarget(school, item.target_post_id)) return
+  const path = `/pages/index/detail?school=${encodeURIComponent(school)}&id=${encodeURIComponent(item.target_post_id)}`
+  return item.kind === 'comment' ? `${path}&intent=comments` : path
+}

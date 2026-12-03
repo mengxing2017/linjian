@@ -2,6 +2,9 @@
 import PageWindow from '../../shared/PageWindow.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import { communityApi } from './api'
+import type { Notification } from './api'
+import { openPage } from '../../app/navigation'
+import { notificationTarget } from './notification-target'
 import { schoolContext, requireSchool, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
 import { defaultTheme, themeColor } from '../school-context/branding'
@@ -13,8 +16,9 @@ async function refreshSummary(force = false) {
   await notificationSummary.refresh(force)
   if (notificationSummary.state.error) throw new Error(notificationSummary.state.error)
 }
+const scope = () => session.user && schoolContext.id ? { key: `${scopeKey()}:${session.user.id}`, school: schoolContext.id } : undefined
 const board = createNotificationList({
-  scope: () => session.user && schoolContext.id ? { key: `${scopeKey()}:${session.user.id}`, school: schoolContext.id } : undefined,
+  scope,
   read: communityApi.notifications,
   markRead: communityApi.read,
   refreshSummary,
@@ -25,7 +29,9 @@ const board = createNotificationList({
   failure: handlePageError,
 })
 const { state, current } = board
-const stop = onScopeChange(board.reset)
+const opening = ref(false)
+let openingEpoch = 0
+const stop = onScopeChange(() => { openingEpoch++; opening.value = false; board.reset() })
 onUnmounted(() => { stop(); board.dispose() })
 const activeLabel = computed(() => notificationTabs.find(tab => tab.id === state.activeTab)!)
 const selectedStyle = computed(() => {
@@ -44,8 +50,31 @@ const labels: Record<string, string> = {
   like: '收到点赞', comment: '收到评论', follow: '有人关注了你', moderation: '审核结果',
 }
 let preparation = 0, disposed = false
+let visible = false
 const preparing = ref(false)
+async function open(item: Notification) {
+  const active = scope()
+  if (!visible || disposed || opening.value || !active || !current.value.items.includes(item)) return
+  if (item.kind !== 'like' && item.kind !== 'comment') return
+  const url = notificationTarget(item, active.school)
+  if (!url) {
+    uni.showToast({ title: '该消息暂无法打开对应帖子', icon: 'none' })
+    return
+  }
+  const turn = ++openingEpoch
+  opening.value = true
+  const valid = () => !disposed && turn === openingEpoch && active.key === scope()?.key
+  try {
+    await openPage(url)
+    if (valid()) void board.read(item)
+  } catch {
+    if (valid()) uni.showToast({ title: '页面未能打开，请重试', icon: 'none' })
+  } finally {
+    if (valid()) opening.value = false
+  }
+}
 async function show(force = false) {
+  visible = true
   const turn = ++preparation
   preparing.value = true
   try {
@@ -59,10 +88,10 @@ async function show(force = false) {
     if (turn === preparation) preparing.value = false
   }
 }
-onUnmounted(() => { disposed = true; preparation++ })
+onUnmounted(() => { disposed = true; visible = false; openingEpoch++; preparation++ })
 defineExpose({
   show,
-  hide: () => { preparation++; preparing.value = false; board.hide() },
+  hide: () => { visible = false; preparation++; preparing.value = false; board.hide() },
   refresh: () => show(true),
   loadMore: () => board.loadMore(),
 })
@@ -82,7 +111,7 @@ defineExpose({
     <view v-if="state.summaryError" class="notification-hint">未读数量暂未更新，请下拉刷新重试。</view>
     <view v-if="current.loading || preparing" class="notification-hint">正在加载{{ activeLabel.label }}消息…</view>
     <PageWindow :page="current.page" :busy="current.loading || current.loadingMore" @previous="board.loadPage" />
-    <view v-for="item in current.items" :key="item.id" class="notification-row" :class="{ unread: !item.read_at }">
+    <view v-for="item in current.items" :key="item.id" class="notification-row" :class="{ unread: !item.read_at }" @tap="open(item)">
       <view class="notification-copy">
         <view class="notification-title-line">
           <view v-if="!item.read_at" class="notification-unread-dot" />
@@ -90,8 +119,12 @@ defineExpose({
           <text class="notification-read-state">{{ item.read_at ? '已读' : '未读' }}</text>
         </view>
         <text class="notification-time">{{ formatNotificationTime(item.created_at) }}</text>
+        <button v-if="item.kind === 'like' || item.kind === 'comment'" class="notification-open" :disabled="opening" @tap.stop="open(item)">
+          {{ item.kind === 'comment' ? '查看评论 ›' : '查看帖子 ›' }}
+        </button>
+        <text v-if="(item.kind === 'like' || item.kind === 'comment') && !notificationTarget(item, schoolContext.id)" class="notification-target-hint">该消息暂无法打开对应帖子</text>
       </view>
-      <button class="notification-read" size="mini" :disabled="state.readingIds.includes(item.id) || !!item.read_at" @tap="board.read(item)">
+      <button class="notification-read" size="mini" :disabled="state.readingIds.includes(item.id) || !!item.read_at" @tap.stop="board.read(item)">
         {{ item.read_at ? '已读' : state.readingIds.includes(item.id) ? '处理中…' : '标记已读' }}
       </button>
     </view>
@@ -125,6 +158,9 @@ defineExpose({
 .notification-title { font-size: var(--linjian-font-body); line-height: 1.5; }
 .notification-time, .notification-read-state { font-size: var(--linjian-font-caption); line-height: 1.5; color: #6b7280; }
 .notification-time { display: block; margin-top: 4rpx; }
+.notification-open { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0; background: transparent; color: var(--primary); font-size: var(--linjian-font-caption); text-align: left; }
+.notification-open::after { border: 0; }
+.notification-target-hint { display: block; color: #6b7280; font-size: var(--linjian-font-caption); }
 .notification-unread-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: var(--primary); flex-shrink: 0; }
 .notification-read { min-height: 44px; min-width: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; line-height: 1.4; margin: 0; }
 .unread .notification-title { font-weight: 600; }
