@@ -305,6 +305,177 @@ async fn school_banner_capacity_permissions_concurrency_and_display() {
         )
         .await
         .unwrap();
+    // QR configuration has its own quota, type identity, fallback and permissions.
+    let mut square = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(512, 512)
+        .write_to(&mut square, image::ImageFormat::Png)
+        .unwrap();
+    let mut qr_rows = Vec::new();
+    for scope in [Some(schools[0]), None] {
+        let asset = artwork
+            .upload_scoped(
+                &root,
+                scope,
+                square.get_ref().clone(),
+                Default::default(),
+                "operation.qrcode.create",
+            )
+            .await
+            .unwrap()["image_ref"]
+            .clone();
+        let row = operations
+            .execute(
+                &root,
+                scope,
+                Command::Save {
+                    kind: "qrcode".into(),
+                    id: None,
+                    input: input(&asset, "独立群二维码"),
+                },
+            )
+            .await
+            .unwrap();
+        qr_rows.push((row, asset));
+    }
+    let qr_id = qr_rows[0].0["id"].as_str().unwrap().parse().unwrap();
+    let combined = operations
+        .execute(&root, Some(schools[0]), Command::Display)
+        .await
+        .unwrap();
+    assert_eq!(combined["banners"].as_array().unwrap().len(), 9);
+    assert_eq!(combined["qrcode"]["id"], qr_rows[0].0["id"]);
+    let fallback = operations
+        .execute(&root, Some(schools[1]), Command::Display)
+        .await
+        .unwrap();
+    assert_eq!(fallback["banners"].as_array().unwrap().len(), 9);
+    assert_eq!(fallback["qrcode"]["id"], qr_rows[1].0["id"]);
+    let banner_id = combined["banners"][0]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    for (kind, wrong_id, asset) in [
+        ("banner", qr_id, &assets[0]),
+        ("qrcode", banner_id, &qr_rows[0].1),
+    ] {
+        let mut update = input(asset, "不得覆盖其他类型");
+        update.revision = 1;
+        assert!(matches!(
+            operations
+                .execute(
+                    &root,
+                    Some(schools[0]),
+                    Command::Save {
+                        kind: kind.into(),
+                        id: Some(wrong_id),
+                        input: update
+                    }
+                )
+                .await,
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            operations
+                .execute(
+                    &root,
+                    Some(schools[0]),
+                    Command::Delete {
+                        kind: kind.into(),
+                        id: wrong_id,
+                        revision: 1
+                    }
+                )
+                .await,
+            Err(Error::Conflict)
+        ));
+    }
+    for (kind, id) in [("banner", banner_id), ("qrcode", qr_id)] {
+        let row = operations
+            .execute(
+                &root,
+                Some(schools[0]),
+                Command::Get {
+                    kind: kind.into(),
+                    id,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(row["revision"], 1);
+    }
+    assert!(matches!(
+        operations
+            .execute(
+                &operator,
+                Some(schools[0]),
+                Command::Save {
+                    kind: "qrcode".into(),
+                    id: None,
+                    input: input(&qr_rows[0].1, "广告授权不能创建群二维码")
+                }
+            )
+            .await,
+        Err(Error::Forbidden)
+    ));
+    let qr_operator_id = app
+        .identity
+        .bootstrap(
+            "qr-only",
+            "群二维码运营",
+            "test-password-at-least-12",
+            false,
+        )
+        .await
+        .unwrap();
+    let mut qr_authorization = authorization("operator", "0", true);
+    for item in &mut qr_authorization.overrides {
+        item.permission_key = item
+            .permission_key
+            .replace("operation.banner.", "operation.qrcode.");
+    }
+    app.schools
+        .save_authorization(&root, schools[0], qr_operator_id, qr_authorization)
+        .await
+        .unwrap();
+    let (_, qr_operator) = app
+        .identity
+        .0
+        .session(
+            qr_operator_id,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    let mut qr_update = input(&qr_rows[0].1, "满额广告不影响更新二维码");
+    qr_update.revision = 1;
+    operations
+        .execute(
+            &qr_operator,
+            Some(schools[0]),
+            Command::Save {
+                kind: "qrcode".into(),
+                id: Some(qr_id),
+                input: qr_update,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        operations
+            .execute(
+                &qr_operator,
+                Some(schools[0]),
+                Command::Save {
+                    kind: "banner".into(),
+                    id: None,
+                    input: input(&assets[0], "二维码授权不能创建广告")
+                }
+            )
+            .await,
+        Err(Error::Forbidden)
+    ));
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
         .execute(&admin)
