@@ -43,6 +43,13 @@ pub async fn lock_user(
 ) -> Result<(Option<Uuid>, String, i64)> {
     lock_user_mode(tx, id, true).await
 }
+/// Share identity locks for reads while still fencing school changes and revocation.
+pub async fn lock_user_read(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<(Option<Uuid>, String, i64)> {
+    lock_user_mode(tx, id, false).await
+}
 async fn lock_user_mode(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
