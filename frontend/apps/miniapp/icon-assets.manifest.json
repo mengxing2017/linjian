@@ -3,8 +3,8 @@
   "source": "wxrobot/uniapp/static/iconpark",
   "tool": "compress_miniapp_icons v1 / image 0.25.10 (backend/Cargo.lock)",
   "parameters": "PNG Best; smallest of Adaptive/NoFilter/Sub/Up/Avg/Paeth; RGBA8; no resize or quantization",
-  "original_bytes": 171667,
-  "compressed_bytes": 33071,
+  "original_bytes": 208695,
+  "compressed_bytes": 33452,
   "assets": [
     {
       "file": "home-neutral.png",
@@ -410,6 +410,23 @@
         "source_sha256": "4c30a94148b144e1caa63b2cf1164a7dc2bb2e46b262ec417f133d1d80a31cd7",
         "color": "#d99a00",
         "alpha": "unchanged"
+      }
+    },
+    {
+      "file": "school-change-neutral.png",
+      "source_sha256": "b1a3f42abac75182408b8dbfa99448c59f44df364b346bc20389d6db20ac4453",
+      "sha256": "006a369fb63d4b993bea5aba3b868b9cb89dce03c1c8b2f6aa463cb2d3c31d87",
+      "original_bytes": 37028,
+      "compressed_bytes": 381,
+      "width": 96,
+      "height": 96,
+      "rgba_identical": true,
+      "filter": "NoFilter",
+      "derivation": {
+        "tool": "generate-school-change-icon.mjs",
+        "source": "Linjian original transfer strokes",
+        "color": "#6b7280",
+        "antialias": "4x4 coverage"
       }
     }
   ],

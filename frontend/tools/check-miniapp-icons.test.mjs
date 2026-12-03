@@ -37,7 +37,7 @@ function stage() {
 
 test('committed assets are strictly smaller, registered, pixel-verified and self-contained', () => {
   const result = checkIcons()
-  assert.equal(result.count, 35)
+  assert.equal(result.count, 36)
   assert.ok(result.compressedBytes < result.originalBytes)
   for (const asset of manifest.assets) assert.ok(asset.compressed_bytes < asset.original_bytes)
 })
@@ -130,10 +130,10 @@ test('mapping enforces registered resources, full pairs, distinct navigation sta
 test('reviewed import copies only validated compressed buffers, never originals or previews', () => {
   const options = stage()
   writeFileSync(path.join(options.staging, 'preview.png'), 'not an icon')
-  assert.equal(importIcons(options), 35)
+  assert.equal(importIcons(options), 36)
   assert.ok(!existsSync(path.join(options.destination, 'preview.png')))
   const imported = JSON.parse(readFileSync(options.manifestFile, 'utf8'))
-  assert.equal(validateAssets(imported, options.destination).size, 35)
+  assert.equal(validateAssets(imported, options.destination).size, 36)
   assert.ok(imported.review.device_review.startsWith('Pending'))
 })
 
@@ -163,7 +163,7 @@ test('build checks reject missing or changed output assets', () => {
   mkdirSync(path.join(build, 'static/icons'), { recursive: true })
   assert.throws(() => checkIcons(miniappRoot, build), /build icon/)
   for (const asset of manifest.assets) copyFileSync(path.join(miniappRoot, 'src/static/icons', asset.file), path.join(build, 'static/icons', asset.file))
-  assert.equal(checkIcons(miniappRoot, build).count, 35)
+  assert.equal(checkIcons(miniappRoot, build).count, 36)
   writeFileSync(path.join(build, 'static/icons', fixture.file), 'changed')
   assert.throws(() => checkIcons(miniappRoot, build), /changed build icon/)
 })
