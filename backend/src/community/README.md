@@ -28,7 +28,7 @@
 
 `backend/tests/notification_summary/visibility.rs` 在显式隔离测试库内验证跨学校、跨账号、分页总数、重复已读、审核/删除可见性、JSON:API fixture、HTTP 认证、停用学校及无来源推送副作用。
 
-小程序使用账号级 `GET /api/v1/miniapp/notification-summary`，返回 `account-notification-summaries`。账号结果通知可跨学校保留，学校通知仅统计当前绑定且可访问学校；保持 `private, no-store`，不缓存汇总值。统计 SQL 位于 `south/adapter/postgres/account_notification_summary.sql`，将普通通知与帖子／评论可见性检查分开聚合，复用 `0014` 的账号未读索引。该查询与旧可见性表达式的计数等价性、账号共享读锁及封禁写锁屏障在 `backend/tests/school_changes/workflow.rs` 中回归。
+小程序使用账号级 `GET /api/v1/miniapp/notification-summary`，返回 `account-notification-summaries`。账号结果通知可跨学校保留，学校通知仅统计当前绑定且可访问学校；保持 `private, no-store`，不缓存汇总值。统计 SQL 位于 `south/adapter/postgres/account_notification_summary.sql`，将普通通知与帖子／评论可见性检查分开聚合，复用 `0003_community.sql` 的账号未读索引。该查询与旧可见性表达式的计数等价性、账号共享读锁及封禁写锁屏障在 `backend/tests/school_changes/workflow.rs` 中回归。
 
 账号级列表和摘要使用账号／资料共享锁，已读写入保持排他锁；共享锁仍与换校、封禁和注销互斥，并在事务内重新校验会话。摘要 debug 日志 `account notification summary completed` 分别记录数据库连接获取、身份校验、聚合及总耗时，可用于区分连接池、锁等待与 SQL 开销。`devbox run -- cargo run --locked --manifest-path backend/Cargo.toml --example notification_summary_probe` 只启动一次性 PostgreSQL，可复现执行计划、一万条未读通知和同账号并发读锁场景，不连接现有业务数据库。
 
@@ -68,4 +68,4 @@ devbox run -- cargo test --locked --manifest-path backend/Cargo.toml --test hot_
 
 审核及管理响应使用 `is_top`，排序使用 `sort_order`。审核来源仅为 `human/automatic`，待审来源可为空。来源版本、内容版本及发布证据必须完整，不支持缺失证据回退。
 
-`POST /cases` 仅接受类型化举报；反馈统一使用 `/feedback` 并显式指定类型。旧 ID 映射、旧媒体令牌和旧反馈写入不再存在。当前结构直接纳入 `0003_community.sql` 空库基线，不创建再删除兼容表或旧排序字段；离线快照仅接受格式 12。
+`POST /cases` 仅接受类型化举报；反馈统一使用 `/feedback` 并显式指定类型。旧 ID 映射、旧媒体令牌和旧反馈写入不再存在。当前结构直接纳入 `0003_community.sql` 空库基线，不创建再删除兼容表或旧排序字段；离线快照仅接受格式 14。

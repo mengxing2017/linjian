@@ -50,7 +50,7 @@ Web 的「学校管理 → 用户管理」展示头像、昵称、手机号、�
 
 首次提交或上传帖子图片前才提示核验，不在登录/浏览时弹窗。拒绝仍可浏览，正文草稿保留；本地选择但尚未上传的图片需在验证后明确重试。验证完成不自动发帖或补点赞。个人资料中可查看脱敏号码、更换号码、撤回绑定；号码不用于登录、账号合并、营销或来源 Outbox。
 
-本人状态接口为 `GET /api/v1/miniapp/profile/phone-binding`；微信授权凭证提交到 `POST /api/v1/miniapp/profile/phone-bindings`，携带 `code`、UUID `request_id`、绑定 `revision` 和 `notice_version=linjian-phone-v1`；撤回使用 `DELETE /api/v1/miniapp/profile/phone-binding?revision=当前版本`。旧手填接口返回 `410 phone_client_upgrade_required`，后台纠正接口仅修改历史联系资料。所有接口继续使用原会话校验和 JSON:API，不接受前端提交 OpenID、AppID、号码或认证状态。
+本人状态接口为 `GET /api/v1/miniapp/profile/phone-binding`；微信授权凭证提交到 `POST /api/v1/miniapp/profile/phone-bindings`，携带 `code`、UUID `request_id`、绑定 `revision` 和 `notice_version=linjian-phone-v1`；撤回使用 `DELETE /api/v1/miniapp/profile/phone-binding?revision=当前版本`。手填手机号接口已移除，后台纠正接口仅修改历史联系资料。所有接口继续使用原会话校验和 JSON:API，不接受前端提交 OpenID、AppID、号码或认证状态。
 
 后端复用本项目 stable token 缓存，以当前会话账号映射的 OpenID 换取手机号并校验应用水印、时间和号码。仅支持国家码 86。账号锁串行化绑定、撤回和普通用户发布；微信网络请求在短事务之外执行，同一请求不会重复消费 code。微信成功但本地结果不明时先读取状态，无可信记录则重新授权，不假报成功。单账号每 30 分钟至多发起 5 次，去重请求 24 小时清理；核验/撤回审计无号码明文，保留 180 天。运营上线前应确认该留存策略及独立备份轮换策略。
 
@@ -96,7 +96,7 @@ Web 的「学校管理 → 用户管理」展示头像、昵称、手机号、�
 
 学校或平台封禁账号时，同一事务写入该账号已核验微信身份的注册禁令。解封账号不会解除注册禁令，注销也不会删除禁令。平台管理后台「小程序用户 → 微信注册禁令」可对已核验账号新增平台禁令，或凭当前管理员密码、原因与版本号单独解除一条禁令；其他有效禁令仍生效。不接受手填 OpenID，更不能根据昵称推断尚未注册的身份。
 
-配置、历史补齐、人工隐私复核与备份恢复见 [账号生命周期运维](../runbooks/account-lifecycle.md)。本地自动化不能替代微信真机、外部来源副本及备份恢复验收。
+配置、人工隐私复核与备份恢复见 [账号生命周期运维](../runbooks/account-lifecycle.md)。本地自动化不能替代微信真机、外部来源副本及备份恢复验收。
 
 ## 自动化验证
 

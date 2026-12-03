@@ -25,7 +25,7 @@
 
 client 统一编码/解码协议，向 feature 提供 `{id,...attributes}` 领域 DTO；列表返回 `{items,page?}`。只接受 JSON:API 成功文档和媒体类型，不能靠旧格式回退。`ApiError.status/code/message` 保持稳定；网关 HTML 或畸形错误使用通用提示。请求限定同源，保留 Cookie、CSRF、AbortSignal 和 Idempotency-Key。
 
-健康探针 `/healthz`、`/readyz` 使用普通 JSON；图片上传请求为二进制、下载响应为图片；OAuth 是重定向。这些是明确的传输用途，不提供第二套业务 JSON 协议。旧 `/api/discover/*` 业务兼容路由已退出，历史图片 token 读取仍可用。
+健康探针 `/healthz`、`/readyz` 使用普通 JSON；图片上传请求为二进制、下载响应为图片；OAuth 是重定向。这些是明确的传输用途，不提供第二套业务 JSON 协议。不提供历史业务路由或图片 token 读取。
 
 ## 分页与任务记录
 
