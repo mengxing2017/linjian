@@ -6,6 +6,7 @@ import { onPostInvalidated } from './post-invalidations'
 import { schoolContext, scopeKey } from '../school-context/context'
 import { session } from '../identity/session'
 import { handlePageError, navigate } from '../../shared/use-page'
+import AppIcon from '../../shared/AppIcon.vue'
 
 const props = defineProps<{ active: boolean }>()
 const board = createHotPosts({
@@ -17,7 +18,8 @@ const board = createHotPosts({
   navigate: (school, post) => navigate(`/pages/index/detail?school=${school}&id=${post}`),
   reducedMotion: typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches,
 })
-const { items, pages, page, rowsPerPage, userPaused, touching, autoplay } = board
+const { items, pages, page, rowsPerPage, touching, autoplay } = board
+const rankIcon = (rank: number) => rank === 1 ? 'hot-first' : rank === 2 ? 'hot-second' : rank === 3 ? 'hot-third' : 'following'
 const stopInvalidations = onPostInvalidated(board.invalidate)
 watch(() => [props.active, scopeKey(), session.user?.id], (_next, previous) => {
   if (props.active) void board.show(!previous?.[0])
@@ -35,7 +37,6 @@ defineExpose({
     <view class="hot-posts-header">
       <text class="hot-posts-label">本校热榜</text>
       <button v-if="items.length > 1" size="mini" :aria-expanded="rowsPerPage === 3" @tap="board.setRowsPerPage(rowsPerPage === 1 ? 3 : 1)">{{ rowsPerPage === 1 ? '展开' : '收起' }}</button>
-      <button v-if="pages.length > 1" size="mini" @tap="userPaused = !userPaused">{{ userPaused ? '继续播放' : '暂停播放' }}</button>
     </view>
     <swiper
       class="hot-posts-swiper"
@@ -52,6 +53,7 @@ defineExpose({
     >
       <swiper-item v-for="(group, index) in pages" :key="index">
         <view v-for="item in group" :key="item.id" class="hot-post-row" role="button" :aria-label="`第${item.rank}名 ${item.display_label}`" @tap="board.open(item)">
+          <AppIcon :name="rankIcon(item.rank)" :size="32" />
           <text class="hot-post-rank">{{ item.rank }}</text>
           <view class="hot-post-body">
             <text class="hot-post-title">{{ item.display_label }}</text>

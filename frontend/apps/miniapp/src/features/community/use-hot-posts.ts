@@ -40,12 +40,11 @@ export function createHotPosts(env: Environment) {
   const meta = shallowRef<HotPostsMeta>()
   const loading = ref(false)
   const visible = ref(false)
-  const userPaused = ref(env.reducedMotion ?? false)
   const touching = ref(false)
   const page = ref(0)
   const rowsPerPage = ref<1 | 3>(1)
   const pages = computed(() => Array.from({ length: Math.ceil(items.value.length / rowsPerPage.value) }, (_, index) => items.value.slice(index * rowsPerPage.value, (index + 1) * rowsPerPage.value)))
-  const autoplay = computed(() => visible.value && pages.value.length > 1 && !loading.value && !touching.value && !userPaused.value)
+  const autoplay = computed(() => visible.value && pages.value.length > 1 && !loading.value && !touching.value && !env.reducedMotion)
   let generation = 0
   let activeScope: Scope | undefined
   let disposed = false
@@ -152,7 +151,6 @@ export function createHotPosts(env: Environment) {
   function open(item: HotPostSummary) {
     const scope = currentScope()
     if (!scope || item.school_id !== scope.school || !items.value.some(candidate => candidate.id === item.id)) return
-    userPaused.value = true
     env.navigate(scope.school, item.id)
   }
   function changePage(index: number) {
@@ -168,5 +166,5 @@ export function createHotPosts(env: Environment) {
     hide()
     disposed = true
   }
-  return { items, meta, loading, visible, userPaused, touching, page, pages, rowsPerPage, setRowsPerPage, autoplay, show, hide, refresh, invalidate, open, changePage, dispose }
+  return { items, meta, loading, visible, touching, page, pages, rowsPerPage, setRowsPerPage, autoplay, show, hide, refresh, invalidate, open, changePage, dispose }
 }

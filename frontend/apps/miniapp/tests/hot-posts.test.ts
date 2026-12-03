@@ -34,12 +34,13 @@ it('uses one compact row on home and keeps every rank reachable when expanded', 
   board.setRowsPerPage(1)
   expect(board.page.value).toBe(9)
   expect(board.autoplay.value).toBe(true)
-  board.userPaused.value = true
-  expect(board.autoplay.value).toBe(false)
-  board.userPaused.value = false
   board.touching.value = true
   expect(board.autoplay.value).toBe(false)
   board.touching.value = false
+  expect(board.autoplay.value).toBe(true)
+  board.open(board.items.value[0])
+  board.hide()
+  await board.show()
   expect(board.autoplay.value).toBe(true)
   board.dispose()
 })
@@ -53,8 +54,6 @@ it('keeps a single screen static and respects reduced motion without disabling m
   expect(env.navigate).toHaveBeenCalledWith('school', 'post-0')
   await board.refresh()
   expect(board.autoplay.value).toBe(false)
-  board.userPaused.value = false
-  expect(board.autoplay.value).toBe(true)
   board.open({ ...board.items.value[0], school_id: 'another' })
   expect(env.navigate).toHaveBeenCalledTimes(1)
   board.dispose()
@@ -63,13 +62,12 @@ it('preserves the visible anchor while regrouping and refreshing, and resets on 
   const { board, env } = setup()
   await board.show()
   board.changePage(7)
-  board.userPaused.value = true
   board.touching.value = true
   board.setRowsPerPage(3)
   expect(board.page.value).toBe(2)
   expect(board.pages.value[2].some(item => item.id === 'post-7')).toBe(true)
   expect(board.touching.value).toBe(false)
-  expect(board.autoplay.value).toBe(false)
+  expect(board.autoplay.value).toBe(true)
   env.read.mockResolvedValueOnce({ ...result(), items: [...result().items].reverse() })
   await board.refresh()
   expect(board.pages.value[board.page.value].some(item => item.id === 'post-6')).toBe(true)

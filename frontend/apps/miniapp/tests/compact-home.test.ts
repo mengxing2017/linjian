@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { createHotPosts } from '../src/features/community/use-hot-posts'
 import * as concurrency from '../src/shared/concurrency'
+import * as icons from '../src/shared/icons'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => {
@@ -75,7 +76,7 @@ it('puts search in the compact header without offering school switching', () => 
   regular.unmount()
 })
 
-it('keeps every hot post reachable in compact and expanded modes, including while paused', async () => {
+it('shows graded flame icons and auto-scrolls every hot post without playback controls', async () => {
   vi.useFakeTimers()
   let board!: ReturnType<typeof createHotPosts>
   const read = vi
@@ -92,6 +93,7 @@ it('keeps every hot post reachable in compact and expanded modes, including whil
       meta: {},
     })
   const hotPosts = component(new URL('../src/features/community/HotPosts.vue', import.meta.url), {
+    '../../shared/AppIcon.vue': { default: component(new URL('../src/shared/AppIcon.vue', import.meta.url), { './icons': icons }) },
     './api': { communityApi: { hotPosts: read } },
     './use-hot-posts': {
       createHotPosts: (env: Parameters<typeof createHotPosts>[0]) => {
@@ -110,13 +112,14 @@ it('keeps every hot post reachable in compact and expanded modes, including whil
   expect(findAll(mounted.root, (target) => target.type === 'swiper')[0].props.style).toEqual({
     height: '44px',
   })
-  const pause = findAll(
-    mounted.root,
-    (target) => target.type === 'button' && text(target) === '暂停播放',
-  )[0]
-  tap(pause)
-  await nextTick()
-  expect(board.autoplay.value).toBe(false)
+  const flames = findAll(mounted.root, target => target.type === 'image')
+  expect(flames.map(flame => flame.props.src)).toEqual([
+    '/static/icons/hotfill-first.png', '/static/icons/hotfill-second.png', '/static/icons/hotfill-third.png',
+    ...Array(7).fill('/static/icons/hotfill-neutral.png'),
+  ])
+  expect(text(mounted.root)).not.toMatch(/暂停播放|继续播放/)
+  expect(board.autoplay.value).toBe(true)
+  expect(findAll(mounted.root, target => target.type === 'swiper')[0].props.autoplay).toBe(true)
   const expand = findAll(
     mounted.root,
     (target) => target.type === 'button' && text(target) === '展开',
@@ -127,7 +130,7 @@ it('keeps every hot post reachable in compact and expanded modes, including whil
   expect(findAll(mounted.root, (target) => target.type === 'swiper')[0].props.style).toEqual({
     height: '132px',
   })
-  expect(board.autoplay.value).toBe(false)
+  expect(board.autoplay.value).toBe(true)
   const collapse = findAll(
     mounted.root,
     (target) => target.type === 'button' && text(target) === '收起',
