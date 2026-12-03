@@ -34,11 +34,12 @@ export function createStatisticsClient(client: Client) {
         `${root(school)}/snapshots/${encodeURIComponent(snapshot)}/export?kind=${kind}`,
         signal,
       ),
-    activity: (input: ActivityInput) =>
+    activity: (input: ActivityInput, signal?: Cancellation) =>
       client.requestResource<{ id: string; accepted: boolean }>(
         '/api/v1/miniapp/activity-events',
         'POST',
         input,
+        signal,
       ),
   }
 }

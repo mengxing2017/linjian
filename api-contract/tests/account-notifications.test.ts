@@ -41,3 +41,13 @@ it('reads the matching summary fixture and rejects negative or fractional counte
     await expect(setup(invalid).api.summary()).rejects.toMatchObject({ code: 'invalid_document' })
   }
 })
+it('propagates summary cancellation to transport and rejects a late result', async () => {
+  const { api, transport } = setup(fixture('account-notification-summary'))
+  const signal = { aborted: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+  transport.mockImplementationOnce(async () => {
+    signal.aborted = true
+    return { status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: fixture('account-notification-summary') }
+  })
+  await expect(api.summary(signal)).rejects.toMatchObject({ code: 'cancelled' })
+  expect(transport.mock.lastCall![0].signal).toBe(signal)
+})

@@ -1,4 +1,4 @@
-import type { Client } from '../../http/client'
+import type { Cancellation, Client } from '../../http/client'
 import { invalidDocument, decodeResource } from '../../http/protocol'
 import { readNotification } from './validation'
 import { pageQuery } from './query'
@@ -37,8 +37,8 @@ export function createAccountNotificationsClient(client: Client) {
       const result = await client.requestCollection<Notification>(`/api/v1/miniapp/notifications?${pageQuery(page)}${suffix}`)
       return { ...result, items: result.items.map(readNotice) }
     },
-    async summary() {
-      const document = await client.requestDocument('/api/v1/miniapp/notification-summary', 'GET')
+    async summary(signal?: Cancellation) {
+      const document = await client.requestDocument('/api/v1/miniapp/notification-summary', 'GET', undefined, signal)
       const resource = document.data
       if (!resource || Array.isArray(resource) || resource.type !== 'account-notification-summaries') return invalidDocument()
       const value = decodeResource(resource)
