@@ -1,9 +1,11 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import type { CommunityPost } from '../src/features/community/api'
 import * as copy from '../src/features/community/post-feed-card'
 import * as sharing from '../src/features/community/sharing'
 import { component, findAll, mount, tap, text } from './support/vue-component'
+beforeEach(() => vi.stubGlobal('uni', {}))
+afterEach(() => vi.unstubAllGlobals())
 
 const post: CommunityPost = {
   id: 'post',
@@ -40,7 +42,10 @@ const card = component(new URL('../src/features/community/PostFeedCard.vue', imp
   './post-feed-card': copy,
   './sharing': sharing,
   '../../shared/AppIcon.vue': { default: icon },
-  '../media/PostGallery.vue': { default: component(new URL('../src/features/media/PostGallery.vue', import.meta.url), { './PrivateImage.vue': { default: image } }) },
+  '../media/PostGallery.vue': { default: component(new URL('../src/features/media/PostGallery.vue', import.meta.url), {
+    './PrivateImage.vue': { default: image },
+    '@dcloudio/uni-app': { onShow: vi.fn(), onHide: vi.fn() },
+  }) },
 })
 
 it.each([
