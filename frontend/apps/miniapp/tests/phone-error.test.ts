@@ -9,3 +9,16 @@ it('does not discard the school, login or draft on a phone-verification denial',
   expect(clearScope).not.toHaveBeenCalled()
   expect(invalidateSchool).not.toHaveBeenCalled()
 })
+
+it('keeps ordinary feature permission denials local', () => {
+  handlePageError(Object.assign(new Error('没有操作权限'), { status: 403, code: 'forbidden' }))
+  expect(clearScope).not.toHaveBeenCalled()
+  expect(invalidateSchool).not.toHaveBeenCalled()
+})
+it('still invalidates school data for unavailable schools and banned accounts', () => {
+  handlePageError({ code: 'school_unavailable' })
+  expect(invalidateSchool).toHaveBeenCalledOnce()
+  vi.mocked(invalidateSchool).mockClear()
+  handlePageError({ code: 'miniapp_user_banned' })
+  expect(invalidateSchool).toHaveBeenCalledOnce()
+})
