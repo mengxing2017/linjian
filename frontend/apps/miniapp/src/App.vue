@@ -4,41 +4,42 @@ import { watch } from 'vue'
 import { siteState, showSiteSettings, hideSiteSettings } from './features/site/state'
 import { credentials } from './app/credentials'
 import { installTabbar } from './app/tabbar'
+import { createTabbarBootstrap } from './app/tabbar-bootstrap'
+import { telemetryQueue } from './app/telemetry'
 import { notificationSummary } from './features/community/notification-state'
 import { restoreSession } from './features/identity/session'
 import { performanceSnapshot } from './shared/performance'
 import { imageCacheSnapshot } from './features/media/files'
 import { pagePerformanceSnapshot } from './shared/page-performance'
-const resourceSnapshot = () => ({ stages: performanceSnapshot(), images: imageCacheSnapshot() })
+const resourceSnapshot = () => ({ stages: performanceSnapshot(), images: imageCacheSnapshot(), telemetry: telemetryQueue.snapshot() })
 let lastRestore = 0
-let tabbarInstalled = false
-let tabbarAttempts = 0
-function ensureTabbar() {
-  if (tabbarInstalled) return
+const tabbarBootstrap = createTabbarBootstrap(() => {
   const app = getApp() as unknown as (Parameters<typeof installTabbar>[0] & { linjianPerformanceSnapshot?: typeof pagePerformanceSnapshot; linjianResourceSnapshot?: typeof resourceSnapshot }) | undefined
   if (app) {
     app.linjianPerformanceSnapshot = pagePerformanceSnapshot
     app.linjianResourceSnapshot = resourceSnapshot
     installTabbar(app)
-    tabbarInstalled = true
-    return
+    return true
   }
-  if (tabbarAttempts++ < 20) setTimeout(ensureTabbar, 50)
-}
+  return false
+})
 onLaunch(() => {
-  ensureTabbar()
+  tabbarBootstrap.start()
   credentials.restore()
   siteState.restore()
 })
 onShow(() => {
   showSiteSettings()
-  ensureTabbar()
+  tabbarBootstrap.start()
   if (Date.now() - lastRestore >= 30_000) {
     lastRestore = Date.now()
     void restoreSession(true).then(() => notificationSummary.refresh()).catch(() => {})
   }
 })
-onHide(hideSiteSettings)
+onHide(() => {
+  hideSiteSettings()
+  tabbarBootstrap.stop()
+})
 watch(() => siteState.settings.value?.site_name, () => {
   const pages = getCurrentPages()
   const page = pages[pages.length - 1]
