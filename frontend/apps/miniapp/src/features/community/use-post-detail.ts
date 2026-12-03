@@ -1,3 +1,4 @@
+import { commentExcerpt } from './comment-excerpt'
 import { computed, ref, shallowRef } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
 import { createCommentThreads } from './comment-threads'
@@ -226,7 +227,7 @@ export function createPostDetail(env: Environment) {
   }
   function reply(item: Comment) {
     if (!busy.value && canInteract.value && item.author_id && item.account_state !== 'cancelled' && item.school_id === env.school() && item.post_id === env.id() && item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted)
-      parent.value = { id: item.id, authorName: item.author_name, excerpt: [...[...item.content].map(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 ? ' ' : character).join('').replace(/\s+/gu, ' ').trim()].slice(0, 80).join('') }
+      parent.value = { id: item.id, authorName: item.author_name, excerpt: commentExcerpt(item.content) }
   }
   function reset() {
     fullLoad = undefined
