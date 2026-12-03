@@ -137,7 +137,7 @@ pub async fn export(
     tx.commit().await?;
     lock.release().await?;
     Ok(Snapshot {
-        schema_version: 13,
+        schema_version: 14,
         digest: digest(&tables),
         tables,
         files: payloads,
@@ -150,7 +150,7 @@ pub async fn import(
     files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<Value> {
     require(
-        snapshot.schema_version == 13 && snapshot.digest == digest(&snapshot.tables),
+        snapshot.schema_version == 14 && snapshot.digest == digest(&snapshot.tables),
         "快照版本或摘要不匹配",
     )?;
     require(
