@@ -116,9 +116,10 @@ it('assembles one topbar and one spacer, navigates to ordinary search and tracks
   state.mounted.unmount()
 })
 
-it('remeasures on show and resize but ignores hidden or unmounted page callbacks', async () => {
+it('defers remeasure off the show critical path and ignores hidden or unmounted callbacks', async () => {
   const state = pageSetup()
   const resize = state.onResize.mock.calls[0][0] as () => void
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0))
   state.show()
   state.hide()
   resize()
@@ -131,12 +132,14 @@ it('remeasures on show and resize but ignores hidden or unmounted page callbacks
   state.capsule.mockReturnValue({ top: 24, bottom: 56, height: 32, left: 227, right: 313 })
   state.show()
   resize()
+  await flush()
   await nextTick()
   expect(findAll(state.mounted.root, target => target.props.class === 'home-topbar-spacer')[0].props.style).toEqual({ height: '64px' })
   state.mounted.unmount()
   expect(state.offResize).toHaveBeenCalledExactlyOnceWith(resize)
   resize()
-  expect(state.info).toHaveBeenCalledTimes(3)
+  await flush()
+  expect(state.info).toHaveBeenCalledTimes(2)
 })
 
 it('uses legacy window info or safe defaults when device APIs fail', async () => {
@@ -149,6 +152,7 @@ it('uses legacy window info or safe defaults when device APIs fail', async () =>
   expect(spacer().props.style).toEqual({ height: '64px' })
   state.system.mockImplementation(() => { throw new Error('unsupported') })
   state.show()
+  await new Promise(resolve => setTimeout(resolve, 0))
   await nextTick()
   expect(spacer().props.style).toEqual({ height: '68px' })
   state.mounted.unmount()

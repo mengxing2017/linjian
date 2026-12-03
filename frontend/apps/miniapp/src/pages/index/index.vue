@@ -12,6 +12,9 @@ const { screen, allowed, checking, error, retry } = useProtectedScreen(true)
 import Screen from '../../features/community/Feed.vue'
 const layout = ref(homeTopbarLayout())
 let visible = true
+let measured = false
+let pendingMeasure: ReturnType<typeof setTimeout> | undefined
+const onWindowResize = () => scheduleMeasure()
 function measureTopbar() {
   if (!visible) return
   let window
@@ -21,15 +24,24 @@ function measureTopbar() {
   }
   try { capsule = uni.getMenuButtonBoundingClientRect() } catch { capsule = undefined }
   layout.value = homeTopbarLayout(window, capsule)
+  measured = true
+}
+function scheduleMeasure() {
+  if (!measured) { measureTopbar(); return }
+  if (pendingMeasure !== undefined || !visible) return
+  pendingMeasure = setTimeout(() => {
+    pendingMeasure = undefined
+    measureTopbar()
+  }, 0)
 }
 function search() {
   if (visible && allowed.value) navigate('/pages/index/search')
 }
-onShow(() => { visible = true; measureTopbar() })
-onReady(measureTopbar)
-onHide(() => { visible = false })
-uni.onWindowResize?.(measureTopbar)
-onUnmounted(() => { visible = false; uni.offWindowResize?.(measureTopbar) })
+onShow(() => { visible = true; scheduleMeasure() })
+onReady(scheduleMeasure)
+onHide(() => { visible = false; if (pendingMeasure !== undefined) { globalThis.clearTimeout(pendingMeasure); pendingMeasure = undefined } })
+uni.onWindowResize?.(onWindowResize)
+onUnmounted(() => { visible = false; if (pendingMeasure !== undefined) { globalThis.clearTimeout(pendingMeasure); pendingMeasure = undefined }; uni.offWindowResize?.(onWindowResize) })
 </script>
 <template>
   <view class="root-page" :style="schoolTheme">
