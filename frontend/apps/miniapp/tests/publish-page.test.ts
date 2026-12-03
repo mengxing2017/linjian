@@ -99,8 +99,8 @@ it('limits pasted drafts and avoids rewriting an unchanged draft on repeated hid
   mounted.unmount()
 })
 
-it('does not overwrite an oversized legacy draft when auto-save is refused', async () => {
-  const original = { content: 'x'.repeat(20001) }
+it('does not overwrite an oversized draft when auto-save is refused', async () => {
+  const original = { content: 'x'.repeat(20001), ...tagState.publishTagDraft(tagState.emptyPublishTags()) }
   const { mounted, storage } = setup({ draft: original })
   await mounted.exposed.value.show(); await settle()
   mounted.exposed.value.hide()
@@ -109,8 +109,8 @@ it('does not overwrite an oversized legacy draft when auto-save is refused', asy
   mounted.unmount()
 })
 
-it('preserves pending legacy draft names across hides and blocks submission until confirmed removal', async () => {
-  const { mounted, openTags, button, communityApi, storage } = setup({ draft: { content: '草稿正文', tags: '校园，自定义' } })
+it('preserves pending draft names across hides and blocks submission until confirmed removal', async () => {
+  const { mounted, openTags, button, communityApi, storage } = setup({ draft: { content: '草稿正文', ...tagState.publishTagDraft(tagState.matchPublishTags(['校园','自定义'], candidates)) } })
   await mounted.exposed.value.show(); await settle()
   tap(button('发布')); await settle()
   expect(communityApi.create).not.toHaveBeenCalled()
@@ -151,7 +151,7 @@ it('closes a temporary selection on cancel and scope change without leaving or s
 })
 
 it('refreshes stale candidates without retrying or discarding the draft', async () => {
-  const { mounted, button, menu, communityApi, storage } = setup({ draft: { content: '保留正文', tags: '校园' } })
+  const { mounted, button, menu, communityApi, storage } = setup({ draft: { content: '保留正文', ...tagState.publishTagDraft(tagState.matchPublishTags(['校园'], candidates)) } })
   await mounted.exposed.value.show(); await settle()
   communityApi.create.mockRejectedValueOnce(Object.assign(new Error('候选标签已失效，请重新选择'), { code: 'validation' }))
   menu.public.mockResolvedValueOnce({ tags: [] })
@@ -190,7 +190,7 @@ it('requires reconfirming refreshed historical selections before an edit can be 
 })
 
 it('preserves oversized original tag drafts on failed restore and page hide', async () => {
-  const draft = { content: '重要正文', tags: 'a'.repeat(32769) }
+  const draft = { content: '重要正文', ...tagState.publishTagDraft({ selected: [], retained: [], unresolved: Array(101).fill('标签') }) }
   const { mounted, storage } = setup({ draft })
   vi.mocked(uni.showModal).mockImplementation((options: any) => options.success({ confirm: true }))
   await expect(mounted.exposed.value.show()).rejects.toThrow('原草稿已保留')

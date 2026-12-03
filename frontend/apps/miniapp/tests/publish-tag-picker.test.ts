@@ -59,7 +59,7 @@ it('limits total choices to ten but still permits deselection', async () => {
   mounted.unmount()
 })
 
-it('requires explicit legacy draft cleanup and supports historical removal without candidates', async () => {
+it('requires explicit unresolved draft cleanup and supports historical removal without candidates', async () => {
   const { mounted, confirmed, button } = setup({ selected: [], retained: ['旧标签'], unresolved: ['自定义'] })
   mounted.props.candidates = []; await nextTick()
   expect(button('确定').props.disabled).toBe(true)

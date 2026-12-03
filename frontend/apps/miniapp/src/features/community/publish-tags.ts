@@ -9,14 +9,15 @@ export interface PublishTags {
 }
 export const emptyPublishTags = (): PublishTags => ({ selected: [], retained: [], unresolved: [] })
 export const MAX_RESTORED_TAGS = 100
-const MAX_TAG_TEXT = 32768, MAX_TAG_NAME = 256
+const MAX_TAG_NAME = 256
 function validateRaw(value: unknown) {
-  if ((typeof value === 'string' && value.length > MAX_TAG_TEXT) || (Array.isArray(value) && value.length > MAX_RESTORED_TAGS))
+  if (Array.isArray(value) && value.length > MAX_RESTORED_TAGS)
     throw new Error('草稿标签数据过多，请先核对草稿；原草稿已保留')
 }
 const names = (value: unknown): string[] => {
   validateRaw(value)
-  const rows = typeof value === 'string' ? value.split(/[,，]/) : Array.isArray(value) ? value : []
+  if (!Array.isArray(value)) throw new Error('标签数据格式错误')
+  const rows = value
   validateRaw(rows)
   const result = new Set<string>()
   for (const row of rows) {
@@ -48,7 +49,7 @@ export function matchPublishTags(value: unknown, candidates: HomeMenuTag[], orig
 }
 function restoreTags(draft: Record<string, unknown>, candidates: HomeMenuTag[], original: string[]): PublishTags {
   const saved = draft.tag_selection
-  if (!saved || typeof saved !== 'object') return matchPublishTags(draft.tags, candidates, original)
+  if (draft.schema_version !== 3 || !saved || typeof saved !== 'object') throw new Error('草稿格式错误，请重新创建草稿')
   const value = saved as Record<string, unknown>
   validateRaw(value.selected)
   const selected = Array.isArray(value.selected) ? value.selected : []
@@ -79,11 +80,11 @@ export function restorePublishTags(draft: Record<string, unknown>, candidates: H
 }
 export const publishTagNames = (value: PublishTags) => [...value.selected.map(tag => tag.name), ...value.retained]
 export function publishTagInput(value: PublishTags) {
-  if (value.unresolved.length) throw new Error('请先确认移除待处理的旧草稿标签')
+  if (value.unresolved.length) throw new Error('请先确认移除待处理的草稿标签')
   const tags = publishTagNames(value)
   if (tags.length > 10) throw new Error('最多选择 10 个标签')
   return { tags, candidate_tag_ids: value.selected.map(tag => tag.id) }
 }
 export function publishTagDraft(value: PublishTags) {
-  return { schema_version: 3, tags: [...publishTagNames(value), ...value.unresolved].join(','), tag_selection: value }
+  return { schema_version: 3, tag_selection: value }
 }
