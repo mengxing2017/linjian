@@ -13,7 +13,8 @@ impl Repository {
             .await?;
         let (limit, offset) = page.fetch_bounds()?;
         let query = format!(
-            "SELECT to_jsonb(n) FROM notifications n WHERE ({}) AND ($5::text IS NULL OR n.kind=$5) ORDER BY created_at DESC,id DESC LIMIT $3 OFFSET $4",
+            "SELECT to_jsonb(n)||jsonb_build_object('target_post_id',({})) FROM notifications n WHERE ({}) AND ($5::text IS NULL OR n.kind=$5) ORDER BY created_at DESC,id DESC LIMIT $3 OFFSET $4",
+            include_str!("notification_target.sql"),
             include_str!("notification_visibility.sql")
         );
         Ok(sqlx::query_scalar(&query)
@@ -22,6 +23,7 @@ impl Repository {
             .bind(limit)
             .bind(offset)
             .bind(kind.map(|value| value.as_str()))
+            .bind(a.has_permission(s, "content.post.read"))
             .fetch_all(&self.0)
             .await?)
     }
