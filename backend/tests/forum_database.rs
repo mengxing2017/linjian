@@ -13,6 +13,8 @@ mod account_cancellation_tests;
 mod admin_login_tests;
 #[path = "audit/mod.rs"]
 mod audit_tests;
+#[path = "banner_carousel/mod.rs"]
+mod banner_carousel_tests;
 #[path = "comment_threads/mod.rs"]
 mod comment_threads_tests;
 #[path = "hot_posts/mod.rs"]
@@ -143,7 +145,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        (1..=14).collect::<Vec<_>>()
+        (1..=16).collect::<Vec<_>>()
     );
     let router = linjian_api::http::app_router(bootstrap::build_application(
         pool.clone(),
@@ -4647,13 +4649,17 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .await
         .is_err()
     );
-    // A browser operator can read both scopes but cannot change resources or customer settings.
+    // Explicitly authorized school operators manage only their own banners.
     let uid = app
         .identity
         .bootstrap("operator", "运营", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools.grant(&actor, s, uid, "operator").await.unwrap();
+    app.schools.save_authorization(&actor, s, uid, serde_json::from_value(json!({
+        "catalog_version":linjian_api::schools::domain::permissions::CATALOG_VERSION,
+        "expected_revision":"0","role":"operator","reason":"平台授予本校广告管理",
+        "overrides": (["read","create","update","delete"].map(|action| json!({"permission_key":format!("operation.banner.{action}"),"effect":"allow"})))
+    })).unwrap()).await.unwrap();
     let (_, operator) = app
         .identity
         .0
@@ -4691,14 +4697,37 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .await
         .is_ok()
     );
+    let operator_banner = ops
+        .execute(
+            &operator,
+            Some(s),
+            Command::Save {
+                kind: "banner".into(),
+                id: None,
+                input: input(asset["image_ref"].clone(), "操作员广告"),
+            },
+        )
+        .await
+        .unwrap();
+    ops.execute(
+        &operator,
+        Some(s),
+        Command::Delete {
+            kind: "banner".into(),
+            id: operator_banner["id"].as_str().unwrap().parse().unwrap(),
+            revision: 1,
+        },
+    )
+    .await
+    .unwrap();
     assert!(
         ops.execute(
             &operator,
-            Some(s),
+            None,
             Command::Delete {
                 kind: "banner".into(),
-                id,
-                revision: 1
+                id: platform["id"].as_str().unwrap().parse().unwrap(),
+                revision: 1,
             }
         )
         .await
