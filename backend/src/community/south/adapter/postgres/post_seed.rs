@@ -352,8 +352,14 @@ impl Store for Repository {
         batch: Option<Uuid>,
         query: SeedQuery,
     ) -> Result<Value> {
-        let mut tx = lifecycle::begin(&self.0).await?;
-        authorize(&mut tx, actor, school).await?;
+        let mut tx = super::post_management::read_transaction(&self.0).await?;
+        crate::schools::south::adapter::postgres::preview::authorize_read(
+            &mut tx,
+            actor,
+            Some(school),
+            "content.simulation.manage",
+        )
+        .await?;
         let (limit, offset) = query.page().fetch_bounds()?;
         let result=match kind {
             "author-avatar" => {
@@ -366,7 +372,9 @@ impl Store for Repository {
             "authors"=>json!(sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',a.id,'nickname',u.nickname,'revision',u.revision,'avatar_url',CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/miniapp/avatar-assets/'||u.avatar_asset_id END) FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.account_kind='simulated' AND a.bound_school_id=$1 AND a.active AND u.status='normal' AND u.nickname ILIKE $2 ORDER BY a.created_at DESC,a.id LIMIT $3 OFFSET $4")
                 .bind(school).bind(format!("%{}%",query.search.unwrap_or_default())).bind(limit).bind(offset).fetch_all(&mut *tx).await?),
             "items"=>{
-                let id=batch.ok_or(Error::NotFound)?; lock_batch(&mut tx,school,id).await?;
+                let id=batch.ok_or(Error::NotFound)?;
+                sqlx::query("SELECT id FROM post_seed_batches WHERE school_id=$1 AND id=$2")
+                    .bind(school).bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
                 json!(sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',p.id,'row_number',i.row_number,'title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id),'author_id',p.author_id,'author_nickname',u.nickname,'audit_status',p.audit_status,'visibility',p.visibility,'created_at',p.created_at,'display_published_at',p.display_published_at) FROM post_seed_items i JOIN posts p ON p.id=i.post_id JOIN miniapp_users u ON u.account_id=p.author_id WHERE i.school_id=$1 AND i.batch_id=$2 ORDER BY i.row_number LIMIT $3 OFFSET $4")
                     .bind(school).bind(id).bind(limit).bind(offset).fetch_all(&mut *tx).await?.into_iter().map(|row| { let mut row = crate::community::domain::post_text::project(row); row.as_object_mut().unwrap().remove("content"); row.as_object_mut().unwrap().remove("images"); row }).collect::<Vec<_>>())
             },

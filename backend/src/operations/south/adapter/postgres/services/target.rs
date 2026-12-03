@@ -3,10 +3,13 @@ use super::*;
 pub(super) async fn channel_config(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
+    lock: bool,
 ) -> Result<TargetInput> {
-    let config: Value = sqlx::query_scalar(
-        "SELECT config FROM operation_target_versions WHERE id=$1 AND state='approved' FOR SHARE",
-    )
+    let config: Value = sqlx::query_scalar(if lock {
+        "SELECT config FROM operation_target_versions WHERE id=$1 AND state='approved' FOR SHARE"
+    } else {
+        "SELECT config FROM operation_target_versions WHERE id=$1 AND state='approved'"
+    })
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?

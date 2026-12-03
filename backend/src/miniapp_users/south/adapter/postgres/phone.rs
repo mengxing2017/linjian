@@ -47,7 +47,17 @@ async fn read(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<PhoneBindi
 impl PhoneBindingStore for Repository {
     async fn phone_binding(&self, actor: &Actor) -> Result<PhoneBinding> {
         let mut tx = self.0.begin().await?;
-        lock(&mut tx, actor).await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        if actor.is_admin_browser() {
+            return Err(Error::Forbidden);
+        }
+        let (_, status, _) = super::read_user(&mut tx, actor.id).await?;
+        if status != "normal" {
+            return Err(Error::MiniappBanned);
+        }
+        guard_session(&mut tx, actor).await?;
         let value = read(&mut tx, actor.id).await?;
         tx.commit().await?;
         Ok(value)

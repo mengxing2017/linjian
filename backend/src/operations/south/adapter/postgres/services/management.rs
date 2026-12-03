@@ -31,7 +31,7 @@ pub(super) async fn options(context: CommandContext<'_, '_>) -> Result<Value> {
     let CommandContext {
         tx, actor, scope, ..
     } = context;
-    auth(tx, actor, scope, "operation.shortcut.read").await?;
+    auth_read(tx, actor, scope, "operation.shortcut.read").await?;
     let targets:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',config->>'name','provider',config->>'provider','channels',(SELECT jsonb_agg(jsonb_build_object('key',c->>'key','label',c->>'label')) FROM jsonb_array_elements(config->'channels') c)) FROM operation_target_versions WHERE state='approved' AND ($1::uuid IS NULL OR coalesce(config->'school_ids','[]')='[]'::jsonb OR config->'school_ids' @> to_jsonb(ARRAY[$1])) ORDER BY id").bind(scope).fetch_all(&mut **tx).await?;
     let categories:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',name) FROM operation_service_categories WHERE active AND (school_id IS NULL OR school_id=$1) ORDER BY sort_order DESC,id").bind(scope).fetch_all(&mut **tx).await?;
     let cooperations:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',c.id,'name',c.name,'disclosure',c.disclosure) FROM operation_cooperations c JOIN operation_partners p ON p.id=c.partner_id WHERE c.active AND p.active AND (c.ends_at IS NULL OR c.ends_at>now()) AND ($1::uuid IS NULL OR cardinality(c.school_ids)=0 OR $1=ANY(c.school_ids)) ORDER BY c.id").bind(scope).fetch_all(&mut **tx).await?;

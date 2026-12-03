@@ -10,7 +10,7 @@ impl Repository {
         request: &MediaRequest,
     ) -> Result<DownloadMetadata> {
         let started = std::time::Instant::now();
-        let mut tx = self.0.begin().await?;
+        let mut tx = read_transaction(&self.0).await?;
         let pool_wait_ms = started.elapsed().as_millis() as u64;
         let asset: Uuid = match request {
             MediaRequest::Published(id) => {

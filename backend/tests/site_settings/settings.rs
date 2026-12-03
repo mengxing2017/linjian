@@ -120,6 +120,37 @@ async fn site_settings_are_public_atomic_and_platform_only() {
             .is_err()
     );
 
+    let mut identity_writer = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+        .bind(root)
+        .fetch_one(&mut *identity_writer)
+        .await
+        .unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_millis(750),
+        app.site.admin(&actor),
+    )
+    .await
+    .expect("site GET must not wait for identity writers")
+    .unwrap();
+    identity_writer.rollback().await.unwrap();
+    let (_, stale_actor) = app
+        .identity
+        .0
+        .session(
+            root,
+            linjian_api::business::SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM sessions WHERE token_hash=$1")
+        .bind(&stale_actor.session_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(app.site.admin(&stale_actor).await.is_err());
+
     let saved = app
         .site
         .update(&actor, input(0, Some("示例校园"), None))

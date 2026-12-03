@@ -8,6 +8,17 @@ pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
 
 impl From<sqlx::Error> for crate::business::Error {
     fn from(e: sqlx::Error) -> Self {
+        if matches!(e, sqlx::Error::PoolTimedOut)
+            || e.as_database_error()
+                .is_some_and(|error| matches!(error.code().as_deref(), Some("55P03" | "57014")))
+        {
+            tracing::warn!(
+                database_code = ?e.as_database_error().and_then(|error| error.code()),
+                pool_timeout = matches!(e, sqlx::Error::PoolTimedOut),
+                "forum database operation reached its wait limit"
+            );
+            return Self::Unavailable;
+        }
         if e.as_database_error()
             .is_some_and(|x| x.constraint() == Some("file_asset_binding"))
         {

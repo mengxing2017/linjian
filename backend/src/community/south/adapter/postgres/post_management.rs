@@ -4,7 +4,7 @@ use crate::{
     community::domain::{PostInput, post_management::*, review},
 };
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 pub(super) async fn live_post_reader(
@@ -27,6 +27,39 @@ pub(super) async fn guard(
         crate::schools::south::adapter::postgres::preview::platform(tx, a).await?;
     }
     crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, s).await
+}
+
+pub(super) async fn read_transaction(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
+    crate::schools::south::adapter::postgres::preview::read_transaction(pool).await
+}
+
+pub(super) async fn guard_read(
+    tx: &mut Transaction<'_, Postgres>,
+    a: &Actor,
+    s: Uuid,
+    platform: bool,
+) -> Result<()> {
+    crate::schools::south::adapter::postgres::preview::authorize_read(
+        tx,
+        a,
+        Some(s),
+        "content.post.read",
+    )
+    .await?;
+    if platform {
+        a.platform()?;
+        crate::schools::south::adapter::postgres::preview::platform_read(tx, a).await?;
+    }
+    let active: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM schools WHERE id=$1 AND active)")
+            .bind(s)
+            .fetch_one(&mut **tx)
+            .await?;
+    if active {
+        Ok(())
+    } else {
+        Err(Error::SchoolUnavailable)
+    }
 }
 const VIEW: &str = "jsonb_build_object('id',p.id,'school_id',p.school_id,'school_name',s.name,'author_id',p.author_id,'author_nickname',coalesce(nullif(btrim(u.nickname),''),nullif(btrim(a.display_name),''),'未知用户'),'title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id),'tags',p.tags,'created_at',p.created_at,'audit_status',p.audit_status,'visibility',p.visibility,'revision',p.revision,'content_revision',p.content_revision,'is_top',p.is_top,'cover_image',linjian_post_image_urls(p.id)->>0,'created_via',p.created_via,'author_kind',a.account_kind,'seed_batch_id',p.seed_batch_id,'created_by',(SELECT created_by FROM post_seed_batches WHERE id=p.seed_batch_id),'display_published_at',p.display_published_at,'source_summary',(SELECT jsonb_build_object('id',o.id,'state',CASE WHEN o.delivery_state='accepted' THEN 'accepted' WHEN o.delivery_state='cancelled' THEN 'cancelled' WHEN o.delivery_state IN ('blocked','waiting_binding','waiting_configuration','paused') OR prep.state='blocked' THEN 'blocked' WHEN o.request_body IS NULL THEN 'preparing' ELSE 'processing' END,'created_at',o.created_at) FROM forum_outbox o LEFT JOIN forum_publication_preparations prep ON prep.event_id=o.id WHERE o.school_id=p.school_id AND o.post_id=p.id ORDER BY o.created_at DESC,o.id DESC LIMIT 1))||forum_decision_details(p.school_id,p.id,'post',p.content_revision,p.audit_status)";
 const JOIN: &str = " FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN accounts a ON a.id=p.author_id LEFT JOIN miniapp_users u ON u.account_id=p.author_id ";
@@ -133,28 +166,9 @@ impl Repository {
         f: PostManagementFilters,
     ) -> Result<PostManagementPage> {
         f.validate()?;
-        let mut tx = self.0.begin().await?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
-            .await?;
+        let mut tx = read_transaction(&self.0).await?;
         // A single snapshot binds the ordering token to exactly the returned page.
-        a.permission(s, "content.post.read")?;
-        let allowed: bool = sqlx::query_scalar(super::reviews::AUTHORIZATION)
-            .bind(a.id)
-            .bind(s)
-            .fetch_one(&mut *tx)
-            .await?;
-        if !allowed {
-            return Err(Error::Forbidden);
-        }
-        let active: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM schools WHERE id=$1 AND active)")
-                .bind(s)
-                .fetch_one(&mut *tx)
-                .await?;
-        if !active {
-            return Err(Error::SchoolUnavailable);
-        }
+        guard_read(&mut tx, a, s, false).await?;
         let order_revision = sqlx::query_scalar(
             "SELECT coalesce((SELECT revision FROM post_order_versions WHERE school_id=$1),1)",
         )
@@ -179,8 +193,8 @@ impl Repository {
         s: Uuid,
         id: Uuid,
     ) -> Result<PostManagementView> {
-        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
-        guard(&mut tx, a, s, false).await?;
+        let mut tx = read_transaction(&self.0).await?;
+        guard_read(&mut tx, a, s, false).await?;
         let item = detail(&mut tx, s, id).await?;
         tx.commit().await?;
         Ok(item)

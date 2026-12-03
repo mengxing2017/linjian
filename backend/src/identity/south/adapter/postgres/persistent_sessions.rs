@@ -6,6 +6,21 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 impl Repository {
+    // Rotation/revocation are writes. Keep their atomicity locks, but bound
+    // contention locally as well as through the HTTP deadline.
+    async fn session_change_transaction(
+        &self,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>> {
+        let mut transaction = self.0.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout='500ms'")
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("SET LOCAL statement_timeout='2s'")
+            .execute(&mut *transaction)
+            .await?;
+        Ok(transaction)
+    }
+
     pub async fn reauthenticate_miniapp(
         &self,
         input: &crate::identity::domain::miniapp::Reauthenticate,
@@ -13,14 +28,14 @@ impl Repository {
         openid: &str,
     ) -> Result<Value> {
         let digest = hash(&input.refresh_token);
+        let mut transaction = self.session_change_transaction().await?;
         let account: Uuid = sqlx::query_scalar("SELECT f.account_id FROM miniapp_refresh_tokens t JOIN miniapp_session_families f ON f.id=t.family_id WHERE t.token_hash=$1")
-            .bind(&digest).fetch_optional(&self.0).await?.ok_or(Error::Unauthorized)?;
+            .bind(&digest).fetch_optional(&mut *transaction).await?.ok_or(Error::Unauthorized)?;
         let identity: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_identities WHERE account_id=$1 AND app_id=$2 AND openid=$3)")
-            .bind(account).bind(app).bind(openid).fetch_one(&self.0).await?;
+            .bind(account).bind(app).bind(openid).fetch_one(&mut *transaction).await?;
         if !identity {
             return Err(Error::Policy("miniapp_identity_changed"));
         }
-        let mut transaction = self.0.begin().await?;
         let (school, status, _) =
             crate::miniapp_users::south::adapter::postgres::lock_user(&mut transaction, account)
                 .await?;
@@ -141,12 +156,18 @@ impl Repository {
 
     pub async fn refresh_miniapp(&self, input: &Refresh) -> Result<Value> {
         let digest = hash(&input.refresh_token);
+        let mut transaction = self.session_change_transaction().await?;
         let account: Uuid = sqlx::query_scalar("SELECT f.account_id FROM miniapp_refresh_tokens t JOIN miniapp_session_families f ON f.id=t.family_id WHERE t.token_hash=$1")
-            .bind(&digest).fetch_optional(&self.0).await?.ok_or(Error::Unauthorized)?;
-        let mut transaction = self.0.begin().await?;
-        let (school, status, _) =
-            crate::miniapp_users::south::adapter::postgres::lock_user(&mut transaction, account)
-                .await?;
+            .bind(&digest).fetch_optional(&mut *transaction).await?.ok_or(Error::Unauthorized)?;
+        // Refresh changes only session state: shared identity fences permit other
+        // readers/refreshes while still excluding banning, school changes and cancellation.
+        let identity = sqlx::query("SELECT a.bound_school_id,a.lifecycle_state,a.active AND a.account_kind='ordinary' AS active,u.status FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 FOR SHARE OF a,u")
+            .bind(account).fetch_optional(&mut *transaction).await?.ok_or(Error::NotFound)?;
+        if identity.get::<String, _>("lifecycle_state") != "active" {
+            return Err(Error::Policy("account_cancelled"));
+        }
+        let school: Option<Uuid> = identity.get("bound_school_id");
+        let status: String = identity.get("status");
         let row = sqlx::query("SELECT f.id,f.revoked_at IS NOT NULL AS revoked,f.idle_expires_at<=now() OR f.expires_at<=now() AS expired,t.consumed_at IS NOT NULL AS consumed,t.request_key,t.result,t.result_expires_at>now() AS recoverable FROM miniapp_refresh_tokens t JOIN miniapp_session_families f ON f.id=t.family_id WHERE t.token_hash=$1 FOR UPDATE OF f,t")
             .bind(&digest).fetch_optional(&mut *transaction).await?.ok_or(Error::Unauthorized)?;
         if row.get::<bool, _>("revoked") {
@@ -163,13 +184,7 @@ impl Repository {
         if status != "normal" {
             return Err(Error::MiniappBanned);
         }
-        let active: bool = sqlx::query_scalar(
-            "SELECT active AND account_kind='ordinary' FROM accounts WHERE id=$1",
-        )
-        .bind(account)
-        .fetch_one(&mut *transaction)
-        .await?;
-        if !active {
+        if !identity.get::<bool, _>("active") {
             return Err(Error::SessionRevoked);
         }
         let school = school.ok_or(Error::SchoolUnavailable)?;
@@ -233,17 +248,17 @@ impl Repository {
     }
 
     pub async fn logout_miniapp(&self, refresh: &str) -> Result<()> {
+        let mut transaction = self.session_change_transaction().await?;
         let row = sqlx::query("SELECT f.account_id,f.id FROM miniapp_refresh_tokens t JOIN miniapp_session_families f ON f.id=t.family_id WHERE t.token_hash=$1")
-            .bind(hash(refresh)).fetch_optional(&self.0).await?;
+            .bind(hash(refresh)).fetch_optional(&mut *transaction).await?;
         if let Some(row) = row {
-            let mut transaction = self.0.begin().await?;
             sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
                 .bind(row.get::<Uuid, _>("account_id"))
                 .execute(&mut *transaction)
                 .await?;
             Self::revoke_family_in(&mut transaction, row.get("id"), "logout").await?;
-            transaction.commit().await?;
         }
+        transaction.commit().await?;
         Ok(())
     }
 

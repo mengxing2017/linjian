@@ -58,7 +58,7 @@ pub(super) async fn validate_shortcut(
             version_id,
             channel,
         } => {
-            let config = channel_config(tx, *version_id).await?;
+            let config = channel_config(tx, *version_id, true).await?;
             require(
                 scope.is_none_or(|school| {
                     config.school_ids.is_empty() || config.school_ids.contains(&school)

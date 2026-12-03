@@ -168,8 +168,8 @@ impl Repository {
         } else {
             a.platform()?;
         }
-        let mut tx = self.0.begin().await?;
-        preview::authorize(&mut tx, a, s, "school.blocked_word.read").await?;
+        let mut tx = preview::read_transaction(&self.0).await?;
+        preview::authorize_read(&mut tx, a, s, "school.blocked_word.read").await?;
         let actual = if q.global.unwrap_or(false) { None } else { s };
         let rev: i64 = sqlx::query_scalar(
             "SELECT coalesce((SELECT revision FROM blocked_word_order_versions WHERE scope=$1),1)",

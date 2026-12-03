@@ -138,8 +138,9 @@ impl Repository {
     }
 
     pub async fn admin(&self, a: &Actor) -> Result<AdminSiteSettings> {
-        let mut tx = self.0.begin().await?;
-        crate::schools::south::adapter::postgres::preview::platform(&mut tx, a).await?;
+        let mut tx =
+            crate::schools::south::adapter::postgres::preview::read_transaction(&self.0).await?;
+        crate::schools::south::adapter::postgres::preview::platform_read(&mut tx, a).await?;
         let stored = load(&mut tx).await?;
         let history = history(&mut tx, stored.id).await?;
         let urls = logos::urls(&mut tx, stored.config.logo_asset_id).await?;

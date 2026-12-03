@@ -195,12 +195,6 @@ pub(super) async fn selected(
 }
 
 pub(crate) async fn home_catalog(tx: &mut Transaction<'_, Postgres>, scope: Uuid) -> Result<Value> {
-    revision(tx, None, false).await?;
-    revision(tx, Some(scope), false).await?;
-    sqlx::query("SELECT id FROM operation_config_revisions WHERE id=ANY($1) ORDER BY id FOR SHARE")
-        .bind(vec![Uuid::nil(), scope])
-        .fetch_all(&mut **tx)
-        .await?;
     let shortcuts: Vec<Value> = select(tx, scope, Utc::now(), false)
         .await?
         .into_iter()
@@ -330,7 +324,7 @@ pub(super) async fn media(
                 .fetch_one(&mut **tx)
                 .await?;
         require(expected_version == Some(version), "二维码目标版本已变化")?;
-        let config = channel_config(tx, version).await?;
+        let config = channel_config(tx, version, false).await?;
         match config
             .channels
             .into_iter()

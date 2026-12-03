@@ -148,21 +148,24 @@ impl Repository {
         let bytes = sqlx::query_scalar("SELECT bytes FROM site_logo_variants WHERE hash=$1 AND variant=$2 AND published_at IS NOT NULL")
             .bind(hash).bind(variant.trim_end_matches(".png"));
         let key = format!("{hash}:{variant}");
-        let mut cache = self.1.site_logos.lock().await;
-        if let Some((_, bytes)) = cache.iter().find(|(cached, _)| cached == &key) {
-            return Ok(("image/png".into(), bytes.clone()));
+        {
+            let cache = self.1.site_logos.lock().await;
+            if let Some((_, bytes)) = cache.iter().find(|(cached, _)| cached == &key) {
+                return Ok(("image/png".into(), bytes.clone()));
+            }
         }
+        // Never serialize unrelated cached logo reads behind a database wait.
         let bytes: Vec<u8> = bytes
             .fetch_optional(&self.0)
             .await?
             .ok_or(Error::NotFound)?;
-        while cache.len() >= 24
-            || cache.iter().map(|(_, value)| value.len()).sum::<usize>() + bytes.len()
-                > 4 * 1024 * 1024
-        {
-            cache.pop_front();
+        if bytes.len() <= LOGO_CACHE_BYTES {
+            let mut cache = self.1.site_logos.lock().await;
+            if let Some((_, cached)) = cache.iter().find(|(cached, _)| cached == &key) {
+                return Ok(("image/png".into(), cached.clone()));
+            }
+            cache_logo(&mut cache, key, &bytes);
         }
-        cache.push_back((key, bytes.clone()));
         Ok(("image/png".into(), bytes))
     }
 }
@@ -175,4 +178,40 @@ pub(super) async fn publish(tx: &mut Transaction<'_, Postgres>, asset: Option<Uu
     let rows = sqlx::query("UPDATE site_logo_variants v SET published_at=coalesce(published_at,now()),last_published_at=now() FROM site_logo_preparations p WHERE p.asset_id=$1 AND p.transformer_version=$2 AND (v.hash,v.variant) IN ((p.miniapp_hash,'miniapp'),(p.web_hash,'web'),(p.large_hash,'web-large'))")
         .bind(asset).bind(TRANSFORMER_VERSION).execute(&mut **tx).await?.rows_affected();
     crate::business::require(rows == 3, "请先准备符合要求的 Logo 图片")
+}
+
+const LOGO_CACHE_BYTES: usize = 4 * 1024 * 1024;
+fn cache_logo(
+    cache: &mut std::collections::VecDeque<(String, Vec<u8>)>,
+    key: String,
+    bytes: &[u8],
+) {
+    // An oversized entry cannot fit even when eviction empties the cache.
+    if bytes.len() > LOGO_CACHE_BYTES {
+        return;
+    }
+    while cache.len() >= 24
+        || cache.iter().map(|(_, value)| value.len()).sum::<usize>() + bytes.len()
+            > LOGO_CACHE_BYTES
+    {
+        cache.pop_front();
+    }
+    cache.push_back((key, bytes.to_vec()));
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn oversized_logo_bypasses_cache_without_evicting_or_looping() {
+        let mut cache = std::collections::VecDeque::from([("existing".into(), vec![1])]);
+        cache_logo(
+            &mut cache,
+            "oversized".into(),
+            &vec![0; LOGO_CACHE_BYTES + 1],
+        );
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache[0].0, "existing");
+        cache_logo(&mut cache, "normal".into(), &[2]);
+        assert_eq!(cache.len(), 2);
+    }
 }

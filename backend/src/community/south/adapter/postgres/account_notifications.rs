@@ -35,8 +35,7 @@ async fn record_school_change_result(
     Ok(())
 }
 
-// Identity locks fence school binding, banning, cancellation and session revocation.
-// Readers share these locks; only mutations require an exclusive lock.
+// Mutations fence identity changes; readers use a coherent MVCC snapshot.
 async fn account_scope(
     tx: &mut Transaction<'_, Postgres>,
     actor: &Actor,
@@ -48,7 +47,7 @@ async fn account_scope(
     let (school, status, _) = if write {
         crate::miniapp_users::south::adapter::postgres::lock_user(tx, actor.id).await?
     } else {
-        crate::miniapp_users::south::adapter::postgres::lock_user_read(tx, actor.id).await?
+        crate::miniapp_users::south::adapter::postgres::read_user(tx, actor.id).await?
     };
     if status != "normal" {
         return Err(Error::MiniappBanned);
@@ -71,6 +70,9 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
         let (limit, offset) = query.page()?.fetch_bounds()?;
         let filter = query.filter()?;
         let mut tx = self.0.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
         let school = account_scope(&mut tx, actor, false).await?;
         let sql = format!(
             "SELECT to_jsonb(n)||jsonb_build_object('target_post_id',({}), 'target_comment_id',CASE WHEN n.kind='comment' AND EXISTS(SELECT 1 FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts author ON author.id=c.author_id WHERE c.id=n.object_id AND c.school_id=n.school_id AND NOT c.deleted AND c.visibility='visible' AND c.audit_status='approved' AND author.lifecycle_state='active' AND p.audit_status='approved' AND p.visibility='visible') THEN n.object_id ELSE NULL END) FROM notifications n WHERE ({}) AND ($5::text IS NULL OR n.kind=$5 OR ($5='system' AND n.kind IN ('moderation','school_change_result'))) ORDER BY n.created_at DESC,n.id DESC LIMIT $3 OFFSET $4",
@@ -96,6 +98,9 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
         let started = std::time::Instant::now();
         let mut tx = self.0.begin().await?;
         let acquired = started.elapsed();
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
         let school = account_scope(&mut tx, actor, false).await?;
         let guarded = started.elapsed();
         let row = sqlx::query(include_str!("account_notification_summary.sql"))

@@ -35,8 +35,14 @@ async fn record(conn: &mut PgConnection, s: Uuid, post: Uuid, id: Uuid) -> Resul
     let view: RecommendationView = serde_json::from_value(value).map_err(|_| Error::Unavailable)?;
     serde_json::to_value(view).map_err(|_| Error::Unavailable)
 }
-async fn eligibility(tx: &mut Transaction<'_, Postgres>, s: Uuid, id: Uuid) -> Result<Value> {
-    let row:Value=sqlx::query_scalar("SELECT linjian_post_document(p)||jsonb_build_object('school_name',s.name,'summary',snap.summary,'evidence_valid',forum_post_has_publication_evidence(p)) FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN forum_publication_snapshots snap ON snap.id=p.approved_snapshot_id WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted' FOR UPDATE OF p")
+async fn eligibility(
+    tx: &mut Transaction<'_, Postgres>,
+    s: Uuid,
+    id: Uuid,
+    lock: bool,
+) -> Result<Value> {
+    let suffix = if lock { " FOR UPDATE OF p" } else { "" };
+    let row:Value=sqlx::query_scalar(&format!("SELECT linjian_post_document(p)||jsonb_build_object('school_name',s.name,'summary',snap.summary,'evidence_valid',forum_post_has_publication_evidence(p)) FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN forum_publication_snapshots snap ON snap.id=p.approved_snapshot_id WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted'{suffix}"))
         .bind(s).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     Ok(row)
 }
@@ -45,6 +51,7 @@ async fn unavailable(
     s: Uuid,
     id: Uuid,
     row: &Value,
+    lock: bool,
 ) -> Result<Option<&'static str>> {
     if row["created_via"] == "seed" {
         return Ok(Some("seed_content_not_recommendable"));
@@ -55,7 +62,8 @@ async fn unavailable(
     {
         return Ok(Some("recommendation_not_eligible"));
     }
-    let binding=sqlx::query("SELECT v.origin,v.key_id FROM school_source_bindings b JOIN source_active_configuration ac ON ac.connection_id=b.connection_id JOIN source_connection_versions v ON v.id=b.connection_version WHERE b.school_id=$1 AND b.active FOR SHARE OF b,ac")
+    let suffix = if lock { " FOR SHARE OF b,ac" } else { "" };
+    let binding=sqlx::query(&format!("SELECT v.origin,v.key_id FROM school_source_bindings b JOIN source_active_configuration ac ON ac.connection_id=b.connection_id JOIN source_connection_versions v ON v.id=b.connection_version WHERE b.school_id=$1 AND b.active{suffix}"))
         .bind(s).fetch_optional(&mut **tx).await?;
     let configured = binding.as_ref().is_some_and(|r| {
         crate::source_access::configuration::ConnectionConfig::from_env()
@@ -77,12 +85,12 @@ async fn unavailable(
 }
 impl Repository {
     pub async fn recommendation_preview(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<Value> {
-        let mut tx = self.0.begin().await?;
-        post_management::guard(&mut tx, a, s, false).await?;
+        let mut tx = post_management::read_transaction(&self.0).await?;
+        post_management::guard_read(&mut tx, a, s, false).await?;
         let allowed = can_recommend(&mut tx, a, s).await?;
-        let row = eligibility(&mut tx, s, id).await?;
+        let row = eligibility(&mut tx, s, id, false).await?;
         let reason = if allowed {
-            unavailable(&mut tx, s, id, &row).await?
+            unavailable(&mut tx, s, id, &row, false).await?
         } else {
             Some("forbidden")
         };
@@ -145,7 +153,7 @@ impl Repository {
         if !active {
             return Err(Error::Policy("recommendation_not_eligible"));
         }
-        let row = eligibility(&mut tx, s, id).await?;
+        let row = eligibility(&mut tx, s, id, true).await?;
         if row["revision"].as_i64() != Some(input.revision)
             || row["content_revision"].as_i64() != Some(input.content_revision)
             || row["approved_snapshot_id"].as_str()
@@ -153,7 +161,7 @@ impl Repository {
         {
             return Err(Error::Conflict);
         }
-        if let Some(reason) = unavailable(&mut tx, s, id, &row).await? {
+        if let Some(reason) = unavailable(&mut tx, s, id, &row, true).await? {
             return Err(Error::Policy(reason));
         }
         let event:Uuid=sqlx::query_scalar("SELECT forum_create_source_intent(p,'manual_recommendation') FROM posts p WHERE p.school_id=$1 AND p.id=$2")
@@ -175,11 +183,11 @@ impl Repository {
         page: Page,
     ) -> Result<Vec<Value>> {
         let (limit, offset) = page.fetch_bounds()?;
-        let mut tx = self.0.begin().await?;
-        crate::schools::south::adapter::postgres::permissions::authorize(
+        let mut tx = post_management::read_transaction(&self.0).await?;
+        crate::schools::south::adapter::postgres::preview::authorize_read(
             &mut tx,
             a,
-            s,
+            Some(s),
             "content.post.read",
         )
         .await?;

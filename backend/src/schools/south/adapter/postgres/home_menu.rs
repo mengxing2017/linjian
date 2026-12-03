@@ -23,6 +23,14 @@ async fn guard(
         .ok_or(Error::SchoolUnavailable)?;
     Ok(())
 }
+async fn guard_read(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    a: &Actor,
+    s: Uuid,
+    role: &str,
+) -> Result<()> {
+    preview::authorize_read(tx, a, Some(s), role).await
+}
 async fn lock_catalog(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, s: Uuid) -> Result<i64> {
     sqlx::query("INSERT INTO home_menu_settings(school_id) VALUES($1) ON CONFLICT DO NOTHING")
         .bind(s)
@@ -46,15 +54,8 @@ async fn bump(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, s: Uuid) -> Result
 }
 impl Repository {
     pub async fn home_menu_list(&self, a: &Actor, s: Uuid, public: bool) -> Result<Value> {
-        let mut tx = self.0.begin().await?;
-        if public {
-            // Keep authorization fences, but do not let a concurrent management
-            // transaction hold a homepage read (and a pool connection) indefinitely.
-            sqlx::query("SELECT set_config('statement_timeout','1500ms',true), set_config('lock_timeout','500ms',true)")
-                .execute(&mut *tx)
-                .await?;
-        }
-        guard(
+        let mut tx = preview::read_transaction(&self.0).await?;
+        guard_read(
             &mut tx,
             a,
             s,
@@ -225,8 +226,8 @@ impl Repository {
         export: bool,
     ) -> Result<Value> {
         let (size, offset) = q.bounds()?;
-        let mut tx = self.0.begin().await?;
-        guard(&mut tx, a, s, "school.home_menu.read").await?;
+        let mut tx = preview::read_transaction(&self.0).await?;
+        guard_read(&mut tx, a, s, "school.home_menu.read").await?;
         let menu = q.menu_status.map(|x| {
             serde_json::to_value(x)
                 .unwrap()
@@ -384,8 +385,8 @@ impl Repository {
 
 impl Repository {
     pub async fn home_menu_settings(&self, a: &Actor, s: Uuid) -> Result<Value> {
-        let mut tx = self.0.begin().await?;
-        guard(&mut tx, a, s, "school.home_menu.read").await?;
+        let mut tx = preview::read_transaction(&self.0).await?;
+        guard_read(&mut tx, a, s, "school.home_menu.read").await?;
         Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',school_id,'latest_label',latest_label,'latest_visible',latest_visible,'revision',revision,'catalog_revision',catalog_revision) FROM home_menu_settings WHERE school_id=$1")
             .bind(s).fetch_optional(&mut *tx).await?.unwrap_or(json!({"id":s,"latest_label":"最新","latest_visible":true,"revision":1,"catalog_revision":1})))
     }

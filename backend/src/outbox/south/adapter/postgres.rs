@@ -37,7 +37,10 @@ async fn authorize(pool: &PgPool, actor: &Actor) -> Result<()> {
 
 impl Repository {
     pub async fn list(&self, actor: &Actor, school: Uuid, page: Page) -> Result<Vec<Value>> {
-        authorize(&self.0, actor).await?;
+        let mut tx =
+            crate::schools::south::adapter::postgres::preview::read_transaction(&self.0).await?;
+        actor.platform()?;
+        crate::schools::south::adapter::postgres::preview::platform_read(&mut tx, actor).await?;
         let (limit, offset) = page.fetch_bounds()?;
         if let Some(status) = &page.status {
             crate::business::require(
@@ -65,29 +68,34 @@ impl Repository {
             .bind(limit)
             .bind(offset)
             .bind(page.status)
-            .fetch_all(&self.0)
+            .fetch_all(&mut *tx)
             .await?;
+        tx.commit().await?;
         rows.into_iter().map(public).collect()
     }
     pub async fn detail(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
-        authorize(&self.0, actor).await?;
+        let mut tx =
+            crate::schools::south::adapter::postgres::preview::read_transaction(&self.0).await?;
+        actor.platform()?;
+        crate::schools::south::adapter::postgres::preview::platform_read(&mut tx, actor).await?;
         let mut value: Value = sqlx::query_scalar(&format!(
             "SELECT to_jsonb(v) FROM ({VIEW} WHERE o.school_id=$1 AND o.id=$2) v"
         ))
         .bind(school)
         .bind(id)
-        .fetch_optional(&self.0)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::NotFound)?;
-        let audit:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('actor_id',actor_id,'reason',detail->>'reason','created_at',created_at) FROM audit_events WHERE school_id=$1 AND object_id=$2 AND action IN ('source_event.replay','source_preparation.retry') ORDER BY created_at DESC,id DESC LIMIT 50").bind(school).bind(id).fetch_all(&self.0).await?;
+        let audit:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('actor_id',actor_id,'reason',detail->>'reason','created_at',created_at) FROM audit_events WHERE school_id=$1 AND object_id=$2 AND action IN ('source_event.replay','source_preparation.retry') ORDER BY created_at DESC,id DESC LIMIT 50").bind(school).bind(id).fetch_all(&mut *tx).await?;
         value["recoveries"] = json!(audit);
-        let related:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'route_id',route_id,'sequence',sequence,'event_type',payload->>'event_type','receipt_status',receipt_status) FROM forum_outbox WHERE school_id=$1 AND post_id=(SELECT post_id FROM forum_outbox WHERE id=$2 AND school_id=$1) ORDER BY sequence DESC,id DESC LIMIT 50").bind(school).bind(id).fetch_all(&self.0).await?;
+        let related:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'route_id',route_id,'sequence',sequence,'event_type',payload->>'event_type','receipt_status',receipt_status) FROM forum_outbox WHERE school_id=$1 AND post_id=(SELECT post_id FROM forum_outbox WHERE id=$2 AND school_id=$1) ORDER BY sequence DESC,id DESC LIMIT 50").bind(school).bind(id).fetch_all(&mut *tx).await?;
         value["related_events"] = json!(related);
-        let publication:Option<Value>=sqlx::query_scalar("SELECT jsonb_build_object('summary',s.summary,'summary_algorithm',s.summary_algorithm,'approved_post_revision',s.approved_post_revision,'link_type',coalesce(a.link_type,p.resolved_policy->>'link_type',s.link_policy->>'link_type'),'link',a.link,'expires_at',a.expires_at) FROM forum_outbox o JOIN forum_publication_snapshots s ON s.id=o.publication_snapshot_id LEFT JOIN forum_publication_preparations p ON p.event_id=o.id LEFT JOIN miniapp_link_assets a ON a.id=p.link_asset_id WHERE o.id=$1 AND o.school_id=$2").bind(id).bind(school).fetch_optional(&self.0).await?;
+        let publication:Option<Value>=sqlx::query_scalar("SELECT jsonb_build_object('summary',s.summary,'summary_algorithm',s.summary_algorithm,'approved_post_revision',s.approved_post_revision,'link_type',coalesce(a.link_type,p.resolved_policy->>'link_type',s.link_policy->>'link_type'),'link',a.link,'expires_at',a.expires_at) FROM forum_outbox o JOIN forum_publication_snapshots s ON s.id=o.publication_snapshot_id LEFT JOIN forum_publication_preparations p ON p.event_id=o.id LEFT JOIN miniapp_link_assets a ON a.id=p.link_asset_id WHERE o.id=$1 AND o.school_id=$2").bind(id).bind(school).fetch_optional(&mut *tx).await?;
         if let Some(p) = publication {
             value["publication"] = p;
         }
 
+        tx.commit().await?;
         public(value)
     }
     pub async fn replay(

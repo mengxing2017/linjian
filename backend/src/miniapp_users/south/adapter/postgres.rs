@@ -37,33 +37,35 @@ pub fn authorize(a: &Actor, school: Option<Uuid>, write: bool) -> Result<()> {
     }
     Ok(())
 }
+/// Read identity in one MVCC statement; pure reads never lock identity rows.
+pub async fn read_user(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<(Option<Uuid>, String, i64)> {
+    let row = sqlx::query("SELECT a.bound_school_id,a.lifecycle_state,a.active,u.status,u.revision FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1")
+        .bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
+    if row.get::<String, _>("lifecycle_state") != "active" {
+        return Err(Error::Policy("account_cancelled"));
+    }
+    if !row.get::<bool, _>("active") {
+        return Err(Error::Unauthorized);
+    }
+    Ok((
+        row.get("bound_school_id"),
+        row.get("status"),
+        row.get("revision"),
+    ))
+}
 pub async fn lock_user(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<(Option<Uuid>, String, i64)> {
-    lock_user_mode(tx, id, true).await
-}
-/// Share identity locks for reads while still fencing school changes and revocation.
-pub async fn lock_user_read(
-    tx: &mut Transaction<'_, Postgres>,
-    id: Uuid,
-) -> Result<(Option<Uuid>, String, i64)> {
-    lock_user_mode(tx, id, false).await
-}
-async fn lock_user_mode(
-    tx: &mut Transaction<'_, Postgres>,
-    id: Uuid,
-    write: bool,
-) -> Result<(Option<Uuid>, String, i64)> {
-    let school: Option<Uuid> = sqlx::query_scalar(if write {
-        "SELECT bound_school_id FROM accounts WHERE id=$1 FOR UPDATE"
-    } else {
-        "SELECT bound_school_id FROM accounts WHERE id=$1 FOR SHARE"
-    })
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or(Error::NotFound)?;
+    let school: Option<Uuid> =
+        sqlx::query_scalar("SELECT bound_school_id FROM accounts WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or(Error::NotFound)?;
     let lifecycle: String = sqlx::query_scalar("SELECT lifecycle_state FROM accounts WHERE id=$1")
         .bind(id)
         .fetch_one(&mut **tx)
@@ -71,15 +73,12 @@ async fn lock_user_mode(
     if lifecycle != "active" {
         return Err(Error::Policy("account_cancelled"));
     }
-    let row = sqlx::query(if write {
-        "SELECT status,revision FROM miniapp_users WHERE account_id=$1 FOR UPDATE"
-    } else {
-        "SELECT status,revision FROM miniapp_users WHERE account_id=$1 FOR SHARE"
-    })
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or(Error::NotFound)?;
+    let row =
+        sqlx::query("SELECT status,revision FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or(Error::NotFound)?;
     Ok((school, row.get("status"), row.get("revision")))
 }
 impl RegistrationStore for Repository {
@@ -384,57 +383,52 @@ async fn audit(
     Ok(())
 }
 
-/// Serialize miniapp content writes with bans, session revocation and school corrections.
-/// The account/profile locks precede post and school locks; preparation workers never lock these rows.
+/// Validate a pure content read at one MVCC snapshot without locking identity or school rows.
+pub async fn guard_read(tx: &mut Transaction<'_, Postgres>, a: &Actor, school: Uuid) -> Result<()> {
+    // Authorization and eligibility are evaluated at one snapshot, without
+    // making a refresh/ban/school correction wait for a reader to finish.
+    let row = sqlx::query("SELECT a.active,a.lifecycle_state,u.status,EXISTS(SELECT 1 FROM schools WHERE id=$3 AND active) AS school_active,EXISTS(SELECT 1 FROM sessions se WHERE se.account_id=a.id AND se.token_hash=$2 AND se.kind=$4 AND linjian_session_valid(se)) AS session_valid,EXISTS(SELECT 1 FROM school_memberships WHERE account_id=a.id AND school_id=$3 AND role<>'revoked') AS member FROM accounts a LEFT JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1")
+        .bind(a.id).bind(&a.session_hash).bind(school).bind(a.session_kind.as_str()).fetch_optional(&mut **tx).await?.ok_or(Error::Unauthorized)?;
+    if !row.get::<bool, _>("active") || row.get::<String, _>("lifecycle_state") != "active" {
+        return Err(Error::Unauthorized);
+    }
+    if !a.is_admin_browser() && row.get::<Option<String>, _>("status").as_deref() != Some("normal")
+    {
+        return Err(Error::MiniappBanned);
+    }
+    if !row.get::<bool, _>("school_active") {
+        return Err(Error::SchoolUnavailable);
+    }
+    if !row.get::<bool, _>("session_valid")
+        || (!a.is_admin_browser() && !row.get::<bool, _>("member"))
+    {
+        return Err(Error::Unauthorized);
+    }
+    Ok(())
+}
+/// Serialize content writes with identity changes; account/profile locks precede school locks.
 pub async fn guard_write(
     tx: &mut Transaction<'_, Postgres>,
     a: &Actor,
     school: Uuid,
 ) -> Result<()> {
-    guard_mode(tx, a, school, true).await
-}
-pub async fn guard_read(tx: &mut Transaction<'_, Postgres>, a: &Actor, school: Uuid) -> Result<()> {
-    guard_mode(tx, a, school, false).await
-}
-async fn guard_mode(
-    tx: &mut Transaction<'_, Postgres>,
-    a: &Actor,
-    school: Uuid,
-    write: bool,
-) -> Result<()> {
     if a.is_admin_browser() {
         crate::schools::south::adapter::postgres::permissions::fence(tx, school, false).await?;
-        return lock_guard_school(tx, school, write).await;
+        return crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school)
+            .await;
     }
-    let (_, status, _) = lock_user_mode(tx, a.id, write).await?;
+    let (_, status, _) = lock_user(tx, a.id).await?;
     if status != "normal" {
         return Err(Error::MiniappBanned);
     }
-    lock_guard_school(tx, school, write).await?;
+    crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school).await?;
     let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions se JOIN accounts a ON a.id=se.account_id JOIN school_memberships m ON m.account_id=a.id JOIN schools s ON s.id=m.school_id WHERE se.token_hash=$1 AND se.kind='miniapp' AND a.id=$2 AND a.active AND linjian_session_valid(se) AND m.school_id=$3 AND m.role<>'revoked' AND s.active)").bind(&a.session_hash).bind(a.id).bind(school).fetch_one(&mut **tx).await?;
     if !valid {
         return Err(Error::Unauthorized);
     }
     Ok(())
 }
-async fn lock_guard_school(
-    tx: &mut Transaction<'_, Postgres>,
-    school: Uuid,
-    write: bool,
-) -> Result<()> {
-    if write {
-        return crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school)
-            .await;
-    }
-    sqlx::query("SELECT id FROM schools WHERE id=$1 AND active FOR SHARE")
-        .bind(school)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(Error::SchoolUnavailable)?;
-    Ok(())
-}
-
-/// Caller holds the account/profile locks, serializing this check with revocation.
+/// Writes hold identity locks; pure reads call this within their MVCC snapshot.
 pub async fn guard_session(tx: &mut Transaction<'_, Postgres>, a: &Actor) -> Result<()> {
     let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions se JOIN accounts a ON a.id=se.account_id WHERE se.token_hash=$1 AND se.kind='miniapp' AND a.id=$2 AND a.active AND linjian_session_valid(se))")
         .bind(&a.session_hash).bind(a.id).fetch_one(&mut **tx).await?;

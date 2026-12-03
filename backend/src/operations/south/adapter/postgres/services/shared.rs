@@ -13,17 +13,20 @@ pub(super) async fn revision(
     lock: bool,
 ) -> Result<i64> {
     let id = scope.unwrap_or(Uuid::nil());
-    sqlx::query("INSERT INTO operation_config_revisions(id) VALUES($1) ON CONFLICT DO NOTHING")
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
+    if lock {
+        sqlx::query("INSERT INTO operation_config_revisions(id) VALUES($1) ON CONFLICT DO NOTHING")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+    }
     let suffix = if lock { " FOR UPDATE" } else { "" };
     Ok(sqlx::query_scalar(&format!(
         "SELECT revision FROM operation_config_revisions WHERE id=$1{suffix}"
     ))
     .bind(id)
-    .fetch_one(&mut **tx)
-    .await?)
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(0))
 }
 
 pub(super) async fn token(
@@ -75,7 +78,11 @@ pub(super) async fn manage_auth(
         require(scope.is_none(), "仅平台可管理此配置")?;
         actor.platform()?;
     }
-    auth(tx, actor, scope, &permission(entity, operation)).await
+    if operation == "read" {
+        auth_read(tx, actor, scope, &permission(entity, operation)).await
+    } else {
+        auth(tx, actor, scope, &permission(entity, operation)).await
+    }
 }
 
 pub(super) fn table(entity: &str) -> Result<&'static str> {

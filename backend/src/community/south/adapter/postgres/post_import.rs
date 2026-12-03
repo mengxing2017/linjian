@@ -1,4 +1,7 @@
-use super::{Repository, post_content, post_management::guard};
+use super::{
+    Repository, post_content,
+    post_management::{guard, guard_read, read_transaction},
+};
 use crate::{
     business::{Actor, Error, Result, hash, require},
     community::domain::post_import::*,
@@ -57,10 +60,11 @@ impl Repository {
         decode(row)
     }
     pub async fn import_detail(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<PostImportPreview> {
-        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
-        guard(&mut tx, a, s, true).await?;
-        sqlx::query("UPDATE post_import_jobs SET rows='[]',errors='[]',state='expired' WHERE id=$1 AND school_id=$2 AND actor_id=$3 AND state='preview' AND expires_at<=now()").bind(id).bind(s).bind(a.id).execute(&mut *tx).await?;
-        let row:Value=sqlx::query_scalar("SELECT to_jsonb(j)-'idempotency_key'-'created_at' FROM post_import_jobs j WHERE id=$1 AND school_id=$2 AND actor_id=$3")
+        let mut tx = read_transaction(&self.0).await?;
+        guard_read(&mut tx, a, s, true).await?;
+        // Expired payloads are hidden immediately; the existing cleanup worker
+        // persists the scrub without making GET wait on the import row.
+        let row:Value=sqlx::query_scalar("SELECT (to_jsonb(j)-'idempotency_key'-'created_at')||CASE WHEN j.state='preview' AND j.expires_at<=now() THEN jsonb_build_object('rows','[]'::jsonb,'errors','[]'::jsonb,'state','expired') ELSE '{}'::jsonb END FROM post_import_jobs j WHERE id=$1 AND school_id=$2 AND actor_id=$3")
   .bind(id).bind(s).bind(a.id).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
         tx.commit().await?;
         decode(row)

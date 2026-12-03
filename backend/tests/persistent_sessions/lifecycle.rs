@@ -17,6 +17,88 @@ struct Fixture {
     ready: Value,
 }
 
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn refresh_does_not_exclusively_lock_identity_rows_read_by_other_requests() {
+    let fixture = Fixture::new().await;
+    let account: Uuid = fixture.ready["user"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut reader = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT a.id FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 FOR SHARE OF a,u")
+        .bind(account).fetch_one(&mut *reader).await.unwrap();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        fixture.refresh(&fixture.ready, Uuid::new_v4()),
+    )
+    .await;
+    reader.rollback().await.unwrap();
+    let value = result
+        .expect("refresh unnecessarily waits for identity readers")
+        .unwrap();
+    assert_ne!(value["refresh_token"], fixture.ready["refresh_token"]);
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn refresh_lock_contention_returns_retryable_http_error_without_consuming_token() {
+    let fixture = Fixture::new().await;
+    let account: Uuid = fixture.ready["user"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let key = Uuid::new_v4();
+    let mut writer = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+        .bind(account)
+        .fetch_one(&mut *writer)
+        .await
+        .unwrap();
+    let document = json!({"data":{"type":"sessions","attributes":{
+        "refresh_token":fixture.ready["refresh_token"],"request_key":key
+    }}});
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v1/auth/miniapp/refresh")
+        .header("content-type", "application/vnd.api+json")
+        .body(Body::from(document.to_string()))
+        .unwrap();
+    let result = tokio::time::timeout(std::time::Duration::from_millis(1500), async {
+        let response = linjian_api::http::app_router(fixture.app.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 8192)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+    })
+    .await;
+    writer.rollback().await.unwrap();
+    let (status, response) = result.expect("refresh must not remain pending on an identity writer");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response["errors"][0]["code"], "unavailable");
+    let consumed: bool = sqlx::query_scalar(
+        "SELECT consumed_at IS NOT NULL FROM miniapp_refresh_tokens WHERE token_hash=$1",
+    )
+    .bind(hash(fixture.ready["refresh_token"].as_str().unwrap()))
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    assert!(
+        !consumed,
+        "a timed-out refresh must leave its token recoverable"
+    );
+    let first = fixture.refresh(&fixture.ready, key).await.unwrap();
+    assert_eq!(fixture.refresh(&fixture.ready, key).await.unwrap(), first);
+    fixture.close().await;
+}
+
 impl Fixture {
     async fn new() -> Self {
         let admin = PgPool::connect(
@@ -205,7 +287,7 @@ async fn empty_home_reads_do_not_wait_for_access_session_row_writes() {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn media_read_guards_share_locks_but_fence_writes_and_bans() {
+async fn media_reads_do_not_lock_identity_or_schools_and_reject_committed_bans() {
     use linjian_api::miniapp_users::south::adapter::postgres::{guard_read, guard_write};
     let fixture = Fixture::new().await;
     let actor = fixture
@@ -247,20 +329,44 @@ async fn media_read_guards_share_locks_but_fence_writes_and_bans() {
         ),
     ] {
         let mut writer = fixture.pool.begin().await.unwrap();
-        let failure = sqlx::query(query)
+        sqlx::query(query)
             .bind(id)
             .fetch_one(&mut *writer)
             .await
-            .unwrap_err();
-        assert_eq!(
-            failure
-                .as_database_error()
-                .and_then(|error| error.code())
-                .as_deref(),
-            Some("55P03")
-        );
+            .expect("MVCC readers must not block identity or school writers");
         writer.rollback().await.unwrap();
     }
+    // Other pure reads must also remain available while an identity writer owns
+    // the rows. Use a third connection; this catches accidental FOR UPDATE/SHARE.
+    let mut blocker = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+        .bind(actor.id)
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+    sqlx::query("SELECT account_id FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
+        .bind(actor.id)
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+    use linjian_api::miniapp_users::south::port::PhoneBindingStore;
+    let users =
+        linjian_api::miniapp_users::south::adapter::postgres::Repository(fixture.pool.clone());
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        users.phone_binding(&actor),
+    )
+    .await
+    .expect("phone GET must not wait for identity writes")
+    .unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        fixture.app.community.account_notification_summary(&actor),
+    )
+    .await
+    .expect("notification GET must not wait for identity writes")
+    .unwrap();
+    blocker.rollback().await.unwrap();
     first.commit().await.unwrap();
     second.commit().await.unwrap();
     let mut writer = fixture.pool.begin().await.unwrap();

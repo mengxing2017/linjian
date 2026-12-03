@@ -170,7 +170,7 @@ pub(super) async fn read_report(
     if scope.is_none() {
         actor.platform()?;
     }
-    auth(
+    auth_read(
         tx,
         actor,
         scope,

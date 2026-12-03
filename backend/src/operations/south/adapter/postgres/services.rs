@@ -24,12 +24,31 @@ struct CommandContext<'scope, 'connection> {
     actor: &'scope Actor,
     scope: Option<Uuid>,
 }
-async fn lock_read_revisions(
+pub(super) fn read_command(command: &ServiceCommand) -> bool {
+    matches!(
+        command,
+        ServiceCommand::Options
+            | ServiceCommand::ManageDetail { .. }
+            | ServiceCommand::ManageList { .. }
+            | ServiceCommand::Catalog(_)
+            | ServiceCommand::Detail(_)
+            | ServiceCommand::Resolve { .. }
+            | ServiceCommand::Preview(_)
+            | ServiceCommand::ReadReport { .. }
+            | ServiceCommand::Marketing
+            | ServiceCommand::MarketingSettings
+    )
+}
+
+async fn lock_metric_revisions(
     tx: &mut Transaction<'_, Postgres>,
     scope: Option<Uuid>,
 ) -> Result<()> {
     for id in [Some(Uuid::nil()), scope].into_iter().flatten() {
-        revision(tx, if id.is_nil() { None } else { Some(id) }, false).await?;
+        sqlx::query("INSERT INTO operation_config_revisions(id) VALUES($1) ON CONFLICT DO NOTHING")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
         sqlx::query("SELECT id FROM operation_config_revisions WHERE id=$1 FOR SHARE")
             .bind(id)
             .fetch_one(&mut **tx)
@@ -44,7 +63,6 @@ pub(super) async fn media_asset(
     scope: Uuid,
     request: (Uuid, Uuid, Option<Uuid>, Option<String>),
 ) -> Result<Uuid> {
-    lock_read_revisions(tx, Some(scope)).await?;
     catalog::media(
         CommandContext {
             repository,
@@ -68,18 +86,8 @@ pub(super) async fn execute(
     command: ServiceCommand,
 ) -> Result<Value> {
     let preview_command = matches!(&command, ServiceCommand::Preview(_));
-    if matches!(
-        &command,
-        ServiceCommand::Catalog(_)
-            | ServiceCommand::Preview(_)
-            | ServiceCommand::Detail(_)
-            | ServiceCommand::Resolve { .. }
-            | ServiceCommand::ManageList { .. }
-            | ServiceCommand::ManageDetail { .. }
-            | ServiceCommand::Options
-            | ServiceCommand::Metric(_)
-    ) {
-        lock_read_revisions(tx, scope).await?;
+    if matches!(&command, ServiceCommand::Metric(_)) {
+        lock_metric_revisions(tx, scope).await?;
     }
     let context = CommandContext {
         repository,

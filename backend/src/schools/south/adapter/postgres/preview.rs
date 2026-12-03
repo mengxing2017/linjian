@@ -3,6 +3,51 @@ use crate::business::{Actor, Error, Result, hash, require};
 use serde_json::{Value, json};
 use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
+/// Read authorization shares the caller's MVCC snapshot and never fences writers.
+pub async fn platform_read(tx: &mut Transaction<'_, Postgres>, a: &Actor) -> Result<()> {
+    if !a.is_admin_browser() {
+        return Err(Error::Forbidden);
+    }
+    let allowed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts a JOIN sessions se ON se.account_id=a.id WHERE a.id=$1 AND a.active AND a.lifecycle_state='active' AND a.platform_admin AND se.token_hash=$2 AND se.kind='admin_browser' AND linjian_session_valid(se))")
+        .bind(a.id).bind(&a.session_hash).fetch_one(&mut **tx).await?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(Error::Forbidden)
+    }
+}
+pub async fn authorize_read(
+    tx: &mut Transaction<'_, Postgres>,
+    a: &Actor,
+    s: Option<Uuid>,
+    role: &str,
+) -> Result<()> {
+    let Some(school) = s else {
+        return platform_read(tx, a).await;
+    };
+    crate::miniapp_users::south::adapter::postgres::guard_read(tx, a, school).await?;
+    if !a.is_admin_browser() {
+        return if role == "member" {
+            Ok(())
+        } else {
+            Err(Error::Forbidden)
+        };
+    }
+    let allowed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts a WHERE a.id=$1 AND (CASE WHEN $3 LIKE '%.%' THEN forum_has_permission(a.id,$2,$3) ELSE a.platform_admin OR EXISTS(SELECT 1 FROM school_memberships m WHERE m.account_id=a.id AND m.school_id=$2 AND (m.role='admin' OR ($3='operator' AND m.role='operator') OR ($3='member' AND m.role<>'revoked'))) END))")
+        .bind(a.id).bind(school).bind(role).fetch_one(&mut **tx).await?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(Error::Forbidden)
+    }
+}
+pub async fn read_transaction(pool: &sqlx::PgPool) -> Result<Transaction<'static, Postgres>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
 pub async fn platform(tx: &mut Transaction<'_, Postgres>, a: &Actor) -> Result<()> {
     sqlx::query("SELECT id FROM accounts WHERE id=$1 AND active AND platform_admin FOR SHARE")
         .bind(a.id)

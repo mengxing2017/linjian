@@ -4145,24 +4145,52 @@ async fn home_menu_scope_import_and_revision_fencing() {
         1
     );
     assert!(repo.home_menu_delete(&actor, other, id, 1).await.is_err());
-    // Management may hold the authorization fence exclusively. Public reads must
-    // fail promptly without weakening that fence, then recover after release.
+    // Readers take one committed snapshot even while management/refresh hold
+    // the identity, school and authorization fence exclusively.
     let mut blocker = pool.begin().await.unwrap();
-    sqlx::query("SELECT school_id FROM school_authorization_guards WHERE school_id=$1 FOR UPDATE")
-        .bind(school)
+    for query in [
+        "SELECT school_id FROM school_authorization_guards WHERE school_id=$1 FOR UPDATE",
+        "SELECT id FROM schools WHERE id=$1 FOR UPDATE",
+    ] {
+        sqlx::query(query)
+            .bind(school)
+            .fetch_one(&mut *blocker)
+            .await
+            .unwrap();
+    }
+    sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+        .bind(root)
         .fetch_one(&mut *blocker)
         .await
         .unwrap();
-    let blocked = tokio::time::timeout(
-        std::time::Duration::from_secs(3),
-        repo.home_menu_list(&actor, school, true),
-    )
+    tokio::time::timeout(std::time::Duration::from_millis(750), async {
+        assert_eq!(
+            repo.home_menu_list(&actor, school, true).await.unwrap()["tags"][0]["id"],
+            tag["id"]
+        );
+        repo.home_menu_list(&actor, school, false).await.unwrap();
+        repo.home_menu_filtered(&actor, school, &CatalogQuery::default(), false)
+            .await
+            .unwrap();
+        repo.home_menu_settings(&actor, school).await.unwrap();
+        let words = linjian_api::schools::domain::blocked_words::WordQuery::default();
+        repo.blocked_list(&actor, Some(school), &words)
+            .await
+            .unwrap();
+        repo.blocked_list(&actor, None, &words).await.unwrap();
+        let artwork = linjian_api::schools::north::artwork::Service(Repository(pool.clone()));
+        artwork
+            .list_scoped(
+                &actor,
+                Some(school),
+                linjian_api::business::Page::default(),
+                "operation.banner.read",
+            )
+            .await
+            .unwrap();
+    })
     .await
-    .expect("menu lock wait must be bounded");
-    assert!(matches!(
-        blocked,
-        Err(linjian_api::business::Error::Database(_))
-    ));
+    .expect("menu GET must not wait for management or refresh locks");
     blocker.rollback().await.unwrap();
     assert_eq!(
         repo.home_menu_list(&actor, school, true).await.unwrap()["tags"][0]["id"],

@@ -34,28 +34,60 @@ pub struct Repository(
 fn school(s: Option<Uuid>) -> Result<Uuid> {
     s.ok_or(Error::Forbidden)
 }
-async fn auth(
-    tx: &mut Transaction<'_, Postgres>,
-    a: &Actor,
-    s: Option<Uuid>,
-    role: &str,
-) -> Result<()> {
-    auth_mode(tx, a, s, role, true).await
-}
 async fn auth_read(
     tx: &mut Transaction<'_, Postgres>,
     a: &Actor,
     s: Option<Uuid>,
     role: &str,
 ) -> Result<()> {
-    auth_mode(tx, a, s, role, false).await
+    if role != "member" {
+        if !a.is_admin_browser() {
+            return Err(Error::Forbidden);
+        }
+        if s.is_none() {
+            a.platform()?;
+        }
+        let allowed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts a JOIN sessions se ON se.account_id=a.id WHERE a.id=$1 AND a.active AND se.token_hash=$3 AND se.kind='admin_browser' AND linjian_session_valid(se) AND CASE WHEN $2::uuid IS NULL THEN a.platform_admin ELSE forum_has_permission(a.id,$2,$4) END)")
+            .bind(a.id).bind(s).bind(&a.session_hash).bind(role).fetch_one(&mut **tx).await?;
+        if !allowed {
+            return Err(Error::Forbidden);
+        }
+    } else {
+        a.authorize(school(s)?, "member")?;
+    }
+    if let Some(school) = s {
+        crate::miniapp_users::south::adapter::postgres::guard_read(tx, a, school).await?;
+    }
+    Ok(())
 }
-async fn auth_mode(
+
+async fn read_transaction(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
+    let mut tx = pool.begin().await?;
+    // Configuration tokens and their resources must come from one MVCC snapshot.
+    // READ ONLY also prevents a future GET from silently reintroducing writes/row locks.
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+fn read_command(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::PostOptions { .. }
+            | Command::List { .. }
+            | Command::Get { .. }
+            | Command::Customer
+            | Command::FeedbackList(_)
+            | Command::FeedbackGet(_)
+            | Command::Display
+    ) || matches!(command, Command::Services(command) if services::read_command(command))
+}
+async fn auth(
     tx: &mut Transaction<'_, Postgres>,
     a: &Actor,
     s: Option<Uuid>,
     role: &str,
-    write: bool,
 ) -> Result<()> {
     if role != "member" {
         if let Some(school) = s {
@@ -69,11 +101,7 @@ async fn auth_mode(
         a.authorize(school(s)?, "member")?;
     }
     if let Some(school) = s {
-        if write {
-            crate::miniapp_users::south::adapter::postgres::guard_write(tx, a, school).await?;
-        } else {
-            crate::miniapp_users::south::adapter::postgres::guard_read(tx, a, school).await?;
-        }
+        crate::miniapp_users::south::adapter::postgres::guard_write(tx, a, school).await?;
     }
     Ok(())
 }
@@ -258,7 +286,11 @@ impl Store for Repository {
                 })?;
             }
         }
-        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        let mut tx = if read_command(&c) {
+            read_transaction(&self.0).await?
+        } else {
+            crate::media::south::adapter::lifecycle::begin(&self.0).await?
+        };
         let result = match c {
             Command::Services(command) => services::execute(self, &mut tx, a, s, command).await?,
             Command::PostOptions { page, context } => {
@@ -268,7 +300,7 @@ impl Store for Repository {
                 ) {
                     return Err(Error::Forbidden);
                 }
-                auth(&mut tx, a, s, &context).await?;
+                auth_read(&mut tx, a, s, &context).await?;
                 let (limit, offset) = page.fetch_bounds()?;
                 let rows: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title,'content',content,'images',linjian_post_image_urls(id)) FROM posts WHERE school_id=$1 AND audit_status='approved' AND visibility='visible' AND (title ILIKE $2 OR content ILIKE $2) ORDER BY created_at DESC,id LIMIT $3 OFFSET $4").bind(school(s)?).bind(format!("%{}%",page.search.as_deref().unwrap_or(""))).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
                 let rows: Vec<Value> = rows
@@ -281,7 +313,7 @@ impl Store for Repository {
                 json!(rows)
             }
             Command::List { kind, q } => {
-                auth(
+                auth_read(
                     &mut tx,
                     a,
                     s,
@@ -307,7 +339,7 @@ impl Store for Repository {
                 json!(rows)
             }
             Command::Get { kind, id } => {
-                auth(
+                auth_read(
                     &mut tx,
                     a,
                     s,
@@ -423,7 +455,7 @@ impl Store for Repository {
                 Value::Null
             }
             Command::Customer => {
-                auth(&mut tx, a, None, "admin").await?;
+                auth_read(&mut tx, a, None, "admin").await?;
                 customer(&mut tx).await?
             }
             Command::SaveCustomer(v) => {
@@ -469,7 +501,7 @@ impl Store for Repository {
                 current
             }
             Command::FeedbackList(q) => {
-                auth(&mut tx, a, s, "operation.feedback.read").await?;
+                auth_read(&mut tx, a, s, "operation.feedback.read").await?;
                 let s = school(s)?;
                 let (limit, offset) = q.page().fetch_bounds()?;
                 let ids:Vec<Uuid>=sqlx::query_scalar("SELECT c.id FROM cases c LEFT JOIN accounts a ON a.id=c.account_id LEFT JOIN miniapp_users u ON u.account_id=c.account_id WHERE c.school_id=$1 AND c.kind='feedback' AND c.deleted_at IS NULL AND c.content ILIKE '%'||$2||'%' AND c.contact ILIKE '%'||$3||'%' AND ($4='' OR c.feedback_type=$4) AND ($5='' OR c.state=$5) AND (coalesce(u.nickname,a.display_name,'') ILIKE '%'||$6||'%' OR c.account_id::text=$6) AND ($7::timestamptz IS NULL OR c.created_at>=$7) AND ($8::timestamptz IS NULL OR c.created_at<$8) ORDER BY c.created_at DESC,c.id DESC LIMIT $9 OFFSET $10").bind(s).bind(needle(q.search.as_deref())).bind(needle(q.contact.as_deref())).bind(q.feedback_type.unwrap_or_default()).bind(q.status.unwrap_or_default()).bind(needle(q.user.as_deref())).bind(q.starts_at).bind(q.ends_at).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
@@ -480,7 +512,7 @@ impl Store for Repository {
                 json!(rows)
             }
             Command::FeedbackGet(id) => {
-                auth(&mut tx, a, s, "operation.feedback.read").await?;
+                auth_read(&mut tx, a, s, "operation.feedback.read").await?;
                 feedback_get(&mut tx, school(s)?, id).await?
             }
             Command::FeedbackDelete { id, revision } => {

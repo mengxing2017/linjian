@@ -5,7 +5,7 @@ pub(super) async fn catalog(context: CommandContext<'_, '_>) -> Result<Value> {
         tx, actor, scope, ..
     } = context;
     let scope = school(scope)?;
-    auth(tx, actor, Some(scope), "member").await?;
+    auth_read(tx, actor, Some(scope), "member").await?;
     let rows:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',m.id,'name',m.name,'ad_unit_id',m.ad_unit_id,'format',m.format,'reward_scene',m.reward_scene) FROM marketing_slots m JOIN school_marketing_settings s ON s.slot_id=m.id AND s.school_id=$1 WHERE m.active AND s.enabled ORDER BY m.id").bind(scope).fetch_all(&mut **tx).await?;
     Ok(json!({"id":"current","items":rows}))
 }
@@ -15,7 +15,7 @@ pub(super) async fn settings(context: CommandContext<'_, '_>) -> Result<Value> {
         tx, actor, scope, ..
     } = context;
     let scope = school(scope)?;
-    auth(tx, actor, Some(scope), "operation.marketing.read").await?;
+    auth_read(tx, actor, Some(scope), "operation.marketing.read").await?;
     let rows:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',m.id,'name',m.name,'format',m.format,'available',m.active,'enabled',coalesce(s.enabled,false),'revision',coalesce(s.revision,0)) FROM marketing_slots m LEFT JOIN school_marketing_settings s ON s.slot_id=m.id AND s.school_id=$1 ORDER BY m.id").bind(scope).fetch_all(&mut **tx).await?;
     Ok(json!({"id":"current","items":rows}))
 }
