@@ -1,8 +1,8 @@
 import { defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { expect, it, vi } from 'vitest'
-import { component, findAll, mount, tap, text } from './support/vue-component'
+import { component, findAll, mount, text } from './support/vue-component'
 
-it('shows only the bound school and routes school changes through the application process', async () => {
+it('shows the bound school without a duplicate application or review-result entry', async () => {
   const context = reactive({ school: undefined as { id: string; name: string } | undefined })
   const requireSchool = vi.fn(async () => {
     context.school = { id: 'bound-school', name: '当前绑定学校' }
@@ -26,8 +26,7 @@ it('shows only the bound school and routes school changes through the applicatio
   expect(text(mounted.root)).toContain('不能直接切换学校')
   expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(0)
   const buttons = findAll(mounted.root, target => target.type === 'button')
-  expect(buttons).toHaveLength(1)
-  tap(buttons[0])
-  expect(navigate).toHaveBeenCalledWith('/pages/user/schoolChange')
+  expect(buttons).toHaveLength(0)
+  expect(navigate).not.toHaveBeenCalled()
   mounted.unmount()
 })

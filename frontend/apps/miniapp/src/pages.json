@@ -18,7 +18,7 @@
     { "path": "pages/user/cancellation", "style": { "navigationBarTitleText": "永久注销账号" } },
     {
       "path": "pages/user/schoolChange",
-      "style": { "navigationBarTitleText": "换校申请与结果", "enablePullDownRefresh": true }
+      "style": { "navigationBarTitleText": "申请更换学校", "enablePullDownRefresh": true }
     },
     {
       "path": "pages/operations/services",

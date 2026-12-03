@@ -76,8 +76,8 @@ it('confirms one school submission and retains the receipt after hiding the form
   const submit = button(view.root, '提交换校申请')
   tap(submit); tap(submit); await settle()
   expect(api.submit).toHaveBeenCalledTimes(1)
-  expect(notify).toHaveBeenCalledExactlyOnceWith({ title: '申请已提交，等待审核', icon: 'none' })
-  expect(text(view.root)).toContain('申请已提交，等待审核')
+  expect(notify).toHaveBeenCalledExactlyOnceWith({ title: '申请已提交，审核结果将在消息－系统中通知', icon: 'none' })
+  expect(text(view.root)).toContain('申请已提交，审核结果将在消息－系统中通知')
   expect(text(view.root)).toContain('2026-12-08T00:00:00Z')
   expect(text(view.root)).not.toContain('提交换校申请')
   expect(unlink).toHaveBeenCalled()
@@ -130,7 +130,7 @@ it.each(['hide', 'scope', 'unmount'])('suppresses a late school submission after
   else view.unmount()
   complete(pending); await settle()
   expect(notify).not.toHaveBeenCalled()
-  expect(text(view.root)).not.toContain('申请已提交，等待审核')
+  expect(text(view.root)).not.toContain('申请已提交，审核结果将在消息－系统中通知')
 })
 
 function feedbackForm() {
@@ -276,4 +276,16 @@ it.each(['scope', 'unmount'])('never announces a late feedback result after %s',
   else view.unmount()
   complete(receipt); await settle()
   expect(notify).not.toHaveBeenCalled()
+})
+
+it('moves final results to system messages and retains only pending evidence controls', async () => {
+  const { view, api } = await schoolForm()
+  api.current.mockResolvedValueOnce({ ...pending, status: 'rejected', result_reason: '内部审核信息', documents: [{ id: 'secret-document', available: true }] } as never)
+  await view.exposed.value.show()
+  await settle()
+  expect(text(view.root)).toContain('申请已处理，请前往消息－系统查看')
+  expect(text(view.root)).not.toContain('内部审核信息')
+  expect(text(view.root)).not.toContain('查看本人证明材料')
+  expect(text(view.root)).not.toContain('刷新审核结果')
+  expect(text(view.root)).toContain('提交换校申请')
 })

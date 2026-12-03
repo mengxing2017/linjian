@@ -24,7 +24,7 @@ const submissionResult = ref(''), uncertain = ref(false)
 const temporary = new Set<string>()
 let submissionKey = createSubmissionKeys()
 let visible = true, lifetime = 0
-const statuses = { pending: '审核中', approved: '已通过', rejected: '已驳回', cancelled: '已撤回', invalidated: '已失效' }
+const processed = '申请已处理，请前往消息－系统查看'
 function clearFiles() {
   for (const path of temporary) uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} })
   temporary.clear()
@@ -123,7 +123,7 @@ function submit() {
     }
     if (current() && visible && turn === lifetime) {
       request.value = result; documents.value = []; uploadResult.value = ''; studentName.value = studentNumber.value = reason.value = relationship.value = ''; consent.value = false; clearFiles()
-      submissionResult.value = result.status === 'pending' ? '申请已提交，等待审核' : `申请当前状态：${statuses[result.status]}`
+      submissionResult.value = result.status === 'pending' ? '申请已提交，审核结果将在消息－系统中通知' : processed
       uni.showToast({ title: submissionResult.value, icon: 'none' })
     }
   })
@@ -136,7 +136,7 @@ function cancel() {
     const result = await schoolChangesApi.cancel(request.value)
     if (current() && visible && turn === lifetime) {
       request.value = result
-      submissionResult.value = result.status === 'cancelled' ? '申请已撤回' : `申请当前状态：${statuses[result.status]}`
+      submissionResult.value = result.status === 'cancelled' ? '申请已撤回' : processed
       uni.showToast({ title: submissionResult.value, icon: 'none' })
     }
   })
@@ -162,21 +162,16 @@ defineExpose({ show: load, refresh: load, hide })
   <view class="page">
     <text class="heading">申请更换学校</text>
     <text class="muted">只变更学校归属，不搬迁历史内容；核验的是您与目标学校的学生关系。</text>
-    <button v-if="!session.user" :disabled="busy" @tap="signIn">微信登录并查询结果</button>
+    <button v-if="!session.user" :disabled="busy" @tap="signIn">微信登录并申请</button>
     <PageStatus :busy="busy" :error="error" @retry="load" />
     <view v-if="submissionResult" class="card" role="status"><text>{{ submissionResult }}</text></view>
     <button v-if="uncertain" :disabled="busy" @tap="load">刷新申请状态</button>
-    <view v-if="request" class="card">
-      <text class="heading">{{ statuses[request.status] }}</text>
+    <view v-if="request?.status === 'pending'" class="card">
+      <text class="heading">审核中</text>
       <text>{{ request.from_school_name }} → {{ request.to_school_name }}</text>
       <text class="muted">提交：{{ request.submitted_at }}</text>
       <text>审核截止：{{ request.review_due_at }}；逾期未完成审核将自动驳回。</text>
       <text>声明学生关系：{{ request.student_relationship === 'enrolled' ? '在读' : request.student_relationship === 'new_student' ? '新生' : '旧申请未声明' }}</text>
-      <text v-if="request.result_reason_code === 'review_timeout'">因超期未审核被系统自动驳回，并非材料审核不通过，可重新申请。</text>
-      <text v-if="request.result_reason">{{ request.result_reason }}</text>
-      <text v-if="request.status === 'invalidated'">学校归属已由其他操作变更，请核对当前学校后重新申请。</text>
-      <text v-if="request.status === 'approved'">已通过，证明材料已停止访问并进入自动删除流程。当前登录为重新认证后的会话，新学校权限以服务端为准。</text>
-      <text v-if="request.personal_data_purged">声明个人信息已按保留策略清理。</text>
       <button v-for="document in request.documents" :key="document.id" :disabled="busy || !document.available" @tap="preview(document.id)">
         {{ document.available ? '查看本人证明材料' : '材料已不可用' }}
       </button>
@@ -207,6 +202,7 @@ defineExpose({ show: load, refresh: load, hide })
       <button :disabled="busy" @tap="consent = !consent">{{ consent ? '✓ 已阅读并确认' : '阅读后点击确认处理告知' }}</button>
       <button class="primary" :disabled="busy || !consent" @tap="submit">提交换校申请</button>
     </view>
-    <button :disabled="busy" @tap="load">刷新审核结果</button>
+    <text v-if="request && request.status !== 'pending' && request.status !== 'cancelled'" class="muted">{{ processed }}</text>
+    <button v-if="request?.status === 'pending'" :disabled="busy" @tap="load">刷新申请进度</button>
   </view>
 </template>

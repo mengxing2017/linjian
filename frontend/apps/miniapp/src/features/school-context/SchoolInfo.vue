@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { requireSchool, schoolContext } from './context'
-import { usePage, navigate } from '../../shared/use-page'
+import { usePage } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import SchoolHeader from './SchoolHeader.vue'
 import { formatRegion } from '@linjian/china-regions'
@@ -20,6 +20,5 @@ defineExpose({ show: load, refresh: load })
         <text>一个账号仅绑定一所学校，不能直接切换学校。换校须提交申请，审核通过后更新绑定。</text>
       </view>
     </view>
-    <button @tap="navigate('/pages/user/schoolChange')">申请换校 / 查看审核结果</button>
   </view>
 </template>
