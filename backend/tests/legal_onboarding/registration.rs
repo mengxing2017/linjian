@@ -6,7 +6,8 @@ use linjian_api::{business::SessionKind, onboarding::domain::Command};
 
 fn command(ticket: &str, acceptances: Value, school: Option<Uuid>, key: Option<Uuid>) -> Command {
     serde_json::from_value(
-        json!({"ticket":ticket,"acceptances":acceptances,"school_id":school,"request_key":key}),
+        json!({"ticket":ticket,"acceptances":acceptances,"school_id":school,"request_key":key,
+            "profile": school.map(|_| json!({"nickname":"入驻测试用户","avatar":{"kind":"default"}}))}),
     )
     .unwrap()
 }

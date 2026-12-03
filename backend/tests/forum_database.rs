@@ -145,7 +145,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        (1..=16).collect::<Vec<_>>()
+        (1..=17).collect::<Vec<_>>()
     );
     let router = linjian_api::http::app_router(bootstrap::build_application(
         pool.clone(),
@@ -1517,6 +1517,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
             ProfileInput {
                 nickname: "小程序昵称".into(),
                 avatar_asset_id: None,
+                default_avatar_key: None,
                 revision: own.revision,
             },
         )
@@ -1587,6 +1588,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
             ProfileInput {
                 nickname: "小程序昵称".into(),
                 avatar_asset_id: Some(asset),
+                default_avatar_key: None,
                 revision: profile.revision,
             },
         )
@@ -1609,6 +1611,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
             ProfileInput {
                 nickname: "偷头像".into(),
                 avatar_asset_id: Some(asset),
+                default_avatar_key: None,
                 revision: 1
             }
         )

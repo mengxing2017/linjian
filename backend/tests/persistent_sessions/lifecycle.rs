@@ -68,7 +68,7 @@ impl Fixture {
             )
             .await
             .unwrap();
-        let ready = app.onboarding.command("complete", serde_json::from_value(json!({"ticket":progress["ticket"],"school_id":school,"request_key":Uuid::new_v4()})).unwrap()).await.unwrap();
+        let ready = app.onboarding.command("complete", serde_json::from_value(json!({"ticket":progress["ticket"],"school_id":school,"request_key":Uuid::new_v4(),"profile":{"nickname":"会话测试用户","avatar":{"kind":"default"}}})).unwrap()).await.unwrap();
         assert_eq!(ready["state"], "ready");
         assert!(ready.get("token").is_none());
         Self {

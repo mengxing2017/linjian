@@ -64,7 +64,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             )
             .await
             .unwrap();
-        let ready=app.onboarding.command("complete",serde_json::from_value(json!({"ticket":progress["ticket"],"school_id":school,"request_key":Uuid::new_v4()})).unwrap()).await.unwrap();
+        let ready=app.onboarding.command("complete",serde_json::from_value(json!({"ticket":progress["ticket"],"school_id":school,"request_key":Uuid::new_v4(),"profile":{"nickname":"注销测试用户","avatar":{"kind":"default"}}})).unwrap()).await.unwrap();
         let account: Uuid = ready["user"]["id"].as_str().unwrap().parse().unwrap();
         crate::phone_bindings_tests::verify_fixture_phone(&pool, account).await;
         let member = app
@@ -444,7 +444,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                 )
                 .await
                 .unwrap();
-            let ready=app.onboarding.command("complete",serde_json::from_value(json!({"ticket":next["ticket"],"school_id":school,"request_key":Uuid::new_v4()})).unwrap()).await.unwrap();
+            let ready=app.onboarding.command("complete",serde_json::from_value(json!({"ticket":next["ticket"],"school_id":school,"request_key":Uuid::new_v4(),"profile":{"nickname":"重新入驻用户","avatar":{"kind":"default"}}})).unwrap()).await.unwrap();
             assert_ne!(ready["user"]["id"], json!(account));
         }
     }

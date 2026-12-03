@@ -218,6 +218,7 @@ async fn generated_nicknames_retry_without_enforcing_manual_uniqueness() {
             ProfileInput {
                 nickname: "用户987654321".into(),
                 avatar_asset_id: None,
+                default_avatar_key: None,
                 revision: repo.own(first).await.unwrap().revision,
             },
         )

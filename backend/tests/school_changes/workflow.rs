@@ -1181,6 +1181,7 @@ async fn profile_revision_updates_do_not_invalidate_pending_requests() {
             linjian_api::miniapp_users::domain::ProfileInput {
                 nickname: "新的普通昵称".into(),
                 avatar_asset_id: None,
+                default_avatar_key: None,
                 revision: fixture.revision().await,
             },
         )
