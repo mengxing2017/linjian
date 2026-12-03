@@ -103,6 +103,108 @@ impl Fixture {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn empty_home_reads_do_not_wait_for_access_session_row_writes() {
+    let fixture = Fixture::new().await;
+    let token = fixture.ready["access_token"].as_str().unwrap();
+    let school = fixture.ready["user"]["bound_school_id"].as_str().unwrap();
+    for table in [
+        "posts",
+        "comments",
+        "post_reactions",
+        "notifications",
+        "home_menu_tags",
+    ] {
+        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0, "fixture business table must be empty: {table}");
+    }
+    let last_seen: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT last_seen_at FROM sessions WHERE token_hash=$1")
+            .bind(hash(token))
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    let mut blocker = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT token_hash FROM sessions WHERE token_hash=$1 FOR UPDATE")
+        .bind(hash(token))
+        .fetch_one(&mut *blocker)
+        .await
+        .unwrap();
+    let router = linjian_api::http::app_router(fixture.app.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let client = reqwest::Client::new();
+    let mut results = Vec::new();
+    for path in [
+        format!("/api/v1/schools/{school}/post-summaries"),
+        format!("/api/v1/schools/{school}/home-menu"),
+        format!("/api/v1/schools/{school}/hot-posts"),
+        "/api/v1/miniapp/notification-summary".into(),
+    ] {
+        let result = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            let response = client
+                .get(format!("http://{address}{path}"))
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = response.bytes().await.unwrap();
+            (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+        })
+        .await;
+        results.push((path, result));
+    }
+    drop(client);
+    server.abort();
+    let _ = server.await;
+    blocker.rollback().await.unwrap();
+    for (path, result) in results {
+        let (status, document) = result
+            .unwrap_or_else(|_| panic!("empty homepage read waited on session write: {path}"));
+        assert_eq!(status, StatusCode::OK, "{path}: {document}");
+        if path.ends_with("post-summaries") || path.ends_with("hot-posts") {
+            assert_eq!(document["data"], json!([]));
+        } else if path.ends_with("home-menu") {
+            assert_eq!(document["data"]["attributes"]["tags"], json!([]));
+        } else {
+            assert_eq!(document["data"]["attributes"]["unread_count"], 0);
+        }
+    }
+    let unchanged: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT last_seen_at FROM sessions WHERE token_hash=$1")
+            .bind(hash(token))
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        unchanged, last_seen,
+        "miniapp reads must not write access session activity"
+    );
+    fixture
+        .app
+        .identity
+        .logout_miniapp(Logout {
+            refresh_token: fixture.ready["refresh_token"].as_str().unwrap().into(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        fixture
+            .app
+            .identity
+            .authenticate(token, SessionKind::Miniapp)
+            .await
+            .is_err()
+    );
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn media_read_guards_share_locks_but_fence_writes_and_bans() {
     use linjian_api::miniapp_users::south::adapter::postgres::{guard_read, guard_write};
     let fixture = Fixture::new().await;

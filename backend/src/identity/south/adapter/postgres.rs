@@ -88,7 +88,21 @@ impl Repository {
     }
     pub async fn authenticate(&self, token: &str, kind: SessionKind) -> Result<Actor> {
         let h = hash(token);
-        let row=sqlx::query("UPDATE sessions s SET last_seen_at=now() FROM accounts a WHERE s.account_id=a.id AND s.token_hash=$1 AND s.kind=$2 AND linjian_session_valid(s) AND a.active AND a.account_kind='ordinary' AND ($3 OR EXISTS(SELECT 1 FROM miniapp_users u WHERE u.account_id=a.id AND u.status='normal')) RETURNING a.id,a.username,CASE WHEN $3 THEN a.display_name ELSE coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name) END AS display_name,a.platform_admin,a.bound_school_id,s.csrf,s.login_origin").bind(&h).bind(kind.as_str()).bind(kind == SessionKind::AdminBrowser).fetch_optional(&self.0).await?;
+        // Miniapp idle/absolute expiry is governed by the session family and
+        // renewed explicitly. Updating the shared access-token row on every read
+        // needlessly serializes parallel homepage requests against session writes.
+        // Browser sessions retain their sliding 30-minute activity window.
+        let authentication_sql = if kind == SessionKind::AdminBrowser {
+            "UPDATE sessions s SET last_seen_at=now() FROM accounts a WHERE s.account_id=a.id AND s.token_hash=$1 AND s.kind=$2 AND linjian_session_valid(s) AND a.active AND a.account_kind='ordinary' AND ($3 OR EXISTS(SELECT 1 FROM miniapp_users u WHERE u.account_id=a.id AND u.status='normal')) RETURNING a.id,a.username,CASE WHEN $3 THEN a.display_name ELSE coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name) END AS display_name,a.platform_admin,a.bound_school_id,s.csrf,s.login_origin"
+        } else {
+            "SELECT a.id,a.username,CASE WHEN $3 THEN a.display_name ELSE coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name) END AS display_name,a.platform_admin,a.bound_school_id,s.csrf,s.login_origin FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.kind=$2 AND linjian_session_valid(s) AND a.active AND a.account_kind='ordinary' AND EXISTS(SELECT 1 FROM miniapp_users u WHERE u.account_id=a.id AND u.status='normal')"
+        };
+        let row = sqlx::query(authentication_sql)
+            .bind(&h)
+            .bind(kind.as_str())
+            .bind(kind == SessionKind::AdminBrowser)
+            .fetch_optional(&self.0)
+            .await?;
         let row = match row {
             Some(row) => row,
             None if kind == SessionKind::Miniapp => {
