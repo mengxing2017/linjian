@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { CommunityPost } from './api'
-import { postFeedCopy, postFeedStatus } from './post-feed-card'
+import { postFeedCopy, postFeedStatus, placeholderFeedPost } from './post-feed-card'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostGallery from '../media/PostGallery.vue'
 import { formatPostCount } from './sharing'
-const props = defineProps<{ post: CommunityPost; school: string; mine?: boolean; busy?: boolean; error?: string }>()
+const props = withDefaults(defineProps<{ post?: CommunityPost; school: string; mine?: boolean; busy?: boolean; error?: string }>(), { post: () => placeholderFeedPost() })
 const emit = defineEmits<{ open: [post: CommunityPost]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost] }>()
 const copy = computed(() => postFeedCopy(props.post))
 </script>

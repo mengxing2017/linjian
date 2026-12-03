@@ -19,6 +19,10 @@ export function feedSummary(summary: PostSummary): CommunityPost {
   return { ...fields, content: excerpt, images: image_previews.map(image => image.url), image_items: image_previews, image_asset_ids: image_previews.map(image => image.asset_id) }
 }
 
+export function placeholderFeedPost(): CommunityPost {
+  return { id: '', author_name: '', published_at_text: '', title: '', content: '', images: [] } as unknown as CommunityPost
+}
+
 export function postFeedCopy(post: Pick<CommunityPost, 'title' | 'content'>) {
   const title = post.title?.trim() ?? ''
   const content = post.content.trim()
