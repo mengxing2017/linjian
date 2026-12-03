@@ -238,7 +238,7 @@ it('caps banners at nine, displays complete images and enables four-second scrol
   const env = setup(null, Array.from({ length: 10 }, (_, index) => banner(String(index))))
   await env.mounted.exposed.value.show(); await settle()
   expect(findAll(env.mounted.root, node => node.type === 'swiper-item')).toHaveLength(9)
-  expect(env.imagePath).toHaveBeenCalledTimes(9)
+  expect(env.imagePath).toHaveBeenCalledTimes(3)
   expect(swiper(env.mounted.root).props.autoplay).toBe(false)
   expect(swiper(env.mounted.root).props.style).toEqual({ height: 'calc((750rpx - 2 * var(--linjian-space-page, 24rpx)) / 3)' })
   const image = bannerImage(env.mounted.root)

@@ -54,7 +54,22 @@ function reconcile() {
   items.value = next
   keepSelection(anchor, previous); expire()
   const turn = generation
-  void mapConcurrent(next, item => loadBanner(item), () => props.active && turn === generation)
+  void mapConcurrent(nearby(), item => loadBanner(item), () => props.active && turn === generation)
+}
+function nearby() {
+  const count = items.value.length
+  return count ? [...new Set([index.value, (index.value + 1) % count, (index.value + count - 1) % count])].map(position => items.value[position]) : []
+}
+function loadNearby() {
+  if (!props.active) return
+  const keep = new Set(nearby().map(item => item.id))
+  for (const [id, value] of owners) {
+    if (keep.has(id) || previewBanner.value?.id === id) continue
+    releaseImages(value); owners.delete(id); delete paths.value[id]; delete bannerStates.value[id]
+    bannerAttempts.value[id] = (bannerAttempts.value[id] ?? 0) + 1
+  }
+  const turn = generation
+  void mapConcurrent(nearby(), item => loadBanner(item), () => props.active && turn === generation)
 }
 function metric(v: OperationResource, type: 'view' | 'click') {
   if (!live() || !current(v)) return
@@ -98,7 +113,7 @@ function changed(e: { detail: { current: number; source?: string } }) {
   const next = e.detail.current
   if (!Number.isInteger(next) || next < 0 || next >= items.value.length) return
   if (e.detail.source === 'touch') swiped = true
-  index.value = next; expose()
+  index.value = next; loadNearby(); expose()
 }
 function touchStart(event: { touches?: { clientX: number; clientY: number }[] }) {
   touching.value = true; swiped = false
@@ -135,6 +150,7 @@ function details(v: OperationResource) {
   metric(v, 'click')
   void executeBannerAction(v.action).catch(() => uni.showToast({ title: '站内页面不可用', icon: 'none' }))
 }
+watch(() => props.overlay.state.value, loadNearby)
 watch([() => props.banners, () => props.active, () => props.entry, () => props.offset], reconcile, { immediate: true, flush: 'sync' })
 onUnmounted(reset)
 </script>
