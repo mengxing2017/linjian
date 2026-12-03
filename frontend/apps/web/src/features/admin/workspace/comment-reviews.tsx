@@ -6,6 +6,7 @@ import { formatDate } from '../../../shared/format-date'
 import { label } from '../../../shared/label'
 import { useDialogs } from '../../../shared/use-dialogs'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { RecordBody, RecordInformation, RecordList, recordTitleColumn, type RecordDetailProps } from './record-list'
 import { states, stateLabel } from './state-label'
 
@@ -35,7 +36,27 @@ function CommentReviewDetail({ record, close, reload, school, refresh }: RecordD
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [conflict, setConflict] = useState(false)
+  const [deleted, setDeleted] = useState(false)
   const dialogs = useDialogs()
+  const disabled = busy || conflict || deleted || school.status !== 'normal' || record.deleted === true
+  async function finishDeletion() {
+    if (await refreshAfterWrite(refresh, () => setError('评论已删除，列表刷新失败，请重试刷新'))) close()
+  }
+  async function remove() {
+    if (disabled || !can('content.comment.delete')) return
+    setBusy(true)
+    try {
+      if (!await dialogs.confirm('确认删除这条评论？删除后无法恢复。')) return
+      setError('')
+      await workspace.deleteComment(school.id, { id: record.id, revision: Number(record.revision) })
+      setDeleted(true)
+      notifySuccess('评论已删除')
+      await finishDeletion()
+    } catch (error) {
+      setError((error as Error).message)
+      if (error && typeof error === 'object' && 'status' in error && error.status === 409) setConflict(true)
+    } finally { setBusy(false) }
+  }
   async function decide(decision: string) {
     const reason = await dialogs.prompt('审核说明')
     if (reason === null) return
@@ -76,17 +97,22 @@ function CommentReviewDetail({ record, close, reload, school, refresh }: RecordD
     ]} />
     <section className="detail-section">
       {error && <Alert type="error" showIcon title={error} />}
+      {deleted && <Button loading={busy} onClick={() => {
+        setBusy(true)
+        void finishDeletion().finally(() => setBusy(false))
+      }}>重试刷新</Button>}
       {conflict && <>
         <Alert type="warning" title="内容已变更，请重新加载并核对全文。" />
         <Button onClick={() => { void reload().then(success => { if (success) { setConflict(false); setError('') } }) }}>重新加载全文</Button>
       </>}
       <RecordBody record={{ ...record, visibility: null }} />
       <p>审核来源：{record.decision_source === 'automatic' ? '自动审核' : record.decision_source === 'human' ? '人工审核' : '待审核'} · {formatDate(record.decided_at)}</p>
-      <Button disabled={!can('content.comment.visibility') || busy || conflict || school.status !== 'normal' || record.deleted === true} loading={busy} onClick={() => void setVisibility()}>
+      <Button disabled={!can('content.comment.visibility') || disabled} loading={busy} onClick={() => void setVisibility()}>
         {record.visibility === 'hidden' ? '设为正常' : '隐藏评论'}
       </Button>
       <Space wrap>{['approved', 'rejected', 'pending'].map(decision => <Button type="link" danger={decision === 'rejected'} key={decision}
-        disabled={!can('content.comment.review') || busy || conflict || school.status !== 'normal'} onClick={() => void decide(decision)}>{states[decision]}</Button>)}</Space>
+        disabled={!can('content.comment.review') || disabled} onClick={() => void decide(decision)}>{states[decision]}</Button>)}</Space>
+      <Button danger disabled={!can('content.comment.delete') || disabled} loading={busy} onClick={() => void remove()}>删除评论</Button>
     </section>
   </>
 }
