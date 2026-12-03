@@ -209,10 +209,29 @@ pub(super) async fn delete(
         return Err(Error::Conflict);
     }
     if entity == "home-shortcuts" {
-        sqlx::query("UPDATE operation_resources SET deleted_at=now(),active=false,revision=revision+1 WHERE id=$1").bind(id).execute(&mut **tx).await?;
+        // All service commands hold the global revision first. Lock affected school
+        // revisions in a stable order before removing their inherited presentation.
+        let schools: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT school_id FROM school_shortcut_overrides WHERE resource_id=$1 ORDER BY school_id")
+            .bind(id).fetch_all(&mut **tx).await?;
+        for school in &schools {
+            revision(tx, Some(*school), true).await?;
+        }
+        sqlx::query("UPDATE operation_resources SET deleted_at=now(),active=false,category_id=NULL,revision=revision+1 WHERE id=$1").bind(id).execute(&mut **tx).await?;
+        // The existing override DELETE trigger releases its live artwork references.
+        // Immutable publication snapshots continue to retain their own references.
+        sqlx::query("DELETE FROM school_shortcut_overrides WHERE resource_id=$1")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        for school in schools {
+            bump(tx, Some(school)).await?;
+        }
     } else {
-        let used: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM operation_resources WHERE category_id=$1 AND deleted_at IS NULL)").bind(id).fetch_one(&mut **tx).await?;
+        let used: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM operation_resources WHERE category_id=$1 AND deleted_at IS NULL) OR EXISTS(SELECT 1 FROM school_shortcut_overrides o JOIN operation_resources r ON r.id=o.resource_id WHERE o.presentation->>'category_id'=$1::text AND r.deleted_at IS NULL)").bind(id).fetch_one(&mut **tx).await?;
         require(!used, "分类仍被入口引用，请先移除引用或停用分类")?;
+        // Upgraded databases may still contain category links on old tombstones.
+        sqlx::query("UPDATE operation_resources SET category_id=NULL,revision=revision+1 WHERE category_id=$1 AND deleted_at IS NOT NULL")
+            .bind(id).execute(&mut **tx).await?;
         sqlx::query("DELETE FROM operation_service_categories WHERE id=$1")
             .bind(id)
             .execute(&mut **tx)

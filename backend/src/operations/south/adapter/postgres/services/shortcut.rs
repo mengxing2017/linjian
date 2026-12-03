@@ -174,7 +174,7 @@ pub(super) async fn overlay(
         validate_shortcut(tx, actor, None, &value).await?;
     }
     if let Some(Some(category)) = input.presentation.category_id {
-        sqlx::query("SELECT id FROM operation_service_categories WHERE id=$1 AND active AND (school_id IS NULL OR school_id=$2)").bind(category).bind(scope).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
+        sqlx::query("SELECT id FROM operation_service_categories WHERE id=$1 AND active AND (school_id IS NULL OR school_id=$2) FOR KEY SHARE").bind(category).bind(scope).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     }
     if let Some(ImageRef::Asset { id: asset }) = &input.presentation.image_ref {
         check_image(tx, Some(scope), *asset).await?;

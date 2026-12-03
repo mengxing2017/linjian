@@ -10,7 +10,7 @@ use linjian_api::{
         south::{adapter::postgres::Repository, port::Command},
     },
 };
-fn save(entity: &str, input: Value, id: Option<Uuid>) -> Command {
+pub(super) fn save(entity: &str, input: Value, id: Option<Uuid>) -> Command {
     Command::Services(ServiceCommand::Save {
         entity: entity.into(),
         id,
@@ -29,7 +29,7 @@ fn decision(id: Uuid, revision: i64, decision: &str) -> Command {
         },
     })
 }
-async fn actor(app: &bootstrap::Application, name: &str) -> Actor {
+pub(super) async fn actor(app: &bootstrap::Application, name: &str) -> Actor {
     let account = app
         .identity
         .bootstrap(name, name, "test-password-at-least-12", true)
