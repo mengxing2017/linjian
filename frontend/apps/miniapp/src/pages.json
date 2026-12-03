@@ -73,12 +73,6 @@
       }
     },
     {
-      "path": "pages/plugin/gate",
-      "style": {
-        "navigationBarTitleText": "微信登录"
-      }
-    },
-    {
       "path": "pages/user/index",
       "style": {
         "navigationBarTitleText": "我的校园"
@@ -113,12 +107,6 @@
       "path": "pages/user/onboarding",
       "style": {
         "navigationBarTitleText": "完善入驻信息"
-      }
-    },
-    {
-      "path": "pages/user/bind",
-      "style": {
-        "navigationBarTitleText": "微信登录"
       }
     },
     {

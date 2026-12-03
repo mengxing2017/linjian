@@ -43,7 +43,7 @@ Web 默认 `http://localhost:5173`，通过 Vite 代理请求 `LINJIAN_DEV_API_U
 
 业务页面统一通过 `apps/miniapp/src/app/page-lifecycle.ts` 的 `useProtectedScreen` 验证登录态，认证通过后才挂载业务内容。无凭据、退出或会话续期后仍确认失效时，通过 `app/auth-navigation.ts` 合并跳转并清空页面栈，返回 `/pages/user/login`。登录页不提供游客入口；断网、超时和服务端临时错误保留凭据，在页面内显示错误并允许重试，不误判为登出。
 
-公开例外仅为登录页、受入驻 ticket 约束的 onboarding 页及 `/pages/user/policy` 协议页。`/pages/plugin/gate`、`/pages/user/bind` 保留为正式登录页的兼容入口；`phonePrivacy` 与 `legal` 仍是受保护页面。新增业务页必须接入守卫与认证状态视图，`tests/page-auth-policy.test.ts` 对照 `pages.json` 验证全部页面的未登录拦截和网络失败重试。登录成功仅恢复经过校验的帖子详情或同账号发布目标，仍执行学校访问校验。
+公开例外仅为登录页、受入驻 ticket 约束的 onboarding 页及 `/pages/user/policy` 协议页。`phonePrivacy` 与 `legal` 仍是受保护页面。新增业务页必须接入守卫与认证状态视图，`tests/page-auth-policy.test.ts` 对照 `pages.json` 验证全部页面的未登录拦截和网络失败重试。登录成功仅恢复经过校验的帖子详情或同账号发布目标，仍执行学校访问校验。
 
 ## 接口与边界
 
@@ -69,7 +69,7 @@ Web 默认 `http://localhost:5173`，通过 Vite 代理请求 `LINJIAN_DEV_API_U
 
 Web 与小程序禁止互相引用，社区不得依赖管理工作区，shared 不定义 DTO/client。`tools/check-boundaries.mjs` 检查静态导入、类型导入、re-export、动态导入、Vue script、跨 feature 的 `api/client` 深层导入和运行时循环依赖；纯类型依赖不计入运行时循环。两端的类型检查与独立构建验证实际使用的公开入口，不再冻结入口拆分前的全量导出清单；china-regions 保留消费者行为测试与地区数据校验。
 
-平台中立 client 通过 transport 传输，统一编码 JSON:API、验证资源/分页并保留服务器错误。Web 保留 Cookie + CSRF 兼容 facade；小程序使用独立 Bearer 和可信 HTTPS origin。写入不自动重试，响应丢失时先核对“我的发布”。
+平台中立 client 通过 transport 传输，统一编码 JSON:API、验证资源/分页并保留服务器错误。Web 保留 Cookie + CSRF client；小程序使用独立 Bearer 和可信 HTTPS origin。写入不自动重试，响应丢失时先核对“我的发布”。
 
 小程序学校缓存、页面请求代次、私有图片与草稿按账号/学校隔离；切校取消旧请求，撤权清理页面，退出清 token 与私有图片。草稿保留于本机，只能在相同账号与学校恢复，编辑器隐藏时自动保存非空草稿，发布成功删除对应草稿。敏感终端可在丢弃草稿后退出。
 
@@ -100,7 +100,7 @@ Web 与小程序禁止互相引用，社区不得依赖管理工作区，shared 
 - Web 社区入口接入会话，`community-content.tsx` 协调学校和页面数据，发布、评论、帖子操作、消息、个人信息及反馈各有独立组件。
 - 身份入口导出 `session-gate.tsx`，登录表单在 `sign-in.tsx`；学校上下文的查询在 `queries.ts`。
 - 后台各 feature 入口导出具名业务页面；工作区的业务拆分见其目录下的 README。
-- `app/shell/index.tsx` 只导出布局、角色文案和导航；管理端页面入口保持默认导出兼容。
+- `app/shell/index.tsx` 只导出布局、角色文案和导航；管理端页面入口使用默认导出。
 - API 的 `index.ts` 是 contract 适配边界，保留 client 装配与类型导出。只有这些文件可以直接引用 `@linjian/api-contract`，其他业务模块通过所属 feature 的 API 入口访问。
 - 小程序的 `pages/**/index.vue` 保留页面注册、主题和 `useScreen` 生命周期接线；业务实现位于 feature 组件。Web 启动页和文档的 `index.html` 保留静态页面入口职责。
 

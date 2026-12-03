@@ -12,13 +12,11 @@ vi.mock('../src/app/credentials', () => ({ credentials: {
   subscribe: (listener: () => void) => { state.listeners.add(listener); return () => state.listeners.delete(listener) },
 } }))
 import { useProtectedScreen, useScreen } from '../src/app/page-lifecycle'
-import { useLoginRedirect } from '../src/app/use-login-redirect'
 
 const routes = JSON.parse(readFileSync(new URL('../src/pages.json', import.meta.url), 'utf8')).pages as { path: string }[]
 const publicPages = ['pages/user/login', 'pages/user/onboarding', 'pages/user/cancellationResult']
 const contextualPages = ['pages/user/policy']
-const aliases = ['pages/plugin/gate', 'pages/user/bind']
-const protectedPages = routes.filter(page => !publicPages.includes(page.path) && !aliases.includes(page.path) && !contextualPages.includes(page.path))
+const protectedPages = routes.filter(page => !publicPages.includes(page.path) && !contextualPages.includes(page.path))
 const PageStatus = component(new URL('../src/shared/PageStatus.vue', import.meta.url))
 
 beforeEach(() => {
@@ -48,7 +46,6 @@ function pageFor(path: string) {
   const dependencies: Record<string, unknown> = {
     '@dcloudio/uni-app': hooks,
     '../../app/page-lifecycle': { useProtectedScreen, useScreen },
-    '../../app/use-login-redirect': { useLoginRedirect },
     '../../features/school-context/theme': { schoolTheme: {} },
     '../../features/school-context/context': { schoolContext: {} },
     '../../features/site/state': { siteState: { settings: { value: undefined } } },
@@ -108,14 +105,6 @@ it.each(protectedPages)('shows recoverable authentication errors and retries on 
   page.mounted.unmount()
 })
 
-it.each(aliases)('redirects the compatibility login entry $0 without mounting a login screen', async path => {
-  const page = pageFor(path)
-  for (const [callback] of hooks.onShow.mock.calls) callback()
-  await settle()
-  expect(page.mountedBusiness).not.toHaveBeenCalled()
-  expect(uni.reLaunch).toHaveBeenCalledExactlyOnceWith({ url: '/pages/user/login' })
-  page.mounted.unmount()
-})
 
 it.each(publicPages)('does not apply the business token guard to $0', async path => {
   const page = pageFor(path)
@@ -127,18 +116,6 @@ it.each(publicPages)('does not apply the business token guard to $0', async path
   page.mounted.unmount()
 })
 
-it.each(aliases)('offers a retry when redirecting the compatibility entry $0 fails', async path => {
-  vi.mocked(uni.reLaunch).mockRejectedValueOnce(new Error('failed'))
-  const page = pageFor(path)
-  for (const [callback] of hooks.onShow.mock.calls) callback()
-  await settle()
-  expect(text(page.mounted.root)).toContain('登录页未能打开，请重试')
-  expect(uni.reLaunch).toHaveBeenCalledOnce()
-  tap(findAll(page.mounted.root, target => target.type === 'button')[0])
-  await settle()
-  expect(uni.reLaunch).toHaveBeenCalledTimes(2)
-  page.mounted.unmount()
-})
 
 it('does not redirect away while a cancellation submission is resolving a revoked session', async () => {
   vi.stubGlobal('getCurrentPages', () => [{ route: 'pages/user/cancellation' }])
