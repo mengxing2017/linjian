@@ -9,6 +9,7 @@ function setup(initial: OnboardingProgress = pending) {
   const identity = { onboarding: vi.fn<(action: 'status' | 'confirm' | 'complete', input: unknown) => Promise<OnboardingResult>>(), onboardingSchools: vi.fn().mockResolvedValue([{ id: 'school', name: '学校', short_name: '', province: '', city: '' }]), cancelOnboarding: vi.fn().mockResolvedValue({ state: 'cancelled' as const }) }
   const dependencies = { identity, documents: { list: vi.fn().mockResolvedValue(initial.documents) }, start: vi.fn().mockResolvedValue(initial), ready: vi.fn().mockResolvedValue(undefined), requestKey: vi.fn().mockReturnValue('request-key') }
   const form = createOnboarding(dependencies)
+  form.nickname.value = '校园小林'
   return { form, dependencies, identity }
 }
 it('loads documents and schools without authenticating or binding', async () => {
@@ -45,7 +46,7 @@ it('submits current independent versions before the actual school binding and se
   await form.show(); form.choose('school'); form.toggle(['user_agreement', 'privacy_policy'])
   await form.submit()
   expect(identity.onboarding.mock.calls[0]).toEqual(['confirm', { ticket: 'ticket', acceptances: [{ kind: 'user_agreement', revision: 1 }, { kind: 'privacy_policy', revision: 2 }] }])
-  expect(identity.onboarding.mock.calls[1]).toEqual(['complete', { ticket: 'ticket', school_id: 'school', request_key: 'request-key' }])
+  expect(identity.onboarding.mock.calls[1]).toEqual(['complete', { ticket: 'ticket', school_id: 'school', request_key: 'request-key', profile: { nickname: '校园小林', avatar: { kind: 'default' } } }])
   expect(dependencies.ready).toHaveBeenCalledWith(ready)
 })
 it('does not introduce consent for empty configuration', async () => {

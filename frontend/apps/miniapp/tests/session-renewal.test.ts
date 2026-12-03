@@ -281,13 +281,13 @@ it.each(['cancellation-challenges', 'account-cancellations'])('renews the protec
   expect(refresh).toHaveBeenCalledOnce()
   expect(send).toHaveBeenCalledOnce()
 })
-it('queries an old cancellation capability without refreshing or altering the current session', async () => {
+it.each(['/api/v1/auth/miniapp/account-cancellations/status', '/api/v1/auth/miniapp/onboarding/avatar-assets'])('uses the capability %s without refreshing or altering the current session', async path => {
   credentials.accept(bundle())
   const token = credentials.token
   const refresh = vi.fn()
   const send = vi.fn<Transport>().mockResolvedValue(unauthorized)
   const coordinator = createSessionCoordinator({ refresh, reauthenticate: vi.fn() })
-  await coordinator.transport(send)({ path: '/api/v1/auth/miniapp/account-cancellations/status', method: 'POST', headers: {} })
+  await coordinator.transport(send)({ path, method: 'POST', headers: {} })
   expect(refresh).not.toHaveBeenCalled()
   expect(credentials.token).toBe(token)
 })

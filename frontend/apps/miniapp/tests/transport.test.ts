@@ -242,3 +242,20 @@ it('does not attach the current account bearer to an old cancellation status cap
   call.success({ statusCode: 200, header: {}, data: '{}' }); call.complete()
   await pending
 })
+
+it('keeps registration avatar uploads scoped to the ticket without attaching an unrelated login token', async () => {
+  credentials.accept(sessionCredentials())
+  uniMock.request.mockImplementation(() => ({ abort: vi.fn() }))
+  const transport = createUniTransport('https://api.example.com')
+  const bytes = new ArrayBuffer(8)
+  const pending = transport({
+    path: '/api/v1/auth/miniapp/onboarding/avatar-assets', method: 'POST', body: bytes,
+    headers: { 'X-Linjian-Onboarding-Ticket': 'ticket', 'Idempotency-Key': 'key' },
+  })
+  const sent = uniMock.request.mock.calls[0][0]
+  expect(sent.header).not.toHaveProperty('Authorization')
+  expect(sent.header['X-Linjian-Onboarding-Ticket']).toBe('ticket')
+  expect(sent.data).toBe(bytes)
+  sent.success({ statusCode: 200, header: {}, data: '{}' }); sent.complete()
+  await pending
+})

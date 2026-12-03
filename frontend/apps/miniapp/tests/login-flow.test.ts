@@ -14,7 +14,7 @@ const ready: OnboardingReady = { ...sessionCredentials(), state: 'ready', user: 
 function setup(initial = pending) {
   const identity = { onboarding: vi.fn().mockResolvedValue(ready), onboardingSchools: vi.fn().mockResolvedValue([]), cancelOnboarding: vi.fn() }
   const form = createOnboarding({ identity, documents: { list: vi.fn().mockResolvedValue(documents) }, start: vi.fn().mockResolvedValue(initial), ready: vi.fn(), requestKey: () => 'request-key' })
-  const navigation = { redirectTo: vi.fn(), reLaunch: vi.fn() }
+  const navigation = { redirectTo: vi.fn(), reLaunch: vi.fn(), canIUse: vi.fn().mockReturnValue(true) }
   const session = reactive({ user: null as null | typeof ready.user, ready: false, error: '' })
   const credentials = { token: '', revision: 1 }
   const restoreSession = vi.fn()
@@ -37,6 +37,7 @@ function setup(initial = pending) {
   const onboarding = () => mount(component(new URL('../src/features/identity/Onboarding.vue', import.meta.url), {
     ...dependencies,
     '../site/SiteBrand.vue': brand,
+    '../miniapp-users/Avatar.vue': { default: defineComponent({ props: ['source'], setup: props => () => h('image', { src: props.source }) }) },
     '../../app/auth-navigation': { redirectToLogin },
     '../legal-documents/api': { legalTitles: { privacy_policy: '隐私政策' } },
     '../school-context/api': { schoolsApi: {} },
@@ -202,5 +203,40 @@ it('does not leave a permanent spinner when local cancellation recovery fails', 
   await nextTick()
   expect(text(mounted.root)).toContain('无法恢复注销查询')
   expect(text(mounted.root)).not.toContain('正在检查登录状态')
+  mounted.unmount()
+})
+
+
+it('shows the assigned avatar, nickname input and explicit custom-avatar fallback on first registration', async () => {
+  vi.stubGlobal('document', { activeElement: null })
+  const state = setup({ ...pending, first_login: true, school_id: null, registration_profile: {
+    default_avatar_url: '/api/v1/miniapp/default-avatar-assets/student-v1-07', nickname_required: true, upload_allowed: false,
+  } })
+  await state.form.begin()
+  const mounted = state.onboarding()
+  expect(findAll(mounted.root, node => node.type === 'image')[0].props.src).toBe('/api/v1/miniapp/default-avatar-assets/student-v1-07')
+  const picker = findAll(mounted.root, node => node.props['open-type'] === 'chooseAvatar')[0]
+  expect(picker).toBeDefined()
+  ;(picker.props.onChooseavatar as (event: unknown) => void)({ detail: { avatarUrl: '/selected.png' } })
+  await nextTick()
+  expect(findAll(mounted.root, node => node.type === 'image')[0].props.src).toBe('/selected.png')
+  expect(text(mounted.root)).toContain('使用系统头像')
+  const nickname = findAll(mounted.root, node => node.type === 'input' && node.props.type === 'nickname')[0]
+  ;(nickname.props.onBlur as (event: unknown) => void)({ detail: { value: '快速填写的昵称' } })
+  expect(state.form.nickname.value).toBe('快速填写的昵称')
+  expect(state.identity.onboarding).not.toHaveBeenCalled()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '使用系统头像')[0])
+  await nextTick()
+  expect(findAll(mounted.root, node => node.type === 'image')[0].props.src).toBe('/api/v1/miniapp/default-avatar-assets/student-v1-07')
+  mounted.unmount()
+})
+it('keeps default avatar and ordinary nickname input usable when native profile capabilities are unavailable', async () => {
+  const state = setup({ ...pending, first_login: true, school_id: null })
+  state.navigation.canIUse.mockReturnValue(false)
+  await state.form.begin()
+  const mounted = state.onboarding()
+  expect(findAll(mounted.root, node => node.props['open-type'] === 'chooseAvatar')).toHaveLength(0)
+  expect(findAll(mounted.root, node => node.type === 'input' && node.props.type === 'text')).toHaveLength(1)
+  expect(text(mounted.root)).toContain('升级后可在个人资料中更换头像')
   mounted.unmount()
 })
