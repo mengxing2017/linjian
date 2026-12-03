@@ -2,13 +2,13 @@ import { computed, shallowReactive } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
 import type { Notification, NotificationFilter, NotificationKind } from './api'
 
-export type NotificationTab = 'all' | NotificationKind
+export type NotificationTab = 'all' | Exclude<NotificationKind, 'moderation'> | 'system'
 export const notificationTabs: ReadonlyArray<{ id: NotificationTab; label: string; empty: string }> = [
   { id: 'all', label: '全部', empty: '暂时没有消息' },
   { id: 'comment', label: '评论', empty: '暂无评论通知' },
   { id: 'like', label: '点赞', empty: '暂无点赞通知' },
   { id: 'follow', label: '关注', empty: '暂无关注通知' },
-  { id: 'moderation', label: '系统', empty: '暂无审核结果通知' },
+  { id: 'system', label: '系统', empty: '暂无系统消息' },
 ]
 
 interface ListScope { key: string; school: string }
@@ -80,7 +80,7 @@ export function createNotificationList(options: {
     list.appendError = ''
     if (resetPage) list.stale = true
     try {
-      const result = await options.read(active.school, page, tab === 'all' ? {} : { kind: tab })
+      const result = await options.read(active.school, page, tab === 'all' ? {} : tab === 'system' ? { category: 'system' } : { kind: tab })
       if (!accepts()) return
       const items = mergePageWindow(resetPage ? [] : list.items, resetPage ? 0 : list.page, result.items, page)
       list.items = [...new Map(items.map(item => {

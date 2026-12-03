@@ -14,6 +14,9 @@ export type {
   NotificationKind,
   NotificationFilter,
   NotificationSummary,
+  AccountNotification,
+  AccountNotificationSummary,
+  SchoolChangeResult,
   FeedFilter,
   HotPostSummary,
   HotPostsMeta,
@@ -21,7 +24,7 @@ export type {
 } from '@linjian/api-contract/community'
 export type { Cancellation } from '../../identity/api'
 export type { HomeMenu, HomeMenuTag } from '@linjian/api-contract/home-menu'
-export { communityApi, homeMenuApi } from './client'
+export { communityApi, homeMenuApi, accountNotificationsApi } from './client'
 
 export { normalizePostContent, postFieldError } from '@linjian/api-contract/community'
 export { normalizePostSearch } from '@linjian/api-contract/community'

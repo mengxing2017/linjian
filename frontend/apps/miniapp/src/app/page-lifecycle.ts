@@ -20,7 +20,7 @@ interface Screen {
   loadMore?: () => void | Promise<void>
   share?: (event?: { from?: string; target?: { dataset?: Record<string, unknown> } }) => { title: string; path: string; imageUrl?: string }
 }
-export function useProtectedScreen(share = false, suspend = () => false) {
+export function useProtectedScreen(share = false, suspend = () => false, accountOnly = false) {
   const screen = shallowRef<Screen>()
   const allowed = ref(false)
   const checking = ref(false)
@@ -64,7 +64,7 @@ export function useProtectedScreen(share = false, suspend = () => false) {
         }
         if (credentials.token) await restoreSession()
         if (!current()) return
-        if (!credentials.token || !session.user?.bound_school_id) {
+        if (!credentials.token || !session.user || (!accountOnly && !session.user.bound_school_id)) {
           allowed.value = false
           if (credentials.token) { credentials.clear(); return }
           await goLogin()

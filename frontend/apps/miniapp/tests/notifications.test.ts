@@ -46,9 +46,9 @@ it('loads only all on entry, uses explicit kinds and caches completed categories
   expect(notificationTabs.map(tab => tab.label)).toEqual(['全部', '评论', '点赞', '关注', '系统'])
   await board.show()
   expect(options.read).toHaveBeenCalledExactlyOnceWith('school', 1, {})
-  for (const kind of ['comment', 'like', 'follow', 'moderation'] as const) {
+  for (const kind of ['comment', 'like', 'follow', 'system'] as const) {
     await board.select(kind)
-    expect(options.read).toHaveBeenLastCalledWith('school', 1, { kind })
+    expect(options.read).toHaveBeenLastCalledWith('school', 1, kind === 'system' ? { category: 'system' } : { kind })
   }
   await board.select('all')
   await board.select('all')
@@ -252,10 +252,10 @@ it('keeps empty categories distinct and formats local dates and readable theme f
   const { board, options } = setup()
   options.read.mockResolvedValue(result([]))
   await board.show()
-  await board.select('moderation')
+  await board.select('system')
   expect(board.current.value.loaded).toBe(true)
   expect(board.current.value.error).toBe('')
-  expect(notificationTabs.find(tab => tab.id === board.state.activeTab)?.empty).toBe('暂无审核结果通知')
+  expect(notificationTabs.find(tab => tab.id === board.state.activeTab)?.empty).toBe('暂无系统消息')
   const now = new Date(2026, 10, 24, 12)
   expect(formatNotificationTime(new Date(2026, 10, 24, 9, 5).toISOString(), now)).toBe('09:05')
   expect(formatNotificationTime(new Date(2026, 10, 23, 9, 5).toISOString(), now)).toBe('11月23日 09:05')

@@ -1,3 +1,4 @@
+import { schoolChangeNotice } from '../src/features/community/school-change-notice'
 import { afterEach, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import * as notificationList from '../src/features/community/notification-list'
@@ -24,12 +25,12 @@ function setup(kind = 'comment') {
   const stop = vi.fn(), pageScrollTo = vi.fn(), showToast = vi.fn()
   const openPage = vi.fn().mockResolvedValue(undefined)
   const context = { id: school, school: { id: school, theme_primary: '#FFFFFF', theme_text_color: '#FFFFFF' } }
-  const session = { user: { id: 'account' } }
+  const session = { user: { id: 'account', bound_school_id: school } }
   let scopeChanged = () => {}
   vi.stubGlobal('uni', { pageScrollTo, showToast })
   const screen = component(new URL('../src/features/community/Notifications.vue', import.meta.url), {
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
-    './api': { communityApi },
+    './api': { accountNotificationsApi: communityApi },
     '../school-context/context': {
       schoolContext: context,
       requireSchool, scopeKey: () => context.id, onScopeChange: (callback: () => void) => { scopeChanged = callback; return stop },
@@ -37,6 +38,7 @@ function setup(kind = 'comment') {
     '../identity/session': { session },
     '../../app/navigation': { openPage },
     './notification-target': { notificationTarget },
+    './school-change-notice': { schoolChangeNotice },
     '../school-context/branding': {
       defaultTheme: { theme_primary: '#6A5AF9', theme_text_color: '#FFFFFF' },
       themeColor: (value: string, fallback: string) => value || fallback,
@@ -58,10 +60,10 @@ it('renders five usable tabs, switches to the correct empty state and retains ca
   expect(findAll(mounted.root, target => target.props['aria-label'] === '全部，已选中')).toHaveLength(1)
   expect(findAll(mounted.root, target => String(target.props.style).includes('--notification-tab-text:#000000'))).toHaveLength(1)
   communityApi.notifications.mockResolvedValueOnce({ items: [], page: { has_more: false } })
-  tap(findAll(mounted.root, target => target.props.id === 'notification-tab-moderation')[0])
+  tap(findAll(mounted.root, target => target.props.id === 'notification-tab-system')[0])
   await settle()
-  expect(communityApi.notifications).toHaveBeenLastCalledWith(school, 1, { kind: 'moderation' })
-  expect(text(mounted.root)).toContain('暂无审核结果通知')
+  expect(communityApi.notifications).toHaveBeenLastCalledWith(1, { category: 'system' })
+  expect(text(mounted.root)).toContain('暂无系统消息')
   expect(text(mounted.root)).not.toContain('收到评论')
   expect(pageScrollTo).toHaveBeenCalledWith({ scrollTop: 0, duration: 0 })
   tap(findAll(mounted.root, target => target.props.id === 'notification-tab-all')[0])
@@ -80,7 +82,7 @@ it('keeps confirmed reads visible when the shared unread summary fails', async (
   summary.invalidate.mockImplementationOnce(async () => { summary.state.error = 'offline' })
   tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '标记已读')[0])
   await settle()
-  expect(communityApi.read).toHaveBeenCalledExactlyOnceWith(school, 'notice')
+  expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('notice')
   expect(openPage).not.toHaveBeenCalled()
   expect(text(mounted.root)).toContain('未读数量暂未更新')
   expect(text(mounted.root)).not.toContain('标记已读失败')
@@ -102,7 +104,7 @@ it.each(['like', 'comment'])('opens %s with the post target and only marks read 
   mounted.exposed.value.hide()
   finish()
   await settle()
-  expect(communityApi.read).toHaveBeenCalledExactlyOnceWith(school, 'notice')
+  expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('notice')
   await mounted.exposed.value.show()
   await settle()
   tap(findAll(mounted.root, target => target.props.class === 'notification-open')[0])
@@ -163,30 +165,24 @@ it('keeps messages with unavailable targets usable for manual read without guess
   mounted.unmount()
 })
 
-it('retries failed school preparation and does not start requests after hiding during preparation', async () => {
-  const { mounted, requireSchool, communityApi, summary } = setup()
-  requireSchool.mockRejectedValueOnce(new Error('学校加载失败'))
+it('loads account results without school preparation and never navigates them to a post', async () => {
+  const { mounted, context, session, requireSchool, communityApi, openPage } = setup('school_change_result')
+  context.id = ''
+  session.user.bound_school_id = ''
+  communityApi.notifications.mockResolvedValueOnce({ items: [{ id: 'notice', kind: 'school_change_result', school_id: null, object_id: 'request', read_at: null, created_at: '2026-12-03T00:00:00Z', payload: { version: 1, request_id: 'request', status: 'approved', to_school_name: '目标学校', to_school_id: school, reason_code: 'verified_target_school', closed_at: '2026-12-03T00:00:00Z' } }], page: { has_more: false } } as never)
   await mounted.exposed.value.show()
   await settle()
-  expect(text(mounted.root)).toContain('学校加载失败')
-  expect(communityApi.notifications).not.toHaveBeenCalled()
-  tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '重试')[0])
+  expect(requireSchool).not.toHaveBeenCalled()
+  expect(communityApi.notifications).toHaveBeenCalledExactlyOnceWith(1, {})
+  expect(text(mounted.root)).toContain('换校申请已通过')
+  expect(text(mounted.root)).toContain('目标学校')
+  expect(text(mounted.root)).not.toContain('查看帖子')
+  expect(text(mounted.root)).not.toContain('查看评论')
+  tap(findAll(mounted.root, node => String(node.props.class).includes('notification-row'))[0])
+  expect(openPage).not.toHaveBeenCalled()
+  expect(communityApi.read).not.toHaveBeenCalled()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '标记已读')[0])
   await settle()
-  expect(communityApi.notifications).toHaveBeenCalledOnce()
-  expect(summary.refresh).toHaveBeenLastCalledWith(true)
-  let finish!: (value: boolean) => void
-  requireSchool.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve }))
-  const show = mounted.exposed.value.show()
-  mounted.exposed.value.hide()
-  finish(true)
-  await show
-  expect(communityApi.notifications).toHaveBeenCalledOnce()
-  requireSchool.mockRejectedValueOnce(new Error('返回时学校加载失败'))
-  await mounted.exposed.value.show()
-  await settle()
-  expect(text(mounted.root)).toContain('返回时学校加载失败')
-  tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '重试')[0])
-  await settle()
-  expect(communityApi.notifications).toHaveBeenCalledTimes(2)
+  expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('notice')
   mounted.unmount()
 })

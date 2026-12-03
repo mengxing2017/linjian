@@ -2,7 +2,7 @@
 import { schoolTheme } from '../../features/school-context/theme'
 import { useProtectedScreen } from '../../app/page-lifecycle'
 import PageStatus from '../../shared/PageStatus.vue'
-const { screen, allowed, checking, error, retry } = useProtectedScreen()
+const { screen, allowed, checking, error, retry } = useProtectedScreen(false, () => false, true)
 import Screen from '../../features/community/Notifications.vue'
 </script>
 <template>

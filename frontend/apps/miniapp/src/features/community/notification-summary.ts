@@ -7,7 +7,7 @@ export function notificationBadge(count: number | undefined) {
 }
 export function createNotificationSummary(options: {
   scope: () => SummaryScope | undefined
-  read: (school: string) => Promise<NotificationSummary>
+  read: (school: string) => Promise<Pick<NotificationSummary, 'unread_count'>>
   failure: (error: unknown) => void
   now?: () => number
 }) {

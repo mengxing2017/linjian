@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import PageWindow from '../../shared/PageWindow.vue'
 import { computed, onUnmounted, ref } from 'vue'
-import { communityApi } from './api'
+import { accountNotificationsApi } from './api'
 import type { Notification } from './api'
 import { openPage } from '../../app/navigation'
 import { notificationTarget } from './notification-target'
-import { schoolContext, requireSchool, scopeKey, onScopeChange } from '../school-context/context'
+import { schoolChangeNotice } from './school-change-notice'
+import { schoolContext, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
 import { defaultTheme, themeColor } from '../school-context/branding'
 import { handlePageError } from '../../shared/use-page'
@@ -16,11 +17,11 @@ async function refreshSummary(force = false) {
   await notificationSummary.refresh(force)
   if (notificationSummary.state.error) throw new Error(notificationSummary.state.error)
 }
-const scope = () => session.user && schoolContext.id ? { key: `${scopeKey()}:${session.user.id}`, school: schoolContext.id } : undefined
+const scope = () => session.user ? { key: `${scopeKey()}:${session.user.id}:${session.user.bound_school_id ?? ''}`, school: session.user.bound_school_id ?? '' } : undefined
 const board = createNotificationList({
   scope,
-  read: communityApi.notifications,
-  markRead: communityApi.read,
+  read: (_school, page, filter) => accountNotificationsApi.notifications(page, filter),
+  markRead: (_school, id) => accountNotificationsApi.read(id),
   refreshSummary,
   invalidateSummary: async () => {
     await notificationSummary.invalidate()
@@ -78,7 +79,7 @@ async function show(force = false) {
   const turn = ++preparation
   preparing.value = true
   try {
-    const ready = await requireSchool()
+    const ready = !!session.user
     if (disposed || turn !== preparation) return
     preparing.value = false
     if (ready) await board.show(force)
@@ -115,14 +116,15 @@ defineExpose({
       <view class="notification-copy">
         <view class="notification-title-line">
           <view v-if="!item.read_at" class="notification-unread-dot" />
-          <text class="notification-title">{{ labels[item.kind] || '校园消息' }}</text>
+          <text class="notification-title">{{ schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息' }}</text>
           <text class="notification-read-state">{{ item.read_at ? '已读' : '未读' }}</text>
         </view>
+        <text v-if="schoolChangeNotice(item)" class="notification-result">{{ schoolChangeNotice(item)?.body }}</text>
         <text class="notification-time">{{ formatNotificationTime(item.created_at) }}</text>
         <button v-if="item.kind === 'like' || item.kind === 'comment'" class="notification-open" :disabled="opening" @tap.stop="open(item)">
           {{ item.kind === 'comment' ? '查看评论 ›' : '查看帖子 ›' }}
         </button>
-        <text v-if="(item.kind === 'like' || item.kind === 'comment') && !notificationTarget(item, schoolContext.id)" class="notification-target-hint">该消息暂无法打开对应帖子</text>
+        <text v-if="(item.kind === 'like' || item.kind === 'comment') && !notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-target-hint">该消息暂无法打开对应帖子</text>
       </view>
       <button class="notification-read" size="mini" :disabled="state.readingIds.includes(item.id) || !!item.read_at" @tap.stop="board.read(item)">
         {{ item.read_at ? '已读' : state.readingIds.includes(item.id) ? '处理中…' : '标记已读' }}
@@ -134,7 +136,7 @@ defineExpose({
     </view>
     <view v-else-if="!current.loading && !preparing && current.loaded && !current.items.length" class="notification-empty">
       <text>{{ activeLabel.empty }}</text>
-      <text v-if="state.activeTab === 'all'" class="notification-hint">点赞、评论、关注和审核结果会显示在这里。</text>
+      <text v-if="state.activeTab === 'all'" class="notification-hint">点赞、评论、关注和系统消息会显示在这里。</text>
     </view>
     <view v-if="current.appendError" class="notification-error">
       <text>加载失败：{{ current.appendError }}</text>
@@ -157,6 +159,7 @@ defineExpose({
 .notification-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx; }
 .notification-title { font-size: var(--linjian-font-body); line-height: 1.5; }
 .notification-time, .notification-read-state { font-size: var(--linjian-font-caption); line-height: 1.5; color: #6b7280; }
+.notification-result { display: block; margin-top: 12rpx; font-size: var(--linjian-font-body); line-height: 1.6; white-space: pre-wrap; }
 .notification-time { display: block; margin-top: 4rpx; }
 .notification-open { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0; background: transparent; color: var(--primary); font-size: var(--linjian-font-caption); text-align: left; }
 .notification-open::after { border: 0; }
