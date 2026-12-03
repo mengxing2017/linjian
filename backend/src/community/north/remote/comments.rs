@@ -60,3 +60,44 @@ pub(super) async fn delete_comment(
         .await?;
     Ok(completed())
 }
+
+pub(super) async fn comment_threads(
+    State(app): State<Application>,
+    actor: Actor,
+    Path((school, post)): Path<(Uuid, Uuid)>,
+    Query(page): Query<Page>,
+) -> Result<ApiResponse> {
+    Ok(collection(
+        "comment-threads",
+        app.community
+            .comment_threads(&actor, school, post, page.clone())
+            .await?,
+        &page,
+    ))
+}
+pub(super) async fn comment_replies(
+    State(app): State<Application>,
+    actor: Actor,
+    Path((school, root)): Path<(Uuid, Uuid)>,
+    Query(page): Query<Page>,
+) -> Result<ApiResponse> {
+    Ok(collection(
+        "comments",
+        app.community
+            .comment_replies(&actor, school, root, page.clone())
+            .await?,
+        &page,
+    ))
+}
+pub(super) async fn comment_context(
+    State(app): State<Application>,
+    actor: Actor,
+    Path((school, post, target)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<ApiResponse> {
+    Ok(resource(
+        "comment-contexts",
+        app.community
+            .comment_context(&actor, school, post, target)
+            .await?,
+    ))
+}

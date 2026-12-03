@@ -6,6 +6,27 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub trait CommentStore: Clone + Send + Sync + 'static {
+    fn comment_threads(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        post: Uuid,
+        page: Page,
+    ) -> impl std::future::Future<Output = Result<Vec<Value>>> + Send;
+    fn comment_replies(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        root: Uuid,
+        page: Page,
+    ) -> impl std::future::Future<Output = Result<Vec<Value>>> + Send;
+    fn comment_context(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        post: Uuid,
+        target: Uuid,
+    ) -> impl std::future::Future<Output = Result<Value>> + Send;
     fn comments(
         &self,
         a: &Actor,

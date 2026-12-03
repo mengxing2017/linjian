@@ -21,3 +21,5 @@ mod comment;
 mod post;
 pub use comment::{CommentInput, CommentVisibility, SetCommentVisibility};
 pub use post::{CreatePostInput, PostInput, UpdatePostInput};
+
+pub mod comment_projection;

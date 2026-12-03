@@ -19,7 +19,10 @@ mod notifications;
 mod posts;
 mod reviews;
 use cases::{case, cases, resolve};
-use comments::{all_comments, comment, comment_visibility, comments, delete_comment};
+use comments::{
+    all_comments, comment, comment_context, comment_replies, comment_threads, comment_visibility,
+    comments, delete_comment,
+};
 use interaction::{follow, follows, interaction_state, reaction, reactions};
 use notifications::{notices, notification_summary, read};
 use posts::{create, delete_post, detail, post_summaries, posts, update};
@@ -51,6 +54,18 @@ pub fn router() -> Router<Application> {
         .route(
             "/api/v1/schools/{school}/posts/{id}/comments",
             get(comments).post(comment),
+        )
+        .route(
+            "/api/v1/schools/{school}/posts/{id}/comment-threads",
+            get(comment_threads),
+        )
+        .route(
+            "/api/v1/schools/{school}/comment-threads/{id}/replies",
+            get(comment_replies),
+        )
+        .route(
+            "/api/v1/schools/{school}/posts/{id}/comments/{target}/context",
+            get(comment_context),
         )
         .route("/api/v1/schools/{school}/comments", get(all_comments))
         .route(

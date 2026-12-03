@@ -207,8 +207,10 @@ impl Repository {
                 .bind(s).bind(id).bind(&v.decision).bind(v.revision).bind(snapshot).fetch_one(&mut *tx).await?
         };
         if comment && v.decision == "approved" && current["audit_status"] != "approved" {
-            sqlx::query("INSERT INTO notifications(id,school_id,account_id,kind,object_id) SELECT $1,$2,p.author_id,'comment',$3 FROM posts p WHERE p.id=$4")
-                .bind(Uuid::now_v7()).bind(s).bind(id).bind(crate::business::uuid(&current,"post_id")?).execute(&mut *tx).await?;
+            sqlx::query("SELECT linjian_comment_notifications($1)")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
         }
         let author = crate::business::uuid(&item, "author_id")?;
         sqlx::query("INSERT INTO notifications(id,school_id,account_id,kind,object_id) VALUES($1,$2,$3,'moderation',$4)").bind(Uuid::now_v7()).bind(s).bind(author).bind(id).execute(&mut *tx).await?;

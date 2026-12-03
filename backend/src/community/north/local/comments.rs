@@ -18,6 +18,36 @@ impl<R: CommentStore + ContentPolicy> Service<R> {
 }
 
 impl<R: CommentStore> Service<R> {
+    pub async fn comment_threads(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        post: Uuid,
+        page: crate::business::Page,
+    ) -> Result<Vec<Value>> {
+        a.authorize(s, "member")?;
+        self.0.comment_threads(a, s, post, page).await
+    }
+    pub async fn comment_replies(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        root: Uuid,
+        page: crate::business::Page,
+    ) -> Result<Vec<Value>> {
+        a.authorize(s, "member")?;
+        self.0.comment_replies(a, s, root, page).await
+    }
+    pub async fn comment_context(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        post: Uuid,
+        target: Uuid,
+    ) -> Result<Value> {
+        a.authorize(s, "member")?;
+        self.0.comment_context(a, s, post, target).await
+    }
     pub async fn comments(
         &self,
         a: &Actor,

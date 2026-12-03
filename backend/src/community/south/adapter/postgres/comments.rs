@@ -12,19 +12,20 @@ impl Repository {
             .require_active(s)
             .await?;
         let (l, o) = p.fetch_bounds()?;
-        let rows: Vec<Value> = sqlx::query_scalar("SELECT to_jsonb(c)||jsonb_build_object('author_name',coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name),'_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)||CASE WHEN $3 THEN forum_decision_details(c.school_id,c.id,'comment',c.decision_revision,c.audit_status) ELSE '{}'::jsonb END FROM comments c JOIN posts p ON p.id=c.post_id JOIN accounts a ON a.id=c.author_id WHERE c.school_id=$1 AND ($2::uuid IS NULL OR c.post_id=$2) AND NOT c.deleted AND ($3 OR (p.visibility='visible' AND p.audit_status='approved' AND c.visibility='visible' AND (c.audit_status='approved' OR c.author_id=$4))) AND ($9::text IS NULL OR $9='' OR c.visibility=$9) AND ($5::text IS NULL OR $5='' OR c.audit_status=$5) AND ($8='%%' OR (a.lifecycle_state='active' AND EXISTS(SELECT 1 FROM accounts owner WHERE owner.id=p.author_id AND owner.lifecycle_state='active'))) AND (c.content ILIKE $8 OR (p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) AND (p.title ILIKE $8 OR p.content ILIKE $8))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7").bind(s).bind(id).bind(a.is_admin_browser() && a.has_permission(s,"content.comment.read")).bind(a.id).bind(p.status).bind(l).bind(o).bind(format!("%{}%",p.search.unwrap_or_default())).bind(p.visibility).fetch_all(&self.0).await?;
+        let rows: Vec<Value> = sqlx::query_scalar("SELECT linjian_comment_document(c)||jsonb_build_object('_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)||CASE WHEN $3 THEN forum_decision_details(c.school_id,c.id,'comment',c.decision_revision,c.audit_status) ELSE '{}'::jsonb END FROM comments c JOIN posts p ON p.id=c.post_id JOIN accounts a ON a.id=c.author_id WHERE c.school_id=$1 AND ($2::uuid IS NULL OR c.post_id=$2) AND NOT c.deleted AND ($3 OR (p.visibility='visible' AND p.audit_status='approved' AND c.visibility='visible' AND (c.audit_status='approved' OR c.author_id=$4))) AND ($9::text IS NULL OR $9='' OR c.visibility=$9) AND ($5::text IS NULL OR $5='' OR c.audit_status=$5) AND ($8='%%' OR (a.lifecycle_state='active' AND EXISTS(SELECT 1 FROM accounts owner WHERE owner.id=p.author_id AND owner.lifecycle_state='active'))) AND (c.content ILIKE $8 OR (p.visibility<>'deleted' AND (forum_has_permission($4,$1,'content.post.read') OR (p.visibility='visible' AND p.audit_status='approved')) AND (p.title ILIKE $8 OR p.content ILIKE $8))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7").bind(s).bind(id).bind(a.is_admin_browser() && a.has_permission(s,"content.comment.read")).bind(a.id).bind(p.status).bind(l).bind(o).bind(format!("%{}%",p.search.unwrap_or_default())).bind(p.visibility).fetch_all(&self.0).await?;
         Ok(rows
             .into_iter()
             .map(crate::community::domain::post_text::project_reference)
+            .map(crate::community::domain::comment_projection::project)
             .collect())
     }
     pub async fn comment(&self, a: &Actor, s: Uuid, id: Uuid, v: CommentInput) -> Result<Value> {
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
         crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
         crate::miniapp_users::south::adapter::postgres::phone::require_verified(&mut tx, a).await?;
-        let post=sqlx::query("SELECT p.author_id FROM posts p WHERE p.id=$1 AND p.school_id=$2 AND p.audit_status='approved' AND p.visibility='visible' FOR SHARE OF p").bind(id).bind(s).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        let _post=sqlx::query("SELECT p.author_id FROM posts p WHERE p.id=$1 AND p.school_id=$2 AND p.audit_status='approved' AND p.visibility='visible' FOR SHARE OF p").bind(id).bind(s).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
         if let Some(parent) = v.parent_id {
-            let valid:Option<bool>=sqlx::query_scalar("SELECT true FROM comments WHERE id=$1 AND post_id=$2 AND school_id=$3 AND audit_status='approved' AND visibility='visible' AND NOT deleted FOR SHARE").bind(parent).bind(id).bind(s).fetch_optional(&mut *tx).await?;
+            let valid:Option<bool>=sqlx::query_scalar("SELECT true FROM comments c JOIN accounts author ON author.id=c.author_id WHERE c.id=$1 AND c.post_id=$2 AND c.school_id=$3 AND c.audit_status='approved' AND c.visibility='visible' AND NOT c.deleted AND author.lifecycle_state='active' FOR SHARE OF c,author").bind(parent).bind(id).bind(s).fetch_optional(&mut *tx).await?;
             if valid.is_none() {
                 return Err(Error::NotFound);
             }
@@ -50,11 +51,18 @@ impl Repository {
             .await?;
             sqlx::query("INSERT INTO audit_events(id,school_id,actor_id,action,object_id,detail,request_id) VALUES($1,$2,NULL,'moderation.automatic',$3,$4,'system-policy')")
                 .bind(Uuid::now_v7()).bind(s).bind(cid).bind(json!({"decision_source":"automatic","policy_revision":policy.revision,"object_kind":"comment"})).execute(&mut *tx).await?;
-            sqlx::query("INSERT INTO notifications(id,school_id,account_id,kind,object_id) VALUES($1,$2,$3,'comment',$4)")
-                .bind(Uuid::now_v7()).bind(s).bind(post.get::<Uuid,_>("author_id")).bind(cid).execute(&mut *tx).await?;
+            sqlx::query("SELECT linjian_comment_notifications($1)")
+                .bind(cid)
+                .execute(&mut *tx)
+                .await?;
         }
+        let item: Value =
+            sqlx::query_scalar("SELECT linjian_comment_document(c) FROM comments c WHERE id=$1")
+                .bind(cid)
+                .fetch_one(&mut *tx)
+                .await?;
         tx.commit().await?;
-        Ok(item)
+        Ok(crate::community::domain::comment_projection::project(item))
     }
     pub async fn comment_visibility(
         &self,
@@ -125,6 +133,27 @@ impl Repository {
 }
 
 impl crate::community::south::port::CommentStore for Repository {
+    async fn comment_threads(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        post: Uuid,
+        page: Page,
+    ) -> Result<Vec<Value>> {
+        Repository::comment_threads(self, a, s, post, page).await
+    }
+    async fn comment_replies(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        root: Uuid,
+        page: Page,
+    ) -> Result<Vec<Value>> {
+        Repository::comment_replies(self, a, s, root, page).await
+    }
+    async fn comment_context(&self, a: &Actor, s: Uuid, post: Uuid, target: Uuid) -> Result<Value> {
+        Repository::comment_context(self, a, s, post, target).await
+    }
     async fn comments(&self, a: &Actor, s: Uuid, id: Option<Uuid>, p: Page) -> Result<Vec<Value>> {
         Repository::comments(self, a, s, id, p).await
     }
