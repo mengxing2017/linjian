@@ -8,7 +8,10 @@
     "appid": "",
     "lazyCodeLoading": "requiredComponents",
     "setting": {
-      "urlCheck": true
+      "urlCheck": true,
+      "minified": true,
+      "minifyWXSS": true,
+      "minifyWXML": true
     },
     "usingComponents": true,
     "permission": {

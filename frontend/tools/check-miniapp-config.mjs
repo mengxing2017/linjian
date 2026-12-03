@@ -27,3 +27,8 @@ if (typeof config.appid === 'string' && config.appid && config.appid !== 'touris
 }
 const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../apps/miniapp/src/manifest.json', import.meta.url)), 'utf8'))
 validateLocationConfig(manifest['mp-weixin'])
+for (const [name, project] of [['project.config.json', config], ['manifest.json mp-weixin', manifest['mp-weixin']]]) {
+  for (const key of ['minified', 'minifyWXSS', 'minifyWXML']) {
+    if (project.setting?.[key] !== true) throw new Error(`${name} 必须开启 ${key}，确保发布产物压缩配置一致`)
+  }
+}
