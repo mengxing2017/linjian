@@ -3,8 +3,8 @@
   "source": "wxrobot/uniapp/static/iconpark",
   "tool": "compress_miniapp_icons v1 / image 0.25.10 (backend/Cargo.lock)",
   "parameters": "PNG Best; smallest of Adaptive/NoFilter/Sub/Up/Avg/Paeth; RGBA8; no resize or quantization",
-  "original_bytes": 60583,
-  "compressed_bytes": 29627,
+  "original_bytes": 171667,
+  "compressed_bytes": 33071,
   "assets": [
     {
       "file": "home-neutral.png",
@@ -357,6 +357,60 @@
       "height": 96,
       "rgba_identical": true,
       "filter": "NoFilter"
+    },
+    {
+      "file": "hotfill-first.png",
+      "source_sha256": "14cec0b70f228ba18537f767b3f0704757a80d1b30d736b0f5f066576eb44905",
+      "sha256": "3f099d8960f931693a036a8d2a4a6043b72177ede8bf18a70d69e057def7c5cd",
+      "original_bytes": 37028,
+      "compressed_bytes": 1146,
+      "width": 96,
+      "height": 96,
+      "rgba_identical": true,
+      "filter": "NoFilter",
+      "derivation": {
+        "tool": "generate-hot-rank-icons.mjs",
+        "source": "hotfill-neutral.png",
+        "source_sha256": "4c30a94148b144e1caa63b2cf1164a7dc2bb2e46b262ec417f133d1d80a31cd7",
+        "color": "#ef4444",
+        "alpha": "unchanged"
+      }
+    },
+    {
+      "file": "hotfill-second.png",
+      "source_sha256": "4a4afc9cc2fd8101f7f6721707057a1e94cc20a6fb25300d7948c5de46e8b0ec",
+      "sha256": "72f8f7df98b19c4e0ab9a493a818a3613c52245907eab4532c2770cc11c2576b",
+      "original_bytes": 37028,
+      "compressed_bytes": 1150,
+      "width": 96,
+      "height": 96,
+      "rgba_identical": true,
+      "filter": "NoFilter",
+      "derivation": {
+        "tool": "generate-hot-rank-icons.mjs",
+        "source": "hotfill-neutral.png",
+        "source_sha256": "4c30a94148b144e1caa63b2cf1164a7dc2bb2e46b262ec417f133d1d80a31cd7",
+        "color": "#f97316",
+        "alpha": "unchanged"
+      }
+    },
+    {
+      "file": "hotfill-third.png",
+      "source_sha256": "449148d21d8e3f8a223c345dfe24e01ffc328b56b05125d9c9aa15696df93946",
+      "sha256": "85f04e379be417c2cc0449d7acff234a549791d40344708fa720fbff8ba3692c",
+      "original_bytes": 37028,
+      "compressed_bytes": 1148,
+      "width": 96,
+      "height": 96,
+      "rgba_identical": true,
+      "filter": "NoFilter",
+      "derivation": {
+        "tool": "generate-hot-rank-icons.mjs",
+        "source": "hotfill-neutral.png",
+        "source_sha256": "4c30a94148b144e1caa63b2cf1164a7dc2bb2e46b262ec417f133d1d80a31cd7",
+        "color": "#d99a00",
+        "alpha": "unchanged"
+      }
     }
   ],
   "review": {

@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync
 import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
+import { inflateSync } from 'node:zlib'
 import { checkIcons, miniappRoot, pngDimensions, sha256, validateAssets, validateMapping } from './check-miniapp-icons.mjs'
 import { importIcons } from './import-miniapp-icons.mjs'
 
@@ -36,9 +37,37 @@ function stage() {
 
 test('committed assets are strictly smaller, registered, pixel-verified and self-contained', () => {
   const result = checkIcons()
-  assert.equal(result.count, 32)
+  assert.equal(result.count, 35)
   assert.ok(result.compressedBytes < result.originalBytes)
   for (const asset of manifest.assets) assert.ok(asset.compressed_bytes < asset.original_bytes)
+})
+
+test('rank icons use graded colors while preserving the original flame alpha', () => {
+  function pixels(file) {
+    const png = readFileSync(path.join(miniappRoot, 'src/static/icons', file)), chunks = []
+    for (let offset = 8; offset < png.length;) {
+      const length = png.readUInt32BE(offset)
+      if (png.toString('ascii', offset + 4, offset + 8) === 'IDAT') chunks.push(png.subarray(offset + 8, offset + 8 + length))
+      offset += length + 12
+    }
+    return { raw: inflateSync(Buffer.concat(chunks)), ...pngDimensions(png) }
+  }
+  const original = pixels('hotfill-neutral.png')
+  for (const [tier, color] of [['first', 'ef4444'], ['second', 'f97316'], ['third', 'd99a00']]) {
+    const derived = pixels(`hotfill-${tier}.png`), rgb = Buffer.from(color, 'hex')
+    assert.equal(derived.width, original.width)
+    assert.equal(derived.height, original.height)
+    for (let y = 0; y < original.height; y++) {
+      const row = y * (original.width * 4 + 1)
+      assert.equal(derived.raw[row], 0)
+      assert.equal(original.raw[row], 0)
+      for (let x = 0; x < original.width; x++) {
+        const offset = row + 1 + x * 4
+        assert.equal(derived.raw[offset + 3], original.raw[offset + 3])
+        assert.deepEqual(derived.raw.subarray(offset, offset + 3), original.raw[offset + 3] ? rgb : original.raw.subarray(offset, offset + 3))
+      }
+    }
+  }
 })
 
 test('PNG checks validate dimensions, CRC, ending and compressed pixels', () => {
@@ -101,10 +130,10 @@ test('mapping enforces registered resources, full pairs, distinct navigation sta
 test('reviewed import copies only validated compressed buffers, never originals or previews', () => {
   const options = stage()
   writeFileSync(path.join(options.staging, 'preview.png'), 'not an icon')
-  assert.equal(importIcons(options), 32)
+  assert.equal(importIcons(options), 35)
   assert.ok(!existsSync(path.join(options.destination, 'preview.png')))
   const imported = JSON.parse(readFileSync(options.manifestFile, 'utf8'))
-  assert.equal(validateAssets(imported, options.destination).size, 32)
+  assert.equal(validateAssets(imported, options.destination).size, 35)
   assert.ok(imported.review.device_review.startsWith('Pending'))
 })
 
@@ -134,7 +163,7 @@ test('build checks reject missing or changed output assets', () => {
   mkdirSync(path.join(build, 'static/icons'), { recursive: true })
   assert.throws(() => checkIcons(miniappRoot, build), /build icon/)
   for (const asset of manifest.assets) copyFileSync(path.join(miniappRoot, 'src/static/icons', asset.file), path.join(build, 'static/icons', asset.file))
-  assert.equal(checkIcons(miniappRoot, build).count, 32)
+  assert.equal(checkIcons(miniappRoot, build).count, 35)
   writeFileSync(path.join(build, 'static/icons', fixture.file), 'changed')
   assert.throws(() => checkIcons(miniappRoot, build), /changed build icon/)
 })

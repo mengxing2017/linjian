@@ -24,5 +24,8 @@
   "camera": ["cameraadd-neutral.png", "cameraadd-neutral.png"],
   "send": ["send-white.png", "send-white.png"],
   "close": ["close-neutral.png", "close-neutral.png"],
-  "delete": ["delete-neutral.png", "delete-neutral.png"]
+  "delete": ["delete-neutral.png", "delete-neutral.png"],
+  "hot-first": ["hotfill-first.png", "hotfill-first.png"],
+  "hot-second": ["hotfill-second.png", "hotfill-second.png"],
+  "hot-third": ["hotfill-third.png", "hotfill-third.png"]
 }

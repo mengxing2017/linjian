@@ -7,6 +7,7 @@
     "messagefill-neutral.png", "all-neutral.png", "infofill-neutral.png", "service-neutral.png",
     "group-neutral.png", "shop-neutral.png", "shield-neutral.png", "right-neutral.png",
     "search-neutral.png", "appreciate-neutral.png", "appreciate-danger.png", "comment-neutral.png",
-    "cameraadd-neutral.png", "send-white.png", "close-neutral.png", "delete-neutral.png"
+    "cameraadd-neutral.png", "send-white.png", "close-neutral.png", "delete-neutral.png",
+    "hotfill-first.png", "hotfill-second.png", "hotfill-third.png"
   ]
 }
