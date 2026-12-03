@@ -45,6 +45,15 @@ beforeEach(() => {
   api.logoutMiniapp.mockReset()
 })
 afterEach(() => vi.unstubAllGlobals())
+it('does not recursively restore when a successful response leaves credentials near expiry', async () => {
+  credentials.accept({ ...sessionCredentials(), access_expires_at: new Date(Date.now() + 1000).toISOString() })
+  api.session.mockResolvedValue({ user })
+  expect(requireLogin()).toBe(false)
+  await restoreSession()
+  await Promise.resolve(); await Promise.resolve()
+  expect(session.ready).toBe(true)
+  expect(api.session).toHaveBeenCalledOnce()
+})
 it('does not apply a session refresh when its page operation has expired', async () => {
   session.user = user
   api.session.mockResolvedValue({ user: { ...user, display_name: '过期昵称' } })

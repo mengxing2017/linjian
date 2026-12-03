@@ -156,7 +156,6 @@ export function requireLogin() {
   }
   if (!session.ready || (restoring && restoreEpoch === credentials.revision) || credentials.needsRefresh()) {
     void restoreSession()
-      .then(() => requireLogin())
       .catch(() => {})
     return false
   }
