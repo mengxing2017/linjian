@@ -29,6 +29,7 @@ export default defineConfig({
           { text: '协议管理与首次入驻', link: '/guide/legal-documents-onboarding' },
           { text: '换校与学生证明审核', link: '/guide/miniapp-school-changes' },
           { text: '内容全文审核', link: '/guide/content-review' },
+          { text: '帖子评论与回复', link: '/guide/comment-replies' },
           { text: '学校消息尾部广告', link: '/guide/message-advertisements' },
           { text: '仿真发帖', link: '/guide/simulated-posts' },
           { text: '小程序内容来源推送', link: '/guide/miniapp-publication' },

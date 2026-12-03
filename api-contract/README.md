@@ -34,7 +34,19 @@ client 统一编码/解码协议，向 feature 提供 `{id,...attributes}` 领�
 帖子、评论、审计、发件、通知、反馈采用 `page[number]`、`page[size]`，默认 1/30，size 为 1–100，number 为 1–100000。旧 `page/page_size` 被拒绝。数据库多取一条，响应只保留请求页大小，并提供 `meta.page = {number,size,has_more}`；不伪造 total。前端据 `has_more` 控制翻页。学校/账号/成员/配置等完整选择列表不分页、不暗中截断，故没有 `meta.page`。
 
 
-## 验证
+## 评论关系、线程与精确定位
+
+评论写入仍使用 `POST /api/v1/schools/{school}/posts/{post}/comments` 的 `content`、`parent_id`。`parent_id` 始终是直接回复对象，`root_id` 由服务端维护用于归组；不接受客户端指定作者、引用摘要或根评论。
+
+- 平铺 `comments` GET 保留原分页和排序，新增只读 `root_id`、`reply_context`。根评论上下文为 `null`；可用引用为 `{state:'available',id,author_id,author_name,excerpt}`，摘要最多 80 个 Unicode 标量；不可用引用仅为 `{state:'unavailable'}`。引用读取时按同校同帖、审核、可见、删除和账号隐私状态实时派生，不持久化原文快照。
+- `commentThreads(school,post,page)` 读取 `/posts/{post}/comment-threads`，JSON:API 类型 `comment-threads`；资源 ID 为根评论 ID，属性包含 `school_id,post_id,root,reply_count,replies`。根按创建时间倒序，`replies` 预览最多两条，公开计数为所有可见正常后代。不可访问根为 `null`，仍保留可读后代。本人待审核项可见，不能据此暴露其他人的待审内容或计数。
+- `commentReplies(school,root,page)` 读取 `/comment-threads/{root}/replies`，类型 `comments`，按创建时间、ID 正序独立分页。两个新集合 client 明确发送 `page[size]=30`，保留 `meta.page` 和分页窗口语义；客户端按 ID 去重，并提供刷新以处理并发插入导致的 offset 页移动。
+- `commentContext(school,post,target)` 读取 `/posts/{post}/comments/{target}/context`，类型 `comment-contexts`，资源 ID 为目标评论 ID；属性包含 `root_id,target_id,school_id,post_id,root,reply_count,replies,page`。`replies` 为包含目标的有界 30 条窗口，`page` 为该窗口页码、大小及 `has_more`。目标为根时使用第一页；目标本身不可读时返回 404。后续可从该页继续读取回复，不扫描全部评论页。
+- 评论通知保留 `object_id` 为评论 ID，并补 `target_comment_id` 与现有 `target_post_id` 共同导航；点赞无评论目标。审核通过后通知直接父作者和帖子作者，去重并排除发送者；自动和人工审核一致，重审不重复通知，不补发历史通知。
+
+嵌套 `root`、`replies` 是评论值对象，包含自己的 ID 与同校同帖范围；外层仍使用 JSON:API 资源结构。新线程读取 client 严格校验类型、学校、帖子、根、直接父引用、唯一 ID、摘要边界和定位目标。共享 `comment-threads.json`、`comment-replies.json`、`comment-context.json`、`comment-thread-unavailable.json` 覆盖正常与不可用上下文。
+
+## 验证命令
 
 ```bash
 pnpm --dir api-contract build
