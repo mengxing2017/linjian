@@ -16,7 +16,7 @@ export default ts.config(
   },
   {
     files: ['src/custom-tab-bar/index.js'],
-    languageOptions: { globals: { Component: 'readonly', getApp: 'readonly', setTimeout: 'readonly' } },
+    languageOptions: { globals: { Component: 'readonly', getApp: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly' } },
   },
   {
     files: ['src/**/*.vue'],

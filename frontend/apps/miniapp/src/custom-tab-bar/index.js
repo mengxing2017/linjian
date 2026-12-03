@@ -1,15 +1,19 @@
 const attachAttempts = new WeakMap()
 function attach(component) {
+  const state = attachAttempts.get(component)
+  if (!state || state.timer !== undefined) return
   const app = getApp()
-  const attempts = (attachAttempts.get(component) || 0) + 1
   if (app && app.linjianTabbar) {
-    attachAttempts.delete(component)
+    state.attempts = 0
     app.linjianTabbar.attach(component)
     return
   }
-  if (attempts > 40) return
-  attachAttempts.set(component, attempts)
-  setTimeout(() => attach(component), 50)
+  if (state.attempts++ >= 40) return
+  state.timer = setTimeout(() => {
+    if (attachAttempts.get(component) !== state) return
+    state.timer = undefined
+    attach(component)
+  }, 50)
 }
 Component({
   data: {
@@ -21,9 +25,11 @@ Component({
     failedSources: {},
   },
   lifetimes: {
-    attached() { attach(this) },
+    attached() { attachAttempts.set(this, { attempts: 0, timer: undefined }); attach(this) },
     detached() {
       const app = getApp()
+      const state = attachAttempts.get(this)
+      if (state?.timer !== undefined) clearTimeout(state.timer)
       attachAttempts.delete(this)
       if (app && app.linjianTabbar) app.linjianTabbar.detach(this)
     },
