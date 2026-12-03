@@ -9,15 +9,17 @@ import { onLoad } from '@dcloudio/uni-app'
 const id = ref(''),
   school = ref('')
 const intent = ref('')
+const comment = ref('')
 onLoad((query) => {
   id.value = String(query?.id ?? '')
   school.value = String(query?.school ?? '')
+  comment.value = String(query?.comment ?? '')
   intent.value = query?.intent === 'comments' ? 'comments' : ''
 })
 </script>
 <template>
   <view :style="schoolTheme">
     <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
-    <Screen v-if="allowed" ref="screen" :id="id" :school="school" :intent="intent" />
+    <Screen v-if="allowed" ref="screen" :id="id" :school="school" :intent="intent" :comment="comment" />
   </view>
 </template>

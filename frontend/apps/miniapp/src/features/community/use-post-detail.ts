@@ -1,9 +1,10 @@
 import { computed, ref, shallowRef } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
+import { createCommentThreads } from './comment-threads'
 import { mergePostState, postStateVersion, publishPostState } from './post-invalidations'
 import type { communityApi, CommunityPost, Comment, PostInteractionState } from './api'
 
-type DetailApi = Pick<typeof communityApi, 'post' | 'interactionState' | 'comments' | 'react' | 'follow' | 'comment' | 'deleteComment'>
+type DetailApi = Pick<typeof communityApi, 'post' | 'interactionState' | 'commentThreads' | 'commentReplies' | 'commentContext' | 'react' | 'follow' | 'comment' | 'deleteComment'>
 interface Environment {
   api: DetailApi
   school: () => string
@@ -21,7 +22,7 @@ export function createPostDetail(env: Environment) {
   const interaction = shallowRef<PostInteractionState>()
   const comments = shallowRef<Comment[]>([])
   const content = ref('')
-  const parent = shallowRef<{ id: string; authorName: string }>()
+  const parent = shallowRef<{ id: string; authorName: string; excerpt: string }>()
   const error = ref('')
   const loading = ref(false)
   const loadingMore = ref(false)
@@ -39,6 +40,8 @@ export function createPostDetail(env: Environment) {
   const busy = computed(() => loading.value || !!operation.value)
   const canInteract = computed(() => visible.value && validated.value && !!interaction.value?.can_interact)
   const canShare = computed(() => visible.value && validated.value && !!interaction.value?.can_share)
+  const board = createCommentThreads({ api: env.api, school: env.school, post: env.id, key: env.key, allowed: () => visible.value && validated.value && !!post.value && interaction.value?.audit_status === 'approved' && interaction.value.visibility === 'visible', failure: env.failure })
+  function clearComments() { comments.value = []; board.clear(); more.value = false }
   function token() {
     const turn = generation
     const scope = env.key()
@@ -54,7 +57,7 @@ export function createPostDetail(env: Environment) {
     if (env.scope) publishPostState(env.scope(), state)
     interaction.value = state
     if (post.value) post.value = { ...post.value, audit_status: state.audit_status, visibility: state.visibility, like_count: state.like_count, comment_count: state.comment_count }
-    if (state.audit_status !== 'approved' || state.visibility !== 'visible') { comments.value = []; more.value = false }
+    if (state.audit_status !== 'approved' || state.visibility !== 'visible') { clearComments() }
     validated.value = true
   }
   async function sync(current: () => boolean, resetComments = false) {
@@ -62,15 +65,17 @@ export function createPostDetail(env: Environment) {
     const stateTurn = ++stateGeneration
     const commentsTurn = resetComments ? ++commentGeneration : commentGeneration
     if (resetComments) loadingMore.value = false
-    const [state, result] = await Promise.all([
-      env.api.interactionState(env.school(), env.id()),
-      resetComments ? env.api.comments(env.school(), env.id(), 1) : undefined,
-    ])
+    const state = await env.api.interactionState(env.school(), env.id())
     if (!current() || stateTurn !== stateGeneration) return
-    const resolved = env.scope ? mergePostState(env.scope(), state, started) : state
+    let resolved = env.scope ? mergePostState(env.scope(), state, started) : state
+    const result = resetComments && resolved.audit_status === 'approved' && resolved.visibility === 'visible'
+      ? await env.api.commentThreads(env.school(), env.id(), 1) : undefined
+    if (!current() || stateTurn !== stateGeneration) return
+    if (env.scope) resolved = mergePostState(env.scope(), state, started)
     applyState(resolved)
     if (result && commentsTurn === commentGeneration) {
-      comments.value = resolved.audit_status === 'approved' && resolved.visibility === 'visible' ? result.items : []
+      comments.value = resolved.audit_status === 'approved' && resolved.visibility === 'visible' ? result.items.flatMap(item => item.root ? [item.root] : []) : []
+      if (resolved.audit_status === 'approved' && resolved.visibility === 'visible') board.apply(result.items, 0, 1)
       page.value = 1
       more.value = resolved.audit_status === 'approved' && resolved.visibility === 'visible' && !!result.page?.has_more
     }
@@ -87,21 +92,26 @@ export function createPostDetail(env: Environment) {
     validated.value = false
     error.value = ''
     try {
-      const [item, result, state] = await Promise.all([
+      const [item, state] = await Promise.all([
         env.api.post(env.school(), env.id()),
-        env.api.comments(env.school(), env.id()),
         env.api.interactionState(env.school(), env.id()),
       ])
       if (!current() || stateTurn !== stateGeneration) return
+      let resolved = env.scope ? mergePostState(env.scope(), state, started) : state
+      const result = resolved.audit_status === 'approved' && resolved.visibility === 'visible'
+        ? await env.api.commentThreads(env.school(), env.id()) : undefined
+      if (!current() || stateTurn !== stateGeneration) return
+      if (env.scope) resolved = mergePostState(env.scope(), state, started)
       post.value = item
-      if (commentsTurn === commentGeneration) {
-        comments.value = result.items
+      if (result && commentsTurn === commentGeneration) {
+        comments.value = result.items.flatMap(item => item.root ? [item.root] : [])
+        board.apply(result.items, 0, 1)
         page.value = 1
         more.value = !!result.page?.has_more
       }
-      applyState(env.scope ? mergePostState(env.scope(), state, started) : state)
+      applyState(resolved)
     } catch (cause) {
-      if (current()) { post.value = undefined; interaction.value = undefined; comments.value = []; failure(cause) }
+      if (current()) { post.value = undefined; interaction.value = undefined; clearComments(); failure(cause) }
     } finally {
       if (current()) loading.value = false
     }
@@ -117,9 +127,13 @@ export function createPostDetail(env: Environment) {
     const current = token()
     validated.value = false
     error.value = ''
-    try { await sync(current) } catch (cause) {
+    const previousTarget = board.target.value
+    board.clear()
+    if (parent.value) parent.value = { id: parent.value.id, authorName: '原评论', excerpt: '请重新选择回复对象以核对内容' }
+    const resumeTurn = stateGeneration + 1
+    try { await sync(current, true); if (current() && resumeTurn === stateGeneration && previousTarget) await board.locate(previousTarget) } catch (cause) {
       if (current()) {
-        if (cause && typeof cause === 'object' && 'status' in cause && [401, 403, 404].includes(Number(cause.status))) { post.value = undefined; comments.value = [] }
+        if (cause && typeof cause === 'object' && 'status' in cause && [401, 403, 404].includes(Number(cause.status))) { post.value = undefined; clearComments() }
         failure(cause)
       }
     }
@@ -140,17 +154,21 @@ export function createPostDetail(env: Environment) {
       env.invalidate(kind)
       after?.(result)
       await sync(current, resetComments)
+      return result
     } catch (cause) {
       if (current()) {
         failure(cause, committed ? '操作已完成，状态同步失败：' : '')
         if (!committed && current() && cause && typeof cause === 'object' && 'status' in cause && cause.status === 400) validated.value = !!interaction.value
         if (!committed && current() && cause && typeof cause === 'object' && 'status' in cause && [0, 404, 409].includes(Number(cause.status))) {
           env.invalidate(kind)
-          if (kind === 'comment' && parent.value && cause.status === 404) error.value = '回复对象或帖子已不可用，请刷新核对并重新选择回复对象；草稿已保留'
+          if (kind === 'comment' && parent.value && cause.status === 404) {
+            parent.value = { id: parent.value.id, authorName: '原评论', excerpt: '回复对象已不可用，请重新选择' }
+            error.value = '回复对象或帖子已不可用，请刷新核对并重新选择回复对象；草稿已保留'
+          }
           try { await sync(current, cause.status === 409 || cause.status === 404) } catch (syncCause) {
             if (current()) {
               validated.value = false
-              if (syncCause && typeof syncCause === 'object' && 'status' in syncCause && [401, 403, 404].includes(Number(syncCause.status))) { post.value = undefined; comments.value = []; env.failure(syncCause) }
+              if (syncCause && typeof syncCause === 'object' && 'status' in syncCause && [401, 403, 404].includes(Number(syncCause.status))) { post.value = undefined; clearComments(); env.failure(syncCause) }
             }
           }
         }
@@ -172,12 +190,14 @@ export function createPostDetail(env: Environment) {
   async function comment() {
     if (!content.value.trim()) { error.value = '请填写评论内容'; return }
     if ([...content.value.trim()].length > 2000) { error.value = '评论最多2000字'; return }
+    const current = token()
     const draft = content.value
     const reply = parent.value
-    return write('comment', () => env.api.comment(env.school(), env.id(), draft.trim(), reply?.id), result => {
+    const result = await write('comment', () => env.api.comment(env.school(), env.id(), draft.trim(), reply?.id), result => {
       if (content.value === draft && parent.value?.id === reply?.id) { content.value = ''; parent.value = undefined }
       if (visible.value) env.notify((result as Comment).audit_status === 'approved' ? '评论发布成功' : '已提交，等待审核')
     }, true, true)
+    if (result && current() && (result as Comment).id && visible.value) await board.locate((result as Comment).id)
   }
   async function removeComment(item: Comment) {
     if (item.school_id !== env.school() || item.post_id !== env.id()) return
@@ -191,9 +211,10 @@ export function createPostDetail(env: Environment) {
     const turn = commentGeneration
     loadingMore.value = true
     try {
-      const result = await env.api.comments(env.school(), env.id(), target)
+      const result = await env.api.commentThreads(env.school(), env.id(), target)
       if (!current() || turn !== commentGeneration) return
-      comments.value = mergePageWindow(comments.value, page.value, result.items, target)
+      comments.value = mergePageWindow(comments.value, page.value, result.items.flatMap(item => item.root ? [item.root] : []), target)
+      board.apply(result.items, page.value, target)
       page.value = target
       more.value = !!result.page?.has_more
     } catch (cause) { if (current() && turn === commentGeneration) failure(cause) } finally {
@@ -204,8 +225,8 @@ export function createPostDetail(env: Environment) {
     return more.value ? loadComments(page.value + 1) : Promise.resolve()
   }
   function reply(item: Comment) {
-    if (canInteract.value && item.school_id === env.school() && item.post_id === env.id() && item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted)
-      parent.value = { id: item.id, authorName: item.author_name }
+    if (!busy.value && canInteract.value && item.author_id && item.account_state !== 'cancelled' && item.school_id === env.school() && item.post_id === env.id() && item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted)
+      parent.value = { id: item.id, authorName: item.author_name, excerpt: [...[...item.content].map(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 ? ' ' : character).join('').replace(/\s+/gu, ' ').trim()].slice(0, 80).join('') }
   }
   function reset() {
     fullLoad = undefined
@@ -215,7 +236,7 @@ export function createPostDetail(env: Environment) {
     writeSequence++
     post.value = undefined
     interaction.value = undefined
-    comments.value = []
+    clearComments()
     content.value = ''
     parent.value = undefined
     loading.value = false
@@ -229,8 +250,11 @@ export function createPostDetail(env: Environment) {
   return {
     post, interaction, comments, content, parent, error, loading, loadingMore, operation, more, busy, canInteract, canShare, page,
     load, resume, react, follow, comment, removeComment, next, loadComments, reply, reset,
+    threads: board.threads, targetComment: board.target, locating: board.locating, locateError: board.locateError,
+    loadReplies: board.loadReplies, collapseThread: board.collapse, locateComment: board.locate,
+    cancelReply: () => { if (!busy.value) parent.value = undefined },
     show: () => { visible.value = true; validated.value = false },
-    hide: () => { visible.value = false; validated.value = false },
+    hide: () => { visible.value = false; validated.value = false; board.suspend() },
     dispose: () => { reset(); disposed = true; visible.value = false },
   }
 }

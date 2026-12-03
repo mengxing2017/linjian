@@ -6,6 +6,8 @@ export type {
   CreatePostInput,
   UpdatePostInput,
   Comment,
+  CommentThread,
+  CommentContext,
   Reaction,
   Follow,
   Notification,

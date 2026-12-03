@@ -7,12 +7,14 @@ import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
 
-async function setup(intent = '') {
+async function setup(intent = '', comment = '') {
   invalidations.clearPostInvalidations()
   const api = {
     post: vi.fn().mockResolvedValue({ id: 'post', author_id: 'author', title: '帖子', content: '正文', images: [], tags: [], visibility: 'visible', audit_status: 'approved', comment_count: 0, like_count: 0 }),
     interactionState: vi.fn().mockResolvedValue({ id: 'post', school_id: 'school', liked: false, collected: false, author_followed: false, like_count: 0, comment_count: 0, can_interact: true, can_share: true, visibility: 'visible', audit_status: 'approved' }),
-    comments: vi.fn().mockResolvedValue({ items: [], page: { number: 1, has_more: false } }),
+    commentThreads: vi.fn().mockResolvedValue({ items: [], page: { number: 1, has_more: false } }),
+    commentReplies: vi.fn().mockResolvedValue({ items: [], page: { number: 1, size: 30, has_more: false } }),
+    commentContext: vi.fn().mockRejectedValue(new Error('评论已不可用')),
     report: vi.fn().mockResolvedValue(undefined),
     comment: vi.fn().mockResolvedValue({ audit_status: 'approved' }),
     react: vi.fn().mockResolvedValue(undefined),
@@ -27,6 +29,7 @@ async function setup(intent = '') {
   const screen = component(new URL('../src/features/community/Detail.vue', import.meta.url), {
     '../../shared/PageWindow.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
+    './CommentItem.vue': { default: component(new URL('../src/features/community/CommentItem.vue', import.meta.url)) },
     '../statistics/activity': { recordPage: vi.fn() },
     './post-status': { postVisibilityLabel: () => '' },
     './api': { communityApi: api },
@@ -41,7 +44,7 @@ async function setup(intent = '') {
     '../../shared/PageStatus.vue': { default: status },
     '../miniapp-users/PhoneBindingPanel.vue': { default: phone },
   })
-  const mounted = mount(screen, { school: 'school', id: 'post', intent })
+  const mounted = mount(screen, { school: 'school', id: 'post', intent, comment })
   await mounted.exposed.value.show()
   await nextTick()
   const button = (label: string) => findAll(mounted.root, target => target.type === 'button' && (text(target) === label || target.props['aria-label'] === label))[0]
@@ -170,5 +173,50 @@ it('retains a failed comment draft in the editor and closes it after successful 
   tap(button('发送'))
   await vi.waitFor(() => expect(container().props.show).toBe(false))
   expect(api.comment).toHaveBeenCalledTimes(2)
+  mounted.unmount()
+})
+
+
+function replyFixture(id = 'reply') {
+  return { id, school_id: 'school', post_id: 'post', author_id: 'other', author_name: '王同学', content: '考试周会延长', parent_id: 'middle', root_id: 'root', revision: 1, visibility: 'visible', audit_status: 'approved', deleted: false, created_at: '', reply_context: { state: 'available', id: 'middle', author_id: 'middle-user', author_name: '张同学', excerpt: '上周是晚上十点' } }
+}
+
+it('shows direct reply context under an unavailable root and edits the actual chosen comment', async () => {
+  const { mounted, api, button } = await setup()
+  api.commentThreads.mockResolvedValue({ items: [{ id: 'root', school_id: 'school', post_id: 'post', root: null, reply_count: 1, replies: [replyFixture()] }], page: { number: 1, has_more: false } })
+  await mounted.exposed.value.refresh()
+  await nextTick()
+  expect(text(mounted.root)).toContain('原评论已不可用')
+  expect(text(mounted.root)).toContain('王同学 回复 张同学')
+  expect(text(mounted.root)).toContain('张同学：上周是晚上十点')
+  tap(button('回复'))
+  await nextTick(); await nextTick(); await nextTick()
+  expect(text(mounted.root)).toContain('回复 王同学')
+  expect(text(mounted.root)).toContain('王同学：考试周会延长')
+  const textarea = findAll(mounted.root, node => node.type === 'textarea')[0]
+  ;(textarea.props['onUpdate:modelValue'] as (value: string) => void)('我的回复草稿')
+  tap(button('收起'))
+  await nextTick()
+  tap(button('写评论……'))
+  await nextTick(); await nextTick(); await nextTick()
+  expect(text(mounted.root)).toContain('评论帖子')
+  tap(button('发送'))
+  await nextTick(); await nextTick(); await nextTick()
+  expect(api.comment).toHaveBeenCalledWith('school', 'post', '我的回复草稿', undefined)
+  mounted.unmount()
+})
+
+it('loads and highlights a bounded comment context before scrolling from a message', async () => {
+  const { mounted, api, uni } = await setup()
+  api.commentContext.mockResolvedValue({ id: 'target', school_id: 'school', post_id: 'post', root_id: 'root', target_id: 'target', root: null, reply_count: 80, replies: [replyFixture('target')], page: { number: 3, size: 30, has_more: false } })
+  mounted.props.intent = 'comments'
+  mounted.props.comment = 'target'
+  await nextTick()
+  await mounted.exposed.value.refresh()
+  await nextTick()
+  expect(api.commentContext).toHaveBeenCalledExactlyOnceWith('school', 'post', 'target')
+  expect(uni.pageScrollTo).toHaveBeenCalledWith(expect.objectContaining({ selector: '#comment-target' }))
+  expect(findAll(mounted.root, node => node.props.id === 'comment-target' && String(node.props.class).includes('highlighted'))).toHaveLength(1)
+  expect(api.commentThreads).toHaveBeenCalledTimes(2)
   mounted.unmount()
 })

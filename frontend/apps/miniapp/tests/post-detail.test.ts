@@ -22,10 +22,19 @@ function setup(beforePublicAction?: () => Promise<boolean>) {
     react: vi.fn().mockResolvedValue(null), follow: vi.fn().mockResolvedValue(null),
     comment: vi.fn().mockResolvedValue({ ...comment('new'), audit_status: 'pending' }), deleteComment: vi.fn().mockResolvedValue(null),
   }
+  const threadedApi = {
+    ...api,
+    commentThreads: vi.fn().mockImplementation(async (s: string, p: string, page?: number) => {
+      const result = await api.comments(s, p, ...(page === undefined ? [] : [page]))
+      return { ...result, items: result.items.map((root: Comment) => ({ id: root.id, school_id: school, post_id: id, root, reply_count: 0, replies: [] })) }
+    }),
+    commentReplies: vi.fn().mockResolvedValue({ items: [], page: { number: 1, size: 30, has_more: false } }),
+    commentContext: vi.fn().mockImplementation(async (_s: string, _p: string, target: string) => ({ id: target, school_id: school, post_id: id, root_id: target, target_id: target, root: comment(target), reply_count: 0, replies: [], page: { number: 1, size: 30, has_more: false } })),
+  }
   const invalidate = vi.fn(), notify = vi.fn(), confirm = vi.fn().mockResolvedValue(true)
-  const detail = createPostDetail({ api, school: () => school, id: () => id, key: () => key, invalidate, notify, confirm, beforePublicAction, failure: cause => cause instanceof Error ? cause.message : '失败' })
+  const detail = createPostDetail({ api: threadedApi, school: () => school, id: () => id, key: () => key, invalidate, notify, confirm, beforePublicAction, failure: cause => cause instanceof Error ? cause.message : '失败' })
   detail.show()
-  return { api, detail, invalidate, notify, confirm, changeScope: () => { key = 'another'; detail.reset() } }
+  return { api, threadedApi, detail, invalidate, notify, confirm, changeScope: () => { key = 'another'; detail.reset() } }
 }
 it('gates new public actions without losing reply drafts or blocking private collection', async () => {
   const gate = vi.fn().mockResolvedValue(false)
@@ -236,4 +245,73 @@ it('does not restore comments from a parallel read after the parent becomes hidd
   expect(detail.comments.value).toEqual([])
   expect(detail.canShare.value).toBe(false)
   expect(detail.more.value).toBe(false)
+})
+
+it.each([
+  { audit_status: 'pending' as const, visibility: 'visible' as const },
+  { audit_status: 'approved' as const, visibility: 'hidden' as const },
+])('keeps an authorized own post readable without requesting public threads for $audit_status/$visibility', async state => {
+  const { api, threadedApi, detail } = setup()
+  api.post.mockResolvedValue({ ...post, ...state })
+  api.interactionState.mockResolvedValue({ ...snapshot, ...state, can_interact: false, can_share: false })
+  await detail.load()
+  expect(detail.post.value?.id).toBe(id)
+  expect(detail.post.value?.content).toBe('正文')
+  expect(detail.post.value?.audit_status).toBe(state.audit_status)
+  expect(detail.post.value?.visibility).toBe(state.visibility)
+  expect(threadedApi.commentThreads).not.toHaveBeenCalled()
+  expect(detail.comments.value).toEqual([])
+  expect(detail.threads.value).toEqual([])
+  expect(detail.canInteract.value).toBe(false)
+  expect(detail.canShare.value).toBe(false)
+  expect(detail.error.value).toBe('')
+  await detail.resume()
+  expect(detail.post.value?.id).toBe(id)
+  expect(threadedApi.commentThreads).not.toHaveBeenCalled()
+  expect(detail.error.value).toBe('')
+})
+
+it('still rejects a genuine public thread read failure instead of treating it as an empty list', async () => {
+  const { threadedApi, detail } = setup()
+  threadedApi.commentThreads.mockRejectedValueOnce(Object.assign(new Error('帖子已不可用'), { status: 404 }))
+  await detail.load()
+  expect(detail.post.value).toBeUndefined()
+  expect(detail.error.value).toBe('帖子已不可用')
+  expect(detail.canInteract.value).toBe(false)
+})
+
+
+it('cancels only the reply target while retaining the draft and freezes target during submission', async () => {
+  const { api, detail } = setup()
+  await detail.load()
+  detail.content.value = '保留正文'
+  detail.reply(comment('first'))
+  expect(detail.parent.value?.excerpt).toBe('评论')
+  detail.cancelReply()
+  expect(detail.parent.value).toBeUndefined()
+  expect(detail.content.value).toBe('保留正文')
+  detail.reply(comment('second'))
+  const pending = deferred<Comment>()
+  api.comment.mockReturnValueOnce(pending.promise)
+  const sending = detail.comment()
+  detail.reply(comment('third'))
+  detail.cancelReply()
+  expect(detail.parent.value?.id).toBe('second')
+  pending.resolve(comment('sent'))
+  await sending
+  expect(api.comment).toHaveBeenCalledWith(school, id, '保留正文', 'second')
+})
+
+it('refreshes visible quoted contexts on resume without retaining the old reply author snapshot', async () => {
+  const { detail, threadedApi } = setup()
+  await detail.load()
+  detail.reply(comment())
+  detail.content.value = '未发送'
+  detail.hide()
+  detail.show()
+  await detail.resume()
+  expect(threadedApi.commentThreads).toHaveBeenLastCalledWith(school, id, 1)
+  expect(detail.parent.value?.id).toBe('comment')
+  expect(detail.parent.value?.authorName).toBe('原评论')
+  expect(detail.content.value).toBe('未发送')
 })

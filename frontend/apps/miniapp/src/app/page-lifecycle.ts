@@ -37,7 +37,7 @@ export function useProtectedScreen(share = false, suspend = () => false) {
   })
   onUnmounted(() => { visible = false; generation++; stop() })
   onLoad(query => {
-    if (share && validPostTarget(String(query?.school ?? ''), String(query?.id ?? ''))) saveReturnTarget(String(query?.school), String(query?.id))
+    if (share && validPostTarget(String(query?.school ?? ''), String(query?.id ?? ''))) saveReturnTarget(String(query?.school), String(query?.id), String(query?.comment ?? ''), String(query?.intent ?? ''))
   })
   function enter() {
     if (entering) return entering

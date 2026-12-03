@@ -79,3 +79,12 @@ it('discards another account publish intent and rejects external destinations', 
   expect(readReturnTarget()).toBeUndefined()
   expect(() => savePublishTarget('https://evil.example' as 'home')).toThrow()
 })
+
+
+it('preserves a validated comment deep link across login without accepting injected destinations', () => {
+  const comment = '40000000-0000-0000-0000-000000000003'
+  saveReturnTarget(school, id, comment, 'comments')
+  expect(targetPath(readReturnTarget()!)).toBe(`/pages/index/detail?school=${school}&id=${id}&intent=comments&comment=${comment}`)
+  saveReturnTarget(school, id, `${comment}&school=other`, 'comments')
+  expect(targetPath(readReturnTarget()!)).toBe(`/pages/index/detail?school=${school}&id=${id}&intent=comments`)
+})

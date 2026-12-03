@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PageWindow from '../../shared/PageWindow.vue'
 import AppIcon from '../../shared/AppIcon.vue'
+import CommentItem from './CommentItem.vue'
 import { onUnmounted, ref, watch, nextTick } from 'vue'
 import { recordPage } from '../statistics/activity'
 import { postVisibilityLabel } from './post-status'
@@ -16,7 +17,7 @@ import PostGallery from '../media/PostGallery.vue'
 import PageStatus from '../../shared/PageStatus.vue'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 
-const props = defineProps<{ id: string; school: string; intent?: string }>()
+const props = defineProps<{ id: string; school: string; intent?: string; comment?: string }>()
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const invalidationScope = () => `${scopeKey()}:${session.user?.id ?? ''}`
 const key = () => `${invalidationScope()}:${props.school}:${props.id}`
@@ -31,7 +32,7 @@ const detail = createPostDetail({
   }, notify, confirm,
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
 })
-const { post, interaction, comments, content, parent, error, busy, loadingMore, operation, more, canInteract, canShare, page } = detail
+const { post, interaction, threads, targetComment, locating, locateError, content, parent, error, busy, loadingMore, operation, more, canInteract, canShare, page } = detail
 const focused = ref(false)
 const editorOpen = ref(false)
 const keyboardHeight = ref(0)
@@ -86,7 +87,7 @@ async function prepare() {
   await restoreSession()
   if (school !== props.school || id !== props.id || !visible) return false
   if (!session.user?.bound_school_id) {
-    saveReturnTarget(school, id)
+    saveReturnTarget(school, id, props.comment, props.intent)
     uni.navigateTo({ url: '/pages/user/login' })
     return false
   }
@@ -107,6 +108,7 @@ async function load(full = false) {
     else await detail.resume()
     if (turn !== displayEpoch || target !== key() || !visible) return
     if (!error.value && post.value && props.intent === 'comments' && !commentsLocated) {
+      if (props.comment && validPostTarget(props.school, props.comment)) await detail.locateComment(props.comment)
       await nextTick()
       if (turn !== displayEpoch || target !== key() || !visible) return
       scrollComments(() => { if (turn === displayEpoch && target === key() && visible) commentsLocated = true })
@@ -128,13 +130,18 @@ async function focusComment(item?: Comment) {
   const target = key()
   if (!await phone.value?.ensure() || target !== key() || !visible || !canInteract.value) return
   if (item) detail.reply(item)
+  else detail.cancelReply()
   focused.value = false
   editorOpen.value = true
   await nextTick()
   if (target === key() && visible && canInteract.value) focused.value = true
 }
 function scrollComments(success?: () => void) {
-  uni.pageScrollTo({ selector: '#post-comments', duration: 200, success })
+  uni.pageScrollTo({ selector: targetComment.value ? `#comment-${targetComment.value}` : '#post-comments', duration: 200, success })
+}
+async function viewConversation(id: string) {
+  const target = key()
+  if (await detail.locateComment(id) && target === key() && visible) { await nextTick(); if (target === key() && visible) scrollComments() }
 }
 function closeEditor() {
   focused.value = false
@@ -242,16 +249,24 @@ defineExpose({
       </view>
       <view id="post-comments" class="card">
         <text class="title">评论 {{ post.comment_count }}</text>
-        <view v-if="!comments.length && !busy"><text class="muted">还没有评论，来说两句</text><button size="mini" :disabled="!canInteract" @tap="focusComment()">写评论</button></view>
+        <view v-if="!threads.length && !busy"><text class="muted">还没有评论，来说两句</text><button size="mini" :disabled="!canInteract" @tap="focusComment()">写评论</button></view>
         <view id="post-comments-anchor" />
         <PageWindow :page="page" :busy="busy || loadingMore" anchor="#post-comments-anchor" @previous="detail.loadComments" />
-        <view v-for="item in comments" :key="item.id" class="comment">
-          <text>{{ item.author_name }}：{{ item.content }}</text>
-          <text v-if="item.parent_id" class="muted">回复评论</text>
-          <text v-if="item.audit_status !== 'approved'" class="muted">{{ item.audit_status === 'pending' ? '待审核' : '未通过审核' }}</text>
-          <view class="row">
-            <button v-if="item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted" size="mini" :disabled="busy || !canInteract" @tap="focusComment(item)">回复</button>
-            <button v-if="item.author_id === session.user?.id" size="mini" :disabled="busy || !canInteract" @tap="detail.removeComment(item)">删除</button>
+        <text v-if="locating" class="muted">正在定位评论…</text>
+        <view v-if="locateError" class="error"><text>评论定位失败：{{ locateError }}</text><button v-if="props.comment" size="mini" :disabled="locating" @tap="viewConversation(props.comment)">重试定位</button></view>
+        <view v-for="thread in threads" :key="thread.id" class="comment-thread">
+          <CommentItem v-if="thread.root" :item="thread.root" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === thread.root.id" @reply="focusComment" @remove="detail.removeComment" @context="viewConversation" />
+          <text v-else class="muted unavailable-root">原评论已不可用</text>
+          <view class="thread-replies">
+            <CommentItem v-for="item in thread.view.items" :key="item.id" :item="item" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === item.id" @reply="focusComment" @remove="detail.removeComment" @context="viewConversation" />
+            <text v-if="thread.view.error" class="error">回复加载失败：{{ thread.view.error }}</text>
+            <PageWindow v-if="thread.view.expanded" :page="thread.view.page" :busy="thread.view.loading || busy" @previous="page => detail.loadReplies(thread.id, page)" />
+            <view class="row thread-controls">
+              <button v-if="!thread.view.expanded && (thread.reply_count || thread.view.items.length)" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id)">展开回复{{ thread.reply_count ? `（${thread.reply_count}）` : '' }}</button>
+              <button v-if="thread.view.expanded && (thread.view.more || thread.view.error)" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id, thread.view.error ? thread.view.requestedPage : thread.view.page + 1)">{{ thread.view.loading ? '正在加载…' : thread.view.error ? '重试加载' : '更多回复' }}</button>
+              <button v-if="thread.view.expanded" size="mini" :disabled="busy" @tap="detail.collapseThread(thread.id)">收起回复</button>
+              <text v-if="thread.view.loading" class="muted">正在加载回复…</text>
+            </view>
           </view>
         </view>
         <button v-if="more" :disabled="busy || loadingMore" @tap="detail.next()">{{ page % 3 === 0 ? '下一组评论' : '更多评论' }}</button>
@@ -264,8 +279,8 @@ defineExpose({
       </view>
       <page-container :show="editorOpen" position="bottom" :round="true" :duration="0" @clickoverlay="closeEditor" @beforeleave="closeEditor">
         <view class="comment-editor" :style="{ paddingBottom: keyboardHeight ? `${keyboardHeight}px` : 'env(safe-area-inset-bottom)' }">
-          <view class="row spread"><text class="title">写评论</text><button size="mini" :disabled="operation === 'comment'" @tap="closeEditor">收起</button></view>
-          <text v-if="parent" class="muted" @tap="operation !== 'comment' && (parent = undefined)">正在回复 {{ parent.authorName }}，点击取消</text>
+          <view class="row spread"><text class="title">{{ parent ? `回复 ${parent.authorName}` : '评论帖子' }}</text><button size="mini" @tap="closeEditor">收起</button></view>
+          <view v-if="parent" class="editor-quote"><text>{{ parent.authorName }}：{{ parent.excerpt }}</text><button size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></view>
           <text v-if="error" class="error" role="alert">{{ error }}</text>
           <textarea id="post-comment-input" v-model="content" :focus="focused" :adjust-position="false" :disabled="busy || !canInteract" class="input" maxlength="2000" placeholder="友善交流，留下你的评论" @blur="focused = false" />
           <view class="row spread"><text class="muted">{{ [...content].length }}/2000</text><button class="primary" :disabled="busy || !canInteract || !content.trim()" :loading="operation === 'comment'" @tap="submitComment">{{ operation === 'comment' ? '发送中…' : '发送' }}</button></view>
@@ -286,5 +301,10 @@ defineExpose({
 .detail-page button.post-more-button { width: 44px; height: 44px; padding: 0; background: transparent; color: #6b7280; font-size: 40rpx; }
 .post-more-button::after { border: none; }
 .detail-page .row { gap: 8rpx; }
-.detail-page .comment { font-size: var(--linjian-font-body); }
+.comment-thread { border-bottom: 1px solid #eef2f7; }
+.thread-replies { padding-left: 36rpx; }
+.thread-controls { flex-wrap: wrap; padding-bottom: 16rpx; }
+.unavailable-root { display: block; padding: 20rpx 0; }
+.editor-quote { padding: 12rpx; background: #f8fafc; overflow-wrap: anywhere; }
+.editor-quote text { display: block; }
 </style>
