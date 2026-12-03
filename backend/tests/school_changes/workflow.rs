@@ -672,6 +672,15 @@ async fn correction_invalidates_old_requests_even_after_returning_to_source() {
         .await
         .unwrap();
     assert_eq!(result["status"], "invalidated");
+    let notices: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM notifications WHERE account_id=$1 AND scope='account'",
+    )
+    .bind(fixture.applicant.id)
+    .fetch_all(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0]["status"], "invalidated");
     assert_eq!(result["reviewed_by"], Value::Null);
     assert!(
         fixture
@@ -1232,4 +1241,425 @@ async fn a_role_grant_holding_the_shared_account_lock_cannot_be_overwritten() {
     .unwrap();
     assert_eq!(role, "operator");
     fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn school_change_results_survive_binding_revocation_and_school_unavailability() {
+    use linjian_api::community::domain::account_notifications::AccountNotificationQuery;
+    use tower::ServiceExt;
+    let fixture = Fixture::new().await;
+    let request = fixture.request().await;
+    fixture
+        .app
+        .school_changes
+        .review(&fixture.reviewer, id(&request), decision(1), true)
+        .await
+        .unwrap();
+    assert!(
+        fixture
+            .app
+            .community
+            .account_notification_summary(&fixture.applicant)
+            .await
+            .is_err()
+    );
+    // Reauthenticate into the new school; the result belongs to the same account.
+    let (token, actor) = fixture
+        .app
+        .identity
+        .0
+        .session(fixture.applicant.id, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    let system = AccountNotificationQuery {
+        category: Some("system".into()),
+        ..Default::default()
+    };
+    let results = fixture
+        .app
+        .community
+        .account_notifications(&actor, system.clone())
+        .await
+        .unwrap();
+    assert_eq!(results.len(), 1);
+    let notice = &results[0];
+    assert_eq!(notice["scope"], "account");
+    assert_eq!(notice["school_id"], Value::Null);
+    assert_eq!(notice["payload"]["request_id"], request["id"]);
+    assert_eq!(notice["payload"]["to_school_name"], "目标学校");
+    assert_eq!(notice["target_post_id"], Value::Null);
+    assert_eq!(notice["target_comment_id"], Value::Null);
+    for key in [
+        "declared_student_name",
+        "declared_student_number",
+        "reason",
+        "documents",
+        "reviewed_by",
+        "result_reason",
+    ] {
+        assert!(notice["payload"].get(key).is_none(), "{key}");
+    }
+    // Cross-account and admin-browser reads never acquire ownership.
+    assert!(
+        fixture
+            .app
+            .community
+            .read_account_notification(&fixture.reviewer, id(notice))
+            .await
+            .is_err()
+    );
+    let other_id = linjian_api::miniapp_users::north::local::register(
+        &Users(fixture.pool.clone()),
+        "test-app",
+        "other-result-recipient",
+    )
+    .await
+    .unwrap();
+    let (_, other) = fixture
+        .app
+        .identity
+        .0
+        .session(other_id, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    assert!(
+        fixture
+            .app
+            .community
+            .read_account_notification(&other, id(notice))
+            .await
+            .is_err()
+    );
+    // Old-school messages cannot follow the account into the new school.
+    sqlx::query(
+        "INSERT INTO notifications(id,school_id,account_id,kind) VALUES($1,$2,$3,'follow')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(fixture.schools[0])
+    .bind(actor.id)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        fixture
+            .app
+            .community
+            .account_notifications(&actor, Default::default())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    sqlx::query("UPDATE schools SET active=false WHERE id=$1")
+        .bind(fixture.schools[1])
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture
+            .app
+            .community
+            .account_notifications(&actor, system)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let summary = fixture
+        .app
+        .community
+        .account_notification_summary(&actor)
+        .await
+        .unwrap();
+    assert_eq!(
+        (summary.unread_count, summary.system, summary.follow),
+        (1, 1, 0)
+    );
+    let router = linjian_api::http::app_router(fixture.app.clone());
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/miniapp/notifications?category=system")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    fixture
+        .app
+        .community
+        .read_account_notification(&actor, id(notice))
+        .await
+        .unwrap();
+    let first = fixture
+        .app
+        .community
+        .account_notifications(&actor, Default::default())
+        .await
+        .unwrap()[0]["read_at"]
+        .clone();
+    fixture
+        .app
+        .community
+        .read_account_notification(&actor, id(notice))
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture
+            .app
+            .community
+            .account_notifications(&actor, Default::default())
+            .await
+            .unwrap()[0]["read_at"],
+        first
+    );
+    assert_eq!(
+        fixture
+            .app
+            .community
+            .account_notification_summary(&actor)
+            .await
+            .unwrap()
+            .unread_count,
+        0
+    );
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn result_notification_failure_rolls_back_approval_and_binding() {
+    let fixture = Fixture::new().await;
+    let request = fixture.request().await;
+    sqlx::raw_sql("CREATE FUNCTION reject_result_notice() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.scope='account' THEN RAISE EXCEPTION 'synthetic notification failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER reject_result_notice BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION reject_result_notice();")
+        .execute(&fixture.pool).await.unwrap();
+    assert!(
+        fixture
+            .app
+            .school_changes
+            .review(&fixture.reviewer, id(&request), decision(1), true)
+            .await
+            .is_err()
+    );
+    let stored = fixture
+        .app
+        .school_changes
+        .current(&fixture.applicant)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored["status"], "pending");
+    assert_eq!(stored["revision"], 1);
+    let bound: Uuid = sqlx::query_scalar("SELECT bound_school_id FROM accounts WHERE id=$1")
+        .bind(fixture.applicant.id)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(bound, fixture.schools[0]);
+    fixture
+        .app
+        .identity
+        .0
+        .authenticate(&fixture.token, SessionKind::Miniapp)
+        .await
+        .unwrap();
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn timeout_and_rejection_results_are_deduplicated_and_cancellation_is_silent() {
+    let fixture = Fixture::new().await;
+    let request = fixture.request().await;
+    make_overdue(&fixture, id(&request)).await;
+    fixture
+        .app
+        .school_changes
+        .current(&fixture.applicant)
+        .await
+        .unwrap();
+    fixture.app.school_changes.cleanup().await.unwrap();
+    fixture
+        .app
+        .school_changes
+        .current(&fixture.applicant)
+        .await
+        .unwrap();
+    let rows = fixture
+        .app
+        .community
+        .account_notifications(&fixture.applicant, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["payload"]["reason_code"], "review_timeout");
+    sqlx::query(
+        "UPDATE miniapp_school_change_requests SET submitted_at=now()-interval '1 day' WHERE id=$1",
+    )
+    .bind(id(&request))
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let next = fixture.request().await;
+    fixture
+        .app
+        .school_changes
+        .cancel(&fixture.applicant, id(&next), 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture
+            .app
+            .community
+            .account_notifications(&fixture.applicant, Default::default())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    sqlx::query(
+        "UPDATE miniapp_school_change_requests SET submitted_at=now()-interval '1 day' WHERE id=$1",
+    )
+    .bind(id(&next))
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let rejected = fixture.request().await;
+    fixture
+        .app
+        .school_changes
+        .review(
+            &fixture.reviewer,
+            id(&rejected),
+            Decision {
+                revision: 1,
+                reason: "内部不公开的审核信息".into(),
+            },
+            false,
+        )
+        .await
+        .unwrap();
+    assert!(
+        fixture
+            .app
+            .school_changes
+            .review(&fixture.reviewer, id(&rejected), decision(1), false)
+            .await
+            .is_err()
+    );
+    let rows = fixture
+        .app
+        .community
+        .account_notifications(&fixture.applicant, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(!serde_json::to_string(&rows).unwrap().contains("内部不公开"));
+    assert_eq!(
+        fixture
+            .app
+            .community
+            .account_notification_summary(&fixture.applicant)
+            .await
+            .unwrap()
+            .system,
+        2
+    );
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn account_notification_upgrade_preserves_school_wire_contract_and_backfills_only_retained_results()
+ {
+    let admin = PgPool::connect(
+        &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
+    )
+    .await
+    .unwrap();
+    let schema = format!("account_notice_upgrade_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &schema).await;
+    for migration in database::MIGRATOR.iter().filter(|m| m.version < 14) {
+        sqlx::raw_sql(&migration.sql).execute(&pool).await.unwrap();
+    }
+    let account = Uuid::new_v4();
+    let source = Uuid::new_v4();
+    let target = Uuid::new_v4();
+    sqlx::query("INSERT INTO accounts(id,username,display_name) VALUES($1,'synthetic-result-owner','测试用户')").bind(account).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'测试用户')")
+        .bind(account)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for school in [source, target] {
+        sqlx::query(
+            "INSERT INTO schools(id,name,latitude,longitude) VALUES($1,'测试学校',23.1,113.3)",
+        )
+        .bind(school)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (status, purged, age) in [
+        ("invalidated", false, 0_i64),
+        ("invalidated", true, 0),
+        ("invalidated", false, 2),
+        ("cancelled", false, 0),
+    ] {
+        sqlx::query("INSERT INTO miniapp_school_change_requests(id,account_id,from_school_id,to_school_id,status,submission_key,submission_digest,consent_version,consent_notice,review_guidance,review_due_at,closed_at,result_reason_code,result_reason,document_retention_seconds,personal_retention_seconds,audit_retention_seconds,personal_data_purged_at) VALUES($1,$2,$3,$4,$5,$6,'synthetic-digest','v1','测试告知','内部说明',now(),now()-$8::bigint*interval '1 day','school_changed','不可进入通知的自由文本',3600,3600,86400,CASE WHEN $7 THEN now() ELSE NULL END)")
+            .bind(Uuid::new_v4()).bind(account).bind(source).bind(target).bind(status).bind(Uuid::new_v4()).bind(purged).bind(age).execute(&pool).await.unwrap();
+    }
+    let old_notice = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO notifications(id,school_id,account_id,kind) VALUES($1,$2,$3,'follow')",
+    )
+    .bind(old_notice)
+    .bind(source)
+    .bind(account)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let migration = database::MIGRATOR.iter().find(|m| m.version == 14).unwrap();
+    sqlx::raw_sql(&migration.sql).execute(&pool).await.unwrap();
+    // Backfill itself is restart-safe without replaying schema DDL.
+    let insert = &migration.sql[migration.sql.find("INSERT INTO notifications").unwrap()..];
+    sqlx::raw_sql(insert).execute(&pool).await.unwrap();
+    let results: Vec<Value> =
+        sqlx::query_scalar("SELECT to_jsonb(n) FROM notifications n WHERE scope='account'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["read_at"], results[0]["created_at"]);
+    assert_eq!(results[0]["payload"]["status"], "invalidated");
+    assert!(
+        !serde_json::to_string(&results)
+            .unwrap()
+            .contains("自由文本")
+    );
+    let legacy: Value = sqlx::query_scalar("SELECT to_jsonb(n) FROM notifications n WHERE id=$1")
+        .bind(old_notice)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(legacy["scope"], "school");
+    assert_eq!(legacy["payload"], Value::Null);
+    assert!(
+        sqlx::query("INSERT INTO notifications(id,account_id,kind) VALUES($1,$2,'like')")
+            .bind(Uuid::new_v4())
+            .bind(account)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    pool.close().await;
+    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    admin.close().await;
 }
