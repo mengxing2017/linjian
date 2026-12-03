@@ -10,3 +10,4 @@ export type {
 } from '@linjian/api-contract/operations'
 export type { Display, OperationResource, FeedbackType } from '@linjian/api-contract/operations'
 export { operationsApi, serviceApi } from './client'
+export { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION } from '@linjian/api-contract/operations'
