@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { createNotificationSummary, notificationBadge } from '../src/features/community/notification-summary'
 
 function deferred<T>() {
@@ -8,11 +8,12 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 const summary = (unread_count: number) => ({ id: 'school', school_id: 'school', unread_count })
-function setup() {
+afterEach(() => vi.useRealTimers())
+function setup(timeoutMs?: number) {
   let scope: { key: string; school: string } | undefined = { key: 'account:school:1', school: 'school' }
   let now = 100_000
   const read = vi.fn().mockResolvedValue(summary(4)), failure = vi.fn()
-  const store = createNotificationSummary({ scope: () => scope, read, failure, now: () => now })
+  const store = createNotificationSummary({ scope: () => scope, read, failure, now: () => now, timeoutMs })
   return { store, read, failure, scope: (value: typeof scope) => { scope = value }, advance: () => { now += 31_000 } }
 }
 it('formats only valid positive integers and caps presentation at 99+', () => {
@@ -50,9 +51,10 @@ it('discards a pre-read snapshot and queues a fresh read after a mutation', asyn
   const old = deferred<ReturnType<typeof summary>>(), fresh = deferred<ReturnType<typeof summary>>()
   read.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
   const operation = store.refresh()
+  await Promise.resolve()
   const changed = store.invalidate()
   old.resolve(summary(9))
-  await Promise.resolve(); await Promise.resolve()
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
   expect(store.state.count).toBeUndefined()
   expect(read).toHaveBeenCalledTimes(2)
   fresh.resolve(summary(8))
@@ -64,6 +66,7 @@ it('clears on account/school loss and ignores late responses without relying on 
   const old = deferred<ReturnType<typeof summary>>()
   read.mockReturnValueOnce(old.promise)
   const operation = store.refresh()
+  await Promise.resolve()
   scope({ key: 'different:school:2', school: 'new-school' })
   store.sync()
   await store.refresh()
@@ -75,6 +78,77 @@ it('clears on account/school loss and ignores late responses without relying on 
   expect(store.state.count).toBeUndefined()
   await store.refresh()
   expect(read).toHaveBeenCalledTimes(2)
+})
+it('ends a hung flight at its deadline, releases busy and ignores late results', async () => {
+  vi.useFakeTimers()
+  const { store, read, failure } = setup(1000)
+  await store.refresh()
+  const old = deferred<ReturnType<typeof summary>>()
+  read.mockReturnValueOnce(old.promise)
+  const operation = store.invalidate()
+  expect(store.refresh()).toBe(operation)
+  await vi.advanceTimersByTimeAsync(1000)
+  await operation
+  expect(store.state.busy).toBe(false)
+  expect(store.state.count).toBe(4)
+  expect(store.state.error).toContain('超时')
+  expect(failure).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+  read.mockResolvedValue(summary(2))
+  await store.refresh()
+  old.resolve(summary(99))
+  await Promise.resolve(); await Promise.resolve()
+  expect(store.state.count).toBe(2)
+  expect(store.state.error).toBe('')
+  expect(vi.getTimerCount()).toBe(0)
+})
+it('uses one total deadline even if invalidation queues a second read', async () => {
+  vi.useFakeTimers()
+  const { store, read } = setup(1000)
+  const first = deferred<ReturnType<typeof summary>>(), second = deferred<ReturnType<typeof summary>>()
+  read.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  const operation = store.refresh()
+  await vi.advanceTimersByTimeAsync(900)
+  void store.invalidate()
+  first.resolve(summary(9))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(read).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(100)
+  await operation
+  expect(store.state.busy).toBe(false)
+  expect(store.state.error).toContain('超时')
+  second.reject(new Error('late failure'))
+  await Promise.resolve()
+  expect(vi.getTimerCount()).toBe(0)
+})
+it('immediately releases a hung old-scope flight and its timer on account loss', async () => {
+  vi.useFakeTimers()
+  const { store, read, scope, failure } = setup(1000)
+  read.mockReturnValueOnce(new Promise(() => {}))
+  const operation = store.refresh()
+  await Promise.resolve()
+  scope(undefined)
+  store.sync()
+  await operation
+  expect(store.state.busy).toBe(false)
+  expect(store.state.error).toBe('')
+  expect(failure).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+})
+it('coalesces synchronous invalidation from read and contains failure-hook exceptions', async () => {
+  const { store, read, failure } = setup()
+  read.mockImplementationOnce(() => {
+    void store.invalidate()
+    return Promise.resolve(summary(9))
+  }).mockResolvedValueOnce(summary(3))
+  await store.refresh()
+  expect(read).toHaveBeenCalledTimes(2)
+  expect(store.state.count).toBe(3)
+  read.mockRejectedValueOnce(new Error('offline'))
+  failure.mockImplementationOnce(() => { throw new Error('failure hook failed') })
+  await expect(store.invalidate()).resolves.toBeUndefined()
+  expect(store.state.busy).toBe(false)
+  expect(store.state.error).toBe('offline')
 })
 it('keeps first failures unknown and previous values intact while allowing retry', async () => {
   const { store, read, failure } = setup()
