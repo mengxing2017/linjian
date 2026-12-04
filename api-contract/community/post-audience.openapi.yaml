@@ -1,0 +1,87 @@
+openapi: 3.1.0
+info:
+  title: Linjian post audience
+  version: 1.0.0
+paths:
+  /api/v1/schools/{school}/posts/{id}/audience:
+    patch:
+      operationId: setPostAudience
+      parameters:
+        - {in: path, name: school, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  additionalProperties: false
+                  required: [type, id, attributes]
+                  properties:
+                    type: {const: post-audience-settings}
+                    id: {type: string, format: uuid}
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [audience, revision]
+                      properties:
+                        audience: {$ref: '#/components/schemas/PostAudience'}
+                        revision: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Latest JSON API posts resource including audience and revision
+          content:
+            application/vnd.api+json:
+              schema: {$ref: '#/components/schemas/PostDocument'}
+        '401': {description: Invalid identity}
+        '403': {description: Not the author or not permitted}
+        '404': {description: Unreadable or deleted post}
+        '409': {description: Stale revision}
+        '422': {description: Invalid input}
+components:
+  schemas:
+    PostAudience:
+      type: string
+      enum: [public, author_only]
+    AudienceAttributes:
+      type: object
+      description: Server always returns audience in post/detail/summary/interaction/management resources. Creation defaults public; omitted on content update preserves the current value.
+      required: [audience]
+      properties:
+        audience: {$ref: '#/components/schemas/PostAudience'}
+    CreateAudience:
+      type: object
+      description: Creation writes audience in the initial insert; omission defaults public.
+      properties:
+        audience:
+          allOf: [{$ref: '#/components/schemas/PostAudience'}]
+          default: public
+    UpdateAudience:
+      type: object
+      description: Optional on full content updates; omission preserves the current audience, never defaults to public. A changed audience requires ownership and commits with the content update.
+      properties:
+        audience: {$ref: '#/components/schemas/PostAudience'}
+    PostDocument:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, id, attributes]
+          properties:
+            type: {const: posts}
+            id: {type: string, format: uuid}
+            attributes:
+              allOf:
+                - {$ref: '#/components/schemas/AudienceAttributes'}
+                - type: object
+                  required: [revision, audit_status, visibility]
+                  properties:
+                    revision: {type: integer, minimum: 1}
+                    audit_status: {enum: [pending, approved, rejected]}
+                    visibility: {enum: [visible, hidden, offline, deleted]}
