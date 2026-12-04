@@ -62,7 +62,7 @@ defineExpose({
           <text class="heading">
             {{ profile?.nickname || session.user?.display_name || '校园成员' }}
           </text>
-          <button v-if="session.user?.bound_school_id" class="school-change-button" aria-label="申请更换学校" hover-class="school-change-pressed" @tap="navigate('/pages/user/schoolChange')">
+          <button v-if="session.user?.bound_school_id" class="school-change-button lj-button--plain" aria-label="申请更换学校" hover-class="school-change-pressed" @tap="navigate('/pages/user/schoolChange')">
             <AppIcon name="school-change" :size="36" />
           </button>
           </view>
@@ -71,7 +71,7 @@ defineExpose({
           </text>
         </view>
       </view>
-      <button v-if="!session.user" class="primary" @tap="navigate('/pages/user/login')">
+      <button v-if="!session.user" class="primary lj-button--plain" @tap="navigate('/pages/user/login')">
         微信登录
       </button>
     </view>
@@ -106,6 +106,6 @@ defineExpose({
 .profile-name-row .heading { flex: 1; min-width: 0; }
 .profile-copy .heading { font-size: 32rpx; margin: 0; }
 .profile-copy .muted { margin: 4rpx 0 0; line-height: 1.5; }
-.profile-menu :deep(.menu-item) { min-height: 44px; padding: 8rpx 4rpx; gap: 16rpx; }
+.profile-menu :deep(.menu-item) { min-height: 44px; padding: 8rpx 4rpx; gap: 16rpx; border: 0; background: transparent; box-shadow: none; }
 .profile-menu :deep(.menu-item-icon) { width: 52rpx; height: 52rpx; border-radius: 14rpx; }
 </style>

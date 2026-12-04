@@ -200,7 +200,41 @@ button.lj-button--text {
 }
 button.lj-button--multiline { padding-top: 5px; padding-bottom: 5px; }
 button[disabled], button.primary[disabled] { background: #e7ecf3; border-color: #e7ecf3; color: #7a8799; }
+/* 论坛互动与更多操作为纯文字/图标，不继承表单按钮外框。 */
+button.lj-button--plain,
+button.lj-button--plain[disabled] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+}
+/* 个人中心与消息入口：包括嵌套菜单和禁用态，均不画按钮外框。 */
+.profile-page button,
+.profile-page .menu .menu-item,
+button.notification-open,
+button.notification-open[disabled] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.profile-page button::before,
+.profile-page button::after,
+button.notification-open::before,
+button.notification-open::after { border: 0; box-shadow: none; }
+.profile-page button.primary { color: var(--primary); }
+button.primary.lj-button--plain { color: var(--primary); }
+button.lj-button--plain[disabled] { color: #7a8799; }
+button.lj-button--plain::before,
+button.lj-button--plain::after,
+.detail-page button::after {
+  border: 0;
+  box-shadow: none;
+}
+.detail-page button { border: 0; box-shadow: none; }
 button.button-hover { filter: brightness(.94); }
+button.lj-button--plain.button-hover { background: rgba(53, 111, 229, .06); }
 .lj-control-stack { display: flex; flex-direction: column; gap: 12px; }
 .lj-control-stack > .input { margin: 0; }
 .lj-control-stack > button { align-self: flex-start; }

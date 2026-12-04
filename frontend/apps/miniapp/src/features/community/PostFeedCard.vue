@@ -27,7 +27,7 @@ async function openMore() {
       <AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" />
       <text class="feed-author">{{ post.author_name || '校园成员' }}</text>
       <text class="feed-time">{{ publishedDate }}</text>
-      <button v-if="!mine && post.author_id !== userId" class="feed-more" aria-label="更多操作" :disabled="busy" @tap.stop="openMore">⋯</button>
+      <button v-if="!mine && post.author_id !== userId" class="feed-more lj-button--plain" aria-label="更多操作" :disabled="busy" @tap.stop="openMore">⋯</button>
     </view>
     <view class="feed-content">
       <view class="feed-copy">
@@ -38,10 +38,10 @@ async function openMore() {
     </view>
     <PostGallery :school="school" :sources="post.images" feed />
     <view class="feed-counts">
-      <button class="count-button" :disabled="busy || post.can_interact !== true" :loading="busy" :aria-label="`${post.liked === true ? '取消点赞' : '点赞'}，${post.like_count} 个赞`" :class="{ liked: post.liked === true }" @tap.stop="emit('like', post)"><AppIcon name="like" :selected="post.liked === true" :size="26" />{{ post.liked === true ? '已赞' : '赞' }}{{ post.like_count ? ` ${formatPostCount(post.like_count)}` : '' }}</button>
-      <button class="count-button" :aria-label="`查看 ${post.comment_count} 条评论`" @tap.stop="emit('comment', post)"><AppIcon name="comment" :size="26" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
-      <button class="count-button" v-if="post.can_share === true && !error" open-type="share" :data-post-id="post.id" :data-school="school" @tap.stop>分享</button>
-      <button class="count-button" v-else disabled @tap.stop>暂不可分享</button>
+      <button class="count-button lj-button--plain" :disabled="busy || post.can_interact !== true" :loading="busy" :aria-label="`${post.liked === true ? '取消点赞' : '点赞'}，${post.like_count} 个赞`" :class="{ liked: post.liked === true }" @tap.stop="emit('like', post)"><AppIcon name="like" :selected="post.liked === true" :size="26" />{{ post.liked === true ? '已赞' : '赞' }}{{ post.like_count ? ` ${formatPostCount(post.like_count)}` : '' }}</button>
+      <button class="count-button lj-button--plain" :aria-label="`查看 ${post.comment_count} 条评论`" @tap.stop="emit('comment', post)"><AppIcon name="comment" :size="26" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
+      <button class="count-button lj-button--plain" v-if="post.can_share === true && !error" open-type="share" :data-post-id="post.id" :data-school="school" @tap.stop>分享</button>
+      <button class="count-button lj-button--plain" v-else disabled @tap.stop>暂不可分享</button>
     </view>
     <view v-if="error" class="feed-error" @tap.stop><text role="alert">{{ error }}</text><button :disabled="busy" @tap.stop="emit('retry', post)">重试核对</button></view>
     <text v-if="status" class="feed-status">{{ status }}</text>
