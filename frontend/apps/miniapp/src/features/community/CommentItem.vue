@@ -2,7 +2,7 @@
 import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { computed, ref } from 'vue'
 import type { Comment } from './api'
-import Avatar from '../miniapp-users/Avatar.vue'
+import AuthorAvatar from './AuthorAvatar.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import { formatContentDate } from '../../shared/content-date'
 const props = defineProps<{ item: Comment; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean }>()
@@ -23,7 +23,7 @@ async function openMore() {
 </script>
 <template>
   <view :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted, 'comment-reply': !!item.parent_id }">
-    <Avatar :source="item.author_avatar_url" :size="item.parent_id ? 48 : 64" />
+    <AuthorAvatar :source="item.account_state === 'cancelled' ? null : item.author_avatar_url" :author="item.author_id" :version="item.author_avatar_version" :size="item.parent_id ? 48 : 72" />
     <view class="comment-main">
       <view class="comment-heading">
         <text class="comment-name">{{ item.author_name || '校园成员' }}</text>
@@ -47,7 +47,7 @@ async function openMore() {
   </view>
 </template>
 <style scoped>
-.comment-item { display: flex; align-items: flex-start; gap: 16rpx; padding: 24rpx 0 8rpx; font-size: var(--linjian-font-body); overflow-wrap: anywhere; }
+.comment-item { display: flex; align-items: flex-start; gap: 20rpx; padding: 24rpx 0 8rpx; font-size: var(--linjian-font-body); overflow-wrap: anywhere; }
 .comment-item.highlighted { background: #fff8df; border-radius: 12rpx; }
 .comment-main { flex: 1; min-width: 0; }
 .comment-heading { display: flex; align-items: center; min-height: 44px; margin-top: -12px; gap: 8rpx; color: #737780; font-size: 24rpx; }

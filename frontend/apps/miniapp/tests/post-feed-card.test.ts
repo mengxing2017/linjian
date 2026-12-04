@@ -40,6 +40,7 @@ const image = defineComponent({
     }),
 })
 const card = component(new URL('../src/features/community/PostFeedCard.vue', import.meta.url), {
+  './AuthorAvatar.vue': { default: defineComponent({ props: ['source', 'author', 'version'], setup: props => () => h('view', { class: 'test-avatar', ...props }) }) },
   './post-feed-card': copy,
   '../../shared/content-date': contentDate,
   './sharing': sharing,
@@ -156,5 +157,16 @@ it('shows the pin marker for an untitled pinned post and removes it after unpinn
   mounted.props.post = { ...post, is_top: false }
   await nextTick()
   expect(findAll(mounted.root, node => node.props['aria-label'] === '学校置顶')).toHaveLength(0)
+  mounted.unmount()
+})
+
+it('binds the current author avatar and version without giving the post body an avatar column', async () => {
+  const mounted = mount(card, { post: { ...post, author_avatar_url: '/avatar-one', author_avatar_version: 'one' }, school: 'school' })
+  const avatar = () => findAll(mounted.root, node => node.props.class === 'test-avatar')[0]
+  expect(avatar().props).toMatchObject({ source: '/avatar-one', author: 'author', version: 'one' })
+  expect(avatar().parent?.props.class).toBe('feed-meta')
+  mounted.props.post = { ...post, author_avatar_url: '/avatar-two', author_avatar_version: 'two' }
+  await nextTick()
+  expect(avatar().props).toMatchObject({ source: '/avatar-two', version: 'two' })
   mounted.unmount()
 })

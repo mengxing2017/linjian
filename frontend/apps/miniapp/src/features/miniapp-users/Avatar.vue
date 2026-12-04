@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onUnmounted } from 'vue'
+import AvatarImage from '../../shared/AvatarImage.vue'
 import { avatarFile, releaseAvatars } from './avatar-files'
 import { onScopeChange } from '../school-context/context'
 const props = withDefaults(defineProps<{ source?: string | null; size?: number }>(), { size: 120 })
@@ -33,9 +34,4 @@ watch(
   { immediate: true },
 )
 </script>
-<template>
-  <image
-    :src="local || '/static/images/avatar.png'"
-    :style="{ width: `${size}rpx`, height: `${size}rpx`, borderRadius: '50%', flexShrink: 0 }"
-  />
-</template>
+<template><AvatarImage :source="local" :size="size" /></template>

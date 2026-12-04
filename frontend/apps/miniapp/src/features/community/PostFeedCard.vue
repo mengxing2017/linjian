@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AuthorAvatar from './AuthorAvatar.vue'
 import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { computed } from 'vue'
 import { formatContentDate, formatContentDateTime } from '../../shared/content-date'
@@ -23,6 +24,7 @@ async function openMore() {
 <template>
   <view class="feed-card" role="link" aria-label="查看帖子详情" @tap="emit('open', post)">
     <view class="feed-meta">
+      <AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" />
       <text class="feed-author">{{ post.author_name || '校园成员' }}</text>
       <text class="feed-time">{{ publishedDate }}</text>
       <button v-if="!mine && post.author_id !== userId" class="feed-more" aria-label="更多操作" :disabled="busy" @tap.stop="openMore">⋯</button>
@@ -57,8 +59,8 @@ async function openMore() {
 .feed-more::after { border: 0; }
 .feed-meta {
   display: flex;
-  align-items: baseline;
-  gap: 12rpx;
+  align-items: center;
+  gap: 20rpx;
   margin-bottom: 8rpx;
   color: #6b7280;
   font-size: var(--linjian-font-meta);
@@ -72,8 +74,8 @@ async function openMore() {
   white-space: nowrap;
 }
 .feed-time {
-  max-width: 65%;
-  overflow-wrap: anywhere;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: var(--linjian-font-caption);
 }
 .feed-content {
