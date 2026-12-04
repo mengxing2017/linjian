@@ -5,7 +5,8 @@ import { miniappUserApi } from '../miniapp-users/api'
 import { uploadAvatar } from '../miniapp-users/avatar-files'
 import Avatar from '../miniapp-users/Avatar.vue'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
-import { confirm, handlePageError } from '../../shared/use-page'
+import { confirm, handlePageError, navigate } from '../../shared/use-page'
+import AppIcon from '../../shared/AppIcon.vue'
 import PageStatus from '../../shared/PageStatus.vue'
 import { onScopeChange, scopeKey } from '../school-context/context'
 import { createUserInfo } from './use-user-info'
@@ -69,7 +70,16 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
       <view class="profile-details">
         <view class="profile-detail-row">
           <text class="profile-detail-label">所属学校：</text>
-          <text class="profile-detail-value">{{ profile.school_name || '未绑定学校' }}</text>
+          <view class="profile-detail-value profile-school">
+            <text>{{ profile.school_name || (session.user?.bound_school_id ? '学校名称暂不可用' : '未绑定学校') }}</text>
+            <view v-if="session.user?.bound_school_id" class="school-change">
+              <button class="school-change-button lj-button--plain" aria-label="申请更换学校" hover-class="school-change-pressed" @tap="navigate('/pages/user/schoolChange')">
+                <text class="school-change-label">申请更换学校</text>
+                <AppIcon name="next" :size="28" />
+              </button>
+              <text class="school-change-hint">审核通过后更新学校归属</text>
+            </view>
+          </view>
         </view>
         <view class="profile-detail-row">
           <text class="profile-detail-label">发帖数：</text>
@@ -90,4 +100,10 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
 .profile-detail-row { display: flex; align-items: flex-start; gap: 12rpx; min-width: 0; }
 .profile-detail-label { flex-shrink: 0; }
 .profile-detail-value { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+.profile-school { display: flex; flex-direction: column; gap: 8rpx; }
+.school-change { display: flex; flex-direction: column; align-items: flex-start; gap: 4rpx; min-width: 0; }
+button.school-change-button { display: flex; align-items: center; gap: 8rpx; min-width: 44px; min-height: 44px; max-width: 100%; box-sizing: border-box; margin: 0; padding: 0; color: var(--primary); font-size: 26rpx; line-height: 1.5; text-align: left; white-space: normal; }
+.school-change-label { min-width: 0; overflow-wrap: anywhere; }
+.school-change-hint { color: #6b7280; font-size: 24rpx; line-height: 1.5; }
+button.school-change-pressed { background: rgba(53, 111, 229, .06); }
 </style>

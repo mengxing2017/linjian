@@ -1,12 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, reactive } from 'vue'
 import * as userInfo from '../src/features/community/use-user-info'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
 
-function setup() {
+function setup(boundSchoolId: string | null = 'school') {
   const notify = vi.fn()
+  const navigate = vi.fn()
+  const uploadAvatar = vi.fn()
+  const session = reactive<{ user: { id: string; bound_school_id: string | null } | null }>({ user: { id: 'user', bound_school_id: boundSchoolId } })
   vi.stubGlobal('uni', { showToast: notify })
   const profile = vi.fn().mockResolvedValue({
     id: 'user', nickname: '我的昵称', avatar_url: null, avatar_asset_id: null,
@@ -25,19 +28,20 @@ function setup() {
   const blank = defineComponent({ setup: () => () => h('view') })
   const status = defineComponent({ props: ['error'], emits: ['retry'], setup: (props, { emit }) => () => h('button', { onTap: () => emit('retry') }, props.error) })
   const screen = component(new URL('../src/features/community/UserInfo.vue', import.meta.url), {
-    '../identity/session': { restoreSession: vi.fn(), refreshUser: vi.fn(), session: { user: { id: 'user' } } },
+    '../identity/session': { restoreSession: vi.fn(), refreshUser: vi.fn(), session },
     '../miniapp-users/api': { miniappUserApi: { profile, defaultAvatars, saveProfile } },
-    '../miniapp-users/avatar-files': { uploadAvatar: vi.fn() },
+    '../miniapp-users/avatar-files': { uploadAvatar },
     '../miniapp-users/Avatar.vue': { default: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: phone },
-    '../../shared/use-page': { confirm: vi.fn().mockResolvedValue(true), handlePageError: (cause: Error) => cause.message },
+    '../../shared/use-page': { navigate, confirm: vi.fn().mockResolvedValue(true), handlePageError: (cause: Error) => cause.message },
+    '../../shared/AppIcon.vue': { default: blank },
     '../../shared/PageStatus.vue': { default: status },
     '../school-context/context': { scopeKey: () => 'scope', onScopeChange: () => vi.fn() },
     './use-user-info': userInfo,
     './post-invalidations': { invalidatePostLists: vi.fn() },
     './author-avatar-files': { clearAuthorAvatars: vi.fn() },
   })
-  return { mounted: mount(screen), profile, closePhone, defaultAvatars, saveProfile, notify }
+  return { mounted: mount(screen), profile, closePhone, defaultAvatars, saveProfile, notify, navigate, uploadAvatar, session }
 }
 
 it('loads only personal information and preserves profile refresh and phone management', async () => {
@@ -51,7 +55,7 @@ it('loads only personal information and preserves profile refresh and phone mana
   expect(text(mounted.root)).toContain('我的学校')
   for (const title of ['平台服务', '用户协议', '隐私政策', '创建时间', '状态：', '2026-11-24']) expect(text(mounted.root)).not.toContain(title)
   const details = findAll(mounted.root, target => target.props.class === 'profile-detail-row')
-  expect(details.map(text)).toEqual(['所属学校：我的学校', '发帖数：3'])
+  expect(details.map(text)).toEqual(['所属学校：我的学校申请更换学校审核通过后更新学校归属', '发帖数：3'])
   await mounted.exposed.value.refresh()
   expect(profile).toHaveBeenCalledTimes(2)
   mounted.exposed.value.hide()
@@ -61,13 +65,75 @@ it('loads only personal information and preserves profile refresh and phone mana
 
 it('retries a failed profile read without school, contacts or policy requests', async () => {
   const { mounted, profile } = setup()
+  expect(text(mounted.root)).not.toContain('申请更换学校')
   profile.mockRejectedValueOnce(new Error('个人信息加载失败'))
   await mounted.exposed.value.show()
   await nextTick()
   expect(text(mounted.root)).toContain('个人信息加载失败')
+  expect(text(mounted.root)).not.toContain('申请更换学校')
+  expect(text(mounted.root)).not.toContain('审核通过后更新学校归属')
   tap(findAll(mounted.root, target => target.type === 'button')[0])
   await vi.waitFor(() => expect(text(mounted.root)).toContain('保存头像昵称'))
   expect(profile).toHaveBeenCalledTimes(2)
+  expect(text(mounted.root)).toContain('申请更换学校')
+  mounted.unmount()
+})
+
+it('navigates from the school text action without saving edited personal information', async () => {
+  vi.stubGlobal('document', { activeElement: null })
+  const { mounted, navigate, saveProfile, uploadAvatar, profile, defaultAvatars } = setup()
+  await mounted.exposed.value.show()
+  await nextTick()
+  const field = findAll(mounted.root, target => target.type === 'input')[0]
+  ;(field.props['onUpdate:modelValue'] as (value: string) => void)('')
+  await nextTick()
+  expect(findAll(mounted.root, target => target.type === 'button' && text(target) === '保存头像昵称')[0].props.disabled).toBe(true)
+  const entries = findAll(mounted.root, target => target.type === 'button' && target.props['aria-label'] === '申请更换学校')
+  expect(entries).toHaveLength(1)
+  expect(text(entries[0])).toBe('申请更换学校')
+  expect(text(mounted.root)).toContain('审核通过后更新学校归属')
+  tap(findAll(mounted.root, target => target.type === 'text' && text(target) === '我的学校')[0])
+  tap(findAll(mounted.root, target => target.type === 'text' && text(target) === '审核通过后更新学校归属')[0])
+  expect(navigate).not.toHaveBeenCalled()
+  tap(findAll(entries[0], target => target.type === 'text')[0])
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/pages/user/schoolChange')
+  expect(saveProfile).not.toHaveBeenCalled()
+  expect(uploadAvatar).not.toHaveBeenCalled()
+  expect(defaultAvatars).not.toHaveBeenCalled()
+  expect(profile).toHaveBeenCalledOnce()
+  mounted.unmount()
+})
+
+it('hides school changes for unbound users even when the profile has a school name', async () => {
+  const { mounted } = setup(null)
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(text(mounted.root)).not.toContain('申请更换学校')
+  expect(text(mounted.root)).not.toContain('审核通过后更新学校归属')
+  mounted.unmount()
+})
+
+it.each(['school', null])('uses the session binding rather than a missing school name (%s)', async boundSchoolId => {
+  const { mounted, profile } = setup(boundSchoolId)
+  const value = await profile()
+  profile.mockResolvedValue({ ...value, school_name: null })
+  await mounted.exposed.value.show()
+  await nextTick()
+  const content = text(mounted.root)
+  expect(content).toContain(boundSchoolId ? '学校名称暂不可用' : '未绑定学校')
+  expect(content.includes('申请更换学校')).toBe(!!boundSchoolId)
+  expect(content.includes('审核通过后更新学校归属')).toBe(!!boundSchoolId)
+  mounted.unmount()
+})
+
+it('removes school actions when the session is no longer authenticated', async () => {
+  const { mounted, session } = setup()
+  await mounted.exposed.value.show()
+  await nextTick()
+  session.user = null
+  await nextTick()
+  expect(text(mounted.root)).not.toContain('申请更换学校')
+  expect(text(mounted.root)).not.toContain('审核通过后更新学校归属')
   mounted.unmount()
 })
 

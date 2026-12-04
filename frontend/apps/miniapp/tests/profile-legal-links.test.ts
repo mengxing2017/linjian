@@ -27,7 +27,6 @@ function setup() {
     '../operations/CustomerContacts.vue': { default: blank },
     '../legal-documents/LegalLinks.vue': { default: links },
     '../../shared/MenuItem.vue': { default: menu },
-    '../../shared/AppIcon.vue': { default: blank },
     '../miniapp-users/Avatar.vue': { default: blank },
     '../miniapp-users/api': { miniappUserApi: {} },
     '../identity/session': { session: { user: { id: 'user', bound_school_id: 'school' } }, restoreSession: vi.fn(), logout: vi.fn() },
@@ -148,12 +147,16 @@ it('places personal content before account security without a duplicate settings
   mounted.unmount()
 })
 
-it('offers one accessible school-change icon beside the name instead of a duplicate menu', () => {
+it('keeps school changes off the profile and preserves personal information navigation', () => {
   const { mounted, navigate } = setup()
   const icons = findAll(mounted.root, node => node.type === 'button' && node.props['aria-label'] === '申请更换学校')
-  expect(icons).toHaveLength(1)
+  expect(icons).toHaveLength(0)
+  expect(text(mounted.root)).not.toContain('申请更换学校')
+  expect(text(mounted.root)).not.toContain('审核通过后更新学校归属')
   expect(text(mounted.root)).not.toContain('换校申请与审核结果')
-  tap(icons[0])
-  expect(navigate).toHaveBeenCalledExactlyOnceWith('/pages/user/schoolChange')
+  const entries = findAll(mounted.root, node => node.type === 'button' && text(node) === '个人信息')
+  expect(entries).toHaveLength(1)
+  tap(entries[0])
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/pages/user/userInfo')
   mounted.unmount()
 })

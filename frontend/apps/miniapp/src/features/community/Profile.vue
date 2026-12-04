@@ -3,7 +3,6 @@ import { onUnmounted, shallowRef } from 'vue'
 import CustomerContacts from '../operations/CustomerContacts.vue'
 import LegalLinks from '../legal-documents/LegalLinks.vue'
 import MenuItem from '../../shared/MenuItem.vue'
-import AppIcon from '../../shared/AppIcon.vue'
 import Avatar from '../miniapp-users/Avatar.vue'
 import { miniappUserApi, type MiniappUser } from '../miniapp-users/api'
 import { session, restoreSession, logout } from '../identity/session'
@@ -58,14 +57,9 @@ defineExpose({
       <view class="profile-summary">
         <Avatar :source="profile?.avatar_url" />
         <view class="profile-copy">
-          <view class="profile-name-row">
           <text class="heading">
             {{ profile?.nickname || session.user?.display_name || '校园成员' }}
           </text>
-          <button v-if="session.user?.bound_school_id" class="school-change-button lj-button--plain" aria-label="申请更换学校" hover-class="school-change-pressed" @tap="navigate('/pages/user/schoolChange')">
-            <AppIcon name="school-change" :size="36" />
-          </button>
-          </view>
           <text class="muted">
             {{ schoolContext.school?.name || (session.user?.bound_school_id ? '学校资料加载中…' : '尚未绑定学校') }}
           </text>
@@ -98,11 +92,6 @@ defineExpose({
 .content-title { font-weight: 600; font-size: 28rpx; }
 .profile-summary { display: flex; align-items: center; gap: 20rpx; }
 .profile-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.profile-name-row { display: flex; align-items: center; gap: 12rpx; }
-.school-change-button { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0; margin: 0; border: 0; background: transparent; }
-.school-change-button::after { border: 0; }
-.school-change-pressed { background: #f3f4f6; }
-.profile-name-row .heading { flex: 1; min-width: 0; }
 .profile-copy .heading { font-size: 32rpx; margin: 0; }
 .profile-copy .muted { margin: 4rpx 0 0; line-height: 1.5; }
 .profile-menu :deep(.menu-item) { min-height: 44px; padding: 8rpx 4rpx; gap: 16rpx; border: 0; background: transparent; box-shadow: none; }
