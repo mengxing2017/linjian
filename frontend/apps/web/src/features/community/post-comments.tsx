@@ -6,13 +6,13 @@ import { Alert, Button, Form, Modal, type FormInstance } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { Field } from '../../shared/field'
 import { PaginationControls } from '../../shared/pagination-controls'
-import { workspace, communityApi, isContentHidden, type Comment, type CommentThread, type User } from './api'
+import { workspace, communityApi, isContentHidden, isPersonallyHidden, type Comment, type CommentThread, type User } from './api'
 import type { CommunityAction } from './actions'
 import { notifySuccess } from '../../shared/notify'
 import { useOperationScope } from '../../shared/use-operation-scope'
 import { CommentThreadView } from './comment-thread'
 import { commentExcerpt } from './comment-card'
-import { HiddenContent, UndoContentPreference, useContentPreferences } from './content-preferences'
+import { HiddenContent, useContentPreferences } from './content-preferences'
 import './post-comments.css'
 
 export function PostComments(props: Parameters<typeof ScopedPostComments>[0]) {
@@ -40,7 +40,7 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
   refreshVersion?: number
 }) {
   const capture = useOperationScope(`${s}:${postId}:${user.id}`)
-  const preferences = useContentPreferences(s, user.id, () => onPage(1))
+  const preferences = useContentPreferences(s, user.id)
   const [parentId, setParentId] = useState('')
   const [targetSuspended, setTargetSuspended] = useState(false)
   const [replyDraft, setReplyDraft] = useState('')
@@ -90,7 +90,7 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
   const validatingTarget = targetSuspended || replyTarget.isFetching || replyTarget.isPending
   const targetFailure = replyTarget.error
   const temporaryTargetFailure = !!targetFailure && !isContentHidden(targetFailure) && (!('status' in targetFailure) || targetFailure.status !== 404)
-  const validTarget = !preferences.hidden('comment', parentId) && !validatingTarget && !replyTarget.error && target?.audit_status === 'approved'
+  const validTarget = target && !isPersonallyHidden(target) && !preferences.hidden('comment', parentId) && !validatingTarget && !replyTarget.error && target.audit_status === 'approved'
     && target.visibility === 'visible' && !target.deleted && target.account_state !== 'cancelled' ? target : undefined
   useEffect(() => {
     if (!context.data) return
@@ -132,8 +132,6 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
   const contextData = context.data
   return <section>
     <h2>评论</h2>
-    <UndoContentPreference preferences={preferences} />
-    {preferences.error && <Alert type="error" title={preferences.error} />}
     <Form form={commentForm} layout="vertical" className="business-form" disabled={disabled}
       onFinish={({ content }: { content: string }) => run(() => comment(content), { refreshFailure: '评论已提交，列表刷新失败，请刷新查看' })}>
       <Field name="content" required label="评论内容"><EmojiTextarea school={s} limit={2000} disabled={disabled} /></Field>
@@ -166,7 +164,7 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
       onOk={() => { if (validTarget) void run(() => comment(replyDraft, validTarget), { refreshFailure: '评论已提交，列表刷新失败，请刷新查看' }) }}>
       {validTarget ? <blockquote className="community-comment-reference"><EmojiText prefix={`${validTarget.author_name}：`} text={commentExcerpt(validTarget.content)} segments={validTarget.quote_segments ?? validTarget.content_segments} /></blockquote>
         : <p role="status">{validatingTarget ? '正在核对回复对象…' : preferences.hidden('comment', parentId) || isContentHidden(replyTarget.error)
-          ? '回复对象已被你屏蔽，请取消不喜欢或重新选择，草稿已保留' : temporaryTargetFailure
+          ? '回复对象已被你屏蔽，请取消屏蔽或重新选择，草稿已保留' : temporaryTargetFailure
           ? '回复对象暂无法核对，请重试，草稿已保留'
           : '原评论已不可用，请重新选择回复对象，草稿已保留'}</p>}
       {parentId && !validatingTarget && !validTarget && <Button onClick={() => void refetchReplyTarget()}>重新核对回复对象</Button>}

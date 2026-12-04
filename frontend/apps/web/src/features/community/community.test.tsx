@@ -448,17 +448,16 @@ it('preserves comment input across service switches and clears it after submissi
   await waitFor(() => expect(screen.getByLabelText('评论内容')).toHaveProperty('value', ''))
 })
 
-it('shows a personally hidden detail without rendering its comments and restores through the preference API', async () => {
+it('shows only a blocked detail with a return action, never an unblock action or comments', async () => {
   vi.mocked(communityApi.post).mockRejectedValueOnce(new ContentHiddenError('s', 'post', 'post'))
   vi.mocked(communityApi.setContentPreference).mockResolvedValue(undefined)
   show('/community/s/posts/post')
-  await screen.findByText('你已屏蔽此帖子')
+  await screen.findByText('该帖子已被你屏蔽，无法查看详情')
   expect(screen.queryByRole('textbox', { name: '评论内容' })).toBeNull()
   expect(screen.queryByText('暂无内容')).toBeNull()
-  vi.mocked(communityApi.post).mockResolvedValue({ is_top: false, id: 'post', school_id: 's', author_id: 'other', author_name: '同学', title: '恢复的帖子', display_label: '恢复的帖子', content: '恢复的正文', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved', visibility: 'visible', revision: 1, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00', like_count: 0, comment_count: 0 })
-  fireEvent.click(screen.getByRole('button', { name: '取消不喜欢' }))
-  await screen.findByText('恢复的正文')
-  expect(communityApi.setContentPreference).toHaveBeenCalledWith('s', 'post', 'post', false)
+  expect(screen.getByRole('button', { name: '返回列表' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '取消屏蔽' })).toBeNull()
+  expect(communityApi.setContentPreference).not.toHaveBeenCalled()
   expect(workspace.mutate).not.toHaveBeenCalled()
 })
 

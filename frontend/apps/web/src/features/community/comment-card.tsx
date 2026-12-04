@@ -3,7 +3,7 @@ import { EmojiText } from '../../shared/emoji/emoji-text'
 import { useState } from 'react'
 import { Button, Dropdown, Tag } from 'antd'
 import { DislikeOutlined, MoreOutlined } from '@ant-design/icons'
-import type { Comment } from './api'
+import { isPersonallyHidden, type Comment, type CommentListItem } from './api'
 import { formatContentDate } from '../../shared/content-date'
 import { AuthorAvatar } from './author-avatar'
 import { HiddenContent, type ContentPreferences } from './content-preferences'
@@ -17,7 +17,7 @@ export function commentExcerpt(content: string) {
 }
 
 export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web-comment-', onReply, onDelete, onContext, preferences }: {
-  item: Comment
+  item: CommentListItem
   userId: string
   busy: boolean
   highlight?: string
@@ -28,7 +28,12 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
   preferences?: ContentPreferences
 }) {
   const [quoteOpen, setQuoteOpen] = useState(false)
-  if (preferences?.hidden('comment', item.id)) return <HiddenContent type="comment" id={item.id} preferences={preferences} />
+  if (isPersonallyHidden(item) || preferences?.hidden('comment', item.id)) return <article id={`${anchorPrefix}${item.id}`} className="community-comment">
+    <AuthorAvatar school={item.school_id} userId={userId} authorId={item.author_id} source={item.author_avatar_url} version={item.author_avatar_version} size={item.parent_id ? 24 : 36} />
+    <div className="community-comment-main"><span className="community-comment-author">{item.author_name || '校园成员'}</span>
+      {preferences ? <HiddenContent type="comment" id={item.id} preferences={preferences} /> : <p role="status">该评论已被你屏蔽</p>}
+    </div>
+  </article>
   const reference = item.reply_context
   const locallyHidden = reference && 'id' in reference && preferences?.hidden('comment', reference.id)
   const personallyHidden = locallyHidden || reference?.state === 'personally_hidden'
@@ -45,6 +50,7 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
         <Dropdown trigger={['click']} menu={{ items: [
           { key: 'context', label: '查看对话', onClick: () => onContext(item.id) },
           ...(item.author_id === userId ? [{ key: 'delete', label: '删除', danger: true, onClick: () => onDelete(item) }] : []),
+          ...(item.author_id !== userId && preferences ? [{ key: 'dislike', label: '屏蔽这条评论（仅对你生效）', icon: <DislikeOutlined />, disabled: preferences.busy('comment', item.id), onClick: () => void preferences.set('comment', item.id, true) }] : []),
         ] }}><Button type="text" className="community-comment-more" aria-label="评论更多操作" disabled={busy} icon={<MoreOutlined />} /></Dropdown>
       </div>
       <p className="community-comment-body"><EmojiText text={item.content} segments={item.content_segments} /></p>
@@ -56,9 +62,9 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
       <div className="community-comment-actions">
         <time className="community-comment-meta" dateTime={item.created_at}>{formatContentDate(item.created_at)}</time>
         {canReply && <Button type="text" disabled={busy} onClick={() => onReply(item)}>回复</Button>}
-        {personallyHidden && reference && 'id' in reference && preferences && <Button type="text" disabled={preferences.busy('comment', reference.id)} onClick={() => void preferences.set('comment', reference.id, false)}>取消不喜欢</Button>}
-        {canReply && item.author_id !== userId && preferences && <Button type="text" className="community-comment-dislike" aria-label="不喜欢此评论" title="不喜欢此评论" disabled={preferences.busy('comment', item.id)} icon={<DislikeOutlined />} onClick={() => void preferences.set('comment', item.id, true)} />}
+        {personallyHidden && reference && 'id' in reference && preferences && <Button type="text" disabled={preferences.busy('comment', reference.id)} onClick={() => void preferences.set('comment', reference.id, false)}>取消屏蔽原评论</Button>}
       </div>
+      {preferences?.failure('comment', item.id) && <p role="alert">{preferences.failure('comment', item.id)}<Button onClick={() => void preferences.set('comment', item.id, true)}>重试屏蔽</Button></p>}
     </div>
   </article>
 }

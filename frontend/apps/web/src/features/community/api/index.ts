@@ -9,3 +9,5 @@ export { communityApi } from './client'
 
 export { isContentHidden, ContentHiddenError } from '@linjian/api-contract/community'
 export type { ContentPreference } from '@linjian/api-contract/community'
+export { isPersonallyHidden, foldedPost } from '@linjian/api-contract/community'
+export type { PersonallyHiddenPost, PersonallyHiddenComment, PostListItem, CommentListItem } from '@linjian/api-contract/community'

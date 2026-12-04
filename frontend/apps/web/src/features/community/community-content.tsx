@@ -15,7 +15,7 @@ import { ProfilePanel } from './profile-panel'
 import { Notifications } from './notifications'
 import { FeedbackForm } from './feedback-form'
 import { useSiteTitle } from '../site'
-import { HiddenContent, UndoContentPreference, useContentPreferences } from './content-preferences'
+import { useContentPreferences } from './content-preferences'
 import { useOperationScope } from '../../shared/use-operation-scope'
 
 function contentView(search: string) {
@@ -49,7 +49,7 @@ export function CommunityContent({ user }: { user: User }) {
     [busy, setBusy] = useState(false),
     [images, setImages] = useState<string[]>([]),
     [editing, setEditing] = useState<Post>()
-  const preferences = useContentPreferences(s, user.id, () => { setPage(1); setCommentPage(1) })
+  const preferences = useContentPreferences(s, user.id)
   const pending = useRef(false)
   const capture = useOperationScope(`${user.id}:${s}:${view}:${params.id ?? ''}`)
   useEffect(() => {
@@ -193,7 +193,6 @@ export function CommunityContent({ user }: { user: User }) {
     <ConfigProvider theme={{ token: { colorPrimary: school?.theme_primary || '#6A5AF9' } }}>
       <div>
         <h1>{school?.name}</h1>
-        <UndoContentPreference preferences={preferences} />
         <Select
           className="full-width"
           aria-label="学校"
@@ -232,11 +231,11 @@ export function CommunityContent({ user }: { user: User }) {
             </Button>
           ))}
         </nav>
-        {(error || preferences.error || posts.error || (detail.error && !isContentHidden(detail.error))) && (
+        {(error || posts.error || (detail.error && !isContentHidden(detail.error))) && (
           <Alert
             type="error"
             showIcon
-            title={<>{error || preferences.error || posts.error?.message || detail.error?.message}</>}
+            title={<>{error || posts.error?.message || detail.error?.message}</>}
           />
         )}
         {['feed', 'mine', 'collect', 'following'].includes(view) && (
@@ -266,7 +265,7 @@ export function CommunityContent({ user }: { user: User }) {
                 setView('publish')
               }}
             />
-            {hiddenPost && <HiddenContent type="post" id={params.id!} preferences={preferences} />}
+            {hiddenPost && <section role="status"><p>该帖子已被你屏蔽，无法查看详情</p><Button onClick={() => navigate(`/community?school=${encodeURIComponent(s)}`)}>返回列表</Button></section>}
             {!filtered.length && !hiddenPost && <p>暂无内容</p>}
             {!params.id && (
               <PaginationControls

@@ -4,7 +4,7 @@ import { DislikeOutlined, MoreOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { label } from '../../shared/label'
 import { useDialogs } from '../../shared/use-dialogs'
-import { workspace, communityApi, postImageAssetIds, type Post, type Row, type User } from './api'
+import { workspace, communityApi, postImageAssetIds, isPersonallyHidden, type PersonallyHiddenPost, type Post, type Row, type User } from './api'
 import { PrivateGallery } from '../../shared/private-gallery'
 import type { CommunityAction } from './actions'
 import { formatContentDate, formatContentDateTime } from '../../shared/content-date'
@@ -26,7 +26,7 @@ export function PostCards({
 }: {
   school: string
   user: User
-  posts: Post[]
+  posts: (Post | PersonallyHiddenPost)[]
   reactions: Row[]
   follows: Row[]
   busy: boolean
@@ -40,16 +40,23 @@ export function PostCards({
   return (
     <>
       {dialogs.contextHolder}
-      {posts.map((p) => preferences?.hidden('post', p.id) ? <HiddenContent key={p.id} type="post" id={p.id} preferences={preferences} /> : (
+      {posts.map((p) => isPersonallyHidden(p) || preferences?.hidden('post', p.id) ? <Card key={p.id} className="community-card community-folded-card">
+        <div className="community-post-author-row">
+          <AuthorAvatar school={s} userId={user.id} authorId={p.author_id} source={p.author_avatar_url} version={p.author_avatar_version} />
+          <span className="community-post-author">{label(p.author_name)}</span>
+        </div>
+        {preferences && !detail ? <HiddenContent type="post" id={p.id} preferences={preferences} /> : <p role="status">该帖子已被你屏蔽</p>}
+      </Card> : (
         <Card className="community-card" key={p.id}>
           <div className="community-post-author-row">
             <AuthorAvatar school={s} userId={user.id} authorId={p.author_id} source={p.author_avatar_url} version={p.author_avatar_version} />
             <span className="community-post-author">{label(p.author_name)}</span>
             <time className="community-post-time" dateTime={p.display_published_at}>{(showTime ? formatContentDateTime : formatContentDate)(p.display_published_at)}</time>
             {p.author_id !== user.id && preferences && <Dropdown trigger={['click']} menu={{ items: [
-              { key: 'dislike', label: '不喜欢', icon: <DislikeOutlined />, disabled: preferences.busy('post', p.id), onClick: () => void preferences.set('post', p.id, true) },
+              { key: 'dislike', label: '不感兴趣（屏蔽这条帖子，仅对你生效）', icon: <DislikeOutlined />, disabled: preferences.busy('post', p.id), onClick: () => void preferences.set('post', p.id, true) },
             ] }}><Button className="community-post-more" type="text" aria-label="帖子更多操作" icon={<MoreOutlined />} /></Dropdown>}
           </div>
+          {preferences?.failure('post', p.id) && <p role="alert">{preferences.failure('post', p.id)}<Button onClick={() => void preferences.set('post', p.id, true)}>重试屏蔽</Button></p>}
           {p.title && <h2><Link to={`/community/${s}/posts/${p.id}`}>{<EmojiText text={p.title} segments={p.title_segments} />}</Link></h2>}
           <p className={`text-content${detail ? '' : ' post-content-preview'}`}><EmojiText text={p.content} segments={p.content_segments} /></p>
           {!detail && <Link to={`/community/${s}/posts/${p.id}`} aria-label={`查看全文：${p.display_label}`}>查看全文</Link>}

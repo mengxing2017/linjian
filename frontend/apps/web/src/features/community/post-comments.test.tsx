@@ -231,8 +231,9 @@ it('hides a disliked direct parent and its quote while preserving other replies'
   render(<Host threads={[{ ...defaultThreads[0], replies: [reply], reply_count: 1 }]} />)
   fireEvent.click(screen.getByRole('button', { name: '回复 同学，查看引用' }))
   expect(screen.getByText('同学：正文')).toBeTruthy()
-  fireEvent.click(screen.getAllByRole('button', { name: '不喜欢此评论' })[0])
-  await screen.findByText('你已屏蔽此评论')
+  fireEvent.click(screen.getAllByRole('button', { name: '评论更多操作' })[0])
+  fireEvent.click(await screen.findByText('屏蔽这条评论（仅对你生效）'))
+  await screen.findByText('该评论已被你屏蔽')
   expect(screen.queryByText('正文')).toBeNull()
   expect(screen.queryByText('同学：正文')).toBeNull()
   expect(screen.getByText('继续讨论')).toBeTruthy()
@@ -240,7 +241,7 @@ it('hides a disliked direct parent and its quote while preserving other replies'
   expect(communityApi.setContentPreference).toHaveBeenCalledWith('s', 'comment', 'comment', true)
 })
 
-it('releases the hidden author avatar request while keeping unrelated replies visible', async () => {
+it('retains the folded author avatar request while keeping unrelated replies visible', async () => {
   vi.mocked(communityApi.authorAvatar).mockImplementation(() => new Promise(() => {}))
   vi.mocked(communityApi.setContentPreference).mockResolvedValue(undefined)
   const root = item('comment', { author_avatar_url: '/api/v1/schools/s/comments/comment/author-avatar?v=asset', author_avatar_version: 'asset' })
@@ -248,8 +249,9 @@ it('releases the hidden author avatar request while keeping unrelated replies vi
   render(<Host threads={[{ ...defaultThreads[0], root, replies: [reply], reply_count: 1 }]} />)
   await waitFor(() => expect(communityApi.authorAvatar).toHaveBeenCalledTimes(1))
   const signal = vi.mocked(communityApi.authorAvatar).mock.calls[0][1] as AbortSignal
-  fireEvent.click(screen.getAllByRole('button', { name: '不喜欢此评论' })[0])
-  await screen.findByText('你已屏蔽此评论')
-  expect(signal.aborted).toBe(true)
+  fireEvent.click(screen.getAllByRole('button', { name: '评论更多操作' })[0])
+  fireEvent.click(await screen.findByText('屏蔽这条评论（仅对你生效）'))
+  await screen.findByText('该评论已被你屏蔽')
+  expect(signal.aborted).toBe(false)
   expect(screen.getByText('保留的回复')).toBeTruthy()
 })

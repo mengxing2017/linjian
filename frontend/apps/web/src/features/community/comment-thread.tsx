@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Alert, Button, Space } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { PaginationControls } from '../../shared/pagination-controls'
-import { communityApi, type Comment, type CommentThread, type CommentContext } from './api'
+import { communityApi, isPersonallyHidden, type Comment, type CommentListItem, type CommentThread, type CommentContext } from './api'
 import { CommentCard } from './comment-card'
 import { HiddenContent, type ContentPreferences } from './content-preferences'
 
@@ -29,9 +29,9 @@ export function CommentThreadView({ thread, school, postId, userId, busy, contex
     staleTime: 0,
   })
   const items = expanded ? (replies.data?.items ?? []) : thread.replies
-  const remaining = Math.max(0, thread.reply_count - thread.replies.filter(item => item.audit_status === 'approved').length)
-  const canExpand = thread.has_more_replies ?? (remaining > 0 || thread.replies.some(item => item.audit_status !== 'approved'))
-  const card = (item: Comment) => <CommentCard key={item.id} item={item} userId={userId} busy={busy}
+  const remaining = Math.max(0, thread.reply_count - thread.replies.filter(item => isPersonallyHidden(item) || item.audit_status === 'approved').length)
+  const canExpand = thread.has_more_replies ?? (remaining > 0 || thread.replies.some(item => !isPersonallyHidden(item) && item.audit_status !== 'approved'))
+  const card = (item: CommentListItem) => <CommentCard key={item.id} item={item} userId={userId} busy={busy}
     highlight={context?.target_id} anchorPrefix={context ? 'web-context-comment-' : 'web-comment-'}
     onReply={onReply} onDelete={onDelete} onContext={onContext} preferences={preferences} />
   return <section className="community-comment-thread" aria-label="评论对话">
