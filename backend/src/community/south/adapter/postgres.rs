@@ -27,3 +27,6 @@ pub struct Repository(pub PgPool);
 mod account_notifications;
 
 mod content_preferences;
+
+mod author_avatars;
+pub use author_avatars::AuthorAvatarRepository;

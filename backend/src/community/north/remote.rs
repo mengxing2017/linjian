@@ -32,6 +32,7 @@ use reviews::{moderate, moderate_comment, review, reviews};
 pub fn router() -> Router<Application> {
     Router::new()
         .merge(content_preferences::router())
+        .merge(author_avatars::router())
         .route(
             "/api/v1/miniapp/notifications",
             get(account_notifications::account_notices),
@@ -129,3 +130,5 @@ mod hot_posts;
 
 mod content_preferences;
 pub mod emoji;
+
+mod author_avatars;

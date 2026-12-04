@@ -89,6 +89,9 @@ pub struct Application {
     pub community: crate::community::north::local::Service<
         crate::community::south::adapter::postgres::Repository,
     >,
+    pub community_avatars: crate::community::north::local::Service<
+        crate::community::south::adapter::postgres::AuthorAvatarRepository,
+    >,
     pub post_seeds: crate::community::north::local::post_seed::Service<
         crate::community::south::adapter::postgres::post_seed::Repository,
     >,
@@ -158,6 +161,12 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
             cipher: crate::miniapp_users::south::adapter::phone_cipher::PhoneCipher::from_env()
                 .ok(),
         },
+        community_avatars: crate::community::north::local::Service(
+            crate::community::south::adapter::postgres::AuthorAvatarRepository(
+                pool.clone(),
+                files.clone(),
+            ),
+        ),
         post_seeds: crate::community::north::local::post_seed::Service(
             crate::community::south::adapter::postgres::post_seed::Repository(
                 pool.clone(),

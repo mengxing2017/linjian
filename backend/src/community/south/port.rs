@@ -28,3 +28,6 @@ pub use account_notifications::{AccountNotificationStore, SchoolChangeResultWrit
 
 mod content_preferences;
 pub use content_preferences::ContentPreferenceStore;
+
+mod author_avatars;
+pub use author_avatars::AuthorAvatarStore;
