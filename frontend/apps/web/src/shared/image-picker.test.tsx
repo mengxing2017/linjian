@@ -66,7 +66,7 @@ it('shows only the applicable controls when more pages exist', async () => {
   expect(screen.queryByRole('button', { name: /下一页/ })).toBeNull()
 })
 
-function uploadPicker(upload = vi.fn().mockResolvedValue({ id: 'uploaded' }), load = vi.fn().mockResolvedValue({ items: [] }), policy: { validateFile?: (file: File) => Promise<void>; prepare?: (id: string) => Promise<void> } = {}) {
+function uploadPicker(upload = vi.fn().mockResolvedValue({ id: 'uploaded' }), load = vi.fn().mockResolvedValue({ items: [] }), policy: { validateFile?: (file: File) => Promise<void>; prepare?: (id: string) => Promise<void>; uploadPrepared?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const onChange = vi.fn(), onBusyChange = vi.fn()
   const view = (scope: string) => <QueryClientProvider client={client}>
@@ -92,7 +92,7 @@ it('does not bind or announce uploads until the optional preparation succeeds', 
   const prepare = vi.fn().mockRejectedValue(new Error('Logo 小图过大'))
   const { onChange } = uploadPicker(undefined, undefined, { prepare })
   choosePicture()
-  await screen.findByText('Logo 小图过大')
+  await screen.findByText(/图片已上传，校验未完成：Logo 小图过大/)
   expect(prepare).toHaveBeenCalledWith('uploaded')
   expect(onChange).not.toHaveBeenCalled()
   expect(screen.queryByText('二维码已上传，保存表单后生效')).toBeNull()
@@ -182,4 +182,34 @@ it('provides selected and uploaded metadata to optional previews without rejecti
   choosePicture()
   await screen.findByText('uploaded:1500×500:200000')
   expect(upload).toHaveBeenCalledOnce()
+})
+
+
+it('skips preparation only for uploads already validated by the server', async () => {
+  const prepare = vi.fn()
+  const { onChange } = uploadPicker(undefined, undefined, { prepare, uploadPrepared: true })
+  choosePicture()
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith('uploaded'))
+  expect(prepare).not.toHaveBeenCalled()
+})
+
+it('retries preparation without uploading the accepted file again', async () => {
+  const prepare = vi.fn().mockRejectedValueOnce(new Error('暂不可用')).mockResolvedValue(undefined)
+  const { upload, onChange } = uploadPicker(undefined, undefined, { prepare })
+  choosePicture()
+  fireEvent.click(await screen.findByRole('button', { name: '重试校验' }))
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith('uploaded'))
+  expect(upload).toHaveBeenCalledTimes(1)
+  expect(prepare).toHaveBeenCalledTimes(2)
+})
+
+it('offers reconciliation instead of reupload after an uncertain transport failure', async () => {
+  const failure = Object.assign(new Error('请求超时'), { code: 'timeout' })
+  const upload = vi.fn().mockRejectedValue(failure)
+  const { onChange } = uploadPicker(upload)
+  choosePicture()
+  await screen.findByText(/上传结果未确认/)
+  expect(screen.queryByRole('button', { name: '重试上传' })).toBeNull()
+  expect(screen.getByRole('button', { name: '刷新素材列表核对' })).toBeTruthy()
+  expect(onChange).not.toHaveBeenCalled()
 })

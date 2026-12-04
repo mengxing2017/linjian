@@ -5,6 +5,8 @@ import { notifySuccess } from './notify'
 import { useOperationScope } from './use-operation-scope'
 export interface Picture { id: string; url?: string; width?: number; height?: number; size_bytes?: number; mime_type?: string }
 interface ImagePickerProps {
+  /** Upload success already guarantees server preparation; library selection still prepares. */
+  uploadPrepared?: boolean
   renderPreview?: (picture: Picture) => ReactNode
   pictureProblem?: (picture: Picture) => string | undefined
   accept?: string; hint?: string; validateFile?: (file: File) => Promise<void>; prepare?: (id: string) => Promise<void>
@@ -16,9 +18,12 @@ interface ImagePickerProps {
 export function ImagePicker(props: ImagePickerProps) {
   return <ScopedImagePicker key={props.scope} {...props} />
 }
-function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, upload, source, pictureProblem, renderPreview, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
+function ScopedImagePicker({ uploadPrepared = false, scope, label, value, onChange, onBusyChange, load, upload, source, pictureProblem, renderPreview, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
   const [page, setPage] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const [retry, setRetry] = useState<File>(), pending = useRef(false)
+  const [retry, setRetry] = useState<File>()
+  const [pendingPreparation, setPendingPreparation] = useState<Picture>()
+  const [uncertain, setUncertain] = useState(false)
+  const pending = useRef(false)
   const busyCallback = useRef(onBusyChange)
   busyCallback.current = onBusyChange
   useEffect(() => () => {
@@ -42,13 +47,16 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
     const active = capture()
     pending.current = true; setBusy(true); onBusyChange?.(true); setError('')
     let validated = false
+    let uploaded: Picture | undefined
+    setPendingPreparation(undefined); setUncertain(false)
     try {
       await validateFile?.(file)
       validated = true
       if (!active()) return
       const picture = await upload(file)
       if (!active()) return
-      await prepare?.(picture.id)
+      uploaded = picture
+      if (!uploadPrepared) await prepare?.(picture.id)
       if (!active()) return
       setPictures(previous => ({ ...previous, [picture.id]: picture }))
       onChange(picture.id); setRetry(undefined)
@@ -58,11 +66,39 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
       } catch {
         if (active()) setError('图片已上传，素材列表刷新失败，请重新加载素材列表')
       }
-    } catch (e) { if (active()) { setRetry(validated ? file : undefined); setError(e instanceof Error ? e.message : '上传失败') } }
+    } catch (e) {
+      if (active()) {
+        const indeterminate = e !== null && typeof e === 'object' && 'code' in e && (e.code === 'timeout' || e.code === 'network_error')
+        setUncertain(indeterminate && !uploaded)
+        setPendingPreparation(uploaded)
+        setRetry(validated && !uploaded && !indeterminate ? file : undefined)
+        const message = e instanceof Error ? e.message : '上传失败'
+        setError(uploaded ? `图片已上传，校验未完成：${message}。请重试校验` : indeterminate ? `上传结果未确认：${message}。请先刷新素材列表核对` : message)
+      }
+    }
     finally { if (active()) { pending.current = false; setBusy(false); onBusyChange?.(false) } }
+  }
+  async function retryPreparation() {
+    if (!pendingPreparation || pending.current) return
+    const active = capture()
+    const picture = pendingPreparation
+    pending.current = true; setBusy(true); onBusyChange?.(true); setError('')
+    try {
+      await prepare?.(picture.id)
+      if (active()) {
+        setPictures(previous => ({ ...previous, [picture.id]: picture }))
+        onChange(picture.id); setPendingPreparation(undefined)
+        notifySuccess(`${label}已上传，保存表单后生效`)
+      }
+    } catch (failure) {
+      if (active()) setError(`图片已上传，校验未完成：${failure instanceof Error ? failure.message : '校验失败'}。请重试校验`)
+    } finally {
+      if (active()) { pending.current = false; setBusy(false); onBusyChange?.(false) }
+    }
   }
   async function choose(id: string | null) {
     if (pending.current) return
+    setPendingPreparation(undefined); setUncertain(false); setRetry(undefined)
     const picture = q.data?.items.find(picture => picture.id === id)
     const problem = id && pictureProblem ? picture ? pictureProblem(picture) : '素材信息不足，请重新选择' : undefined
     if (problem) { setError(problem); return }
@@ -108,6 +144,8 @@ function ScopedImagePicker({ scope, label, value, onChange, onBusyChange, load, 
     )}
     <Upload accept={accept} showUploadList={false} disabled={busy} beforeUpload={file => { void send(file); return false }}><Button loading={busy}>上传{label}</Button></Upload>
     <span>{hint}</span>
+    {pendingPreparation && <Button disabled={busy} onClick={() => void retryPreparation()}>重试校验</Button>}
+    {uncertain && <Button disabled={busy || q.isFetching} onClick={() => void q.refetch()}>刷新素材列表核对</Button>}
     {retry && <Button disabled={busy} onClick={() => void send(retry)}>重试上传</Button>}
     {error.includes('素材列表刷新失败') && <Button disabled={q.isFetching} onClick={() => { setError(''); void q.refetch() }}>重新加载素材列表</Button>}
     {value && (renderPreview ? renderPreview({ ...pictures[value], id: value, url: source(value) }) : <img alt={label} src={source(value)} style={{ maxWidth: 220, maxHeight: 180 }} />)}
