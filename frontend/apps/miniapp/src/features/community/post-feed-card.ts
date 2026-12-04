@@ -28,6 +28,6 @@ export function postFeedCopy(post: Pick<CommunityPost, 'title' | 'content'>) {
   }
 }
 
-export function postFeedStatus(post: Pick<CommunityPost, 'visibility' | 'audit_status'>) {
-  return [post.visibility === 'visible' ? '' : `状态：${postVisibilityLabel(post.visibility)}`, postAuditLabel(post.audit_status)].filter(Boolean).join(' · ')
+export function postFeedStatus(post: Pick<CommunityPost, 'audience' | 'visibility' | 'audit_status'>) {
+  return [post.audience === 'author_only' ? '🔒 仅自己可见' : '', post.visibility === 'visible' ? '' : `状态：${postVisibilityLabel(post.visibility)}`, postAuditLabel(post.audit_status)].filter(Boolean).join(' · ')
 }

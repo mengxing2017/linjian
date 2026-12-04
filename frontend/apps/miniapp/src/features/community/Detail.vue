@@ -18,6 +18,7 @@ import { createPostDetail } from './use-post-detail'
 import { postShare, formatPostCount } from './sharing'
 import { invalidatePost, invalidatedPosts, clearPostInvalidations, postRefreshVersion } from './post-invalidations'
 import PostGallery from '../media/PostGallery.vue'
+import { invalidateImage } from '../media/files'
 import PageStatus from '../../shared/PageStatus.vue'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 
@@ -38,6 +39,12 @@ const detail = createPostDetail({
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
 })
 const { post, interaction, threads, targetComment, locating, locateError, content, parent, error, busy, loadingMore, operation, more, canInteract, canShare, page, personallyHidden, hiddenComment, preferencePending, replyValid, lastPreference } = detail
+watch(post, (current, previous) => {
+  if (!current && previous) for (const source of previous.images) {
+    invalidateImage(props.school, source)
+    invalidateImage(props.school, source, 'feed')
+  }
+}, { flush: 'sync' })
 const focused = ref(false)
 const editorOpen = ref(false)
 const keyboardHeight = ref(0)
@@ -160,6 +167,28 @@ async function submitComment() {
   await detail.comment()
   if (!content.value && !error.value) closeEditor()
 }
+async function changeAudience() {
+  if (!post.value || auxiliaryBusy.value || busy.value) return
+  const target = key(), item = post.value
+  const audience = item.audience === 'author_only' ? 'public' : 'author_only'
+  const message = audience === 'author_only'
+    ? '设为仅自己可见后，其他用户将无法查看和互动。此前被保存或转发的内容无法自动撤回。'
+    : '恢复后，帖子仍需符合审核及上架要求。'
+  if (!await confirm(message) || target !== key() || !visible) return
+  auxiliaryBusy.value = true
+  try {
+    await communityApi.setAudience(props.school, props.id, { audience, revision: item.revision })
+    if (target !== key()) return
+    invalidatePost(invalidationScope(), props.school, props.id, true)
+    await detail.load()
+    if (target === key() && !error.value) notify('可见范围已更新')
+  } catch (cause) {
+    if (target !== key()) return
+    const message = handlePageError(cause)
+    await detail.load()
+    if (target === key()) error.value = `${message}；已尝试重新读取，请核对当前范围后再操作`
+  } finally { if (target === key()) auxiliaryBusy.value = false }
+}
 async function remove() {
   if (!post.value || auxiliaryBusy.value || busy.value) return
   const target = key()
@@ -202,6 +231,7 @@ async function openMore() {
     if (post.value.author_id !== session.user?.id) choices.push({ label: interaction.value?.author_followed ? '取消关注' : '关注作者', action: () => detail.follow() })
   }
   if (post.value.author_id === session.user?.id) {
+    choices.push({ label: post.value.audience === 'author_only' ? '恢复公开' : '设为仅自己可见', action: changeAudience })
     choices.push({ label: '编辑', action: () => navigate(`/pages/community/edit?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(props.id)}`) })
     choices.push({ label: '删除', action: remove })
   }
@@ -252,6 +282,7 @@ defineExpose({
         <view class="body"><EmojiText :text="post.content" :segments="post.content_segments" /></view>
         <PostGallery :school="props.school" :sources="post.images" />
         <view class="row"><text v-for="tag in post.tags" :key="tag" class="tag">#{{ tag }}</text></view>
+        <text v-if="post.audience === 'author_only'" class="muted">🔒 仅自己可见 · 其他用户不可见，平台仍可按权限审核。</text>
         <text v-if="post.author_id === session.user?.id && postAuditLabel(post.audit_status)" class="muted">{{ postAuditLabel(post.audit_status) }}</text>
         <text v-if="!canInteract" class="muted">当前帖子或账号状态不支持互动，请刷新核对。</text>
       </view>

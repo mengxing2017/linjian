@@ -48,7 +48,7 @@ export function createPostDetail(env: Environment) {
   const busy = computed(() => loading.value || !!operation.value)
   const canInteract = computed(() => visible.value && validated.value && !!interaction.value?.can_interact)
   const canShare = computed(() => visible.value && validated.value && !!interaction.value?.can_share)
-  const board = createCommentThreads({ api: env.api, school: env.school, post: env.id, key: env.key, allowed: () => visible.value && validated.value && !!post.value && interaction.value?.audit_status === 'approved' && interaction.value.visibility === 'visible', failure: env.failure, onHidden: (id, type) => { if (type === 'post') { personallyHidden.value = true; post.value = undefined; interaction.value = undefined; clearComments() } else hiddenComment.value = id } })
+  const board = createCommentThreads({ api: env.api, school: env.school, post: env.id, key: env.key, allowed: () => visible.value && validated.value && !!post.value && (interaction.value?.audience === 'author_only' || (interaction.value?.audit_status === 'approved' && interaction.value.visibility === 'visible')), failure: env.failure, onHidden: (id, type) => { if (type === 'post') { personallyHidden.value = true; post.value = undefined; interaction.value = undefined; clearComments() } else hiddenComment.value = id } })
   function clearComments() { comments.value = []; board.clear(); more.value = false }
   function token() {
     const turn = generation
@@ -64,14 +64,15 @@ export function createPostDetail(env: Environment) {
       return
     }
     if (!(cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required')) validated.value = false
+    if (cause && typeof cause === 'object' && 'status' in cause && [401, 403, 404].includes(Number(cause.status))) { post.value = undefined; interaction.value = undefined; clearComments(); parent.value = undefined }
     const message = env.failure(cause)
     if (current()) error.value = prefix + message
   }
   function applyState(state: PostInteractionState) {
     if (env.scope) publishPostState(env.scope(), state)
     interaction.value = state
-    if (post.value) post.value = { ...post.value, audit_status: state.audit_status, visibility: state.visibility, like_count: state.like_count, comment_count: state.comment_count }
-    if (state.audit_status !== 'approved' || state.visibility !== 'visible') { clearComments() }
+    if (post.value) post.value = { ...post.value, audit_status: state.audit_status, visibility: state.visibility, audience: state.audience ?? post.value.audience ?? 'public', like_count: state.like_count, comment_count: state.comment_count }
+    if (state.audience !== 'author_only' && (state.audit_status !== 'approved' || state.visibility !== 'visible')) { clearComments() }
     validated.value = true
   }
   async function sync(current: () => boolean, resetComments = false) {
@@ -82,16 +83,16 @@ export function createPostDetail(env: Environment) {
     const state = await env.api.interactionState(env.school(), env.id())
     if (!current() || stateTurn !== stateGeneration) return
     let resolved = env.scope ? mergePostState(env.scope(), state, started) : state
-    const result = resetComments && resolved.audit_status === 'approved' && resolved.visibility === 'visible'
+    const result = resetComments && (resolved.audience === 'author_only' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible'))
       ? await env.api.commentThreads(env.school(), env.id(), 1) : undefined
     if (!current() || stateTurn !== stateGeneration) return
     if (env.scope) resolved = mergePostState(env.scope(), state, started)
     applyState(resolved)
     if (result && commentsTurn === commentGeneration) {
-      comments.value = resolved.audit_status === 'approved' && resolved.visibility === 'visible' ? result.items.flatMap(item => item.root ? [item.root] : []) : []
-      if (resolved.audit_status === 'approved' && resolved.visibility === 'visible') board.apply(result.items, 0, 1)
+      comments.value = (resolved.audience === 'author_only' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible')) ? result.items.flatMap(item => item.root ? [item.root] : []) : []
+      if ((resolved.audience === 'author_only' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible'))) board.apply(result.items, 0, 1)
       page.value = 1
-      more.value = resolved.audit_status === 'approved' && resolved.visibility === 'visible' && !!result.page?.has_more
+      more.value = (resolved.audience === 'author_only' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible')) && !!result.page?.has_more
     }
   }
   async function read() {
@@ -112,7 +113,7 @@ export function createPostDetail(env: Environment) {
       ])
       if (!current() || stateTurn !== stateGeneration) return
       let resolved = env.scope ? mergePostState(env.scope(), state, started) : state
-      const result = resolved.audit_status === 'approved' && resolved.visibility === 'visible'
+      const result = (resolved.audience === 'author_only' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible'))
         ? await env.api.commentThreads(env.school(), env.id()) : undefined
       if (!current() || stateTurn !== stateGeneration) return
       if (env.scope) resolved = mergePostState(env.scope(), state, started)

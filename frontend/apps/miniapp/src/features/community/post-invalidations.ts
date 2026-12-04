@@ -1,7 +1,7 @@
 import { recordPerformance } from '../../shared/performance'
 import type { CommunityPost, PostInteractionState } from './api'
 
-type Interaction = Pick<PostInteractionState, 'id' | 'school_id' | 'audit_status' | 'visibility' | 'liked' | 'like_count' | 'comment_count' | 'can_interact' | 'can_share' | 'phone_verification_required'>
+type Interaction = Pick<PostInteractionState, 'audience' | 'id' | 'school_id' | 'audit_status' | 'visibility' | 'liked' | 'like_count' | 'comment_count' | 'can_interact' | 'can_share' | 'phone_verification_required'>
 const snapshots = new Map<string, { version: number; state: Interaction }>()
 export const postStateVersion = () => sequence
 export function publishPostState(scope: string, state: Interaction) {

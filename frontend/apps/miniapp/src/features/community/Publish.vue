@@ -33,6 +33,7 @@ const title = ref(''),
   loaded = ref(''),
   message = ref(''),
   candidates = ref<HomeMenuTag[]>([])
+const audience = ref<'public' | 'author_only'>('public')
 const originalTags = ref<string[]>([])
 const pickerOpen = ref(false)
 const tagConfirmationRequired = ref(false)
@@ -43,12 +44,13 @@ const uploading = ref(false)
 const pendingImages = ref(0)
 let draftVersion = 0
 let savedDraft: { key: string; scope: string; version: number } | undefined
-watch([title, content, tags, tagConfirmationRequired, images, pendingImages], () => { draftVersion++ }, { flush: 'sync' })
+watch([audience, title, content, tags, tagConfirmationRequired, images, pendingImages], () => { draftVersion++ }, { flush: 'sync' })
 const submitting = ref(false)
 let visible = false
 let draftScope: { key: string; school: string; account: string; scope: string } | undefined
 const { busy, error, run } = usePage(() => {
   draftScope = undefined
+  audience.value = 'public'
   title.value = ''
   titleExpanded.value = false
   content.value = ''
@@ -94,6 +96,7 @@ function saveDraft(renewImages = false) {
       return true
     }
     uni.setStorageSync(draftScope.key, {
+      audience: audience.value,
       title: title.value,
       content: content.value,
       ...publishTagDraft(tags.value),
@@ -112,6 +115,7 @@ function saveDraft(renewImages = false) {
 }
 function clearDraft() {
   if (draftScope?.scope === scopeKey()) uni.removeStorageSync(draftScope.key)
+  audience.value = 'public'
   title.value = ''
   titleExpanded.value = false
   content.value = ''
@@ -149,6 +153,7 @@ function loadData() {
     if (key !== scopeKey()) return false
     if (post) {
       if (post.author_id !== session.user?.id) throw new Error('只能编辑自己的动态')
+      audience.value = post.audience ?? 'public'
       title.value = post.title
       titleExpanded.value = !!post.title
       content.value = post.content
@@ -166,6 +171,8 @@ function loadData() {
     ) {
       if (key !== scopeKey()) return false
       const v = draft as Record<string, unknown>
+      if (v.audience !== undefined && v.audience !== 'public' && v.audience !== 'author_only') throw new Error('草稿可见范围无效，请重新选择')
+      audience.value = v.audience === 'author_only' ? 'author_only' : v.audience === 'public' ? 'public' : post?.audience ?? 'public'
       let restoredTags: PublishTags
       try { restoredTags = restorePublishTags(v, candidates.value, originalTags.value) }
       catch (cause) { draftScope = undefined; throw cause }
@@ -257,6 +264,7 @@ async function submit() {
     if (pendingImages.value) throw new Error('还有未上传的图片，请重试或移除后再发布；正文已保存')
     const input = {
         ...normalized,
+        audience: audience.value,
         image_asset_ids: [...images.value],
         ...tagInput,
       }
@@ -268,7 +276,8 @@ async function submit() {
     uni.removeStorageSync(draft)
     invalidatePost(`${scopeKey()}:${session.user?.id ?? ''}`, s, result.id, true)
     message.value = result.audit_status === 'approved' ? '发布成功' : '已提交，等待审核'
-    title.value = ''
+    audience.value = 'public'
+  title.value = ''
     titleExpanded.value = false
     content.value = ''
     tags.value = emptyPublishTags()
@@ -345,6 +354,8 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); visible = f
       </button>
       <text v-if="tags.unresolved.length" class="error">有 {{ tags.unresolved.length }} 个旧草稿标签待处理，请打开标签面板确认移除。</text>
       <text v-if="tagConfirmationRequired" class="error">标签配置已变化，请打开标签面板重新确认。</text>
+      <view class="row"><text>谁可以看</text><button size="mini" :disabled="busy || submitting" @tap="audience = audience === 'public' ? 'author_only' : 'public'">{{ audience === 'author_only' ? '仅自己可见' : '公开' }}</button></view>
+      <text v-if="audience === 'author_only'" class="muted">其他用户不可见，平台仍可按权限审核。</text>
       <ImageUploads v-model="images" purpose="post_image" asset-ids :before-upload="ensurePhone" :disabled="busy || submitting" @busy="uploading = $event" @pending="pendingImages = $event" />
       <text v-if="leaseMessage" class="muted">{{ leaseMessage }}</text>
       <view class="row">

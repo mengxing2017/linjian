@@ -8,11 +8,11 @@ export function postAuditLabel(status: Post['audit_status']): string {
   return status === 'pending' ? '待审核' : status === 'rejected' ? '未通过审核' : ''
 }
 
-export function isPublicPost(post: Pick<Post, 'audit_status' | 'visibility'>): boolean {
-  return post.audit_status === 'approved' && post.visibility === 'visible'
+export function isPublicPost(post: Pick<Post, 'audience' | 'audit_status' | 'visibility'>): boolean {
+  return post.audience !== 'author_only' && post.audit_status === 'approved' && post.visibility === 'visible'
 }
 
-export function isListPostReadable(post: Pick<Post, 'author_id' | 'audit_status' | 'visibility'>, mine = false, userId?: string): boolean {
+export function isListPostReadable(post: Pick<Post, 'author_id' | 'audience' | 'audit_status' | 'visibility'>, mine = false, userId?: string): boolean {
   return mine
     ? !!userId && post.author_id === userId && post.visibility !== 'deleted'
     : isPublicPost(post)
