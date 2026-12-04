@@ -5,7 +5,7 @@ import AppIcon from '../../shared/AppIcon.vue'
 import CommentItem from './CommentItem.vue'
 import { onUnmounted, ref, watch, nextTick } from 'vue'
 import { recordPage } from '../statistics/activity'
-import { postVisibilityLabel } from './post-status'
+import { postAuditLabel, postVisibilityLabel } from './post-status'
 import { communityApi, type Comment } from './api'
 import { requireSchool, scopeKey, onScopeChange } from '../school-context/context'
 import { session, restoreSession } from '../identity/session'
@@ -245,7 +245,7 @@ defineExpose({
         <text class="body">{{ post.content }}</text>
         <PostGallery :school="props.school" :sources="post.images" />
         <view class="row"><text v-for="tag in post.tags" :key="tag" class="tag">#{{ tag }}</text></view>
-        <text class="muted">{{ post.audit_status === 'approved' ? '已通过审核' : post.audit_status === 'pending' ? '待审核' : '未通过审核' }}</text>
+        <text v-if="post.author_id === session.user?.id && postAuditLabel(post.audit_status)" class="muted">{{ postAuditLabel(post.audit_status) }}</text>
         <text v-if="!canInteract" class="muted">当前帖子或账号状态不支持互动，请刷新核对。</text>
       </view>
       <view v-if="reporting" id="post-report-form" class="card">

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import * as contentDate from '../src/shared/content-date'
+import * as postStatus from '../src/features/community/post-status'
 import * as postDetail from '../src/features/community/use-post-detail'
 import * as sharing from '../src/features/community/sharing'
 import * as invalidations from '../src/features/community/post-invalidations'
@@ -48,7 +49,7 @@ async function setup(intent = '', comment = '') {
     '../../shared/AppIcon.vue': { default: blank },
     './CommentItem.vue': { default: component(new URL('../src/features/community/CommentItem.vue', import.meta.url), { '../../shared/content-date': contentDate, '../miniapp-users/Avatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
     '../statistics/activity': { recordPage: vi.fn() },
-    './post-status': { postVisibilityLabel: () => '' },
+    './post-status': postStatus,
     './api': { communityApi: api },
     '../school-context/context': { requireSchool: async () => true, scopeKey: () => 'scope', onScopeChange: () => vi.fn() },
     '../identity/session': { restoreSession: vi.fn(), session: { user: { id: 'user', bound_school_id: 'school' } } },
@@ -76,6 +77,22 @@ async function setup(intent = '', comment = '') {
   }
   return { mounted, api, uni, button, openReport, reason, ensure }
 }
+
+it('hides approved status and only displays nonpublic audit labels for the author', async () => {
+  const { mounted, api } = await setup()
+  expect(text(mounted.root)).not.toContain('已通过审核')
+  for (const [audit_status, label] of [['pending', '待审核'], ['rejected', '未通过审核']] as const) {
+    api.post.mockResolvedValue({ id: 'post', author_id: 'user', title: '帖子', content: '正文', images: [], tags: [], visibility: 'visible', audit_status, comment_count: 0, like_count: 0 })
+    api.interactionState.mockResolvedValue({ id: 'post', school_id: 'school', audit_status, visibility: 'visible', liked: false, collected: false, author_followed: false, like_count: 0, comment_count: 0, can_interact: false, can_share: false })
+    await mounted.exposed.value.refresh(); await nextTick()
+    expect(text(mounted.root)).toContain(label)
+    expect(text(mounted.root)).not.toContain('已通过审核')
+  }
+  api.post.mockResolvedValue({ id: 'post', author_id: 'other', title: '帖子', content: '正文', images: [], tags: [], visibility: 'visible', audit_status: 'rejected', comment_count: 0, like_count: 0 })
+  await mounted.exposed.value.refresh(); await nextTick()
+  expect(text(mounted.root)).not.toContain('未通过审核')
+  mounted.unmount()
+})
 
 it('hides reporting by default and requires choosing it from the post more menu', async () => {
   const { mounted, api, uni, button, openReport } = await setup()

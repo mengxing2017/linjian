@@ -99,9 +99,10 @@ it('renders a single card, uses the whole card for navigation and all images for
 })
 
 it('keeps moderation and visibility information only on personal posts and reacts to refreshed props', async () => {
-  const mounted = mount(card, { post: { ...post, title: '正文' }, school: 'school', mine: true })
+  const mounted = mount(card, { post: { ...post, title: '正文' }, school: 'school', mine: true, userId: 'author' })
   expect(findAll(mounted.root, (target) => target.props.class === 'feed-title')).toHaveLength(0)
-  expect(text(mounted.root)).toContain('状态：正常 · 已通过审核')
+  expect(text(mounted.root)).not.toContain('已通过审核')
+  expect(findAll(mounted.root, target => target.props.class === 'feed-status')).toHaveLength(0)
   for (const [audit_status, label] of [
     ['pending', '待审核'],
     ['rejected', '未通过审核'],
@@ -121,6 +122,10 @@ it('keeps moderation and visibility information only on personal posts and react
   expect(text(mounted.root)).toContain('系统下架')
   expect(text(mounted.root)).toContain(`${'long'.repeat(60)}…`)
   expect(text(mounted.root)).not.toContain('long'.repeat(1000))
+  expect(text(mounted.root)).not.toContain('已通过审核')
+  mounted.props.userId = 'another-user'
+  await nextTick()
+  expect(text(mounted.root)).not.toContain('状态：')
   mounted.props.mine = false
   await nextTick()
   expect(text(mounted.root)).not.toContain('状态：')

@@ -8,6 +8,7 @@ import PostGallery from '../media/PostGallery.vue'
 import { formatPostCount } from './sharing'
 const props = withDefaults(defineProps<{ post?: CommunityPost; school: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; calendarYear?: number; showTime?: boolean }>(), { post: () => placeholderFeedPost() })
 const emit = defineEmits<{ open: [post: CommunityPost]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; dislike: [post: CommunityPost] }>()
+const status = computed(() => props.mine && props.userId && props.post.author_id === props.userId ? postFeedStatus(props.post) : '')
 const copy = computed(() => postFeedCopy(props.post))
 const publishedDate = computed(() => (props.showTime ? formatContentDateTime : formatContentDate)(props.post.display_published_at, props.calendarYear === undefined ? undefined : new Date(Date.UTC(props.calendarYear, 0, 1))))
 async function openMore() {
@@ -40,7 +41,7 @@ async function openMore() {
       <button class="count-button" v-else disabled @tap.stop>暂不可分享</button>
     </view>
     <view v-if="error" class="feed-error" @tap.stop><text role="alert">{{ error }}</text><button :disabled="busy" @tap.stop="emit('retry', post)">重试核对</button></view>
-    <text v-if="mine" class="feed-status">{{ postFeedStatus(post) }}</text>
+    <text v-if="status" class="feed-status">{{ status }}</text>
   </view>
 </template>
 <style scoped>
