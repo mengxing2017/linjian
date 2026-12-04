@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PageWindow from '../../shared/PageWindow.vue'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import AppIcon from '../../shared/AppIcon.vue'
+import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue'
 import { communityApi, type CommunityPost } from './api'
 import { createPostSearch } from './use-post-search'
 import { requireSchool, schoolContext, scopeKey, onScopeChange } from '../school-context/context'
@@ -11,6 +12,7 @@ import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 import { createPostListActions } from './use-post-list-actions'
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const focus = ref(false)
+const instance = getCurrentInstance()
 const search = createPostSearch({
   api: communityApi,
   ensure: () => requireSchool(),
@@ -57,13 +59,22 @@ watch(
   },
   { flush: 'sync' },
 )
-let focused = false
+let focusTurn = 0
+async function focusInput() {
+  const turn = ++focusTurn
+  focus.value = false
+  await nextTick()
+  // Vue 更新后继续等待小程序原生视图完成更新，再请求键盘焦点。
+  await instance?.proxy?.$nextTick()
+  if (turn === focusTurn && search.visible.value) focus.value = true
+}
 function detail(post: CommunityPost, comments = false) {
   navigate(
     `/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`,
   )
 }
 onUnmounted(() => {
+  focusTurn++
   stop()
   actions.reset()
   search.dispose()
@@ -71,14 +82,13 @@ onUnmounted(() => {
 defineExpose({
   share: actions.share,
   show: async () => {
-    await search.show()
+    const showing = search.show()
     uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
-    if (search.visible.value && ready.value && !focused) {
-      focused = true
-      focus.value = true
-    }
+    if (!submittedKeyword.value) void focusInput()
+    await showing
   },
   hide: () => {
+    focusTurn++
     focus.value = false
     phone.value?.close()
     search.hide()
@@ -91,22 +101,22 @@ defineExpose({
   <PhoneBindingPanel ref="phone" />
   <view class="page compact-page post-search">
     <text class="muted">当前学校：{{ school?.name || '学校暂不可用' }}</text>
-    <view class="row search-bar">
+    <view class="row search-controls">
       <input
         v-model="draftKeyword"
         class="input grow"
-        :disabled="!ready"
         :focus="focus"
         :maxlength="-1"
         placeholder="搜索帖子标题或正文"
         confirm-type="search"
         @confirm="search.submit()"
+        @focus="focus = true"
         @blur="focus = false"
       />
       <button class="search-button" v-if="draftKeyword || submittedKeyword" size="mini" @tap="search.clear()">
         清空
       </button>
-      <button class="search-button" size="mini" :disabled="!ready" @tap="search.submit()">搜索</button>
+      <button class="search-button" size="mini" :disabled="!ready" @tap="search.submit()"><AppIcon name="search" :size="28" />搜索</button>
     </view>
     <text v-if="inputError" class="muted" role="alert">{{ inputError }}</text>
     <text v-if="loading" class="search-status">搜索中…</text>
@@ -134,11 +144,6 @@ defineExpose({
   </view>
 </template>
 <style scoped>
-.search-bar {
-  flex-wrap: nowrap;
-}
-.search-bar .input { width: auto; min-width: 0; }
-.search-bar .search-button { flex-shrink: 0; min-height: 44px; }
 .search-status {
   display: block;
   text-align: center;
