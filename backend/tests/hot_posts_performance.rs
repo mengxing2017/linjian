@@ -156,6 +156,7 @@ async fn hot_posts_capacity_and_query_plan() {
         .bind(policy.exponent)
         .bind(policy.minimum_engagement)
         .bind(10_i64)
+        .bind(actor.id)
         .fetch_all(&pool)
         .await
         .unwrap();

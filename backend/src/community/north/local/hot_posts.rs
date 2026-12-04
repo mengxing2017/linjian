@@ -18,7 +18,7 @@ impl<R: PostQueries> Service<R> {
         actor.authorize(school, "member")?;
         query.validate()?;
         self.0
-            .hot_posts(school, query, HotPostPolicy::default())
+            .hot_posts(actor, school, query, HotPostPolicy::default())
             .await
     }
 }

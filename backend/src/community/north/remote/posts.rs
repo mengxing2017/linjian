@@ -43,7 +43,10 @@ pub(super) async fn detail(
     actor: Actor,
     Path((s, id)): Path<(Uuid, Uuid)>,
 ) -> Result<ApiResponse> {
-    Ok(resource("posts", a.community.detail(&actor, s, id).await?))
+    Ok(super::content_preferences::reading_resource(
+        "posts",
+        a.community.detail(&actor, s, id).await?,
+    ))
 }
 pub(super) async fn create(
     State(a): State<Application>,

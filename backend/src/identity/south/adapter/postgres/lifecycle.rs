@@ -187,6 +187,8 @@ impl Repository {
             "DELETE FROM miniapp_phone_bindings WHERE account_id=$1",
             "DELETE FROM notifications WHERE ctid IN (SELECT ctid FROM notifications WHERE account_id=$1 LIMIT 500)",
             "DELETE FROM follows WHERE ctid IN (SELECT ctid FROM follows WHERE follower_id=$1 OR target_id=$1 LIMIT 500)",
+            "DELETE FROM post_content_preferences WHERE ctid IN (SELECT ctid FROM post_content_preferences WHERE account_id=$1 LIMIT 500)",
+            "DELETE FROM comment_content_preferences WHERE ctid IN (SELECT ctid FROM comment_content_preferences WHERE account_id=$1 LIMIT 500)",
             "DELETE FROM post_reactions WHERE ctid IN (SELECT ctid FROM post_reactions WHERE account_id=$1 LIMIT 500)",
             "DELETE FROM comment_reactions WHERE ctid IN (SELECT ctid FROM comment_reactions WHERE account_id=$1 LIMIT 500)",
             "DELETE FROM miniapp_legal_acceptances WHERE account_id=$1",
@@ -199,7 +201,7 @@ impl Repository {
         ] {
             sqlx::query(query).bind(account).execute(&mut *tx).await?;
         }
-        let remaining:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_phone_binding_requests WHERE account_id=$1) OR EXISTS(SELECT 1 FROM notifications WHERE account_id=$1) OR EXISTS(SELECT 1 FROM follows WHERE follower_id=$1 OR target_id=$1) OR EXISTS(SELECT 1 FROM post_reactions WHERE account_id=$1) OR EXISTS(SELECT 1 FROM comment_reactions WHERE account_id=$1)").bind(account).fetch_one(&mut *tx).await?;
+        let remaining:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM post_content_preferences WHERE account_id=$1) OR EXISTS(SELECT 1 FROM comment_content_preferences WHERE account_id=$1) OR EXISTS(SELECT 1 FROM miniapp_phone_binding_requests WHERE account_id=$1) OR EXISTS(SELECT 1 FROM notifications WHERE account_id=$1) OR EXISTS(SELECT 1 FROM follows WHERE follower_id=$1 OR target_id=$1) OR EXISTS(SELECT 1 FROM post_reactions WHERE account_id=$1) OR EXISTS(SELECT 1 FROM comment_reactions WHERE account_id=$1)").bind(account).fetch_one(&mut *tx).await?;
         if remaining {
             tx.commit().await?;
             return Ok(());

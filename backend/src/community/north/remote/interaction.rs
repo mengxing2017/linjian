@@ -6,13 +6,32 @@ pub(super) async fn interaction_state(
     Path((school, post)): Path<(Uuid, Uuid)>,
 ) -> Result<axum::response::Response> {
     use axum::response::IntoResponse;
-    let mut response = resource(
-        "post-interaction-states",
-        app.community
-            .interaction_state(&actor, school, post)
-            .await?,
-    )
-    .into_response();
+    let state = app
+        .community
+        .interaction_state(&actor, school, post)
+        .await?;
+    let preference = app
+        .community
+        .content_preference(
+            &actor,
+            school,
+            crate::community::domain::content_preference::ContentTarget::Post,
+            post,
+        )
+        .await?;
+    let mut response = if preference["disliked"] == true {
+        resource(
+            "personally-hidden-content",
+            crate::community::domain::content_preference::hidden(
+                school,
+                crate::community::domain::content_preference::ContentTarget::Post,
+                post,
+            ),
+        )
+        .into_response()
+    } else {
+        resource("post-interaction-states", state).into_response()
+    };
     response.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
         axum::http::HeaderValue::from_static("private, no-store"),

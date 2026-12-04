@@ -38,6 +38,7 @@ async fn ranking_at(
     .bind(policy.exponent)
     .bind(policy.minimum_engagement)
     .bind(limit)
+    .bind(Uuid::nil())
     .fetch_all(pool)
     .await
     .unwrap()

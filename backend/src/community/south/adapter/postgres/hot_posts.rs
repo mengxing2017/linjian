@@ -13,6 +13,7 @@ const RANKING_SQL: &str = include_str!("hot_posts.sql");
 impl Repository {
     pub async fn hot_posts(
         &self,
+        actor: &crate::business::Actor,
         school: Uuid,
         query: HotPostsQuery,
         policy: HotPostPolicy,
@@ -46,6 +47,7 @@ impl Repository {
                 .bind(policy.exponent)
                 .bind(policy.minimum_engagement)
                 .bind(i64::from(query.limit))
+                .bind(actor.id)
                 .fetch_all(&mut *transaction)
                 .await?;
         transaction.commit().await?;

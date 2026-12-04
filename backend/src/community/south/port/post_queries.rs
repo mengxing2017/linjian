@@ -7,6 +7,7 @@ use uuid::Uuid;
 pub trait PostQueries: Clone + Send + Sync + 'static {
     fn hot_posts(
         &self,
+        actor: &Actor,
         school: Uuid,
         query: crate::community::domain::hot_posts::HotPostsQuery,
         policy: crate::community::domain::hot_posts::HotPostPolicy,

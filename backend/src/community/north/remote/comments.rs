@@ -94,7 +94,7 @@ pub(super) async fn comment_context(
     actor: Actor,
     Path((school, post, target)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<ApiResponse> {
-    Ok(resource(
+    Ok(super::content_preferences::reading_resource(
         "comment-contexts",
         app.community
             .comment_context(&actor, school, post, target)

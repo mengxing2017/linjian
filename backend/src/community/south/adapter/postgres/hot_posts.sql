@@ -28,11 +28,13 @@ WITH candidates AS MATERIALIZED (
         power(EXTRACT(EPOCH FROM ($3 - display_published_at))::double precision / 3600.0 + $5, $6) AS score
     FROM counted
     WHERE like_count + $4 * comment_count >= $7
+), ranked AS (
+    SELECT *, row_number() OVER (ORDER BY score DESC, display_published_at DESC, id ASC) AS rank FROM scored
 ), selected AS MATERIALIZED (
-    SELECT * FROM scored
-    ORDER BY score DESC, display_published_at DESC, id ASC LIMIT $8
+    SELECT * FROM ranked WHERE NOT linjian_post_disliked(school_id,id,$9)
+    ORDER BY rank LIMIT $8
 )
 SELECT selected.id, selected.school_id,
-    row_number() OVER (ORDER BY score DESC, selected.display_published_at DESC, selected.id ASC) AS rank,
+    selected.rank,
     post.title, post.content, EXISTS(SELECT 1 FROM post_images image WHERE image.post_id=post.id) AS has_images, like_count, comment_count
 FROM selected JOIN posts post ON post.id=selected.id AND post.school_id=selected.school_id ORDER BY rank
