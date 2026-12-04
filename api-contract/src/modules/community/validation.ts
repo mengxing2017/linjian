@@ -21,6 +21,7 @@ function imageItems(value: unknown, school: string): value is PostImage[] {
 }
 export function readPost(resource: ResourceObject, school: string, id?: string): CommunityPost {
   const value = decodeResource(resource)
+  if (value.audience !== undefined && value.audience !== 'public' && value.audience !== 'author_only') return invalidDocument()
   const images = value.image_items
   if (!validEmojiFields(value) || !validAuthorAvatar(value, school, 'posts')) return invalidDocument()
   if (
@@ -43,6 +44,7 @@ export function readPost(resource: ResourceObject, school: string, id?: string):
 }
 export function readPostSummary(resource: ResourceObject, school: string): PostSummary {
   const value = decodeResource(resource)
+  if (value.audience !== undefined && value.audience !== 'public' && value.audience !== 'author_only') return invalidDocument()
   if (!validEmojiFields(value) || !validAuthorAvatar(value, school, 'posts')) return invalidDocument()
   if (
     resource.type !== 'post-summaries' || value.school_id !== school ||
@@ -74,6 +76,7 @@ export function readInteractionState(
   if (!resource || Array.isArray(resource) || resource.type !== 'post-interaction-states')
     return invalidDocument()
   const value = decodeResource(resource)
+  if (value.audience !== undefined && value.audience !== 'public' && value.audience !== 'author_only') return invalidDocument()
   if (
     value.id !== id ||
     value.school_id !== school ||

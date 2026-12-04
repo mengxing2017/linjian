@@ -10,7 +10,7 @@ export type CommunityPost = Post & {
 }
 export interface PostSummary extends Pick<CommunityPost,
   'id' | 'school_id' | 'author_id' | 'author_name' | 'author_avatar_url' | 'author_avatar_version' | 'title' | 'display_label' |
-  'tags' | 'audit_status' | 'visibility' | 'is_top' | 'revision' | 'display_published_at' |
+  'audience' | 'tags' | 'audit_status' | 'visibility' | 'is_top' | 'revision' | 'display_published_at' |
   'published_at_text' | 'like_count' | 'comment_count'> {
   excerpt: string
   excerpt_segments?: EmojiSegment[]
@@ -23,6 +23,7 @@ export interface PostSummary extends Pick<CommunityPost,
   phone_verification_required?: boolean
 }
 export interface PostInteractionState {
+  audience?: Post['audience']
   id: string
   school_id: string
   audit_status: Post['audit_status']

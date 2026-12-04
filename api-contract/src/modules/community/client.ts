@@ -95,6 +95,8 @@ export function createCommunityClient(client: Client) {
         'PUT',
         { ...input, ...normalizePostContent(input) },
       ),
+    setAudience: (s: string, id: string, input: { audience: 'public' | 'author_only'; revision: number }) =>
+      client.requestResource<Post>(scope(s, `posts/${part(id)}/audience`), 'PATCH', { id, ...input }),
     remove: (s: string, post: Pick<Post, 'id' | 'revision'>) =>
       client.requestResource<null>(scope(s, `posts/${part(post.id)}`), 'DELETE', undefined, undefined, {
         'If-Match': `"${post.revision}"`,

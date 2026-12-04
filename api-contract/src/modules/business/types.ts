@@ -36,6 +36,7 @@ export interface School extends Row {
     config: { [key: string]: Json } & { post_audit_mode?: AuditMode; comment_audit_mode?: AuditMode };
 }
 export type Post = Row & {
+    audience?: 'public' | 'author_only';
     author_avatar_url?: string | null;
     author_avatar_version?: string | null;
     display_published_at: string;
@@ -62,7 +63,8 @@ export interface Comment extends Row {
 }
 export type Resource = 'source-outbox' | 'posts' | 'comments' | 'cases' | 'audit' | 'members' | 'follows' | 'notifications' | 'reactions';
 
-export interface PostReview extends Row {
+export type PostReview = Row & {
+  audience?: 'public' | 'author_only';
   school_id: string; school_name: string; author_id: string | null; author_nickname: string;
   title: string; display_label: string; content: string; images: string[]; tags: string[]; created_at: string;
   audit_status: 'pending' | 'approved' | 'rejected'; visibility: 'visible' | 'hidden' | 'offline' | 'deleted';

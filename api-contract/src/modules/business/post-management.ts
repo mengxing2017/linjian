@@ -3,7 +3,7 @@ import { requestMultipart } from "../../http/multipart";
 import { decodeResource, invalidDocument, type PageMeta } from "../../http/protocol";
 import type { PostReview, Row } from "./types";
 export type PostVisibility = "visible" | "hidden" | "offline";
-export interface PostManagementView extends PostReview {
+export type PostManagementView = PostReview & {
   created_via: "miniapp" | "web" | "seed";
   author_kind: "ordinary" | "simulated";
   seed_batch_id: string | null;

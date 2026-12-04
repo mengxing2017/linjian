@@ -1,4 +1,7 @@
+export type PostAudience = 'public' | 'author_only'
+export interface SetPostAudience { audience: PostAudience; revision: number }
 export interface PostContent {
+  audience?: PostAudience
   title: string
   content: string
   image_asset_ids: string[]

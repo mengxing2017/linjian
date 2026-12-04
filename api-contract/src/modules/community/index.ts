@@ -35,3 +35,4 @@ export { createEmojiClient, isEmojiSegments, validEmojiFields } from './emoji'
 export type { EmojiSegment } from './emoji'
 
 export { isAuthorAvatarPath } from './author-avatar'
+export type { PostAudience, SetPostAudience } from './post-content'
