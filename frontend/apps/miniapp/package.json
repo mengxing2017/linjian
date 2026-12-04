@@ -16,7 +16,8 @@
     "@dcloudio/uni-mp-weixin": "3.0.0-5030320261023001",
     "@linjian/api-contract": "file:../../../api-contract",
     "@linjian/china-regions": "workspace:*",
-    "vue": "3.4.21"
+    "vue": "3.4.21",
+    "@linjian/emoji-data": "workspace:*"
   },
   "devDependencies": {
     "@dcloudio/types": "3.4.31",

@@ -32,6 +32,9 @@ importers:
       '@linjian/china-regions':
         specifier: workspace:*
         version: link:../../packages/china-regions
+      '@linjian/emoji-data':
+        specifier: workspace:*
+        version: link:../../packages/emoji-data
       vue:
         specifier: 3.4.21
         version: 3.4.21(typescript@5.8.3)
@@ -84,6 +87,9 @@ importers:
       '@linjian/china-regions':
         specifier: workspace:*
         version: link:../../packages/china-regions
+      '@linjian/emoji-data':
+        specifier: workspace:*
+        version: link:../../packages/emoji-data
       '@tanstack/react-query':
         specifier: ^5.66.0
         version: 5.104.4(@types/react@19.3.0)(react@19.3.1)
@@ -147,6 +153,12 @@ importers:
         version: 3.2.7(@types/node@22.20.5)(jsdom@31.0.1)(supports-color@7.2.0)(terser@5.51.2)
 
   packages/china-regions: {}
+
+  packages/emoji-data:
+    dependencies:
+      unicode-segmenter:
+        specifier: 0.17.3
+        version: 0.17.3
 
 packages:
 
@@ -3747,6 +3759,9 @@ packages:
   unicode-property-aliases-ecmascript@2.2.0:
     resolution: {integrity: sha512-hpbDzxUY9BFwX+UeBnxv3Sh1q7HFxj48DTmXchNgRa46lO8uj3/1iEn3MiNUYTg1g9ctIqXCCERn8gYZhHC5lQ==}
     engines: {node: '>=4'}
+
+  unicode-segmenter@0.17.3:
+    resolution: {integrity: sha512-hKZwqBjJDmqNrq1+LjDxck1qLzJFcLLJM2Xq92ORRHOuau6GSHeELmn+uyk6zNH1CK9mogrUJGP9WJCJUQXMAw==}
 
   unimport@4.1.1:
     resolution: {integrity: sha512-j9+fijH6aDd05yv1fXlyt7HSxtOWtGtrZeYTVBsSUg57Iuf+Ps2itIZjeyu7bEQ4k0WOgYhHrdW8m/pJgOpl5g==}
@@ -8277,6 +8292,8 @@ snapshots:
   unicode-match-property-value-ecmascript@2.2.1: {}
 
   unicode-property-aliases-ecmascript@2.2.0: {}
+
+  unicode-segmenter@0.17.3: {}
 
   unimport@4.1.1:
     dependencies:
