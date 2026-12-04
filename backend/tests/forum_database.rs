@@ -1,3 +1,4 @@
+mod content_preferences;
 use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
@@ -145,7 +146,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        (1..=10).collect::<Vec<_>>()
+        (1..=11).collect::<Vec<_>>()
     );
     let router = linjian_api::http::app_router(bootstrap::build_application(
         pool.clone(),

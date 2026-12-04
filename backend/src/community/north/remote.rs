@@ -31,6 +31,7 @@ use reviews::{moderate, moderate_comment, review, reviews};
 
 pub fn router() -> Router<Application> {
     Router::new()
+        .merge(content_preferences::router())
         .route(
             "/api/v1/miniapp/notifications",
             get(account_notifications::account_notices),
@@ -114,5 +115,16 @@ pub fn router() -> Router<Application> {
         )
         .route("/api/v1/schools/{school}/cases", get(cases).post(case))
         .route("/api/v1/schools/{school}/cases/{id}", put(resolve))
+        .layer(axum::middleware::map_response(
+            |mut response: axum::response::Response| async move {
+                response.headers_mut().insert(
+                    axum::http::header::CACHE_CONTROL,
+                    axum::http::HeaderValue::from_static("private, no-store"),
+                );
+                response
+            },
+        ))
 }
 mod hot_posts;
+
+mod content_preferences;

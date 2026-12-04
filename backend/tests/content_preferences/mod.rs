@@ -1,0 +1,477 @@
+use crate::{
+    Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
+    bootstrap, database, isolated, json, to_bytes,
+};
+use linjian_api::{
+    business::{Page, SessionKind},
+    community::domain::{content_preference::ContentTarget, hot_posts::HotPostsQuery},
+};
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_posts_and_restore()
+{
+    let admin = PgPool::connect(
+        &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
+    )
+    .await
+    .unwrap();
+    let name = format!("forum_preferences_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &name).await;
+    database::migrate(&pool).await.unwrap();
+    let media_root = std::env::temp_dir().join(&name);
+    let files = linjian_api::media::south::adapter::filesystem::Files::open(
+        linjian_api::media::config::Config::local(media_root.clone()),
+    )
+    .unwrap();
+    let app = bootstrap::build_application(
+        pool.clone(),
+        bootstrap::Options {
+            files,
+            ..bootstrap::Options::local()
+        },
+    );
+    let owner = app
+        .identity
+        .bootstrap("owner", "作者", "test-password-at-least-12", true)
+        .await
+        .unwrap();
+    let (_, author) = app
+        .identity
+        .0
+        .session(
+            owner,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    let school: Uuid = app
+        .schools
+        .create(
+            &author,
+            "偏好校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let reader = app
+        .identity
+        .bootstrap("reader", "读者", "test-password-at-least-12", false)
+        .await
+        .unwrap();
+    sqlx::query("WITH u AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'读者') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM u").bind(reader).execute(&pool).await.unwrap();
+    app.schools
+        .grant(&author, school, reader, "member")
+        .await
+        .unwrap();
+    let (token, viewer) = app
+        .identity
+        .0
+        .session(reader, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    let post = Uuid::new_v4();
+    sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,'偏好测试','帖子正文')").bind(post).bind(school).bind(owner).execute(&pool).await.unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(2, 2)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let image = app
+        .media
+        .put(
+            &author,
+            school,
+            "post_image",
+            png.into_inner(),
+            Uuid::new_v4(),
+        )
+        .await
+        .unwrap();
+    let asset: Uuid = image["id"].as_str().unwrap().parse().unwrap();
+    app.community.post(&author,school,Some(post),serde_json::from_value(json!({"revision":1,"title":"偏好测试","content":"帖子正文","image_asset_ids":[asset],"tags":[]})).unwrap()).await.unwrap();
+    approve_post(&pool, &author, post).await;
+    assert!(app.media.get(&viewer, school, asset).await.is_ok());
+    let root = Uuid::new_v4();
+    let reply = Uuid::new_v4();
+    let leaf = Uuid::new_v4();
+    for (id, parent, body) in [
+        (root, None, "敏感根正文"),
+        (reply, Some(root), "敏感中间正文"),
+        (leaf, Some(reply), "保留叶回复"),
+    ] {
+        sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,parent_id,content,audit_status) VALUES($1,$2,$3,$4,$5,$6,'approved')").bind(id).bind(school).bind(post).bind(owner).bind(parent).bind(body).execute(&pool).await.unwrap();
+    }
+    let version: i64 = sqlx::query_scalar("SELECT revision FROM posts WHERE id=$1")
+        .bind(post)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM forum_outbox")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let notices: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(
+        app.community
+            .set_content_preference(&author, school, ContentTarget::Post, post, true)
+            .await
+            .is_err()
+    );
+    for id in [root, reply] {
+        for _ in 0..2 {
+            app.community
+                .set_content_preference(&viewer, school, ContentTarget::Comment, id, true)
+                .await
+                .unwrap();
+        }
+    }
+    let threads = app
+        .community
+        .comment_threads(&viewer, school, post, Page::default())
+        .await
+        .unwrap();
+    assert_eq!(threads.len(), 1);
+    assert!(threads[0]["root"].is_null());
+    assert_eq!(threads[0]["root_state"], "personally_hidden");
+    assert_eq!(threads[0]["reply_count"], 1);
+    assert_eq!(threads[0]["replies"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        threads[0]["replies"][0]["reply_context"],
+        json!({"state":"personally_hidden","id":reply})
+    );
+    assert!(!threads[0].to_string().contains("敏感"));
+    let others = app
+        .community
+        .comment_threads(&author, school, post, Page::default())
+        .await
+        .unwrap();
+    assert!(others[0]["root"].is_object());
+    assert_eq!(others[0]["reply_count"], 2);
+    let context = app
+        .community
+        .comment_context(&viewer, school, post, reply)
+        .await
+        .unwrap();
+    assert_eq!(
+        context,
+        json!({"id":reply,"school_id":school,"target_type":"comment","target_id":reply,"state":"personally_hidden"})
+    );
+    assert_eq!(
+        app.community
+            .comment_context(&viewer, school, post, leaf)
+            .await
+            .unwrap()["target_id"],
+        leaf.to_string()
+    );
+    let prefs = app
+        .community
+        .content_preferences(&viewer, school, ContentTarget::Comment, Page::default())
+        .await
+        .unwrap();
+    assert_eq!(prefs.len(), 2);
+    assert!(!json!(prefs).to_string().contains("正文"));
+    // Filtering and context page computation must share the exact same predicate.
+    let mut later = Vec::new();
+    for i in 1..=31_i32 {
+        let id = Uuid::new_v4();
+        later.push(id);
+        sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,parent_id,content,audit_status,created_at) VALUES($1,$2,$3,$4,$5,'分页回复','approved',now()+make_interval(secs=>$6))")
+            .bind(id).bind(school).bind(post).bind(owner).bind(root).bind(f64::from(i)).execute(&pool).await.unwrap();
+    }
+    let pending_root = Uuid::new_v4();
+    sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status) VALUES($1,$2,$3,$4,'待审回复的根','approved')").bind(pending_root).bind(school).bind(post).bind(owner).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,parent_id,content,audit_status) SELECT gen_random_uuid(),$1,$2,$3,$4,'自己的待审回复','pending' FROM generate_series(1,3)")
+        .bind(school).bind(post).bind(reader).bind(pending_root).execute(&pool).await.unwrap();
+    let pending_threads = app
+        .community
+        .comment_threads(&viewer, school, post, Page::default())
+        .await
+        .unwrap();
+    let pending_thread = pending_threads
+        .iter()
+        .find(|thread| thread["id"] == pending_root.to_string())
+        .unwrap();
+    assert_eq!(pending_thread["reply_count"], 0);
+    assert_eq!(pending_thread["has_more_replies"], true);
+    assert_eq!(pending_thread["replies"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        app.community
+            .comment_replies(&viewer, school, pending_root, Page::default())
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
+    let target = *later.last().unwrap();
+    assert_eq!(
+        app.community
+            .comment_context(&viewer, school, post, target)
+            .await
+            .unwrap()["page"]["number"],
+        2
+    );
+    for id in &later[..2] {
+        app.community
+            .set_content_preference(&viewer, school, ContentTarget::Comment, *id, true)
+            .await
+            .unwrap();
+    }
+    let located = app
+        .community
+        .comment_context(&viewer, school, post, target)
+        .await
+        .unwrap();
+    assert_eq!(located["page"]["number"], 1);
+    assert_eq!(located["reply_count"], 30);
+    assert_eq!(located["replies"].as_array().unwrap().len(), 30);
+    assert!(
+        app.community
+            .set_content_preference(&viewer, Uuid::new_v4(), ContentTarget::Post, post, true)
+            .await
+            .is_err()
+    );
+    // An administrator's private reading preference must not hide moderation evidence.
+    let manager_id = app
+        .identity
+        .bootstrap("manager", "管理读者", "test-password-at-least-12", true)
+        .await
+        .unwrap();
+    let (_, manager) = app
+        .identity
+        .0
+        .session(
+            manager_id,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    app.community
+        .set_content_preference(&manager, school, ContentTarget::Comment, root, true)
+        .await
+        .unwrap();
+    app.community
+        .set_content_preference(&manager, school, ContentTarget::Post, post, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        app.community.detail(&manager, school, post).await.unwrap()["state"],
+        "personally_hidden"
+    );
+    assert!(app.media.get(&manager, school, asset).await.is_ok());
+    assert!(
+        app.media
+            .feed_thumbnail(&manager, school, asset)
+            .await
+            .is_ok()
+    );
+    assert!(
+        app.community
+            .management_detail(&manager, school, post)
+            .await
+            .is_ok()
+    );
+    assert!(
+        app.community
+            .comments(
+                &manager,
+                school,
+                None,
+                Page {
+                    search: Some("敏感根正文".into()),
+                    ..Default::default()
+                }
+            )
+            .await
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == root.to_string())
+    );
+    for _ in 0..2 {
+        app.community
+            .set_content_preference(&viewer, school, ContentTarget::Post, post, true)
+            .await
+            .unwrap();
+    }
+    assert!(app.media.get(&viewer, school, asset).await.is_err());
+    assert!(
+        app.media
+            .feed_thumbnail(&viewer, school, asset)
+            .await
+            .is_err()
+    );
+    assert!(
+        app.community
+            .posts(&viewer, school, Page::default())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        app.community
+            .hot_posts(&viewer, school, HotPostsQuery::default())
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert!(
+        app.community
+            .comments(&viewer, school, Some(post), Page::default())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        app.community
+            .comment_threads(&viewer, school, post, Page::default())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        app.community.detail(&viewer, school, post).await.unwrap()["state"],
+        "personally_hidden"
+    );
+    let pending = Uuid::new_v4();
+    sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('miniapp',$1,$2,$3,'待审','自己的待审正文')").bind(pending).bind(school).bind(reader).execute(&pool).await.unwrap();
+    let router = linjian_api::http::app_router(app.clone());
+    for visibility in ["visible", "hidden"] {
+        sqlx::query("UPDATE posts SET visibility=$2 WHERE id=$1")
+            .bind(pending)
+            .bind(visibility)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!(
+                        "/api/v1/schools/{school}/posts/{pending}/interaction-state"
+                    ))
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(body["data"]["type"], "post-interaction-states");
+        assert_eq!(body["data"]["attributes"]["audit_status"], "pending");
+    }
+    sqlx::query("DELETE FROM posts WHERE id=$1")
+        .bind(pending)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for path in [
+        format!("posts/{post}"),
+        format!("posts/{post}/interaction-state"),
+        format!("posts/{post}/comments/{leaf}/context"),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/schools/{school}/{path}"))
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(body["data"]["type"], "personally-hidden-content");
+        assert!(!body.to_string().contains("正文"));
+    }
+    let response=router.clone().oneshot(Request::builder().uri(format!("/api/v1/schools/{school}/me/content-preferences?target_type=comment&page[number]=1&page[size]=1")).header("authorization",format!("Bearer {token}")).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
+    assert_eq!(body["data"].as_array().unwrap().len(), 1);
+    assert_eq!(body["meta"]["page"]["has_more"], true);
+    assert_eq!(body["data"][0]["attributes"]["available"], false);
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!(
+                    "/api/v1/schools/{school}/posts/{post}/content-preference"
+                ))
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/vnd.api+json")
+                .body(Body::from(
+                    json!({"data":{"type":"content-preferences","attributes":{"disliked":true}}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    for _ in 0..2 {
+        app.community
+            .set_content_preference(&viewer, school, ContentTarget::Post, post, false)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        app.community.detail(&viewer, school, post).await.unwrap()["content"],
+        "帖子正文"
+    );
+    sqlx::query("UPDATE comments SET deleted=true WHERE id=$1")
+        .bind(reply)
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.community
+        .set_content_preference(&viewer, school, ContentTarget::Comment, reply, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT revision FROM posts WHERE id=$1")
+            .bind(post)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        version
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        events
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notifications")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        notices
+    );
+    std::fs::remove_dir_all(media_root).unwrap();
+    pool.close().await;
+    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+        .execute(&admin)
+        .await
+        .unwrap();
+}

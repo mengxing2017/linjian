@@ -15,3 +15,5 @@ mod reviews;
 pub struct Service<R>(pub R);
 
 pub mod account_notifications;
+
+mod content_preferences;

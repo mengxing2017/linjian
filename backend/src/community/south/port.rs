@@ -25,3 +25,6 @@ pub use reviews::ReviewStore;
 
 mod account_notifications;
 pub use account_notifications::{AccountNotificationStore, SchoolChangeResultWriter};
+
+mod content_preferences;
+pub use content_preferences::ContentPreferenceStore;

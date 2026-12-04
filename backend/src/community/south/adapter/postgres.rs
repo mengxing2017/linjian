@@ -25,3 +25,5 @@ use uuid::Uuid;
 pub struct Repository(pub PgPool);
 
 mod account_notifications;
+
+mod content_preferences;
