@@ -34,6 +34,8 @@ function setup() {
     '../../shared/PageStatus.vue': { default: status },
     '../school-context/context': { scopeKey: () => 'scope', onScopeChange: () => vi.fn() },
     './use-user-info': userInfo,
+    './post-invalidations': { invalidatePostLists: vi.fn() },
+    './author-avatar-files': { clearAuthorAvatars: vi.fn() },
   })
   return { mounted: mount(screen), profile, closePhone, defaultAvatars, saveProfile, notify }
 }

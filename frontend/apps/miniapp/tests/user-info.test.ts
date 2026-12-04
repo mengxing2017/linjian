@@ -12,7 +12,7 @@ function deferred<Value>() {
 }
 async function setup() {
   const api = { defaultAvatars: vi.fn().mockResolvedValue([{ id: 'student-v1-07', url: '/api/v1/miniapp/default-avatar-assets/student-v1-07' }]), profile: vi.fn().mockResolvedValue(user()), saveProfile: vi.fn().mockResolvedValue(user({ revision: 1 })) }
-  const env = { api, restore: vi.fn().mockResolvedValue(true), refreshUser: vi.fn().mockResolvedValue(undefined), upload: vi.fn().mockResolvedValue({ id: 'new', url: '/new' }), key: vi.fn().mockReturnValue('scope'), failure: (cause: unknown) => cause instanceof Error ? cause.message : '失败', confirm: vi.fn().mockResolvedValue(true), notify: vi.fn() }
+  const env = { api, restore: vi.fn().mockResolvedValue(true), refreshUser: vi.fn().mockResolvedValue(undefined), upload: vi.fn().mockResolvedValue({ id: 'new', url: '/new' }), key: vi.fn().mockReturnValue('scope'), failure: (cause: unknown) => cause instanceof Error ? cause.message : '失败', confirm: vi.fn().mockResolvedValue(true), notify: vi.fn(), saved: vi.fn() }
   const info = createUserInfo(env)
   await info.show()
   return { info, api, env }
@@ -92,6 +92,7 @@ it('applies successful writes before refreshing and never repeats a saved write'
   await info.save()
   expect(info.profile.value?.revision).toBe(1)
   expect(info.name.value).toBe('新昵称')
+  expect(env.saved).toHaveBeenCalledOnce()
   expect(info.refreshWarning.value).toContain('资料已保存')
   await info.retryRefresh()
   expect(info.refreshWarning.value).toBe('')

@@ -50,3 +50,14 @@ it('bounds records and signals full refresh when invalidations are evicted', asy
   expect(invalidatedPosts('0', 'school')).toEqual([])
   expect(followVersion('0', 'school')).toBe(0)
 })
+
+it('refreshes author data without clearing hidden content masks or pending content updates', async () => {
+  const { invalidatePostLists, postRefreshVersion, markPostHidden, isPostHidden } = await import('../src/features/community/post-invalidations')
+  markPostHidden('account', 'school', 'hidden', true)
+  invalidatePost('account', 'school', 'updated', true)
+  const baseline = postRefreshVersion()
+  invalidatePostLists()
+  expect(postRefreshVersion()).toBeGreaterThan(baseline)
+  expect(isPostHidden('account', 'school', 'hidden')).toBe(true)
+  expect(invalidatedPosts('account', 'school')[0]).toMatchObject({ id: 'updated', content: true })
+})

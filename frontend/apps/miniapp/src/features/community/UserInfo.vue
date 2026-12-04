@@ -9,10 +9,13 @@ import { confirm, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import { onScopeChange, scopeKey } from '../school-context/context'
 import { createUserInfo } from './use-user-info'
+import { invalidatePostLists } from './post-invalidations'
+import { clearAuthorAvatars } from './author-avatar-files'
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 
 const info = createUserInfo({
   api: miniappUserApi,
+  saved: () => { clearAuthorAvatars(); invalidatePostLists() },
   restore: async () => { await restoreSession(); return !!session.user },
   refreshUser,
   upload: uploadAvatar,

@@ -97,4 +97,5 @@ export function markPostHidden(scope: string, school: string, id: string, hidden
 }
 export function isPostHidden(scope: string, school: string, id: string) { return hiddenPosts.get(preferenceKey(scope, school, id)) === true }
 export function filterVisiblePosts<T extends { id: string }>(scope: string, school: string, posts: T[]) { return posts.filter(post => !isPostHidden(scope, school, post.id)) }
-export function invalidatePreference() { refreshVersion = ++sequence }
+export function invalidatePostLists() { refreshVersion = ++sequence }
+export function invalidatePreference() { invalidatePostLists() }
