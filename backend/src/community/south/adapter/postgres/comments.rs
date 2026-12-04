@@ -28,6 +28,24 @@ impl Repository {
         {
             return Ok(Vec::new());
         }
+        if let Some(post) = id {
+            let rows: Vec<Value> = sqlx::query_scalar(include_str!("comment_list.sql"))
+                .bind(s)
+                .bind(post)
+                .bind(a.id)
+                .bind(p.status)
+                .bind(l)
+                .bind(o)
+                .bind(format!("%{}%", p.search.unwrap_or_default()))
+                .bind(p.visibility)
+                .fetch_all(&self.0)
+                .await?;
+            return Ok(rows
+                .into_iter()
+                .map(crate::community::domain::post_text::project_reference)
+                .map(crate::community::domain::comment_projection::project)
+                .collect());
+        }
         let rows: Vec<Value> = sqlx::query_scalar("SELECT (CASE WHEN $2::uuid IS NULL THEN linjian_comment_document(c) ELSE linjian_comment_document(c,$4) END)||jsonb_build_object('_post',CASE WHEN p.visibility<>'deleted' AND (($3 AND forum_has_permission($4,$1,'content.post.read')) OR p.author_id=$4 OR (linjian_post_public(p))) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)||CASE WHEN $3 THEN forum_decision_details(c.school_id,c.id,'comment',c.decision_revision,c.audit_status) ELSE '{}'::jsonb END FROM comments c JOIN posts p ON p.id=c.post_id JOIN accounts a ON a.id=c.author_id WHERE c.school_id=$1 AND p.visibility<>'deleted' AND ($2::uuid IS NULL OR linjian_comment_readable(c,$4)) AND ($2::uuid IS NULL OR c.post_id=$2) AND NOT c.deleted AND ($3 OR ((p.author_id=$4 OR linjian_post_public(p)) AND c.visibility='visible' AND (c.audit_status='approved' OR c.author_id=$4))) AND ($9::text IS NULL OR $9='' OR c.visibility=$9) AND ($5::text IS NULL OR $5='' OR c.audit_status=$5) AND ($8='%%' OR (a.lifecycle_state='active' AND EXISTS(SELECT 1 FROM accounts owner WHERE owner.id=p.author_id AND owner.lifecycle_state='active'))) AND (c.content ILIKE $8 OR (p.visibility<>'deleted' AND (($3 AND forum_has_permission($4,$1,'content.post.read')) OR (linjian_post_public(p))) AND (p.title ILIKE $8 OR p.content ILIKE $8))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7").bind(s).bind(id).bind(a.is_admin_browser() && a.has_permission(s,"content.comment.read")).bind(a.id).bind(p.status).bind(l).bind(o).bind(format!("%{}%",p.search.unwrap_or_default())).bind(p.visibility).fetch_all(&self.0).await?;
         Ok(rows
             .into_iter()

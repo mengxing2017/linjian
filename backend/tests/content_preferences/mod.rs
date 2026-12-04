@@ -141,12 +141,14 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .await
         .unwrap();
     assert_eq!(threads.len(), 1);
-    assert!(threads[0]["root"].is_null());
+    assert_eq!(threads[0]["root"]["state"], "personally_hidden");
+    assert!(threads[0]["root"]["author_name"].is_string());
+    assert!(threads[0]["root"].get("content").is_none());
     assert_eq!(threads[0]["root_state"], "personally_hidden");
-    assert_eq!(threads[0]["reply_count"], 1);
-    assert_eq!(threads[0]["replies"].as_array().unwrap().len(), 1);
+    assert_eq!(threads[0]["reply_count"], 2);
+    assert_eq!(threads[0]["replies"].as_array().unwrap().len(), 2);
     assert_eq!(
-        threads[0]["replies"][0]["reply_context"],
+        threads[0]["replies"][1]["reply_context"],
         json!({"state":"personally_hidden","id":reply})
     );
     assert!(!threads[0].to_string().contains("敏感"));
@@ -162,10 +164,9 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .comment_context(&viewer, school, post, reply)
         .await
         .unwrap();
-    assert_eq!(
-        context,
-        json!({"id":reply,"school_id":school,"target_type":"comment","target_id":reply,"state":"personally_hidden"})
-    );
+    assert_eq!(context["target_id"], reply.to_string());
+    assert_eq!(context["replies"][0]["state"], "personally_hidden");
+    assert!(!context.to_string().contains("敏感"));
     assert_eq!(
         app.community
             .comment_context(&viewer, school, post, leaf)
@@ -231,9 +232,9 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .comment_context(&viewer, school, post, target)
         .await
         .unwrap();
-    assert_eq!(located["page"]["number"], 1);
-    assert_eq!(located["reply_count"], 30);
-    assert_eq!(located["replies"].as_array().unwrap().len(), 30);
+    assert_eq!(located["page"]["number"], 2);
+    assert_eq!(located["reply_count"], 33);
+    assert_eq!(located["replies"].as_array().unwrap().len(), 3);
     assert!(
         app.community
             .set_content_preference(&viewer, Uuid::new_v4(), ContentTarget::Post, post, true)
@@ -310,13 +311,25 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
             .await
             .is_err()
     );
-    assert!(
-        app.community
-            .posts(&viewer, school, Page::default())
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    let folded = app
+        .community
+        .posts(&viewer, school, Page::default())
+        .await
+        .unwrap();
+    assert_eq!(folded.len(), 1);
+    assert_eq!(folded[0]["state"], "personally_hidden");
+    assert!(folded[0]["author_name"].is_string());
+    for field in [
+        "content",
+        "title",
+        "images",
+        "like_count",
+        "comment_count",
+        "display_label",
+        "content_segments",
+    ] {
+        assert!(folded[0].get(field).is_none(), "leaked field: {field}");
+    }
     assert!(
         app.community
             .hot_posts(&viewer, school, HotPostsQuery::default())
@@ -346,6 +359,27 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     let pending = Uuid::new_v4();
     sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('miniapp',$1,$2,$3,'待审','自己的待审正文')").bind(pending).bind(school).bind(reader).execute(&pool).await.unwrap();
     let router = linjian_api::http::app_router(app.clone());
+    for path in ["posts", "post-summaries"] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/schools/{school}/{path}"))
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(body["data"][0]["type"], "personally-hidden-posts");
+        assert!(body["data"][0]["attributes"]["author_name"].is_string());
+        assert!(!body.to_string().contains("正文"));
+        assert!(body["data"][0]["attributes"].get("images").is_none());
+    }
     for visibility in ["visible", "hidden"] {
         sqlx::query("UPDATE posts SET visibility=$2 WHERE id=$1")
             .bind(pending)

@@ -3,6 +3,9 @@ use chrono::{DateTime, FixedOffset};
 use serde_json::Value;
 
 pub fn summary(mut value: Value) -> Result<Value> {
+    if value["state"] == "personally_hidden" {
+        return Ok(super::content_preference::folded(value));
+    }
     let content = value["content"].as_str().ok_or(Error::Unavailable)?;
     let excerpt = super::emoji::excerpt(content, 240);
     let cover = value["images"]
@@ -27,6 +30,9 @@ pub fn summary(mut value: Value) -> Result<Value> {
 }
 
 pub fn project(value: Value) -> Result<Value> {
+    if value["state"] == "personally_hidden" {
+        return Ok(super::content_preference::folded(value));
+    }
     let value = super::post_text::project(value);
     let published_at = value["display_published_at"]
         .as_str()

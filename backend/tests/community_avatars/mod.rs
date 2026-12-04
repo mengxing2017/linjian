@@ -255,7 +255,7 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
         app.community_avatars
             .author_avatar(reader, school, ContentTarget::Comment, comment)
             .await
-            .is_err()
+            .is_ok()
     );
     assert!(
         app.community_avatars
@@ -275,7 +275,7 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
         app.community_avatars
             .author_avatar(reader, school, ContentTarget::Post, post)
             .await
-            .is_err()
+            .is_ok()
     );
     assert!(
         app.community_avatars

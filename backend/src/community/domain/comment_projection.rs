@@ -15,6 +15,9 @@ pub fn excerpt(content: &str) -> String {
 }
 
 pub fn project(mut value: Value) -> Value {
+    if value["state"] == "personally_hidden" && value.get("author_id").is_some() {
+        return super::content_preference::folded(value);
+    }
     match &mut value {
         Value::Array(items) => {
             for item in items {

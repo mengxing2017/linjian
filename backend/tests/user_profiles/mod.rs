@@ -316,19 +316,20 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
         .set_content_preference(viewer, school, ContentTarget::Comment, comment, true)
         .await
         .unwrap();
-    assert!(
-        app.community
-            .user_profile_list(
-                viewer,
-                school,
-                author.id,
-                ProfileList::Comments,
-                Page::default()
-            )
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    let folded_comments = app
+        .community
+        .user_profile_list(
+            viewer,
+            school,
+            author.id,
+            ProfileList::Comments,
+            Page::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(folded_comments[0]["state"], "personally_hidden");
+    assert!(folded_comments[0].get("content").is_none());
+    assert!(folded_comments[0].get("post").is_none());
     app.community
         .set_content_preference(viewer, school, ContentTarget::Post, posts[0], true)
         .await
@@ -340,7 +341,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
             .unwrap()
             .stats
             .post_count,
-        0
+        1
     );
     assert_eq!(
         app.community
@@ -349,21 +350,21 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
             .unwrap()
             .stats
             .received_like_count,
-        0
+        2
     );
-    assert!(
-        app.community
-            .user_profile_list(
-                viewer,
-                school,
-                author.id,
-                ProfileList::Posts,
-                Page::default()
-            )
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    let folded_posts = app
+        .community
+        .user_profile_list(
+            viewer,
+            school,
+            author.id,
+            ProfileList::Posts,
+            Page::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(folded_posts[0]["state"], "personally_hidden");
+    assert!(folded_posts[0].get("excerpt").is_none());
     assert!(
         app.community
             .user_profile(viewer, schools[1], author.id)

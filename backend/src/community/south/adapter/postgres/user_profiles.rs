@@ -93,6 +93,9 @@ impl UserProfileStore for Repository {
                         .await?;
                 rows.into_iter()
                     .map(|mut row| {
+                        if row["state"] == "personally_hidden" {
+                            return crate::community::domain::content_preference::folded(row);
+                        }
                         let title = row["post"]["title"].as_str().unwrap_or_default();
                         row["post"]["title"] =
                             crate::community::domain::comment_projection::excerpt(title).into();
