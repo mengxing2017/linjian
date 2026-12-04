@@ -1,10 +1,11 @@
 import { textExcerpt } from '@linjian/emoji-data'
 import { EmojiText } from '../../shared/emoji/emoji-text'
 import { useState } from 'react'
-import { Avatar, Button, Dropdown, Tag } from 'antd'
-import { DislikeOutlined, MoreOutlined, UserOutlined } from '@ant-design/icons'
+import { Button, Dropdown, Tag } from 'antd'
+import { DislikeOutlined, MoreOutlined } from '@ant-design/icons'
 import type { Comment } from './api'
 import { formatContentDate } from '../../shared/content-date'
+import { AuthorAvatar } from './author-avatar'
 import { HiddenContent, type ContentPreferences } from './content-preferences'
 
 export function commentExcerpt(content: string) {
@@ -34,7 +35,7 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
   const available = !personallyHidden && reference?.state === 'available' && reference.account_state !== 'cancelled'
   const canReply = item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted && item.account_state !== 'cancelled'
   return <article id={`${anchorPrefix}${item.id}`} className={`community-comment${highlight === item.id ? ' community-comment-highlight' : ''}`} tabIndex={highlight === item.id ? -1 : undefined}>
-    <Avatar className="community-comment-avatar" size={item.parent_id ? 24 : 32} src={item.author_avatar_url || undefined} icon={<UserOutlined />} />
+    <AuthorAvatar school={item.school_id} userId={userId} authorId={item.account_state === 'cancelled' ? null : item.author_id} source={item.author_avatar_url} version={item.author_avatar_version} size={item.parent_id ? 24 : 36} />
     <div className="community-comment-main">
       <div className="community-comment-heading">
         <span className="community-comment-author">{item.author_name || '校园成员'}</span>

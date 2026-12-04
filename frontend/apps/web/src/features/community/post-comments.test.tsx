@@ -9,7 +9,7 @@ import { workspace, communityApi, type Comment, type CommentThread, type User } 
 vi.mock('./api', async original => ({
   ...await original<typeof import('./api')>(),
   workspace: { mutate: vi.fn() },
-  communityApi: { commentReplies: vi.fn(), commentContext: vi.fn(), setContentPreference: vi.fn(), contentPreference: vi.fn() },
+  communityApi: { authorAvatar: vi.fn(), commentReplies: vi.fn(), commentContext: vi.fn(), setContentPreference: vi.fn(), contentPreference: vi.fn() },
 }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 beforeEach(() => {
@@ -238,4 +238,18 @@ it('hides a disliked direct parent and its quote while preserving other replies'
   expect(screen.getByText('继续讨论')).toBeTruthy()
   expect(screen.getByText('▸ 回复对象已被你屏蔽')).toBeTruthy()
   expect(communityApi.setContentPreference).toHaveBeenCalledWith('s', 'comment', 'comment', true)
+})
+
+it('releases the hidden author avatar request while keeping unrelated replies visible', async () => {
+  vi.mocked(communityApi.authorAvatar).mockImplementation(() => new Promise(() => {}))
+  vi.mocked(communityApi.setContentPreference).mockResolvedValue(undefined)
+  const root = item('comment', { author_avatar_url: '/api/v1/schools/s/comments/comment/author-avatar?v=asset', author_avatar_version: 'asset' })
+  const reply = item('reply', { parent_id: 'comment', author_name: '另一位同学', content: '保留的回复' })
+  render(<Host threads={[{ ...defaultThreads[0], root, replies: [reply], reply_count: 1 }]} />)
+  await waitFor(() => expect(communityApi.authorAvatar).toHaveBeenCalledTimes(1))
+  const signal = vi.mocked(communityApi.authorAvatar).mock.calls[0][1] as AbortSignal
+  fireEvent.click(screen.getAllByRole('button', { name: '不喜欢此评论' })[0])
+  await screen.findByText('你已屏蔽此评论')
+  expect(signal.aborted).toBe(true)
+  expect(screen.getByText('保留的回复')).toBeTruthy()
 })

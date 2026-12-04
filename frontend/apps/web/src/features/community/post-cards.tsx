@@ -8,6 +8,7 @@ import { workspace, postImageAssetIds, type Post, type Row, type User } from './
 import { PrivateGallery } from '../../shared/private-gallery'
 import type { CommunityAction } from './actions'
 import { formatContentDate, formatContentDateTime } from '../../shared/content-date'
+import { AuthorAvatar } from './author-avatar'
 import { HiddenContent, type ContentPreferences } from './content-preferences'
 
 export function PostCards({
@@ -41,20 +42,22 @@ export function PostCards({
       {dialogs.contextHolder}
       {posts.map((p) => preferences?.hidden('post', p.id) ? <HiddenContent key={p.id} type="post" id={p.id} preferences={preferences} /> : (
         <Card className="community-card" key={p.id}>
+          <div className="community-post-author-row">
+            <AuthorAvatar school={s} userId={user.id} authorId={p.author_id} source={p.author_avatar_url} version={p.author_avatar_version} />
+            <span className="community-post-author">{label(p.author_name)}</span>
+            <time className="community-post-time" dateTime={p.display_published_at}>{(showTime ? formatContentDateTime : formatContentDate)(p.display_published_at)}</time>
+            {p.author_id !== user.id && preferences && <Dropdown trigger={['click']} menu={{ items: [
+              { key: 'dislike', label: '不喜欢', icon: <DislikeOutlined />, disabled: preferences.busy('post', p.id), onClick: () => void preferences.set('post', p.id, true) },
+            ] }}><Button className="community-post-more" type="text" aria-label="帖子更多操作" icon={<MoreOutlined />} /></Dropdown>}
+          </div>
           {p.title && <h2><Link to={`/community/${s}/posts/${p.id}`}>{<EmojiText text={p.title} segments={p.title_segments} />}</Link></h2>}
-          <p className="community-comment-meta">
-            <time dateTime={p.display_published_at}>{(showTime ? formatContentDateTime : formatContentDate)(p.display_published_at)}</time>
-          </p>
           <p className={`text-content${detail ? '' : ' post-content-preview'}`}><EmojiText text={p.content} segments={p.content_segments} /></p>
           {!detail && <Link to={`/community/${s}/posts/${p.id}`} aria-label={`查看全文：${p.display_label}`}>查看全文</Link>}
           <PrivateGallery sources={p.images} load={(source, signal, variant) => workspace.reviewImage(s, postImageAssetIds(s, [source])[0]!, signal, variant)} />
-          <p>
-            {label(p.author_name)}{p.audit_status !== 'approved' && ` · ${p.audit_status === 'pending' ? '待审核' : '审核未通过'}`}{p.visibility !== 'visible' && ' · 已隐藏'}
-          </p>
+          {(p.audit_status !== 'approved' || p.visibility !== 'visible') && <p className="community-comment-meta">
+            {p.audit_status !== 'approved' && (p.audit_status === 'pending' ? '待审核' : '审核未通过')}{p.visibility !== 'visible' && ' · 已隐藏'}
+          </p>}
           <div className="community-nav">
-            {p.author_id !== user.id && preferences && <Dropdown trigger={['click']} menu={{ items: [
-              { key: 'dislike', label: '不喜欢', icon: <DislikeOutlined />, disabled: preferences.busy('post', p.id), onClick: () => void preferences.set('post', p.id, true) },
-            ] }}><Button type="text" aria-label="帖子更多操作" icon={<MoreOutlined />} /></Dropdown>}
             {(['like', 'collect'] as const).map((kind) => {
               const active = reactions.some((r) => r.post_id === p.id && r.kind === kind)
               return (
