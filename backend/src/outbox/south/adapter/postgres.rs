@@ -186,11 +186,11 @@ impl OutboxStore for Repository {
         sqlx::query("UPDATE forum_outbox o SET delivery_state='blocked',blocked_reason='link_expired_before_delivery',last_error='link_expired_before_delivery' FROM forum_publication_preparations p JOIN miniapp_link_assets a ON a.id=p.link_asset_id WHERE p.event_id=o.id AND o.attempts=0 AND o.receipt_id IS NULL AND o.lease_token IS NULL AND o.delivery_state IN ('ready','retry_wait') AND a.expires_at IS NOT NULL AND a.expires_at<=now()+make_interval(secs=>(p.resolved_policy->>'min_remaining')::integer)").execute(&self.0).await?;
         let mut tx = self.0.begin().await?;
         // Lock the school before the event so pause/configuration and claiming have a defined commit order.
-        let school:Option<Uuid>=sqlx::query_scalar("SELECT s.id FROM schools s JOIN LATERAL (SELECT min(o.next_attempt_at) AS due FROM forum_outbox o LEFT JOIN school_source_bindings b ON b.school_id=o.school_id WHERE o.school_id=s.id AND o.schema_version=2 AND o.request_body IS NOT NULL AND o.blocked_reason IS NULL AND o.next_attempt_at<=now() AND (o.delivery_state IN ('ready','retry_wait') OR (o.delivery_state='in_flight' AND o.lease_until<now())) AND (o.attempts>0 OR (s.active AND coalesce(b.active,false)))) candidate ON candidate.due IS NOT NULL ORDER BY candidate.due,s.id FOR UPDATE OF s SKIP LOCKED LIMIT 1").fetch_optional(&mut *tx).await?;
+        let school:Option<Uuid>=sqlx::query_scalar("SELECT s.id FROM schools s JOIN LATERAL (SELECT min(o.next_attempt_at) AS due FROM forum_outbox o LEFT JOIN school_source_bindings b ON b.school_id=o.school_id WHERE o.school_id=s.id AND forum_publication_is_current(o.id) AND o.schema_version=2 AND o.request_body IS NOT NULL AND o.blocked_reason IS NULL AND o.next_attempt_at<=now() AND (o.delivery_state IN ('ready','retry_wait') OR (o.delivery_state='in_flight' AND o.lease_until<now())) AND (o.attempts>0 OR (s.active AND coalesce(b.active,false)))) candidate ON candidate.due IS NOT NULL ORDER BY candidate.due,s.id FOR UPDATE OF s SKIP LOCKED LIMIT 1").fetch_optional(&mut *tx).await?;
         let Some(school) = school else {
             return Ok(None);
         };
-        let row=sqlx::query("SELECT o.*,v.origin,v.key_id FROM forum_outbox o JOIN source_connection_versions v ON v.id=o.connection_version LEFT JOIN school_source_bindings b ON b.school_id=o.school_id WHERE o.school_id=$1 AND o.schema_version=2 AND o.request_body IS NOT NULL AND o.blocked_reason IS NULL AND o.next_attempt_at<=now() AND (o.delivery_state IN ('ready','retry_wait') OR (o.delivery_state='in_flight' AND o.lease_until<now())) AND (o.attempts>0 OR ((SELECT active FROM schools WHERE id=$1) AND coalesce(b.active,false))) ORDER BY o.next_attempt_at,o.created_at,o.id FOR UPDATE OF o SKIP LOCKED LIMIT 1").bind(school).fetch_optional(&mut *tx).await?;
+        let row=sqlx::query("SELECT o.*,v.origin,v.key_id FROM forum_outbox o JOIN source_connection_versions v ON v.id=o.connection_version LEFT JOIN school_source_bindings b ON b.school_id=o.school_id WHERE o.school_id=$1 AND forum_publication_is_current(o.id) AND o.schema_version=2 AND o.request_body IS NOT NULL AND o.blocked_reason IS NULL AND o.next_attempt_at<=now() AND (o.delivery_state IN ('ready','retry_wait') OR (o.delivery_state='in_flight' AND o.lease_until<now())) AND (o.attempts>0 OR ((SELECT active FROM schools WHERE id=$1) AND coalesce(b.active,false))) ORDER BY o.next_attempt_at,o.created_at,o.id FOR UPDATE OF o SKIP LOCKED LIMIT 1").bind(school).fetch_optional(&mut *tx).await?;
         let Some(row) = row else { return Ok(None) };
         let id: Uuid = row.get("id");
         let private:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.id=$1 AND a.lifecycle_state<>'active')").bind(row.get::<Uuid,_>("post_id")).fetch_one(&mut *tx).await?;
@@ -237,7 +237,7 @@ impl OutboxStore for Repository {
                 let delay = (retry_seconds(d.attempts - 1).max(retry_after)
                     + (Uuid::new_v4().as_u128() % 5) as i64)
                     .min(3600);
-                sqlx::query("UPDATE forum_outbox SET last_error=$3,blocked_reason=$4,blocked_at=CASE WHEN $4::text IS NULL THEN NULL ELSE now() END,next_attempt_at=now()+make_interval(secs=>$5),auth_failure_count=$6,lease_token=NULL,lease_until=NULL,delivery_state=CASE WHEN $4::text IS NULL THEN 'retry_wait' ELSE 'blocked' END WHERE id=$1 AND lease_token=$2 AND lease_until>now()").bind(d.id).bind(d.token).bind(code).bind(if retry {None}else{Some(code)}).bind(delay as f64).bind(if matches!(code,"timestamp_expired"|"replay_detected"){d.auth_failures+1}else{0}).execute(&mut *tx).await?;
+                sqlx::query("UPDATE forum_outbox SET last_error=$3,blocked_reason=$4,blocked_at=CASE WHEN $4::text IS NULL THEN NULL ELSE now() END,next_attempt_at=now()+make_interval(secs=>$5),auth_failure_count=$6,lease_token=NULL,lease_until=NULL,delivery_state=CASE WHEN $4::text IS NULL THEN 'retry_wait' ELSE 'blocked' END WHERE id=$1 AND lease_token=$2 AND lease_until>now() AND delivery_state='in_flight'").bind(d.id).bind(d.token).bind(code).bind(if retry {None}else{Some(code)}).bind(delay as f64).bind(if matches!(code,"timestamp_expired"|"replay_detected"){d.auth_failures+1}else{0}).execute(&mut *tx).await?;
             }
         }
         tx.commit().await?;
@@ -302,5 +302,13 @@ impl Repository {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+impl Repository {
+    /// Recheck a claimed event immediately before network I/O without retaining locks.
+    pub async fn ready_to_send(&self, delivery: &Delivery) -> SourceResult<bool> {
+        Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM forum_outbox o WHERE o.id=$1 AND o.lease_token=$2 AND o.lease_until>now() AND o.delivery_state='in_flight' AND forum_publication_is_current(o.id))")
+            .bind(delivery.id).bind(delivery.token).fetch_one(&self.0).await?)
     }
 }

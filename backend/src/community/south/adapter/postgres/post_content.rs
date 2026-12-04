@@ -76,9 +76,9 @@ pub(super) async fn create(
     }
     let policy = decisions::policy(tx, s, false).await?;
     let id = Uuid::now_v7();
-    sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content,image_digest,tags,audit_status,created_via,source_projection) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9)")
+    sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content,image_digest,tags,audit_status,created_via,source_projection,audience) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10)")
  .bind(id).bind(s).bind(a.id).bind(v.title.trim()).bind(v.content.trim()).bind(image_key(&v.image_asset_ids)).bind(json!(v.tags))
- .bind(if a.is_admin_browser() {"web"} else {"miniapp"}).bind("message_v1").execute(&mut **tx).await?;
+ .bind(if a.is_admin_browser() {"web"} else {"miniapp"}).bind("message_v1").bind(v.audience.unwrap_or_default().as_str()).execute(&mut **tx).await?;
     replace_images(tx, s, id, &v.image_asset_ids).await?;
     let item: Value = sqlx::query_scalar("UPDATE posts SET image_digest=image_digest WHERE id=$1 RETURNING linjian_post_document(posts)")
         .bind(id).fetch_one(&mut **tx).await?;
@@ -104,6 +104,15 @@ pub(super) async fn update(
     let v = v.normalized()?;
     let current:Value=sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE school_id=$1 AND id=$2 AND revision=$3 AND visibility<>'deleted' AND (author_id=$4 OR $5) FOR UPDATE")
  .bind(s).bind(id).bind(v.revision.unwrap_or(0)).bind(a.id).bind(a.has_permission(s,"content.post.edit")).fetch_optional(&mut **tx).await?.ok_or(Error::Conflict)?;
+    let audience = v
+        .audience
+        .map(|value| value.as_str())
+        .unwrap_or(current["audience"].as_str().ok_or(Error::Unavailable)?);
+    if audience != current["audience"].as_str().ok_or(Error::Unavailable)?
+        && current["author_id"] != a.id.to_string()
+    {
+        return Err(Error::Forbidden);
+    }
     let candidates = validate_content(tx, s, a, Some(id), &v).await?;
     if !a.is_admin_browser() {
         let retained: Vec<String> = serde_json::from_value(current["tags"].clone())
@@ -115,12 +124,15 @@ pub(super) async fn update(
         && current["image_asset_ids"] == json!(v.image_asset_ids)
         && current["tags"] == json!(v.tags)
     {
+        if current["audience"] != audience {
+            return super::post_commands::change_audience(tx, a, s, id, &current, audience).await;
+        }
         return Ok(current);
     }
     let policy = decisions::policy(tx, s, false).await?;
     replace_images(tx, s, id, &v.image_asset_ids).await?;
-    let item=sqlx::query_scalar("UPDATE posts SET title=$3,content=$4,image_digest=$5,tags=$6,audit_status='pending',revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING linjian_post_document(posts)")
- .bind(s).bind(id).bind(v.title.trim()).bind(v.content.trim()).bind(image_key(&v.image_asset_ids)).bind(json!(v.tags)).fetch_one(&mut **tx).await?;
+    let item=sqlx::query_scalar("UPDATE posts SET title=$3,content=$4,image_digest=$5,tags=$6,audience=$7,audit_status='pending',revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING linjian_post_document(posts)")
+ .bind(s).bind(id).bind(v.title.trim()).bind(v.content.trim()).bind(image_key(&v.image_asset_ids)).bind(json!(v.tags)).bind(audience).fetch_one(&mut **tx).await?;
     let item = decisions::automatically_approve(tx, item, policy).await?;
     crate::audit::south::adapter::postgres::record(
         tx,
@@ -131,6 +143,9 @@ pub(super) async fn update(
         json!({"previous_revision":current["revision"],"revision":item["revision"]}),
     )
     .await?;
+    if current["audience"] != audience {
+        crate::audit::south::adapter::postgres::record(tx,a,s,"post.audience.change",id,json!({"from":current["audience"],"to":audience,"previous_revision":current["revision"],"revision":item["revision"]})).await?;
+    }
     Ok(item)
 }
 

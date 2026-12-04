@@ -18,7 +18,7 @@ impl Repository {
             .await?;
         let value: Value = sqlx::query_scalar(
             "SELECT jsonb_build_object(
-                'id',p.id,'school_id',p.school_id,'audit_status',p.audit_status,'visibility',p.visibility,
+                'id',p.id,'school_id',p.school_id,'audit_status',p.audit_status,'visibility',p.visibility,'audience',p.audience,
                 'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND kind='like'),
                 'comment_count',(SELECT count(*) FROM comments WHERE school_id=p.school_id AND post_id=p.id AND audit_status='approved' AND visibility='visible' AND NOT deleted),
                 'liked',EXISTS(SELECT 1 FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND account_id=$3 AND kind='like'),
@@ -29,7 +29,7 @@ impl Repository {
             ) FROM posts p JOIN schools s ON s.id=p.school_id
             WHERE p.school_id=$1 AND p.id=$2 AND s.active AND p.visibility<>'deleted'
             AND ($5 OR EXISTS(SELECT 1 FROM accounts a JOIN school_memberships m ON m.account_id=a.id JOIN sessions se ON se.account_id=a.id WHERE a.id=$3 AND a.active AND m.school_id=p.school_id AND m.role<>'revoked' AND se.token_hash=$6 AND se.kind='miniapp' AND linjian_session_valid(se)))
-            AND ($4 OR p.author_id=$3 OR (p.audit_status='approved' AND p.visibility='visible'))",
+            AND ($4 OR p.author_id=$3 OR (linjian_post_public(p)))",
         ).bind(school).bind(post).bind(actor.id)
             .bind(actor.has_permission(school,"content.post.read"))
             .bind(actor.is_admin_browser()).bind(&actor.session_hash)
@@ -55,7 +55,7 @@ impl Repository {
                 .await?;
         }
         if add {
-            let exists:Option<bool>=sqlx::query_scalar("SELECT true FROM posts WHERE school_id=$1 AND id=$2 AND audit_status='approved' AND visibility='visible' FOR SHARE").bind(s).bind(id).fetch_optional(&mut *tx).await?;
+            let exists:Option<bool>=sqlx::query_scalar("SELECT true FROM posts WHERE school_id=$1 AND id=$2 AND audience='public' AND audit_status='approved' AND visibility='visible' FOR SHARE").bind(s).bind(id).fetch_optional(&mut *tx).await?;
             if exists.is_none() {
                 return Err(Error::NotFound);
             }
@@ -77,7 +77,7 @@ impl Repository {
         crate::schools::south::adapter::postgres::Repository(self.0.clone())
             .require_active(s)
             .await?;
-        Ok(sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('id',r.school_id::text||':'||r.account_id::text||':'||r.post_id::text||':'||r.kind) FROM post_reactions r JOIN posts p ON p.id=r.post_id WHERE r.school_id=$1 AND r.account_id=$2 AND p.audit_status='approved' AND p.visibility='visible'").bind(s).bind(a.id).fetch_all(&self.0).await?)
+        Ok(sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('id',r.school_id::text||':'||r.account_id::text||':'||r.post_id::text||':'||r.kind) FROM post_reactions r JOIN posts p ON p.id=r.post_id WHERE r.school_id=$1 AND r.account_id=$2 AND linjian_post_public(p)").bind(s).bind(a.id).fetch_all(&self.0).await?)
     }
     pub async fn follow(&self, a: &Actor, s: Uuid, id: Uuid, add: bool) -> Result<()> {
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;

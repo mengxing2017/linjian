@@ -30,8 +30,8 @@ impl Repository {
         id: Uuid,
     ) -> Result<Uuid> {
         let author:Option<Uuid> = match target {
-   ContentTarget::Post => sqlx::query_scalar("SELECT p.author_id FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.school_id=$1 AND p.id=$2 AND p.visibility='visible' AND p.audit_status='approved' AND a.lifecycle_state='active'").bind(school).bind(id).fetch_optional(&self.0).await?,
-   ContentTarget::Comment => sqlx::query_scalar("SELECT c.author_id FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts a ON a.id=p.author_id WHERE c.school_id=$1 AND c.id=$2 AND c.audit_status='approved' AND linjian_comment_publicly_readable(c,$3) AND p.visibility='visible' AND p.audit_status='approved' AND a.lifecycle_state='active' AND NOT linjian_post_disliked(p.school_id,p.id,$3)").bind(school).bind(id).bind(actor.id).fetch_optional(&self.0).await?,
+   ContentTarget::Post => sqlx::query_scalar("SELECT p.author_id FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.school_id=$1 AND p.id=$2 AND linjian_post_public(p) AND a.lifecycle_state='active'").bind(school).bind(id).fetch_optional(&self.0).await?,
+   ContentTarget::Comment => sqlx::query_scalar("SELECT c.author_id FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts a ON a.id=p.author_id WHERE c.school_id=$1 AND c.id=$2 AND c.audit_status='approved' AND linjian_comment_publicly_readable(c,$3) AND linjian_post_public(p) AND a.lifecycle_state='active' AND NOT linjian_post_disliked(p.school_id,p.id,$3)").bind(school).bind(id).bind(actor.id).fetch_optional(&self.0).await?,
   };
         author.ok_or(Error::NotFound)
     }
@@ -55,7 +55,7 @@ impl ContentPreferenceStore for Repository {
         }
         match target {
             ContentTarget::Post => {
-                let readable:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts p WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted' AND ($4 OR p.author_id=$3 OR (p.visibility='visible' AND p.audit_status='approved')))")
+                let readable:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts p WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted' AND ($4 OR p.author_id=$3 OR (linjian_post_public(p))))")
                     .bind(school).bind(id).bind(actor.id).bind(actor.has_permission(school,"content.post.read")).fetch_one(&self.0).await?;
                 if !readable {
                     return Err(Error::NotFound);
@@ -123,10 +123,10 @@ impl ContentPreferenceStore for Repository {
         let (table, column) = table(target);
         let available = match target {
             ContentTarget::Post => {
-                "EXISTS(SELECT 1 FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.school_id=pref.school_id AND p.id=pref.post_id AND p.visibility='visible' AND p.audit_status='approved' AND a.lifecycle_state='active')"
+                "EXISTS(SELECT 1 FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.school_id=pref.school_id AND p.id=pref.post_id AND linjian_post_public(p) AND a.lifecycle_state='active')"
             }
             ContentTarget::Comment => {
-                "EXISTS(SELECT 1 FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts a ON a.id=p.author_id WHERE c.school_id=pref.school_id AND c.id=pref.comment_id AND c.audit_status='approved' AND linjian_comment_publicly_readable(c,$2) AND p.visibility='visible' AND p.audit_status='approved' AND a.lifecycle_state='active' AND NOT linjian_post_disliked(p.school_id,p.id,$2))"
+                "EXISTS(SELECT 1 FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts a ON a.id=p.author_id WHERE c.school_id=pref.school_id AND c.id=pref.comment_id AND c.audit_status='approved' AND linjian_comment_publicly_readable(c,$2) AND linjian_post_public(p) AND a.lifecycle_state='active' AND NOT linjian_post_disliked(p.school_id,p.id,$2))"
             }
         };
         Ok(sqlx::query_scalar(&format!("SELECT jsonb_build_object('id',id,'school_id',school_id,'target_type',$3::text,'target_id',{column},'disliked',true,'created_at',created_at,'available',({available})) FROM {table} pref WHERE school_id=$1 AND account_id=$2 ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5"))

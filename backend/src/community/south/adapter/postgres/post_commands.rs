@@ -1,6 +1,35 @@
 use super::*;
 
 impl crate::community::south::port::PostCommands for Repository {
+    async fn set_audience(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        input: crate::community::domain::SetPostAudience,
+    ) -> Result<Value> {
+        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        if input.audience == crate::community::domain::PostAudience::AuthorOnly {
+            crate::miniapp_users::south::adapter::postgres::guard_privacy_write(&mut tx, a, s)
+                .await?;
+        } else {
+            crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
+            crate::miniapp_users::south::adapter::postgres::phone::require_verified(&mut tx, a)
+                .await?;
+        }
+        let current: Value = sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (audience='public' AND audit_status='approved' AND visibility='visible')) FOR UPDATE")
+            .bind(s).bind(id).bind(a.id).bind(a.has_permission(s,"content.post.read")).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        if crate::business::uuid(&current, "author_id")? != a.id {
+            return Err(Error::Forbidden);
+        }
+        if current["revision"].as_i64() != Some(input.revision) {
+            return Err(Error::Conflict);
+        }
+        let item = change_audience(&mut tx, a, s, id, &current, input.audience.as_str()).await?;
+        tx.commit().await?;
+        self.with_author_avatar(item, s).await
+    }
+
     async fn create(&self, a: &Actor, s: Uuid, v: PostInput) -> Result<Value> {
         Repository::create(self, a, s, v).await
     }
@@ -91,4 +120,21 @@ impl Repository {
         tx.commit().await?;
         Ok(())
     }
+}
+
+pub(super) async fn change_audience(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    a: &Actor,
+    s: Uuid,
+    id: Uuid,
+    current: &Value,
+    audience: &str,
+) -> Result<Value> {
+    if current["audience"] == audience {
+        return Ok(current.clone());
+    }
+    let item: Value = sqlx::query_scalar("UPDATE posts SET audience=$3,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2 RETURNING linjian_post_document(posts)")
+        .bind(s).bind(id).bind(audience).fetch_one(&mut **tx).await?;
+    crate::audit::south::adapter::postgres::record(tx,a,s,"post.audience.change",id,json!({"from":current["audience"],"to":audience,"previous_revision":current["revision"],"revision":item["revision"]})).await?;
+    Ok(item)
 }

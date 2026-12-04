@@ -51,6 +51,7 @@ pub fn project(value: Value) -> Result<Value> {
         "tags",
         "audit_status",
         "visibility",
+        "audience",
         "is_top",
         "browse",
         "revision",

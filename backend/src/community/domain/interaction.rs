@@ -12,6 +12,8 @@ pub struct PostInteractionState {
     pub school_id: Uuid,
     pub audit_status: String,
     pub visibility: String,
+    #[serde(default)]
+    pub audience: super::PostAudience,
     pub like_count: i64,
     pub comment_count: i64,
     pub liked: bool,
@@ -25,7 +27,8 @@ pub struct PostInteractionState {
 
 impl PostInteractionState {
     pub fn set_capabilities(&mut self, active_member: bool) {
-        let allowed = interactions_allowed(active_member, &self.audit_status, &self.visibility);
+        let allowed = self.audience == super::PostAudience::Public
+            && interactions_allowed(active_member, &self.audit_status, &self.visibility);
         self.can_interact = allowed;
         self.can_share = allowed;
     }
@@ -58,6 +61,7 @@ mod tests {
             school_id: Uuid::nil(),
             audit_status: "approved".into(),
             visibility: "visible".into(),
+            audience: crate::community::domain::PostAudience::Public,
             like_count: 0,
             comment_count: 0,
             liked: false,
@@ -69,6 +73,10 @@ mod tests {
         };
         state.set_capabilities(true);
         assert!(state.can_interact && state.can_share);
+        state.audience = crate::community::domain::PostAudience::AuthorOnly;
+        state.set_capabilities(true);
+        assert!(!state.can_interact && !state.can_share);
+        state.audience = crate::community::domain::PostAudience::Public;
         state.set_capabilities(false);
         assert!(!state.can_interact && !state.can_share);
         for (audit, visibility) in [

@@ -6,6 +6,8 @@ use uuid::Uuid;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PostReview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<super::PostAudience>,
     pub id: Uuid,
     pub school_id: Uuid,
     pub school_name: String,

@@ -296,6 +296,7 @@ pub fn parse(
                 }
             };
             let post = PostInput {
+                audience: None,
                 title: cell("标题").into(),
                 content: cell("正文").into(),
                 tags: array("标签名称")?,

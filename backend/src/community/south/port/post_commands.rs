@@ -5,6 +5,13 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub trait PostCommands: Clone + Send + Sync + 'static {
+    fn set_audience(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        post: Uuid,
+        input: crate::community::domain::SetPostAudience,
+    ) -> impl std::future::Future<Output = Result<Value>> + Send;
     fn create(
         &self,
         a: &Actor,

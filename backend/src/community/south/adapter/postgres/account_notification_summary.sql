@@ -26,9 +26,9 @@ WITH school_access AS MATERIALIZED (
       AND (SELECT allowed FROM school_access)
       AND n.kind IN ('comment','moderation')
       AND (
-          (p.id IS NOT NULL AND (p.author_id=$2 OR (p.audit_status='approved' AND p.visibility='visible')))
+          (p.id IS NOT NULL AND (p.author_id=$2 OR (linjian_post_public(p))))
           OR (c.id IS NOT NULL AND NOT c.deleted AND c.visibility='visible'
-              AND cp.audit_status='approved' AND cp.visibility='visible'
+              AND cp.visibility<>'deleted' AND (cp.author_id=$2 OR linjian_post_public(cp))
               AND (c.audit_status='approved' OR c.author_id=$2))
       )
 )

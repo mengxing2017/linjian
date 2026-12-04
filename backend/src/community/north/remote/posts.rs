@@ -96,3 +96,21 @@ pub(super) async fn delete_post(
         .await?;
     Ok(completed())
 }
+
+pub(super) async fn set_audience(
+    State(app): State<Application>,
+    actor: Actor,
+    Path((school, id)): Path<(Uuid, Uuid)>,
+    input: Input,
+) -> Result<ApiResponse> {
+    let input =
+        input.decode::<crate::community::domain::SetPostAudience>("post-audience-settings")?;
+    Ok(resource(
+        "posts",
+        crate::community::domain::public_post::project(
+            app.community
+                .set_audience(&actor, school, id, input)
+                .await?,
+        )?,
+    ))
+}

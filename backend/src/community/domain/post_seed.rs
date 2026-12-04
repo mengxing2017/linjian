@@ -28,6 +28,7 @@ pub struct SeedRow {
 impl SeedRow {
     pub fn post(&self) -> super::PostInput {
         super::PostInput {
+            audience: None,
             title: self.title.clone(),
             content: self.content.clone(),
             tags: self.tags.clone(),

@@ -56,7 +56,8 @@ async fn unavailable(
     if row["created_via"] == "seed" {
         return Ok(Some("seed_content_not_recommendable"));
     }
-    if row["audit_status"] != "approved"
+    if row["audience"] != "public"
+        || row["audit_status"] != "approved"
         || row["visibility"] != "visible"
         || row["evidence_valid"] != true
     {

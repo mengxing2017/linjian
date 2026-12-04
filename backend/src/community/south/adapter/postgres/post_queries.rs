@@ -28,7 +28,7 @@ impl Repository {
         let (active_member, phone_verified): (bool, bool) = sqlx::query_as(
             "SELECT ($3 OR EXISTS(SELECT 1 FROM miniapp_users u JOIN accounts a ON a.id=u.account_id JOIN school_memberships m ON m.account_id=a.id JOIN sessions se ON se.account_id=a.id WHERE a.id=$2 AND a.active AND u.status='normal' AND m.school_id=$1 AND m.role<>'revoked' AND se.token_hash=$4 AND se.kind='miniapp' AND linjian_session_valid(se))), ($3 OR EXISTS(SELECT 1 FROM miniapp_phone_bindings WHERE account_id=$2 AND status='verified'))",
         ).bind(s).bind(a.id).bind(a.is_admin_browser()).bind(&a.session_hash).fetch_one(&self.0).await?;
-        let rows: Vec<Value> = sqlx::query_scalar("SELECT linjian_public_post(p)||jsonb_build_object('author_name',coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name),'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND kind='like'),'collect_count',(SELECT count(*) FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND kind='collect'),'comment_count',(SELECT count(*) FROM comments WHERE school_id=p.school_id AND post_id=p.id AND audit_status='approved' AND visibility='visible' AND NOT deleted)) FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.school_id=$1 AND p.visibility<>'deleted' AND NOT linjian_post_disliked(p.school_id,p.id,$3) AND ($2 OR ($5 AND p.author_id=$3) OR (NOT $5 AND p.audit_status='approved' AND p.visibility='visible')) AND ($4::text IS NULL OR p.audit_status=$4) AND (NOT $5 OR p.author_id=$3) AND ($6='%%' OR (a.lifecycle_state='active' AND (p.title ILIKE $6 ESCAPE '!' OR p.content ILIKE $6 ESCAPE '!'))) AND ($10::text IS NULL OR $10='' OR (a.lifecycle_state='active' AND p.tags ? $10)) AND ($9::text IS NULL OR ($9='collect' AND EXISTS(SELECT 1 FROM post_reactions r WHERE r.post_id=p.id AND r.account_id=$3 AND r.kind='collect')) OR ($9='following' AND EXISTS(SELECT 1 FROM follows f WHERE f.school_id=p.school_id AND f.follower_id=$3 AND f.target_id=p.author_id))) ORDER BY p.is_top DESC,p.sort_order DESC,p.display_published_at DESC,p.id LIMIT $7 OFFSET $8").bind(s).bind(a.has_permission(s,"content.post.read")).bind(a.id).bind(p.status).bind(p.mine.unwrap_or(false)).bind(search).bind(l).bind(o).bind(p.kind).bind(p.tag).fetch_all(&self.0).await?;
+        let rows: Vec<Value> = sqlx::query_scalar("SELECT linjian_public_post(p)||jsonb_build_object('author_name',coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name),'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND kind='like'),'collect_count',(SELECT count(*) FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND kind='collect'),'comment_count',(SELECT count(*) FROM comments WHERE school_id=p.school_id AND post_id=p.id AND audit_status='approved' AND visibility='visible' AND NOT deleted)) FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.school_id=$1 AND p.visibility<>'deleted' AND NOT linjian_post_disliked(p.school_id,p.id,$3) AND (($5 AND p.author_id=$3) OR (NOT $5 AND linjian_post_public(p))) AND ($2::boolean IS NOT NULL) AND ($4::text IS NULL OR p.audit_status=$4) AND (NOT $5 OR p.author_id=$3) AND ($6='%%' OR (a.lifecycle_state='active' AND (p.title ILIKE $6 ESCAPE '!' OR p.content ILIKE $6 ESCAPE '!'))) AND ($10::text IS NULL OR $10='' OR (a.lifecycle_state='active' AND p.tags ? $10)) AND ($9::text IS NULL OR ($9='collect' AND EXISTS(SELECT 1 FROM post_reactions r WHERE r.post_id=p.id AND r.account_id=$3 AND r.kind='collect')) OR ($9='following' AND EXISTS(SELECT 1 FROM follows f WHERE f.school_id=p.school_id AND f.follower_id=$3 AND f.target_id=p.author_id))) ORDER BY p.is_top DESC,p.sort_order DESC,p.display_published_at DESC,p.id LIMIT $7 OFFSET $8").bind(s).bind(a.has_permission(s,"content.post.read")).bind(a.id).bind(p.status).bind(p.mine.unwrap_or(false)).bind(search).bind(l).bind(o).bind(p.kind).bind(p.tag).fetch_all(&self.0).await?;
         let ids: Vec<Uuid> = rows
             .iter()
             .map(|row| {
@@ -44,11 +44,12 @@ impl Repository {
         rows.into_iter()
             .zip(ids)
             .map(|(mut row, id)| {
-                let allowed = crate::community::domain::interaction::interactions_allowed(
-                    active_member,
-                    row["audit_status"].as_str().ok_or(Error::Unavailable)?,
-                    row["visibility"].as_str().ok_or(Error::Unavailable)?,
-                );
+                let allowed = row["audience"] == "public"
+                    && crate::community::domain::interaction::interactions_allowed(
+                        active_member,
+                        row["audit_status"].as_str().ok_or(Error::Unavailable)?,
+                        row["visibility"].as_str().ok_or(Error::Unavailable)?,
+                    );
                 row["liked"] = liked.contains(&id).into();
                 row["can_interact"] = allowed.into();
                 row["can_share"] = allowed.into();
@@ -61,7 +62,7 @@ impl Repository {
         crate::schools::south::adapter::postgres::Repository(self.0.clone())
             .require_active(s)
             .await?;
-        let v:Value=sqlx::query_scalar("SELECT linjian_public_post(posts)||jsonb_build_object('author_name',(SELECT coalesce((SELECT nickname FROM miniapp_users WHERE account_id=accounts.id),display_name) FROM accounts WHERE id=posts.author_id),'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=posts.school_id AND post_id=posts.id AND kind='like'),'comment_count',(SELECT count(*) FROM comments WHERE school_id=posts.school_id AND post_id=posts.id AND audit_status='approved' AND visibility='visible' AND NOT deleted)) FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND ($3 OR author_id=$4 OR (audit_status='approved' AND visibility='visible'))").bind(s).bind(id).bind(a.has_permission(s,"content.post.read")).bind(a.id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
+        let v:Value=sqlx::query_scalar("SELECT linjian_public_post(posts)||jsonb_build_object('author_name',(SELECT coalesce((SELECT nickname FROM miniapp_users WHERE account_id=accounts.id),display_name) FROM accounts WHERE id=posts.author_id),'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=posts.school_id AND post_id=posts.id AND kind='like'),'comment_count',(SELECT count(*) FROM comments WHERE school_id=posts.school_id AND post_id=posts.id AND audit_status='approved' AND visibility='visible' AND NOT deleted)) FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND ($3 OR author_id=$4 OR (audience='public' AND audit_status='approved' AND visibility='visible'))").bind(s).bind(id).bind(a.has_permission(s,"content.post.read")).bind(a.id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
         if self.post_disliked(a, s, id).await? {
             return Ok(crate::community::domain::content_preference::hidden(
                 s,
@@ -80,7 +81,7 @@ impl Repository {
             sqlx::query("SET LOCAL statement_timeout='150ms'")
                 .execute(&mut *tx)
                 .await?;
-            let browse: Option<i64> = sqlx::query_scalar("WITH candidate AS (SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND ($3 OR author_id=$4 OR (audit_status='approved' AND visibility='visible')) FOR UPDATE SKIP LOCKED) UPDATE posts SET browse=browse+1 WHERE id IN (SELECT id FROM candidate) RETURNING browse")
+            let browse: Option<i64> = sqlx::query_scalar("WITH candidate AS (SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND ($3 OR author_id=$4 OR (audience='public' AND audit_status='approved' AND visibility='visible')) FOR UPDATE SKIP LOCKED) UPDATE posts SET browse=browse+1 WHERE id IN (SELECT id FROM candidate) RETURNING browse")
                 .bind(s).bind(id).bind(a.has_permission(s,"content.post.read")).bind(a.id).fetch_optional(&mut *tx).await?;
             tx.commit().await?;
             Ok::<_, Error>(browse)

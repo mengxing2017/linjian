@@ -131,7 +131,7 @@ pub(super) async fn select(
             let post_id = row["action"]["object_id"]
                 .as_str()
                 .and_then(|value| value.parse::<Uuid>().ok());
-            let visible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts WHERE id=$1 AND school_id=$2 AND visibility='visible' AND audit_status='approved')").bind(post_id).bind(scope).fetch_one(&mut **tx).await?;
+            let visible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts WHERE id=$1 AND school_id=$2 AND audience='public' AND visibility='visible' AND audit_status='approved')").bind(post_id).bind(scope).fetch_one(&mut **tx).await?;
             if !visible {
                 reason = Some("帖子不可见");
             }

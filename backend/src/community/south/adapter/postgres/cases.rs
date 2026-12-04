@@ -13,7 +13,7 @@ const REPORTER: &str =
     "coalesce(nullif(btrim(u.nickname),''),nullif(btrim(a.display_name),''),'未知用户')";
 fn projection() -> String {
     format!(
-        "to_jsonb(c)||jsonb_build_object('title',{TITLE},'reporter_name',{REPORTER},'school_name',s.name,'_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($3,$1,'content.post.read') OR (p.audit_status='approved' AND p.visibility='visible')) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)"
+        "to_jsonb(c)||jsonb_build_object('title',{TITLE},'reporter_name',{REPORTER},'school_name',s.name,'_post',CASE WHEN p.visibility<>'deleted' AND (forum_has_permission($3,$1,'content.post.read') OR (linjian_post_public(p))) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)"
     )
 }
 async fn management(
@@ -67,7 +67,7 @@ impl Repository {
             "to_jsonb(c)-'handled_at'-'handled_by'-'submitted_ip'-'deleted_by'-'submission_key'"
                 .into()
         };
-        let rows: Vec<Value> = sqlx::query_scalar(&format!("SELECT {selection}{JOINS} WHERE c.deleted_at IS NULL AND ($8::text IS NULL OR c.kind=$8) AND c.school_id=$1 AND ($2 OR c.account_id=$3) AND ($4::text IS NULL OR $4='' OR c.state=$4) AND (c.content ILIKE '%'||$5||'%' OR ($2 AND ({TITLE} ILIKE '%'||$5||'%' OR (p.visibility<>'deleted' AND (forum_has_permission($3,$1,'content.post.read') OR (p.audit_status='approved' AND p.visibility='visible')) AND (p.title ILIKE '%'||$5||'%' OR p.content ILIKE '%'||$5||'%')) OR {REPORTER} ILIKE '%'||$5||'%'))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7"))
+        let rows: Vec<Value> = sqlx::query_scalar(&format!("SELECT {selection}{JOINS} WHERE c.deleted_at IS NULL AND ($8::text IS NULL OR c.kind=$8) AND c.school_id=$1 AND ($2 OR c.account_id=$3) AND ($4::text IS NULL OR $4='' OR c.state=$4) AND (c.content ILIKE '%'||$5||'%' OR ($2 AND ({TITLE} ILIKE '%'||$5||'%' OR (p.visibility<>'deleted' AND (forum_has_permission($3,$1,'content.post.read') OR (linjian_post_public(p))) AND (p.title ILIKE '%'||$5||'%' OR p.content ILIKE '%'||$5||'%')) OR {REPORTER} ILIKE '%'||$5||'%'))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7"))
             .bind(school).bind(managing).bind(a.id).bind(page.status).bind(search).bind(limit).bind(offset).bind(page.kind).fetch_all(&self.0).await?;
         if managing {
             rows.into_iter()
@@ -149,7 +149,7 @@ impl Repository {
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
         crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
         let post = v.post_id;
-        sqlx::query("SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (audit_status='approved' AND visibility='visible'))")
+        sqlx::query("SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (audience='public' AND audit_status='approved' AND visibility='visible')) FOR SHARE")
             .bind(s).bind(post).bind(a.id).bind(a.has_permission(s,"content.post.read")).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
         let item=sqlx::query_scalar("INSERT INTO cases(id,school_id,account_id,kind,post_id,content,contact,images) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING to_jsonb(cases)-'handled_at'-'handled_by'-'submitted_ip'-'deleted_by'-'submission_key'").bind(Uuid::now_v7()).bind(s).bind(a.id).bind("report").bind(post).bind(&v.content).bind(&v.contact).bind(json!(v.images)).fetch_one(&mut *tx).await?;
         tx.commit().await?;

@@ -67,6 +67,9 @@ impl Worker {
         let Some(delivery) = self.store.claim().await? else {
             return Ok(prepared);
         };
+        if !self.store.ready_to_send(&delivery).await? {
+            return Ok(true);
+        }
         let result = transport.deliver(&delivery).await;
         self.store.finish(&delivery, result).await?;
         Ok(true)

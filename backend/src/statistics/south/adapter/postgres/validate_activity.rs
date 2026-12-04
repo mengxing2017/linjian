@@ -11,7 +11,7 @@ impl Repository {
             .require_active(v.school_id)
             .await?;
         if let Some(id) = v.post_id {
-            let visible:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts WHERE id=$1 AND school_id=$2 AND visibility<>'deleted' AND (author_id=$3 OR (audit_status='approved' AND visibility='visible')))").bind(id).bind(v.school_id).bind(a.id).fetch_one(&self.0).await?;
+            let visible:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts WHERE id=$1 AND school_id=$2 AND visibility<>'deleted' AND (author_id=$3 OR (audience='public' AND audit_status='approved' AND visibility='visible')))").bind(id).bind(v.school_id).bind(a.id).fetch_one(&self.0).await?;
             if !visible {
                 return Err(Error::NotFound);
             }

@@ -75,7 +75,7 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
             .await?;
         let school = account_scope(&mut tx, actor, false).await?;
         let sql = format!(
-            "SELECT to_jsonb(n)||jsonb_build_object('target_post_id',({}), 'target_comment_id',CASE WHEN n.kind='comment' AND EXISTS(SELECT 1 FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts author ON author.id=c.author_id WHERE c.id=n.object_id AND c.school_id=n.school_id AND NOT c.deleted AND c.visibility='visible' AND c.audit_status='approved' AND author.lifecycle_state='active' AND p.audit_status='approved' AND p.visibility='visible') THEN n.object_id ELSE NULL END) FROM notifications n WHERE ({}) AND ($5::text IS NULL OR n.kind=$5 OR ($5='system' AND n.kind IN ('moderation','school_change_result'))) ORDER BY n.created_at DESC,n.id DESC LIMIT $3 OFFSET $4",
+            "SELECT to_jsonb(n)||jsonb_build_object('target_post_id',({}), 'target_comment_id',CASE WHEN n.kind='comment' AND EXISTS(SELECT 1 FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts author ON author.id=c.author_id WHERE c.id=n.object_id AND c.school_id=n.school_id AND NOT c.deleted AND c.visibility='visible' AND c.audit_status='approved' AND author.lifecycle_state='active' AND linjian_post_public(p)) THEN n.object_id ELSE NULL END) FROM notifications n WHERE ({}) AND ($5::text IS NULL OR n.kind=$5 OR ($5='system' AND n.kind IN ('moderation','school_change_result'))) ORDER BY n.created_at DESC,n.id DESC LIMIT $3 OFFSET $4",
             include_str!("notification_target.sql"),
             visibility()
         );

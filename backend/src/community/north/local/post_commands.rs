@@ -24,6 +24,18 @@ impl<R: PostCommands + ContentPolicy> Service<R> {
 }
 
 impl<R: PostCommands> Service<R> {
+    pub async fn set_audience(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        post: Uuid,
+        input: crate::community::domain::SetPostAudience,
+    ) -> Result<Value> {
+        actor.authorize(school, "member")?;
+        require(input.id == post && input.revision > 0, "帖子或版本号无效")?;
+        self.0.set_audience(actor, school, post, input).await
+    }
+
     pub async fn delete_post(
         &self,
         actor: &Actor,

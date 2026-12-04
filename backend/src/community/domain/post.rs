@@ -3,9 +3,34 @@ use crate::business::{Result, require, text};
 use serde::Deserialize;
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PostAudience {
+    #[default]
+    Public,
+    AuthorOnly,
+}
+impl PostAudience {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::AuthorOnly => "author_only",
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPostAudience {
+    pub id: Uuid,
+    pub audience: PostAudience,
+    pub revision: i64,
+}
+
 #[derive(Debug, Clone, serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PostInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<PostAudience>,
     pub title: String,
     pub content: String,
     #[serde(default)]
@@ -70,6 +95,8 @@ mod post_image_selection_tests {
 #[serde(deny_unknown_fields)]
 pub struct CreatePostInput {
     #[serde(default)]
+    pub audience: Option<PostAudience>,
+    #[serde(default)]
     pub title: String,
     pub content: String,
     #[serde(default)]
@@ -82,6 +109,7 @@ pub struct CreatePostInput {
 impl From<CreatePostInput> for PostInput {
     fn from(input: CreatePostInput) -> Self {
         Self {
+            audience: input.audience,
             title: input.title,
             content: input.content,
             image_asset_ids: input.image_asset_ids,
@@ -94,6 +122,8 @@ impl From<CreatePostInput> for PostInput {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdatePostInput {
+    #[serde(default)]
+    pub audience: Option<PostAudience>,
     pub title: String,
     pub content: String,
     #[serde(default)]
@@ -109,6 +139,7 @@ impl TryFrom<UpdatePostInput> for PostInput {
     fn try_from(input: UpdatePostInput) -> Result<Self> {
         require(input.revision > 0, "版本号无效")?;
         Ok(Self {
+            audience: input.audience,
             title: input.title,
             content: input.content,
             image_asset_ids: input.image_asset_ids,

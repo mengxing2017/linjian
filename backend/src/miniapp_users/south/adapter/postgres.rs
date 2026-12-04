@@ -437,3 +437,23 @@ pub async fn guard_session(tx: &mut Transaction<'_, Postgres>, a: &Actor) -> Res
     }
     Ok(())
 }
+
+/// Privacy tightening deliberately bypasses posting status and phone requirements.
+/// Revoked sessions, inactive accounts and school membership still cannot write.
+pub async fn guard_privacy_write(
+    tx: &mut Transaction<'_, Postgres>,
+    a: &Actor,
+    school: Uuid,
+) -> Result<()> {
+    if a.is_admin_browser() {
+        return guard_write(tx, a, school).await;
+    }
+    lock_user(tx, a.id).await?;
+    crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school).await?;
+    let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions se JOIN accounts a ON a.id=se.account_id JOIN school_memberships m ON m.account_id=a.id WHERE a.id=$1 AND a.active AND se.token_hash=$2 AND se.kind='miniapp' AND linjian_session_valid(se) AND m.school_id=$3 AND m.role<>'revoked')")
+        .bind(a.id).bind(&a.session_hash).bind(school).fetch_one(&mut **tx).await?;
+    if !valid {
+        return Err(Error::Unauthorized);
+    }
+    Ok(())
+}

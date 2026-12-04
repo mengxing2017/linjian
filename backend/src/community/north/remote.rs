@@ -50,6 +50,10 @@ pub fn router() -> Router<Application> {
             "/api/v1/schools/{school}/posts/{id}/interaction-state",
             get(interaction_state),
         )
+        .route(
+            "/api/v1/schools/{school}/posts/{id}/audience",
+            axum::routing::patch(posts::set_audience),
+        )
         .merge(post_management::router())
         .route("/api/v1/schools/{school}/post-reviews", get(reviews))
         .route("/api/v1/schools/{school}/posts/{id}/review", get(review))
