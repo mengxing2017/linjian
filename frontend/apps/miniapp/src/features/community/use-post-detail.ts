@@ -294,7 +294,7 @@ export function createPostDetail(env: Environment) {
         if (type === 'post') await load()
         else await sync(current, true)
       }
-      if (current() && visible.value) env.notify(disliked ? '已不喜欢，可在我的内容中恢复' : '已取消不喜欢')
+      if (current() && visible.value) env.notify(disliked ? '已不喜欢' : '已取消不喜欢')
     } catch (cause) { if (current()) failure(cause) }
     finally { if (current()) preferencePending.value = preferencePending.value.filter(item => item !== pending) }
   }
