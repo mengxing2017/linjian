@@ -58,6 +58,7 @@ export function component(url: URL, dependencies: Record<string, unknown> = {}) 
     if (name === '../cancellation') return Cancellation
     if (name === './emoji-origin') return { emojiOrigin: 'https://api.example.test' }
     if (name === '../../features/emoji/api') return { emojiApi: { preview: async () => { throw new Error('preview not mocked') } } }
+    if (name.endsWith('/SearchControls.vue') || name.endsWith('/SelectionTabs.vue')) return { default: component(new URL(name, url)), __esModule: true }
     if (name.endsWith('/EmojiEditor.vue') || name.endsWith('/EmojiText.vue')) return { default: component(new URL(name, url)), __esModule: true }
     if (name in dependencies) {
       const dependency = dependencies[name]

@@ -207,25 +207,6 @@ button.button-hover { filter: brightness(.94); }
 .lj-control-stack > .lj-button--block { align-self: stretch; }
 button.lj-choice { justify-content: flex-start; text-align: left; width: 100%; padding-top: 5px; padding-bottom: 5px; }
 button.selected { background: #edf3ff; color: var(--primary); border-color: var(--primary); }
-.search-controls {
-  display: flex;
-  align-items: stretch;
-  flex-wrap: nowrap;
-  gap: var(--linjian-control-gap);
-  margin: 0 0 8px;
-  padding: 8px 0;
-}
-.search-controls .input,
-.search-controls button {
-  min-height: var(--linjian-button-height);
-  margin: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-radius: 6px;
-  align-self: stretch;
-}
-.search-controls .input { flex: 1; width: 0; min-width: 0; }
-.search-controls button { flex-shrink: 0; }
 .selected {
   color: var(--primary);
 }
