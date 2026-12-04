@@ -12,9 +12,9 @@ const emit = defineEmits<{ activate: [] }>()
   </button>
 </template>
 <style scoped>
-.menu-item { display: flex; align-items: center; gap: 20rpx; width: 100%; min-height: 100rpx; margin: 0; padding: 16rpx 4rpx; box-sizing: border-box; line-height: 1.5; background: #fff; border-bottom: 1rpx solid #eef1f5; border-radius: 0; }
+.menu-item { display: flex; align-items: center; gap: 20rpx; width: 100%; min-height: 44px; margin: 0; padding: 4px 2px; border: 0; font-size: 14px; box-sizing: border-box; line-height: 20px; background: #fff; border-bottom: 1rpx solid #eef1f5; border-radius: 0; }
 .menu-item::after { border: 0; }
-.menu-item-icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 68rpx; height: 68rpx; border-radius: 20rpx; background: #eef3ff; }
+.menu-item-icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 20rpx; background: #eef3ff; }
 .menu-item-icon :deep(.app-icon) { margin-right: 0; }
 .tone-join, .tone-business { background: #fff3e6; }
 .tone-service, .tone-school, .tone-privacy { background: #eaf7f4; }

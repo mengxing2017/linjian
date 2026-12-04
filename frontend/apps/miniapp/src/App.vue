@@ -51,12 +51,12 @@ watch(() => siteState.settings.value?.site_name, () => {
 </script>
 <style>
 @import './shared/styles/tokens.css';
-/* Carry forward the old uniapp theme palette and card/feed interaction. */
+/* Linjian 小程序公共控件；原生能力与交互由各 feature 保留。 */
 page {
   background: #f5f7fb;
   color: #111827;
   font-size: 28rpx;
-  --primary: #5b8ff9;
+  --primary: #356fe5;
   --secondary: #48c5bd;
 }
 .page {
@@ -108,7 +108,7 @@ page {
 .row {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .spread {
@@ -119,67 +119,113 @@ page {
 }
 .input {
   background: #f3f5f8;
-  border-radius: 12rpx;
-  padding: 20rpx;
-  margin: 18rpx 0;
+  border: 1px solid var(--linjian-button-border);
+  border-radius: var(--linjian-button-radius);
+  padding: 10px;
+  margin: 12px 0;
   box-sizing: border-box;
-  min-height: 80rpx;
   width: 100%;
+  font-size: var(--linjian-control-font);
+  line-height: var(--linjian-control-line);
 }
-.editor {
-  height: 360rpx;
-}
-.primary {
-  background: var(--primary);
-  color: #fff;
-  margin-top: 24rpx;
-}
-button {
+/* 原生 input 仅承载文字，外壳负责尺寸与垂直居中；textarea 保留多行。 */
+.input.lj-field {
   display: flex;
   align-items: center;
-  justify-content: center;
   min-height: var(--linjian-button-height);
-  min-width: var(--linjian-button-height);
+  padding: 0 var(--linjian-button-padding);
+}
+.lj-field:focus-within { border-color: var(--primary); }
+.lj-field__input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: var(--linjian-control-line);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--linjian-control-font);
+  line-height: var(--linjian-control-line);
+  color: #1f2937;
+}
+.lj-placeholder { color: #687386; font-size: var(--linjian-control-font); }
+.lj-picker-field { display: flex; align-items: center; min-height: var(--linjian-button-height); padding: 0 10px; }
+.editor { height: 360rpx; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  vertical-align: middle;
+  align-self: center;
+  min-height: var(--linjian-button-height);
+  min-width: 48px;
+  max-width: 100%;
+  width: auto;
+  margin: 0;
   box-sizing: border-box;
-  padding: 12rpx var(--linjian-button-padding);
-  font-size: 28rpx;
-  line-height: 1.4;
+  padding: 0 var(--linjian-button-padding);
+  border: 1px solid var(--linjian-button-border);
+  background: #fff;
+  color: #1f2937;
+  font-size: var(--linjian-control-font);
+  font-weight: 500;
+  line-height: var(--linjian-control-line);
   text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
   border-radius: var(--linjian-button-radius);
 }
-/* 微信的外边框按双倍尺寸绘制再缩小，圆角同步翻倍以贴合按钮。 */
-button::after {
-  border: 1px solid var(--linjian-button-border);
-  border-radius: calc(var(--linjian-button-radius) * 2);
-}
+/* 使用真实边框，移除微信 button 的默认双倍尺寸伪元素边框。 */
+button::after { border: 0; }
+button .app-icon { margin-right: 0; }
 button[size='mini'] {
   display: inline-flex;
-  vertical-align: middle;
-  font-size: 24rpx;
-  margin: 8rpx 0;
+  font-size: var(--linjian-control-font);
+  line-height: var(--linjian-control-line);
+  padding: 0 var(--linjian-button-padding);
+  margin: 0;
 }
-.primary::after {
+button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+button.lj-button--block { display: flex; width: 100%; }
+button.lj-button--text {
+  min-width: 44px;
+  min-height: var(--linjian-touch-height);
+  padding: 0 8px;
   border: 0;
+  background: transparent;
+  color: #52637c;
 }
+button.lj-button--multiline { padding-top: 5px; padding-bottom: 5px; }
+button[disabled], button.primary[disabled] { background: #e7ecf3; border-color: #e7ecf3; color: #7a8799; }
+button.button-hover { filter: brightness(.94); }
+.lj-control-stack { display: flex; flex-direction: column; gap: 12px; }
+.lj-control-stack > .input { margin: 0; }
+.lj-control-stack > button { align-self: flex-start; }
+.lj-control-stack > .lj-button--block { align-self: stretch; }
+button.lj-choice { justify-content: flex-start; text-align: left; width: 100%; padding-top: 5px; padding-bottom: 5px; }
+button.selected { background: #edf3ff; color: var(--primary); border-color: var(--primary); }
 .search-controls {
+  display: flex;
+  align-items: stretch;
   flex-wrap: nowrap;
-  margin: 18rpx 0;
+  gap: var(--linjian-control-gap);
+  margin: 0 0 8px;
+  padding: 8px 0;
 }
 .search-controls .input,
 .search-controls button {
-  height: var(--linjian-button-height);
   min-height: var(--linjian-button-height);
   margin: 0;
   padding-top: 0;
   padding-bottom: 0;
+  border-radius: 6px;
+  align-self: stretch;
 }
-.search-controls .input {
-  width: auto;
-  min-width: 0;
-}
-.search-controls button {
-  flex-shrink: 0;
-}
+.search-controls .input { flex: 1; width: 0; min-width: 0; }
+.search-controls button { flex-shrink: 0; }
 .selected {
   color: var(--primary);
 }
@@ -246,17 +292,5 @@ button[size='mini'] {
   border-bottom: 1rpx solid #eef1f5;
   border-radius: 0;
 }
-/* 登录/入驻页的按钮规则放在全局样式，组件 wxss 不允许标签与属性选择器。 */
-.login button {
-  width: 100%;
-  box-sizing: border-box;
-  border-radius: var(--linjian-button-radius);
-  font-size: 28rpx;
-}
-.login button::after {
-  border: none;
-}
-.login .primary[disabled] {
-  opacity: 0.65;
-}
+
 </style>

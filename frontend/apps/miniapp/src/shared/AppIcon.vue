@@ -21,7 +21,7 @@ function imageFailed(event: unknown) {
   </view>
 </template>
 <style scoped>
-.app-icon { display: inline-flex; vertical-align: middle; flex-shrink: 0; align-items: center; justify-content: center; margin-right: 8rpx; }
+.app-icon { display: inline-flex; vertical-align: middle; flex-shrink: 0; align-items: center; justify-content: center; }
 .app-icon-image { width: 100%; height: 100%; }
 .app-icon-placeholder { width: 60%; height: 60%; border: 2rpx solid #9ca3af; border-radius: 6rpx; box-sizing: border-box; }
 </style>

@@ -9,10 +9,14 @@ page {
   --linjian-space-card: 20rpx;
   --linjian-space-list: 12rpx;
   --linjian-radius-card: 18rpx;
-  --linjian-button-height: 44px;
-  --linjian-button-radius: 12rpx;
-  --linjian-button-padding: 24rpx;
-  --linjian-button-border: rgba(0, 0, 0, .2);
+  --linjian-button-height: 32px;
+  --linjian-button-radius: 8px;
+  --linjian-button-padding: 10px;
+  --linjian-button-border: #d5dce6;
+  --linjian-control-font: 14px;
+  --linjian-control-line: 20px;
+  --linjian-control-gap: 8px;
+  --linjian-touch-height: 44px;
 }
 .page.compact-page {
   padding: var(--linjian-space-page);
