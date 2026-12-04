@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.mocked(workspace.upload).mockResolvedValue({ url: '/api/v1/schools/s/media/40000000-0000-0000-0000-000000000001' })
   vi.mocked(workspace.comments).mockResolvedValue({ items: [] })
   vi.mocked(communityApi.posts).mockImplementation(async school => await workspace.list(school, 'posts') as Awaited<ReturnType<typeof communityApi.posts>>)
-  vi.mocked(communityApi.post).mockImplementation(async (school, id) => ({ ...await workspace.getPost(school, id), like_count: 0, comment_count: 0, author_name: '同学' }))
+  vi.mocked(communityApi.post).mockImplementation(async (school, id) => ({ ...await workspace.getPost(school, id), is_top: false, like_count: 0, comment_count: 0, author_name: '同学' }))
   vi.mocked(communityApi.contentPreferences).mockResolvedValue({ items: [], page: undefined })
   vi.mocked(communityApi.commentThreads).mockResolvedValue({ items: [], page: undefined })
 })
@@ -308,7 +308,7 @@ it('keeps feedback completion when refresh fails and retries reads without a sec
 })
 
 it('returns from detail feedback to the current school community list', async () => {
-  vi.mocked(workspace.getPost).mockResolvedValue({ id: 'post', school_id: 's', author_id: 'other', title: '详情', display_label: '详情', content: '正文', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved', visibility: 'visible', revision: 1, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00' })
+  vi.mocked(workspace.getPost).mockResolvedValue({ is_top: false, id: 'post', school_id: 's', author_id: 'other', title: '详情', display_label: '详情', content: '正文', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved', visibility: 'visible', revision: 1, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00' })
   show('/community/s/posts/post')
   fireEvent.click(await screen.findByRole('button', { name: /^反\s*馈$/ }))
   fireEvent.change(screen.getByLabelText('意见反馈'), { target: { value: '详情反馈' } })
@@ -436,7 +436,7 @@ it('shows a personally hidden detail without rendering its comments and restores
   await screen.findByText('你已屏蔽此帖子')
   expect(screen.queryByRole('textbox', { name: '评论内容' })).toBeNull()
   expect(screen.queryByText('暂无内容')).toBeNull()
-  vi.mocked(communityApi.post).mockResolvedValue({ id: 'post', school_id: 's', author_id: 'other', author_name: '同学', title: '恢复的帖子', display_label: '恢复的帖子', content: '恢复的正文', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved', visibility: 'visible', revision: 1, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00', like_count: 0, comment_count: 0 })
+  vi.mocked(communityApi.post).mockResolvedValue({ is_top: false, id: 'post', school_id: 's', author_id: 'other', author_name: '同学', title: '恢复的帖子', display_label: '恢复的帖子', content: '恢复的正文', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved', visibility: 'visible', revision: 1, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00', like_count: 0, comment_count: 0 })
   fireEvent.click(screen.getByRole('button', { name: '取消不喜欢' }))
   await screen.findByText('恢复的正文')
   expect(communityApi.setContentPreference).toHaveBeenCalledWith('s', 'post', 'post', false)
