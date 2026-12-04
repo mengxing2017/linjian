@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { communityApi } from './api'
-import { ContentPreferenceList, HiddenContent, useContentPreferences } from './content-preferences'
+import { HiddenContent, useContentPreferences } from './content-preferences'
 
 vi.mock('./api', async original => ({
   ...await original<typeof import('./api')>(),
@@ -22,9 +22,9 @@ function Entry({ school = 's' }: { school?: string }) {
     <p>{preferences.error}</p>
   </>
 }
-function Host({ school = 's', list = false }: { school?: string; list?: boolean }) {
+function Host({ school = 's' }: { school?: string }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
-  return <QueryClientProvider client={client}>{list ? <ContentPreferenceList school={school} userId="u" /> : <Entry school={school} />}</QueryClientProvider>
+  return <QueryClientProvider client={client}><Entry school={school} /></QueryClientProvider>
 }
 
 it('masks a post immediately and supports explicit undo after completion', async () => {
@@ -68,25 +68,4 @@ it('does not carry a late write result into a different school', async () => {
   await act(async () => finish())
   expect(screen.getByText('帖子正文')).toBeTruthy()
   expect(screen.queryByText('你已屏蔽此帖子')).toBeNull()
-})
-
-it('offers lasting recovery for unavailable content without returning its text', async () => {
-  vi.mocked(communityApi.contentPreferences).mockResolvedValue({ items: [{ id: 'preference', school_id: 's', target_type: 'post', target_id: 'p', disliked: true, available: false }], page: undefined })
-  render(<Host list />)
-  await screen.findByText('内容已不可用')
-  fireEvent.click(screen.getByRole('button', { name: '取消不喜欢' }))
-  await waitFor(() => expect(communityApi.setContentPreference).toHaveBeenCalledWith('s', 'post', 'p', false))
-  expect(screen.queryByText('帖子正文')).toBeNull()
-})
-
-it('synchronizes undo from the lasting recovery page with an already masked post', async () => {
-  vi.mocked(communityApi.contentPreferences).mockResolvedValue({ items: [{ id: 'preference', school_id: 's', target_type: 'post', target_id: 'p', disliked: true }], page: undefined })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><Entry /><ContentPreferenceList school="s" userId="u" /></QueryClientProvider>)
-  fireEvent.click(screen.getByRole('button', { name: '屏蔽' }))
-  await screen.findByText('你已屏蔽此帖子')
-  await waitFor(() => expect(screen.getAllByRole('button', { name: '取消不喜欢' })[0]).toHaveProperty('disabled', false))
-  const undo = screen.getAllByRole('button', { name: '取消不喜欢' }).at(-1)!
-  fireEvent.click(undo)
-  await screen.findByText('帖子正文')
 })

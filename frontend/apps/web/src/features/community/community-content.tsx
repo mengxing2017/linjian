@@ -15,8 +15,13 @@ import { ProfilePanel } from './profile-panel'
 import { Notifications } from './notifications'
 import { FeedbackForm } from './feedback-form'
 import { useSiteTitle } from '../site'
-import { ContentPreferenceList, HiddenContent, UndoContentPreference, useContentPreferences } from './content-preferences'
+import { HiddenContent, UndoContentPreference, useContentPreferences } from './content-preferences'
 import { useOperationScope } from '../../shared/use-operation-scope'
+
+function contentView(search: string) {
+  const service = new URLSearchParams(search).get('service')
+  return service === 'preferences' ? 'feed' : service ?? 'feed'
+}
 
 export function CommunityContent({ user }: { user: User }) {
   useContentDateRefresh()
@@ -37,7 +42,7 @@ export function CommunityContent({ user }: { user: User }) {
   const directory = useSchoolDirectory(directoryQuery.search, directoryQuery.page, user.id, schools.isSuccess && !s)
   const [search, setSearch] = useState(''),
     [view, setView] = useState(
-      new URLSearchParams(window.location.search).get('service') ?? 'feed',
+      contentView(location.search),
     ),
     [page, setPage] = useState(1),
     [error, setError] = useState(''),
@@ -48,7 +53,7 @@ export function CommunityContent({ user }: { user: User }) {
   const pending = useRef(false)
   const capture = useOperationScope(`${user.id}:${s}:${view}:${params.id ?? ''}`)
   useEffect(() => {
-    setView(new URLSearchParams(location.search).get('service') ?? 'feed')
+    setView(contentView(location.search))
     setPage(1)
   }, [location.search, location.pathname])
   const posts = useQuery({
@@ -212,7 +217,6 @@ export function CommunityContent({ user }: { user: User }) {
             ['publish', '发布'],
             ['notifications', '消息'],
             ['profile', '个人信息'],
-            ['preferences', '不喜欢的内容'],
             ['feedback', '反馈'],
           ].map(([key, title]) => (
             <Button
@@ -319,7 +323,6 @@ export function CommunityContent({ user }: { user: User }) {
             run={run}
           />
         )}
-        {view === 'preferences' && <ContentPreferenceList key={`${s}:${user.id}`} school={s} userId={user.id} />}
         {view === 'profile' && (
           <ProfilePanel
             key={s}

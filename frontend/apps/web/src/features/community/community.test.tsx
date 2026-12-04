@@ -67,6 +67,25 @@ function show(path = '/community') {
   return client
 }
 
+it('keeps personal navigation without listing disliked content', async () => {
+  show()
+  await screen.findByRole('button', { name: '个人信息' })
+  expect(screen.queryByRole('button', { name: '不喜欢的内容' })).toBeNull()
+  expect(screen.queryByRole('region', { name: '不喜欢的内容' })).toBeNull()
+  expect(screen.getByRole('button', { name: '我的发布' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /收\s*藏/ })).toBeTruthy()
+  expect(communityApi.contentPreferences).not.toHaveBeenCalled()
+})
+
+it('falls back to the feed for a removed disliked content link', async () => {
+  show('/community?service=preferences')
+  await screen.findByRole('button', { name: '个人信息' })
+  expect(screen.getByRole('button', { name: /发\s*现/ }).getAttribute('aria-current')).toBe('page')
+  expect(screen.getByLabelText('搜索校园内容')).toBeTruthy()
+  expect(screen.queryByRole('region', { name: '不喜欢的内容' })).toBeNull()
+  expect(communityApi.contentPreferences).not.toHaveBeenCalled()
+})
+
 it('filters the real school Select by displayed school name and restores options after clearing', async () => {
   vi.mocked(workspace.schools).mockResolvedValue([
     { id: 's', name: '测试学校', ...schoolDefaults, revision: 1, config: {} },

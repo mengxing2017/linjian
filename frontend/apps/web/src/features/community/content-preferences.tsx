@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Segmented } from 'antd'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { communityApi, type ContentPreference } from './api'
+import { Button } from 'antd'
+import { useQueryClient } from '@tanstack/react-query'
+import { communityApi } from './api'
 import { useOperationScope } from '../../shared/use-operation-scope'
-import { formatContentDate } from '../../shared/content-date'
-import { PaginationControls } from '../../shared/pagination-controls'
 
 type Target = 'post' | 'comment'
 const key = (type: Target, id: string) => `${type}:${id}`
@@ -105,30 +103,4 @@ export function HiddenContent({ type, id, preferences }: { type: Target; id: str
     <span>你已屏蔽此{type === 'post' ? '帖子' : '评论'}</span>
     <Button type="text" disabled={preferences.busy(type, id)} onClick={() => void preferences.set(type, id, false)}>取消不喜欢</Button>
   </div>
-}
-
-export function ContentPreferenceList({ school, userId }: { school: string; userId: string }) {
-  const [type, setType] = useState<Target>('post')
-  const [page, setPage] = useState(1)
-  const preferences = useContentPreferences(school, userId, () => setPage(1))
-  const result = useQuery({
-    queryKey: ['business', school, 'content-preferences', userId, type, page],
-    queryFn: () => communityApi.contentPreferences(school, type, page),
-    gcTime: 0,
-  })
-  return <section aria-label="不喜欢的内容">
-    <h2>不喜欢的内容</h2>
-    <Segmented options={[{ label: '帖子', value: 'post' }, { label: '评论', value: 'comment' }]} value={type}
-      onChange={value => { setType(value as Target); setPage(1) }} />
-    {result.isFetching && <p role="status">正在加载…</p>}
-    {(result.error || preferences.error) && <Alert type="error" title={preferences.error || result.error?.message}
-      action={<Button onClick={() => void result.refetch()}>刷新</Button>} />}
-    {!result.isFetching && result.data?.items.length === 0 && <p>暂无不喜欢的内容</p>}
-    {result.data?.items.map((item: ContentPreference) => <div key={item.id} className="community-content-hidden">
-      <span>{item.available === false ? '内容已不可用' : `已屏蔽的${item.target_type === 'post' ? '帖子' : '评论'}`} {item.created_at && <time dateTime={item.created_at}>{formatContentDate(item.created_at)}</time>}</span>
-      <Button type="text" disabled={preferences.busy(item.target_type, item.target_id)}
-        onClick={() => void preferences.set(item.target_type, item.target_id, false)}>取消不喜欢</Button>
-    </div>)}
-    <PaginationControls page={page} more={result.data?.page?.has_more} busy={result.isFetching} change={setPage} subject="不喜欢的内容" />
-  </section>
 }
