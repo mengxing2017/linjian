@@ -1,0 +1,8 @@
+.platform-emoji-text { white-space: inherit; overflow-wrap: anywhere; }
+.platform-emoji { display: inline-block; width: 1.25em; height: 1.25em; vertical-align: -0.25em; object-fit: contain; }
+.platform-emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; max-width: 360px; max-height: 280px; overflow-y: auto; }
+.platform-emoji-grid button { min-width: 36px; min-height: 40px; border: 0; border-radius: 4px; background: transparent; font-size: 22px; overflow-wrap: anywhere; cursor: pointer; }
+.platform-emoji-grid button:hover, .platform-emoji-grid button:focus-visible { background: #eef2ff; }
+.platform-emoji-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.platform-emoji-preview { white-space: pre-wrap; border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px; margin: 8px 0; max-height: 240px; overflow-y: auto; }
+.platform-emoji-error { color: #b91c1c; }
