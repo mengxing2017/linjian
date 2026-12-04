@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectionTabs from '../../shared/SelectionTabs.vue'
 import PageWindow from '../../shared/PageWindow.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import { accountNotificationsApi } from './api'
@@ -41,7 +42,6 @@ const selectedStyle = computed(() => {
   const foreground = notificationForeground(primary, themeColor(school?.theme_text_color, defaultTheme.theme_text_color))
   return `--notification-tab-text:${foreground}`
 })
-const scrollTarget = computed(() => `notification-tab-${state.activeTab}`)
 function select(tab: NotificationTab) {
   if (tab === state.activeTab) return
   void board.select(tab)
@@ -99,15 +99,7 @@ defineExpose({
 </script>
 <template>
   <view class="page compact-page notifications-page" :style="selectedStyle">
-    <scroll-view class="notification-tabs" scroll-x :scroll-into-view="scrollTarget">
-      <view class="notification-tab-track">
-        <button v-for="tab in notificationTabs" :id="`notification-tab-${tab.id}`" :key="tab.id"
-          class="notification-tab lj-button--multiline" :class="{ selected: state.activeTab === tab.id }"
-          :aria-label="`${tab.label}${state.activeTab === tab.id ? '，已选中' : ''}`" @tap="select(tab.id)">
-          {{ tab.label }}
-        </button>
-      </view>
-    </scroll-view>
+    <SelectionTabs :items="notificationTabs" :model-value="state.activeTab" label="消息分类" id-prefix="notification-tab" @select="select" />
     <view v-if="state.readError" class="notification-error">标记已读失败：{{ state.readError }}，请重试对应消息。</view>
     <view v-if="state.summaryError" class="notification-hint">未读数量暂未更新，请下拉刷新重试。</view>
     <view v-if="current.loading || preparing" class="notification-hint">正在加载{{ activeLabel.label }}消息…</view>
@@ -149,11 +141,6 @@ defineExpose({
   </view>
 </template>
 <style scoped>
-.notification-tabs { width: 100%; margin-bottom: 20rpx; border-radius: 28rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(31, 41, 55, .05); }
-.notification-tab-track { display: flex; min-width: 100%; width: max-content; padding: 8rpx; box-sizing: border-box; }
-.notification-tab { flex: 1 0 auto; min-width: 44px; min-height: var(--linjian-button-height); display: flex; align-items: center; justify-content: center; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #4b5563; font-size: 14px; line-height: 20px; white-space: nowrap; }
-.notification-tab::after { border: 0; }
-.notification-tab.selected { background: var(--primary); color: var(--notification-tab-text); font-weight: 600; }
 .notification-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 16rpx; padding: 16rpx 20rpx; margin-bottom: var(--linjian-space-list); border-radius: var(--linjian-radius-card); background: #fff; }
 .notification-copy { flex: 1; min-width: 180rpx; overflow-wrap: anywhere; }
 .notification-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx; }
@@ -161,7 +148,7 @@ defineExpose({
 .notification-time, .notification-read-state { font-size: var(--linjian-font-caption); line-height: 1.5; color: #6b7280; }
 .notification-result { display: block; margin-top: 12rpx; font-size: var(--linjian-font-body); line-height: 1.6; white-space: pre-wrap; }
 .notification-time { display: block; margin-top: 4rpx; }
-.notification-open { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0; background: transparent; color: var(--primary); font-size: 14px; line-height: 20px; text-align: left; border: 0; }
+.notification-open { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0; background: transparent; color: var(--primary); font-size: 14px; line-height: 20px; text-align: left; border: 0; border-radius: 0; box-shadow: none; }
 .notification-open::after { border: 0; }
 .notification-target-hint { display: block; color: #6b7280; font-size: var(--linjian-font-caption); }
 .notification-unread-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: var(--primary); flex-shrink: 0; }

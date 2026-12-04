@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectionTabs from '../../shared/SelectionTabs.vue'
 import { onUnmounted, ref, shallowRef } from 'vue'
 import { communityApi, type ContentPreference } from './api'
 import { session } from '../identity/session'
@@ -8,6 +9,7 @@ import { formatContentDate } from '../../shared/content-date'
 import PageStatus from '../../shared/PageStatus.vue'
 import { preferenceChanged, setPreference } from './content-preferences'
 const kind = ref<'post' | 'comment'>('post')
+const tabs = [{ id: 'post', label: '帖子' }, { id: 'comment', label: '评论' }] as const
 const items = shallowRef<ContentPreference[]>([])
 const loading = ref(false), error = ref(''), page = ref(1), more = ref(false)
 const pending = ref<string[]>([])
@@ -49,10 +51,7 @@ defineExpose({ show: () => { visible = true; return load() }, hide: () => { visi
 </script>
 <template>
   <view class="page compact-page preferences-page">
-    <view class="preference-tabs" role="tablist" aria-label="不喜欢的内容分类">
-      <button role="tab" :aria-selected="kind === 'post'" :class="{ selected: kind === 'post' }" @tap="select('post')">帖子</button>
-      <button role="tab" :aria-selected="kind === 'comment'" :class="{ selected: kind === 'comment' }" @tap="select('comment')">评论</button>
-    </view>
+    <SelectionTabs :items="tabs" :model-value="kind" label="不喜欢的内容分类" id-prefix="preference-tab" @select="select" />
     <text class="muted">这些内容仅对你隐藏，取消后可重新查看仍然可用的内容。</text>
     <view v-for="item in items" :key="item.id" class="card preference-row">
       <view><text>{{ item.available === false ? '内容已不可用' : kind === 'post' ? '已屏蔽的帖子' : '已屏蔽的评论' }}</text><text class="preference-date">{{ formatContentDate(item.created_at) }}</text></view>
@@ -63,11 +62,8 @@ defineExpose({ show: () => { visible = true; return load() }, hide: () => { visi
   </view>
 </template>
 <style scoped>
-.preference-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16rpx; }
+.restore-button::after { border: 0; }
 .restore-button { min-width: 44px; min-height: 44px; margin: 0; padding: 0 16rpx; background: transparent; border: 0; font-size: 14px; line-height: 20px; color: #737780; }
-.preference-tabs button::after, .restore-button::after { border: 0; }
-.preference-tabs .selected { color: var(--primary); font-weight: 600; }
 .preference-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .preference-date { display: block; margin-top: 8rpx; font-size: 24rpx; color: #8b8e97; }
-.preference-tabs button { min-height: var(--linjian-button-height); margin: 0; padding: 0 10px; font-size: 14px; line-height: 20px; }
 </style>
