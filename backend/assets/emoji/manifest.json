@@ -1,0 +1,366 @@
+{
+  "twemoji": "17.0.3",
+  "emojibase": "18.0.0",
+  "items": [
+    {
+      "id": "grinning",
+      "unicode": "😀",
+      "label": "露齿笑",
+      "fallback": ":grinning:",
+      "icon": "1f600",
+      "sha256": "9cfc5ad34e89b6eebddcd5ec715c224a86c99ea5b9fad999407dee7e32f681b6",
+      "path": "/api/v1/emoji/platform-v1/9cfc5ad34e89b6ee/grinning.png"
+    },
+    {
+      "id": "grinning_face_with_big_eyes",
+      "unicode": "😃",
+      "label": "开心",
+      "fallback": ":grinning_face_with_big_eyes:",
+      "icon": "1f603",
+      "sha256": "771063f3b2b4950334f4d187069c87041036842149b3e4268221db325b6bde0e",
+      "path": "/api/v1/emoji/platform-v1/771063f3b2b49503/grinning_face_with_big_eyes.png"
+    },
+    {
+      "id": "grinning_face_with_closed_eyes",
+      "unicode": "😄",
+      "label": "大笑",
+      "fallback": ":grinning_face_with_closed_eyes:",
+      "icon": "1f604",
+      "sha256": "ae89e05450587e8f1f4786c0d266cf94ef2b306782fb6f9c30e43c0023ed148b",
+      "path": "/api/v1/emoji/platform-v1/ae89e05450587e8f/grinning_face_with_closed_eyes.png"
+    },
+    {
+      "id": "beaming_face",
+      "unicode": "😁",
+      "label": "嘻嘻",
+      "fallback": ":beaming_face:",
+      "icon": "1f601",
+      "sha256": "ed2d1ae8dcdaf6a12e9af7d7bced25db2c3e8f38e624f930d13ff697e3285e7b",
+      "path": "/api/v1/emoji/platform-v1/ed2d1ae8dcdaf6a1/beaming_face.png"
+    },
+    {
+      "id": "laughing",
+      "unicode": "😆",
+      "label": "笑眯眼",
+      "fallback": ":laughing:",
+      "icon": "1f606",
+      "sha256": "0d46390df7858374bd26a539915193d11a6bfb5fef11ff8e7572a1d32851b126",
+      "path": "/api/v1/emoji/platform-v1/0d46390df7858374/laughing.png"
+    },
+    {
+      "id": "grinning_face_with_sweat",
+      "unicode": "😅",
+      "label": "汗笑",
+      "fallback": ":grinning_face_with_sweat:",
+      "icon": "1f605",
+      "sha256": "723bceeff120314bc0b84d09adc1fa250a25361d04ff700964fdee58819b20cd",
+      "path": "/api/v1/emoji/platform-v1/723bceeff120314b/grinning_face_with_sweat.png"
+    },
+    {
+      "id": "joy",
+      "unicode": "😂",
+      "label": "笑哭",
+      "fallback": ":joy:",
+      "icon": "1f602",
+      "sha256": "c252a58367211c11d839155e50dc5e98551826c64b8d2e8d6267124c054ceae0",
+      "path": "/api/v1/emoji/platform-v1/c252a58367211c11/joy.png"
+    },
+    {
+      "id": "slightly_smiling_face",
+      "unicode": "🙂",
+      "label": "微笑",
+      "fallback": ":slightly_smiling_face:",
+      "icon": "1f642",
+      "sha256": "c7a2c052f383509ac9ec9da7f34cccc4c1d35040799426588c54a0d83cd9628f",
+      "path": "/api/v1/emoji/platform-v1/c7a2c052f383509a/slightly_smiling_face.png"
+    },
+    {
+      "id": "wink",
+      "unicode": "😉",
+      "label": "眨眼",
+      "fallback": ":wink:",
+      "icon": "1f609",
+      "sha256": "f6b86554472159b74d0ab91b2cb3cd75cf361ccf96a141a4ebd3363c38e7f8eb",
+      "path": "/api/v1/emoji/platform-v1/f6b86554472159b7/wink.png"
+    },
+    {
+      "id": "blush",
+      "unicode": "😊",
+      "label": "害羞",
+      "fallback": ":blush:",
+      "icon": "1f60a",
+      "sha256": "5dc76062acc5a80d95fdd823db908640d52dac05ad1a4899ab9e723bfa0bbbfb",
+      "path": "/api/v1/emoji/platform-v1/5dc76062acc5a80d/blush.png"
+    },
+    {
+      "id": "heart_eyes",
+      "unicode": "😍",
+      "label": "爱慕",
+      "fallback": ":heart_eyes:",
+      "icon": "1f60d",
+      "sha256": "ed402544b4e4f781f41f314388826889618fdb9972b28212dcdf91c76673ac0c",
+      "path": "/api/v1/emoji/platform-v1/ed402544b4e4f781/heart_eyes.png"
+    },
+    {
+      "id": "blowing_a_kiss",
+      "unicode": "😘",
+      "label": "飞吻",
+      "fallback": ":blowing_a_kiss:",
+      "icon": "1f618",
+      "sha256": "cfed922412955d0a799efd8a55c27bd26423db41334d429ce3e037d726545a22",
+      "path": "/api/v1/emoji/platform-v1/cfed922412955d0a/blowing_a_kiss.png"
+    },
+    {
+      "id": "smiling_face_with_sunglasses",
+      "unicode": "😎",
+      "label": "酷",
+      "fallback": ":smiling_face_with_sunglasses:",
+      "icon": "1f60e",
+      "sha256": "0e96db4df869e8e4a38a76b7be66ebb1d80af768e193fcbb7e29abde3980af2a",
+      "path": "/api/v1/emoji/platform-v1/0e96db4df869e8e4/smiling_face_with_sunglasses.png"
+    },
+    {
+      "id": "thinking",
+      "unicode": "🤔",
+      "label": "思考",
+      "fallback": ":thinking:",
+      "icon": "1f914",
+      "sha256": "5116f7d07677f06785887c0af23c189b541a306d6b792d605ffaf3ed9f0e912d",
+      "path": "/api/v1/emoji/platform-v1/5116f7d07677f067/thinking.png"
+    },
+    {
+      "id": "neutral",
+      "unicode": "😐",
+      "label": "无语",
+      "fallback": ":neutral:",
+      "icon": "1f610",
+      "sha256": "fa129602e5025a314b309f2dff231dfd8462624b6e398852bc3992a5c2b46585",
+      "path": "/api/v1/emoji/platform-v1/fa129602e5025a31/neutral.png"
+    },
+    {
+      "id": "rolling_eyes",
+      "unicode": "🙄",
+      "label": "白眼",
+      "fallback": ":rolling_eyes:",
+      "icon": "1f644",
+      "sha256": "8c5956f266757c1dff82ed1440caaf3c3896972f8983f1310fca911898225d3d",
+      "path": "/api/v1/emoji/platform-v1/8c5956f266757c1d/rolling_eyes.png"
+    },
+    {
+      "id": "sleeping",
+      "unicode": "😴",
+      "label": "困",
+      "fallback": ":sleeping:",
+      "icon": "1f634",
+      "sha256": "2aeea8badccceed72027d37081ac75d81ced2932c382ed89527d427585081df7",
+      "path": "/api/v1/emoji/platform-v1/2aeea8badccceed7/sleeping.png"
+    },
+    {
+      "id": "cry",
+      "unicode": "😢",
+      "label": "伤心",
+      "fallback": ":cry:",
+      "icon": "1f622",
+      "sha256": "077de4b040aec6cc02d33b34881425cb6576e677da9dbaa6010706d4010b6e65",
+      "path": "/api/v1/emoji/platform-v1/077de4b040aec6cc/cry.png"
+    },
+    {
+      "id": "loudly_crying_face",
+      "unicode": "😭",
+      "label": "大哭",
+      "fallback": ":loudly_crying_face:",
+      "icon": "1f62d",
+      "sha256": "c22c89c24607d04f39094af2216b611d1d033055b31afafbc6a185990982b844",
+      "path": "/api/v1/emoji/platform-v1/c22c89c24607d04f/loudly_crying_face.png"
+    },
+    {
+      "id": "pout",
+      "unicode": "😡",
+      "label": "生气",
+      "fallback": ":pout:",
+      "icon": "1f621",
+      "sha256": "f65d755195cfb95f5c3e38a33d5ccd935236ff2869a720cdbcb8ac667c073e7e",
+      "path": "/api/v1/emoji/platform-v1/f65d755195cfb95f/pout.png"
+    },
+    {
+      "id": "+1",
+      "unicode": "👍",
+      "label": "赞",
+      "fallback": ":+1:",
+      "icon": "1f44d",
+      "sha256": "42b43325b3edacba2a0e72b742bdc6fc5e4bc2ad38adca271fcc6d8353639887",
+      "path": "/api/v1/emoji/platform-v1/42b43325b3edacba/+1.png"
+    },
+    {
+      "id": "-1",
+      "unicode": "👎",
+      "label": "踩",
+      "fallback": ":-1:",
+      "icon": "1f44e",
+      "sha256": "1526f8c1b76ffbec594a779f1afdc1850695ae0c3f8a48ce11b2cd788634fbae",
+      "path": "/api/v1/emoji/platform-v1/1526f8c1b76ffbec/-1.png"
+    },
+    {
+      "id": "clap",
+      "unicode": "👏",
+      "label": "鼓掌",
+      "fallback": ":clap:",
+      "icon": "1f44f",
+      "sha256": "876e139116fc16aa3c4d125fc455be61e9c68bf474539ca822a2d2edee6a7459",
+      "path": "/api/v1/emoji/platform-v1/876e139116fc16aa/clap.png"
+    },
+    {
+      "id": "raised_hands",
+      "unicode": "🙌",
+      "label": "举手",
+      "fallback": ":raised_hands:",
+      "icon": "1f64c",
+      "sha256": "ae6858c878b323f91c25b2d02813a135c3942294fc44aafc643fde03f7c24d00",
+      "path": "/api/v1/emoji/platform-v1/ae6858c878b323f9/raised_hands.png"
+    },
+    {
+      "id": "folded_hands",
+      "unicode": "🙏",
+      "label": "合十",
+      "fallback": ":folded_hands:",
+      "icon": "1f64f",
+      "sha256": "697cae8fe5f354b203da580b96c35e11316f327d8beeeb7ee5fdc5322e67f9f4",
+      "path": "/api/v1/emoji/platform-v1/697cae8fe5f354b2/folded_hands.png"
+    },
+    {
+      "id": "muscle",
+      "unicode": "💪",
+      "label": "加油",
+      "fallback": ":muscle:",
+      "icon": "1f4aa",
+      "sha256": "a90ba12ee97053126082be7521250b49fd75717fce6acff03bd000138234f224",
+      "path": "/api/v1/emoji/platform-v1/a90ba12ee9705312/muscle.png"
+    },
+    {
+      "id": "ok_hand",
+      "unicode": "👌",
+      "label": "OK",
+      "fallback": ":ok_hand:",
+      "icon": "1f44c",
+      "sha256": "0b94da70454fffda13f6062f51a6c4772c8854be2a963da23b4298c5fb11ef56",
+      "path": "/api/v1/emoji/platform-v1/0b94da70454fffda/ok_hand.png"
+    },
+    {
+      "id": "v",
+      "unicode": "✌️",
+      "label": "胜利",
+      "fallback": ":v:",
+      "icon": "270c",
+      "sha256": "cea523470d65f2a2a77529df0ba9dbd8b6d625e0311c3438a5a30b4dc583235d",
+      "path": "/api/v1/emoji/platform-v1/cea523470d65f2a2/v.png"
+    },
+    {
+      "id": "heart",
+      "unicode": "❤️",
+      "label": "爱心",
+      "fallback": ":heart:",
+      "icon": "2764",
+      "sha256": "68da7c6dc7d9c0456174f2575abe8f8abd52cde7a4017700579519173a8a4a34",
+      "path": "/api/v1/emoji/platform-v1/68da7c6dc7d9c045/heart.png"
+    },
+    {
+      "id": "broken_heart",
+      "unicode": "💔",
+      "label": "心碎",
+      "fallback": ":broken_heart:",
+      "icon": "1f494",
+      "sha256": "bc6c9312cc71086497645902e60417a4a1248ad14243fec6cb53bbd5982db93d",
+      "path": "/api/v1/emoji/platform-v1/bc6c9312cc710864/broken_heart.png"
+    },
+    {
+      "id": "100",
+      "unicode": "💯",
+      "label": "满分",
+      "fallback": ":100:",
+      "icon": "1f4af",
+      "sha256": "83eb1caeac0dcb2b8c60d92fd7aebf29aa61da109afb49bd5be294128e762da4",
+      "path": "/api/v1/emoji/platform-v1/83eb1caeac0dcb2b/100.png"
+    },
+    {
+      "id": "fire",
+      "unicode": "🔥",
+      "label": "火",
+      "fallback": ":fire:",
+      "icon": "1f525",
+      "sha256": "b0f4c358afcce0ddcde029e72ea2d6054eece0ce5a34c9a7e0c5761ff4f33a25",
+      "path": "/api/v1/emoji/platform-v1/b0f4c358afcce0dd/fire.png"
+    },
+    {
+      "id": "party",
+      "unicode": "🎉",
+      "label": "庆祝",
+      "fallback": ":party:",
+      "icon": "1f389",
+      "sha256": "7289a4aa98f9a81a1108f98abfcebd214dab96df64c8ea67ed6e83116a8e4ce8",
+      "path": "/api/v1/emoji/platform-v1/7289a4aa98f9a81a/party.png"
+    },
+    {
+      "id": "sparkles",
+      "unicode": "✨",
+      "label": "闪亮",
+      "fallback": ":sparkles:",
+      "icon": "2728",
+      "sha256": "ad3afa9c7beee612fdc68691d25b36dda934204a3d8916ff3d14df83548a0f84",
+      "path": "/api/v1/emoji/platform-v1/ad3afa9c7beee612/sparkles.png"
+    },
+    {
+      "id": "rose",
+      "unicode": "🌹",
+      "label": "玫瑰",
+      "fallback": ":rose:",
+      "icon": "1f339",
+      "sha256": "790b0117900978e3cf6a486aea8cadb16de3bc0083a52fc3c22c8f6bf32eb328",
+      "path": "/api/v1/emoji/platform-v1/790b0117900978e3/rose.png"
+    },
+    {
+      "id": "birthday",
+      "unicode": "🎂",
+      "label": "生日",
+      "fallback": ":birthday:",
+      "icon": "1f382",
+      "sha256": "8435f19559eaa852af385c4c2efadbbeeeaee4b325ecfd96c54bf4e7ba0f00c5",
+      "path": "/api/v1/emoji/platform-v1/8435f19559eaa852/birthday.png"
+    },
+    {
+      "id": "gift",
+      "unicode": "🎁",
+      "label": "礼物",
+      "fallback": ":gift:",
+      "icon": "1f381",
+      "sha256": "1d8142ccc2d696dd6571ff277ec26b81d4231e1e00377aebaa5270a5f37075d5",
+      "path": "/api/v1/emoji/platform-v1/1d8142ccc2d696dd/gift.png"
+    },
+    {
+      "id": "coffee",
+      "unicode": "☕",
+      "label": "咖啡",
+      "fallback": ":coffee:",
+      "icon": "2615",
+      "sha256": "7698fb9dcbaf4459b3e29ee97eba2df94c0adf2daf118c91dbfeb3e569d470ab",
+      "path": "/api/v1/emoji/platform-v1/7698fb9dcbaf4459/coffee.png"
+    },
+    {
+      "id": "check_mark_button",
+      "unicode": "✅",
+      "label": "正确",
+      "fallback": ":check_mark_button:",
+      "icon": "2705",
+      "sha256": "e3cc2f7251c41ff1f4b2e07a3ccd074d21288160fbd9893f0f0e4fc62d2c63c5",
+      "path": "/api/v1/emoji/platform-v1/e3cc2f7251c41ff1/check_mark_button.png"
+    },
+    {
+      "id": "cross_mark",
+      "unicode": "❌",
+      "label": "错误",
+      "fallback": ":cross_mark:",
+      "icon": "274c",
+      "sha256": "3dc3ebd43d1d85af678ac5a72b0305df7bcd20b621f95291d76b827f5e47d89f",
+      "path": "/api/v1/emoji/platform-v1/3dc3ebd43d1d85af/cross_mark.png"
+    }
+  ]
+}
