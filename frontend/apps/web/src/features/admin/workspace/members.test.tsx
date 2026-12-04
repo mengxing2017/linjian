@@ -6,7 +6,9 @@ import { schoolDefaults } from '../../../test/school'
 import { Members } from './members'
 
 const api = vi.hoisted(() => ({ catalog: vi.fn(), mine: vi.fn(), members: vi.fn(), candidates: vi.fn(), detail: vi.fn(), save: vi.fn(), action: vi.fn(), recommendation: vi.fn() }))
+const notifySuccess = vi.hoisted(() => vi.fn())
 vi.mock('./api', () => ({ browserClient: {}, createSchoolPermissionsClient: () => api }))
+vi.mock('../../../shared/notify', () => ({ NotifyBridge: () => null, notifySuccess }))
 const member = { id:'operator', school_id:'school', username:'operator', display_name:'运营', active:true, role:'operator', mode:'school', revision:'1', catalog_version:permissionCatalog.catalog_version, overrides:[], effective_permissions:rolePermissions('operator') }
 class ResizeObserver { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal('ResizeObserver', ResizeObserver)
@@ -31,12 +33,16 @@ it('confirms authorization before refreshing and retries only the failed read', 
   fireEvent.change(screen.getByRole('textbox', { name: '授权变更原因' }), { target: { value: '核验职责' } })
   fireEvent.click(screen.getByRole('button', { name: '预览差异并保存' }))
   fireEvent.click(await screen.findByRole('button', { name: '确认保存' }))
-  await screen.findByText('成员授权已更新')
+  await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith('成员授权已更新'))
   await screen.findByText('成员授权已更新，列表刷新失败，请刷新查看')
+  expect(api.save.mock.invocationCallOrder[0]).toBeLessThan(notifySuccess.mock.invocationCallOrder[0])
+  expect(notifySuccess.mock.invocationCallOrder[0]).toBeLessThan(refresh.mock.invocationCallOrder[0])
   expect(screen.queryByRole('textbox', { name: '授权变更原因' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '重试刷新' }))
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(screen.queryByText('成员授权已更新，列表刷新失败，请刷新查看')).toBeNull())
   expect(api.save).toHaveBeenCalledTimes(1)
+  expect(notifySuccess).toHaveBeenCalledTimes(1)
 })
 it('renders all catalogue leaves, mutually exclusive overrides and dependency validation', async () => {
   await open()
