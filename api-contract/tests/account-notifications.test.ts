@@ -7,6 +7,19 @@ function setup(body = fixture()) {
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
   return { transport, api: createAccountNotificationsClient(createClient(transport)) }
 }
+it('marks the whole visible inbox read with one bodyless POST and decodes completion', async () => {
+  const { api, transport } = setup(fixture('account-notifications-read-all'))
+  expect(await api.readAll()).toBeNull()
+  expect(transport).toHaveBeenCalledOnce()
+  expect(transport.mock.lastCall![0]).toMatchObject({ method: 'POST', path: '/api/v1/miniapp/notifications/read-all' })
+  expect(transport.mock.lastCall![0].body).toBeUndefined()
+})
+it('does not retry a failed bulk write', async () => {
+  const { api, transport } = setup()
+  transport.mockRejectedValueOnce(new Error('offline'))
+  await expect(api.readAll()).rejects.toThrow()
+  expect(transport).toHaveBeenCalledOnce()
+})
 it('queries the account inbox and system aggregate without a school parameter', async () => {
   const { api, transport } = setup()
   const result = await api.notifications(2, { category: 'system' })

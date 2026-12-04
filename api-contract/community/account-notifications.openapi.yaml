@@ -72,6 +72,22 @@ paths:
                           system: { type: integer, minimum: 0 }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+  /api/v1/miniapp/notifications/read-all:
+    post:
+      operationId: readAllAccountNotifications
+      description: Marks all visible unread notifications across categories and pages, using the UPDATE statement snapshot. Scope is derived from the authenticated account and current school; account results remain available without a school. Preserves existing read_at. No request body or query parameters are accepted. A new request uses a new snapshot; do not automatically retry an ambiguous write failure.
+      responses:
+        '200':
+          description: All visible unread notifications marked read, including when none matched
+          headers:
+            Cache-Control: { schema: { const: 'private, no-store' } }
+          content:
+            application/vnd.api+json:
+              schema: { type: object, required: [data], properties: { data: { type: 'null' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/v1/miniapp/notifications/{id}/read:
     post:
       operationId: readAccountNotification

@@ -48,5 +48,6 @@ export function createAccountNotificationsClient(client: Client) {
       return value as unknown as AccountNotificationSummary
     },
     read: (id: string) => client.requestResource<null>(`/api/v1/miniapp/notifications/${encodeURIComponent(id)}/read`, 'POST'),
+    readAll: () => client.requestResource<null>('/api/v1/miniapp/notifications/read-all', 'POST'),
   }
 }
