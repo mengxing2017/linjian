@@ -14,6 +14,7 @@ install:
 	pnpm --dir frontend install --frozen-lockfile
 check: check-web check-backend
 check-web:
+	node tools/emoji/check.mjs
 	pnpm --dir api-contract build
 	pnpm --dir api-contract test
 	pnpm --dir frontend typecheck
@@ -21,6 +22,7 @@ check-web:
 	pnpm --dir frontend test
 	pnpm --dir frontend build
 check-miniapp:
+	node tools/emoji/check.mjs
 	node frontend/tools/check-miniapp-config.mjs
 	pnpm --dir frontend --filter @linjian/miniapp typecheck
 	pnpm --dir frontend --filter @linjian/miniapp lint
