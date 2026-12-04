@@ -47,3 +47,9 @@ page {
   line-height: var(--linjian-line-body);
   overflow-wrap: anywhere;
 }
+
+/* Code-drawn pin keeps its label readable without an external image asset. */
+.post-pin-label { display: inline-flex; align-items: center; gap: 10rpx; color: #b45309; font-size: var(--linjian-font-caption); line-height: 1.5; margin-bottom: 8rpx; }
+.post-pin-icon { position: relative; width: 20rpx; height: 24rpx; margin: 0 4rpx; border-top: 5rpx solid currentColor; box-sizing: border-box; }
+.post-pin-icon::before { content: ''; position: absolute; top: 0; left: 4rpx; width: 12rpx; height: 10rpx; background: currentColor; border-bottom: 4rpx solid currentColor; }
+.post-pin-icon::after { content: ''; position: absolute; top: 12rpx; left: 9rpx; width: 2rpx; height: 10rpx; background: currentColor; }

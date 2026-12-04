@@ -27,6 +27,7 @@ async function openMore() {
     </view>
     <view class="feed-content">
       <view class="feed-copy">
+        <view v-if="post.is_top" class="post-pin-label" aria-label="学校置顶"><view class="post-pin-icon" aria-hidden="true" /><text>置顶</text></view>
         <text v-if="copy.title" class="feed-title">{{ copy.title }}</text>
         <text class="feed-summary">{{ copy.summary }}</text>
       </view>

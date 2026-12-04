@@ -244,6 +244,8 @@ function show() {
     if (!schoolReady || !schoolContext.id) { preparationError.value = '学校检查未完成，请重试'; return }
     preparationError.value = ''
     const activeSchool = schoolContext.id
+    // Backend pin changes are not represented in local interaction invalidations.
+    const returning = !pageVisible.value
     pageVisible.value = true
     uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
 
@@ -251,7 +253,7 @@ function show() {
     const dirty = invalidatedPosts(scope, activeSchool)
     const ids = new Set(posts.value.map(post => post.id))
     const queryChanged = loadedRefreshVersion !== postRefreshVersion() || (followingPage.value && loadedFollowVersion !== followVersion(scope, activeSchool)) || dirty.some(item => item.content || (mode.value === 'following' && item.authorId) || (mode.value === 'collect' && !ids.has(item.id)))
-    await (posts.value.length && !queryChanged
+    await (posts.value.length && !queryChanged && !returning
       ? run(syncInvalidated, Math.max(1, 15000 - (Date.now() - started)))
       : load(true, true, undefined, true, Math.max(1, 15000 - (Date.now() - started))))
     if (turn !== pageTurn || activeSchool !== schoolContext.id || error.value) return

@@ -143,3 +143,13 @@ it('keeps list actions separate from card navigation and carries the native shar
   expect(findAll(mounted.root, target => target.props['open-type'] === 'share')).toHaveLength(0)
   mounted.unmount()
 })
+
+it('shows the pin marker for an untitled pinned post and removes it after unpinning', async () => {
+  const mounted = mount(card, { post: { ...post, title: '', is_top: true }, school: 'school' })
+  expect(findAll(mounted.root, node => node.props['aria-label'] === '学校置顶')).toHaveLength(1)
+  expect(text(mounted.root)).toContain('置顶')
+  mounted.props.post = { ...post, is_top: false }
+  await nextTick()
+  expect(findAll(mounted.root, node => node.props['aria-label'] === '学校置顶')).toHaveLength(0)
+  mounted.unmount()
+})

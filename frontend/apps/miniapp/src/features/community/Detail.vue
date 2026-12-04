@@ -235,6 +235,7 @@ defineExpose({
     </view>
     <template v-if="post && !personallyHidden">
       <view class="card">
+        <view v-if="post.is_top" class="post-pin-label" aria-label="学校置顶"><view class="post-pin-icon" aria-hidden="true" /><text>置顶</text></view>
         <text v-if="post.title" class="heading">{{ post.title }}</text>
         <view class="row spread">
           <text class="muted">{{ post.author_name || '校园成员' }} · {{ formatContentDate(post.display_published_at) }}</text>
