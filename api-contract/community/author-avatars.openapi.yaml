@@ -1,0 +1,125 @@
+openapi: 3.1.0
+info:
+  title: Linjian community author avatars
+  version: 1.0.0
+paths:
+  /api/v1/schools/{school}/posts/{post}/author-avatar:
+    get:
+      operationId: readPostAuthorAvatar
+      description: 从目标内容推导当前作者，仅普通社区可读内容可读取；评论同时校验所属帖子。v不影响授权或历史资产选择。
+      security:
+      - browserSession: []
+      - miniappBearer: []
+      parameters:
+      - &id001
+        name: school
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: post
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - &id002
+        name: v
+        in: query
+        required: false
+        description: 缓存区分参数，非授权凭据，不选择历史头像
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 当前作者头像二进制；上传资源 private,no-store。
+          headers:
+            Cache-Control:
+              schema:
+                const: private, no-store
+            X-Content-Type-Options:
+              schema:
+                const: nosniff
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: 未认证
+        '403':
+          description: 无学校读取资格
+        '404':
+          description: 内容不可读、越校、被本人屏蔽、作者注销或无头像；不泄露身份关联
+  /api/v1/schools/{school}/comments/{comment}/author-avatar:
+    get:
+      operationId: readCommentAuthorAvatar
+      description: 从目标内容推导当前作者，仅普通社区可读内容可读取；评论同时校验所属帖子。v不影响授权或历史资产选择。
+      security:
+      - browserSession: []
+      - miniappBearer: []
+      parameters:
+      - *id001
+      - name: comment
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - *id002
+      responses:
+        '200':
+          description: 当前作者头像二进制；上传资源 private,no-store。
+          headers:
+            Cache-Control:
+              schema:
+                const: private, no-store
+            X-Content-Type-Options:
+              schema:
+                const: nosniff
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: 未认证
+        '403':
+          description: 无学校读取资格
+        '404':
+          description: 内容不可读、越校、被本人屏蔽、作者注销或无头像；不泄露身份关联
+components:
+  securitySchemes:
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: linjian_session
+    miniappBearer:
+      type: http
+      scheme: bearer
+  schemas:
+    AuthorAvatarFields:
+      type: object
+      required:
+      - author_avatar_url
+      - author_avatar_version
+      properties:
+        author_avatar_url:
+          type:
+          - string
+          - 'null'
+          description: 内容作用域上传头像路径或系统默认资源路径
+        author_avatar_version:
+          type:
+          - string
+          - 'null'
+          description: 当前上传头像asset UUID或默认头像key；非访问凭据
