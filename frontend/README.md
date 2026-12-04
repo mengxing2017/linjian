@@ -34,10 +34,10 @@ Web 默认 `http://localhost:5173`，通过 Vite 代理请求 `LINJIAN_DEV_API_U
 1. 将 `apps/miniapp/.env.example` 复制为同目录 `.env.local`，配置 `VITE_LINJIAN_API_BASE_URL` 为实际 API 的 HTTPS origin，不带路径，不带凭据。这里使用与 Web 相同的 Rust API，不接 PHP 或 uniCloud。
 2. 在 `apps/miniapp/src/manifest.json` 的 `mp-weixin.appid` 中设置自己的小程序 AppID（写入构建产物）；本地调试的 appid 放在 `apps/miniapp/src/project.private.config.json`（构建时复制到 dist 产物）或 `apps/miniapp/project.private.config.json`（直接导入 `apps/miniapp` 时生效），两者均已被 `.gitignore` 忽略。`apps/miniapp/project.config.json` 允许提交，禁止写入 appid，`pnpm lint` 与 `make check-miniapp` 会校验。仓库不填示例真实身份，不包含 AppSecret。后端配置对应的 `LINJIAN_WX_APP_ID`、`LINJIAN_WX_SECRET`（准确配置名见根 env.example）。
 3. 微信后台配置对应请求域名；图片通过 `uni.request` 认证读取原始字节后写入本地临时文件，私有图片不依赖浏览器 Cookie，不向第三方图片地址发送 Bearer。
-4. 调试/预览：运行 `pnpm --dir frontend build:miniapp`，用微信开发者工具**直接导入 `apps/miniapp/dist/build/mp-weixin`**（自定义 tabBar 需要以产物目录作为小程序根）。`apps/miniapp/src/project.private.config.json` 中的本地 appid、域名校验设置会在构建时复制到产物，该文件已被 `.gitignore` 忽略。需要保存即热更新时，运行 `pnpm --dir frontend dev:miniapp`，直接导入 `apps/miniapp/dist/dev/mp-weixin`。
+4. 调试/预览：运行 `pnpm --dir frontend build:miniapp`，用微信开发者工具**直接导入 `apps/miniapp/dist/build/mp-weixin`**（自定义 tabBar 需要以产物目录作为小程序根）。`apps/miniapp/src/project.private.config.json` 中的本地 appid、域名校验设置会在构建时复制到产物，该文件已被 `.gitignore` 忽略。需要保存后自动重新编译时，运行 `pnpm --dir frontend dev:miniapp`，直接导入 `apps/miniapp/dist/dev/mp-weixin`。
 5. 用真实身份及隔离学校验收登录、绑定、图片选择、发布、后台审核、详情互动和弱网恢复。构建成功不表示真实微信身份或真机验收完成。
 
-发布与代码质量检查使用 `build:miniapp` 的 `dist/build/mp-weixin` 产物：构建会压缩全部 JS（包括 uni-app 直接复制的原生底栏），并从 manifest 生成开启压缩的微信配置。`dist/dev/mp-weixin` 用于调试，不作为上传或质量检查的发布包；重新构建后在微信开发者工具中重新编译再检查。
+发布与代码质量检查使用 `build:miniapp` 的 `dist/build/mp-weixin` 产物：构建会压缩全部 JS（包括 uni-app 直接复制的原生底栏），并从 manifest 生成开启压缩的微信配置。`dist/dev/mp-weixin` 用于调试，不作为上传或质量检查的发布包；重新构建后在微信开发者工具中重新编译再检查。项目入口和构建产物均关闭 `compileHotReLoad`：修改 Vue 模板会改变 uni-app 的渲染字段及组件属性索引，不能保留旧页面数据继续渲染。若出现 `159,5,1` 一类数字文字或帖子卡片消失，先关闭“启用代码自动热重载”，清除编译缓存并完整重启小程序；不要只热刷新页面。本地私有配置也不要覆盖为开启。构建会检查 Feed 的 JS/WXML 列表、卡片属性和按钮文字绑定。
 
 默认开启小程序域名检查，关闭 uniStatistics。生产发布与微信审核单独进行，不加入 Compose；Web Dockerfile 安装/构建 contract + web，；使用帮助由 Web public/docs 静态文件随 Web dist 交付。
 
