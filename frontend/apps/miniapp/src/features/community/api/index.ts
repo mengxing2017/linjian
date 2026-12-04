@@ -25,6 +25,8 @@ export type {
 export type { Cancellation } from '../../identity/api'
 export type { HomeMenu, HomeMenuTag } from '@linjian/api-contract/home-menu'
 export { communityApi, homeMenuApi, accountNotificationsApi } from './client'
+export { isPersonallyHidden, foldedPost, foldedComment } from '@linjian/api-contract/community'
+export type { PersonallyHiddenPost, PersonallyHiddenComment, PostListItem, PostSummaryItem, CommentListItem } from '@linjian/api-contract/community'
 
 export { normalizePostContent, postFieldError } from '@linjian/api-contract/community'
 export { normalizePostSearch } from '@linjian/api-contract/community'

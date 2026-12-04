@@ -1,6 +1,7 @@
 import { shallowReactive, ref, shallowRef } from 'vue'
-import type { communityApi, CommunityPost, UserProfile, UserProfileComment } from './api'
+import type { communityApi, PostListItem as CommunityPost, UserProfile, UserProfileComment } from './api'
 import { feedSummary } from './post-feed-card'
+import { maskPostList } from './post-invalidations'
 import { validCommunityUserId } from './user-home-navigation'
 import { mergePageWindow, windowStart } from '../../shared/page-window'
 
@@ -63,7 +64,7 @@ export function createUserHome(env: Environment) {
         const rows = result.items as UserProfileComment[]
         state.comments = mergePageWindow(state.comments, state.page, rows, next)
       } else {
-        const rows = (result.items as Awaited<ReturnType<typeof env.api.userPosts>>['items']).map(feedSummary)
+        const rows = maskPostList(env.scope(), env.school(), (result.items as Awaited<ReturnType<typeof env.api.userPosts>>['items']).map(feedSummary))
         state.posts = mergePageWindow(state.posts, state.page, rows, next)
       }
       state.page = next; state.more = !!result.page?.has_more; state.loaded = true; state.retryPage = undefined
@@ -82,7 +83,7 @@ export function createUserHome(env: Environment) {
       profile.value = undefined; clearLists(); unavailable.value = true; error.value = '该用户主页暂不可访问'; return
     }
     loading.value = true
-    for (const state of Object.values(lists)) { state.busy = false; state.loaded = false; state.turn++ }
+    for (const state of Object.values(lists)) { state.posts = maskPostList(env.scope(), env.school(), state.posts); state.busy = false; state.loaded = false; state.turn++ }
     try {
       const prepared = await env.prepare()
       if (!current()) return
@@ -101,7 +102,7 @@ export function createUserHome(env: Environment) {
     await load(kind, false, windowStart(last))
     while (current() && kind === tab.value && lists[kind].page < last && lists[kind].more && !lists[kind].busy && !lists[kind].error) await load(kind, true)
   }
-  async function select(kind: UserHomeTab) { tab.value = kind; if (!lists[kind].loaded) await loadWindow(kind) }
+  async function select(kind: UserHomeTab) { lists[kind].posts = maskPostList(env.scope(), env.school(), lists[kind].posts); tab.value = kind; if (!lists[kind].loaded) await loadWindow(kind) }
   function refresh() { lists[tab.value].page = 0; lists[tab.value].scroll = 0; return show() }
   return { profile, tab, lists, loading, error, unavailable, show, hide, reset, header, accept, capture, select, load, retry: (kind = tab.value) => load(kind, false, lists[kind].retryPage), loadMore: () => load(tab.value, true), refresh, isVisible: () => visible }
 }

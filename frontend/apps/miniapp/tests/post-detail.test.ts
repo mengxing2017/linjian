@@ -349,11 +349,30 @@ it('retains the draft but requires another reply target after disliking the sele
   api.comments.mockResolvedValueOnce({ items: [], page: { number: 1, size: 20, has_more: false } })
   await detail.preference('comment', 'comment', true)
   expect(detail.replyValid.value).toBe(false)
-  expect(detail.lastPreference.value).toEqual({ type: 'comment', id: 'comment' })
   await detail.comment()
   expect(api.comment).not.toHaveBeenCalled()
   expect(detail.content.value).toBe('草稿')
   expect(detail.error.value).toContain('重新选择')
+})
+
+it('redacts an uncertain comment and its editor quote, preserving the draft and original retry intent', async () => {
+  const { detail, api, notify } = setup()
+  await detail.load()
+  detail.reply({ ...comment(), content: '不应继续显示的原评论' })
+  detail.content.value = '保留草稿'
+  api.setContentPreference.mockRejectedValueOnce({ status: 0 })
+  api.contentPreference.mockRejectedValueOnce({ status: 503 })
+  await detail.preference('comment', 'comment', true)
+  expect(detail.threads.value[0].root).toMatchObject({ state: 'personally_hidden', author_name: '作者' })
+  expect(detail.threads.value[0].root).not.toHaveProperty('content')
+  expect(detail.parent.value?.excerpt).not.toContain('不应继续显示')
+  expect(detail.replyValid.value).toBe(false)
+  expect(detail.content.value).toBe('保留草稿')
+  expect(detail.preferenceUnconfirmed.value).toEqual(['comment:comment'])
+  await detail.restorePreference('comment', 'comment')
+  expect(api.setContentPreference).toHaveBeenLastCalledWith(school, 'comment', 'comment', true)
+  expect(notify).not.toHaveBeenCalled()
+  detail.dispose()
 })
 
 

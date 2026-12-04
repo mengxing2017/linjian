@@ -3,6 +3,8 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 import { createUserHome } from '../src/features/community/use-user-home'
 import type { UserProfile } from '../src/features/community/api'
+import { isPersonallyHidden } from '../src/features/community/api'
+import * as contentPreferences from '../src/features/community/content-preferences'
 
 vi.mock('../src/features/community/user-home-navigation', () => ({ validCommunityUserId: (value: string) => /^[0-9a-f-]{36}$/.test(value) }))
 afterEach(() => vi.unstubAllGlobals())
@@ -26,13 +28,13 @@ function setup(own = false) {
   const setUserFollow = vi.fn().mockResolvedValue({ ...value, viewer: { ...value.viewer, following: true } })
   vi.stubGlobal('uni', { pageScrollTo: vi.fn(), showToast, showModal: vi.fn() })
   const screen = component(new URL('../src/features/community/UserHome.vue', import.meta.url), {
-    './api': { communityApi: api }, '../identity/session': { session: { user: { id: own ? user : school } } },
+    './api': { communityApi: api, isPersonallyHidden }, './content-preferences': contentPreferences, '../identity/session': { session: { user: { id: own ? user : school } } },
     '../school-context/context': { scopeKey: () => 'scope', schoolContext: { id: school }, requireSchool: async () => true, onScopeChange: () => vi.fn() },
     '../../shared/use-page': { navigate, confirm, handlePageError: () => '请求失败' },
     './use-user-home': { createUserHome }, './user-follow': { setUserFollow }, './post-invalidations': { invalidateFollow: vi.fn() },
     './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': { formatContentDate: () => '' },
-    './use-post-list-actions': { createPostListActions: () => ({ reset: vi.fn(), pending: ref([]), errors: ref({}), lastDisliked: ref(), preferenceError: ref('') }) },
-    './CommunityUserAvatar.vue': { default: blank }, './PostFeedCard.vue': { default: blank },
+    './use-post-list-actions': { createPostListActions: () => ({ reset: vi.fn(), pending: ref([]), errors: ref({}), unconfirmed: ref([]) }) },
+    './CommunityUserAvatar.vue': { default: blank }, './AuthorAvatar.vue': { default: blank }, './PostFeedCard.vue': { default: blank },
     '../../shared/PageStatus.vue': { default: blank }, '../../shared/PageWindow.vue': { default: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: blank },
   })

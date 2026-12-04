@@ -19,9 +19,9 @@ let pageTurn = 0
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const operations = shallowRef<InstanceType<typeof HomeOperations>>()
 import { shallowRef, ref, computed, getCurrentInstance, onUnmounted, nextTick, watch } from 'vue'
-import { isContentHidden, communityApi, homeMenuApi, type HomeMenu, type CommunityPost, type FeedFilter, type PostInteractionState } from './api'
+import { isContentHidden, isPersonallyHidden, communityApi, homeMenuApi, type HomeMenu, type PostListItem as CommunityPost, type FeedFilter, type PostInteractionState } from './api'
 import { requireSchool, schoolContext, scopeKey } from '../school-context/context'
-import { filterVisiblePosts, invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion, postRefreshVersion } from './post-invalidations'
+import { maskPostList as filterVisiblePosts, markPostHidden, invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion, postRefreshVersion } from './post-invalidations'
 import { session } from '../identity/session'
 import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
@@ -88,7 +88,6 @@ const actions = createPostListActions({
   api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
   school: () => schoolContext.id, visible: () => pageVisible.value,
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
-  onPreferenceChange: () => load(),
   readable: post => isListPostReadable(post, mode.value === 'mine', session.user?.id),
   failure: cause => {
     if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
@@ -251,18 +250,21 @@ async function syncInvalidated(current: () => boolean) {
       const readable = !!existing && isListPostReadable({ ...existing, ...resolved }, ownPostsPage.value, session.user?.id)
       const matches = readable && (mode.value !== 'collect' || resolved.collected) && (mode.value !== 'following' || resolved.author_followed)
       changes.set(item.id, matches ? resolved : null)
-    } else if (isContentHidden(cause) || (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404)) {
+    } else if (isContentHidden(cause)) {
+      markPostHidden(scope, school, item.id, true)
+    } else if (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404) {
       changes.set(item.id, null)
     } else { failures.push(cause); continue }
     acknowledgePost(scope, school, item.id, item.version)
   }
-  if (changes.size) posts.value = posts.value.flatMap(item => {
+  posts.value = filterVisiblePosts(scope, school, posts.value).flatMap(item => {
     const change = changes.get(item.id)
-    return change === null ? [] : [change ? { ...item, ...change } : item]
+    return change === null ? [] : [change && !isPersonallyHidden(item) ? { ...item, ...change } : item]
   })
   if (failures.length) throw failures[0]
 }
 function detail(post: CommunityPost, comments = false) {
+  if (isPersonallyHidden(post)) return
   navigate(`/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`)
 }
 onUnmounted(() => { pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); actions.reset(); pageVisible.value = false; hotPosts.value?.hide() })
@@ -355,11 +357,9 @@ defineExpose({
       @submit="submitSearch">
       <template #search-icon><AppIcon name="search" :size="28" /></template>
     </SearchControls>
-    <view v-if="actions.lastDisliked.value" class="preference-notice"><text>已不喜欢</text><button size="mini" :disabled="actions.pending.value.includes(actions.lastDisliked.value.id)" @tap="actions.undoDislike">撤销</button></view>
-    <text v-if="actions.preferenceError.value" class="error">{{ actions.preferenceError.value }}</text>
     <view class="feed-list">
       <PageWindow :page="page" :busy="busy" :custom-position="homePage" @position="positionFeed" @previous="target => load(false, true, target)" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :show-tags="homePage" :show-time="discoveryPage || followingPage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @open-author="openUserHome" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :show-tags="homePage" :show-time="discoveryPage || followingPage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
     </view>
     <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
     <view v-if="loaded && followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">
@@ -371,9 +371,6 @@ defineExpose({
   </view>
 </template>
 <style scoped>
-.preference-notice { display: flex; align-items: center; justify-content: center; gap: 12rpx; color: #737780; font-size: 24rpx; }
-.preference-notice button { min-height: 44px; min-width: 44px; background: transparent; border: 0; font-size: 14px; line-height: 20px; margin: 0; }
-.preference-notice button::after { border: 0; }
 .home-actions { display: flex; justify-content: flex-end; margin-bottom: 12rpx; }
 .manage-following { margin: 0 0 12rpx auto; }
 .following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx 0; color: var(--linjian-color-muted, #6b7280); }

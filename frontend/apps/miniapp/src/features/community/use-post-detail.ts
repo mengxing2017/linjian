@@ -5,7 +5,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
 import { createCommentThreads } from './comment-threads'
 import { mergePostState, postStateVersion, publishPostState } from './post-invalidations'
-import type { communityApi, CommunityPost, Comment, PostInteractionState } from './api'
+import type { communityApi, CommunityPost, Comment, CommentListItem, PostInteractionState } from './api'
 
 type DetailApi = Pick<typeof communityApi, 'post' | 'interactionState' | 'commentThreads' | 'commentReplies' | 'commentContext' | 'react' | 'follow' | 'comment' | 'deleteComment'> & Partial<Pick<typeof communityApi, 'setContentPreference' | 'contentPreference'>>
 interface Environment {
@@ -23,15 +23,15 @@ interface Environment {
 export function createPostDetail(env: Environment) {
   const post = shallowRef<CommunityPost>()
   const interaction = shallowRef<PostInteractionState>()
-  const comments = shallowRef<Comment[]>([])
+  const comments = shallowRef<CommentListItem[]>([])
   const content = ref('')
   const parent = shallowRef<{ id: string; authorName: string; excerpt: string; excerptSegments?: unknown }>()
   const error = ref('')
   const personallyHidden = ref(false)
   const hiddenComment = ref('')
   const preferencePending = ref<string[]>([])
+  const preferenceUnconfirmed = ref<string[]>([])
   const replyValid = ref(true)
-  const lastPreference = shallowRef<{ type: 'post' | 'comment'; id: string }>()
   const loading = ref(false)
   const loadingMore = ref(false)
   const operation = ref('')
@@ -256,8 +256,8 @@ export function createPostDetail(env: Environment) {
     personallyHidden.value = false
     hiddenComment.value = ''
     preferencePending.value = []
+    preferenceUnconfirmed.value = []
     replyValid.value = true
-    lastPreference.value = undefined
     interaction.value = undefined
     clearComments()
     content.value = ''
@@ -277,14 +277,19 @@ export function createPostDetail(env: Environment) {
     const current = token(), school = env.school()
     preferencePending.value = [...preferencePending.value, pending]
     error.value = ''
+    let committed = false
     try {
       await setPreference({ setContentPreference: env.api.setContentPreference, contentPreference: env.api.contentPreference }, school, type, id, disliked)
       if (!current()) return
-      lastPreference.value = disliked ? { type, id } : undefined
+      committed = true
+      preferenceUnconfirmed.value = preferenceUnconfirmed.value.filter(item => item !== pending)
       preferenceChanged(env.scope?.() ?? env.key(), school, type, id, disliked, env.id())
       env.invalidate('preference')
       stateGeneration++; commentGeneration++
-      board.clear()
+      if (type === 'comment' && disliked) {
+        board.mask(id)
+        comments.value = []
+      }
       if (type === 'post' && disliked) {
         personallyHidden.value = true
         post.value = undefined; interaction.value = undefined; validated.value = false; clearComments()
@@ -294,12 +299,25 @@ export function createPostDetail(env: Environment) {
         if (type === 'post') await load()
         else await sync(current, true)
       }
-      if (current() && visible.value) env.notify(disliked ? '已不喜欢' : '已取消不喜欢')
-    } catch (cause) { if (current()) failure(cause) }
+    } catch (cause) {
+      if (current()) {
+        if (!committed && cause && typeof cause === 'object' && 'status' in cause && cause.status === 0 && disliked) {
+          preferenceChanged(env.scope?.() ?? env.key(), school, type, id, true, env.id())
+          if (type === 'post') { personallyHidden.value = true; post.value = undefined; interaction.value = undefined; clearComments() }
+          else {
+            board.mask(id); comments.value = []; replyValid.value = parent.value?.id !== id
+            if (parent.value?.id === id) parent.value = { id, authorName: '原评论', excerpt: '屏蔽结果待确认，请重新选择回复对象' }
+          }
+          preferenceUnconfirmed.value = [...preferenceUnconfirmed.value.filter(item => item !== pending), pending]
+          error.value = '屏蔽结果待确认，内容暂不展示，请重试核对'
+        } else failure(cause, committed ? disliked ? '屏蔽已生效，评论刷新失败：' : '已取消屏蔽，内容刷新失败：' : '')
+      }
+    }
     finally { if (current()) preferencePending.value = preferencePending.value.filter(item => item !== pending) }
   }
   return {
-    post, interaction, comments, content, parent, error, personallyHidden, hiddenComment, preferencePending, replyValid, lastPreference, preference, loading, loadingMore, operation, more, busy, canInteract, canShare, page,
+    post, interaction, comments, content, parent, error, personallyHidden, hiddenComment, preferencePending, preferenceUnconfirmed, replyValid, preference, loading, loadingMore, operation, more, busy, canInteract, canShare, page,
+    restorePreference: (type: 'post' | 'comment', id: string) => preference(type, id, preferenceUnconfirmed.value.includes(`${type}:${id}`)),
     load, resume, react, follow, comment, removeComment, next, loadComments, reply, reset,
     threads: board.threads, targetComment: board.target, locating: board.locating, locateError: board.locateError,
     loadReplies: board.loadReplies, collapseThread: board.collapse, locateComment: (id: string) => { hiddenComment.value = ''; return board.locate(id) },

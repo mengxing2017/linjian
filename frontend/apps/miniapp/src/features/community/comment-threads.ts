@@ -1,10 +1,11 @@
 import { isContentHidden } from './api/contract'
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
-import type { Comment, CommentThread, communityApi } from './api'
+import type { CommentListItem, CommentThread, communityApi } from './api'
+import { isPersonallyHidden, foldedComment } from './api'
 
 interface ReplyPage {
-  items: Comment[]
+  items: CommentListItem[]
   expanded: boolean
   page: number
   more: boolean
@@ -63,6 +64,20 @@ export function createCommentThreads(env: Environment) {
     locationSequence++
     locating.value = false
     for (const state of Object.values(replies)) { state.sequence++; state.loading = false }
+  }
+  function mask(id: string) {
+    suspend()
+    const item = (value: CommentListItem): CommentListItem => {
+      if (value.id === id) return foldedComment(value)
+      if (!isPersonallyHidden(value) && value.reply_context?.state === 'available' && value.reply_context.id === id)
+        return { ...value, reply_context: { state: 'personally_hidden', id } }
+      return value
+    }
+    const thread = (value: CommentThread): CommentThread => ({ ...value, root: value.root ? item(value.root) : null,
+      root_state: value.root?.id === id ? 'personally_hidden' : value.root_state, replies: value.replies.map(item) })
+    roots.value = roots.value.map(thread)
+    if (pinned.value) pinned.value = thread(pinned.value)
+    for (const value of Object.values(replies)) value.items = value.items.map(item)
   }
   function apply(items: CommentThread[], previous: number, page: number) {
     epoch++
@@ -134,5 +149,5 @@ export function createCommentThreads(env: Environment) {
       return false
     } finally { if (current()) locating.value = false }
   }
-  return { threads, roots, target, locating, locateError, apply, clear, suspend, loadReplies, collapse, locate }
+  return { threads, roots, target, locating, locateError, apply, clear, suspend, mask, loadReplies, collapse, locate }
 }

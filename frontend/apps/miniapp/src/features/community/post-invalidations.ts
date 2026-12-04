@@ -1,5 +1,5 @@
 import { recordPerformance } from '../../shared/performance'
-import type { CommunityPost, PostInteractionState } from './api'
+import { foldedPost, isPersonallyHidden, type PostListItem, type PostInteractionState } from './api'
 
 type Interaction = Pick<PostInteractionState, 'audience' | 'id' | 'school_id' | 'audit_status' | 'visibility' | 'liked' | 'like_count' | 'comment_count' | 'can_interact' | 'can_share' | 'phone_verification_required'>
 const snapshots = new Map<string, { version: number; state: Interaction }>()
@@ -10,7 +10,8 @@ export function publishPostState(scope: string, state: Interaction) {
   snapshots.set(target, { version: ++sequence, state })
   if (snapshots.size > 100) snapshots.delete(snapshots.keys().next().value!)
 }
-export function mergePostState<Value extends CommunityPost | PostInteractionState>(scope: string, value: Value, started: number): Value {
+export function mergePostState<Value extends PostListItem | PostInteractionState>(scope: string, value: Value, started: number): Value {
+  if (isPersonallyHidden(value)) return value
   const cached = snapshots.get(JSON.stringify([scope, value.school_id, value.id]))
   return cached && cached.version > started ? { ...value, ...cached.state } : value
 }
@@ -90,6 +91,7 @@ export function clearPostInvalidations() {
 const hiddenPosts = new Map<string, boolean>()
 const preferenceKey = (scope: string, school: string, id: string) => JSON.stringify([scope, school, id])
 export function markPostHidden(scope: string, school: string, id: string, hidden: boolean) {
+  if (hidden) snapshots.delete(JSON.stringify([scope, school, id]))
   const key = preferenceKey(scope, school, id)
   hiddenPosts.delete(key)
   hiddenPosts.set(key, hidden)
@@ -97,5 +99,8 @@ export function markPostHidden(scope: string, school: string, id: string, hidden
 }
 export function isPostHidden(scope: string, school: string, id: string) { return hiddenPosts.get(preferenceKey(scope, school, id)) === true }
 export function filterVisiblePosts<T extends { id: string }>(scope: string, school: string, posts: T[]) { return posts.filter(post => !isPostHidden(scope, school, post.id)) }
+export function maskPostList(scope: string, school: string, posts: PostListItem[]): PostListItem[] {
+  return posts.map(post => isPostHidden(scope, school, post.id) && !isPersonallyHidden(post) ? foldedPost(post) : post)
+}
 export function invalidatePostLists() { refreshVersion = ++sequence }
 export function invalidatePreference() { invalidatePostLists() }

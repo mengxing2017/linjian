@@ -6,12 +6,13 @@ import { feedSummary } from './post-feed-card'
 import { mapConcurrent } from '../../shared/concurrency'
 import {
   normalizePostSearch,
+  isPersonallyHidden,
   type communityApi,
-  type CommunityPost,
+  type PostListItem as CommunityPost,
   type PostInteractionState,
   type Cancellation,
 } from './api'
-import { filterVisiblePosts, acknowledgePost, invalidatedPosts, mergePostState, postStateVersion, postRefreshVersion } from './post-invalidations'
+import { maskPostList as filterVisiblePosts, markPostHidden, acknowledgePost, invalidatedPosts, mergePostState, postStateVersion, postRefreshVersion } from './post-invalidations'
 
 interface Scope {
   key: string
@@ -251,13 +252,14 @@ export function createPostSearch(env: Environment) {
     for (const { item, state, cause } of results) {
       if (latest.get(item.id) !== item.version) continue
       if (state) changes.set(item.id, mergePostState(scope.key, state, started))
-      else if (isContentHidden(cause) || (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404)) changes.set(item.id, null)
+      else if (isContentHidden(cause)) markPostHidden(scope.key, scope.school, item.id, true)
+      else if (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404) changes.set(item.id, null)
       else { failures.push(cause); continue }
       acknowledgePost(scope.key, scope.school, item.id, item.version)
     }
-    if (changes.size) posts.value = posts.value.flatMap(post => {
+    posts.value = filterVisiblePosts(scope.key, scope.school, posts.value).flatMap(post => {
       const change = changes.get(post.id)
-      const resolved = change ? { ...post, ...change } : post
+      const resolved = change && !isPersonallyHidden(post) ? { ...post, ...change } : post
       return change === null || !isPublicPost(resolved) ? [] : [resolved]
     })
     if (failures.length) {

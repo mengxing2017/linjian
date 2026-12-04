@@ -1,29 +1,34 @@
 <script setup lang="ts">
 import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { computed, ref } from 'vue'
-import type { Comment } from './api'
+import { isPersonallyHidden, type Comment, type CommentListItem } from './api'
 import AuthorAvatar from './AuthorAvatar.vue'
 import { openUserHome } from './user-home-navigation'
-import AppIcon from '../../shared/AppIcon.vue'
 import { formatContentDate } from '../../shared/content-date'
-const props = defineProps<{ item: Comment; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean }>()
+const props = defineProps<{ item: CommentListItem; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean; uncertain?: boolean }>()
 const emit = defineEmits<{ reply: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string] }>()
 const quoteOpen = ref(false)
-const available = computed(() => props.item.reply_context?.state === 'available' && props.item.reply_context.account_state !== 'cancelled')
-const canReply = computed(() => props.item.audit_status === 'approved' && props.item.visibility === 'visible' && !props.item.deleted && !!props.item.author_id && props.item.account_state !== 'cancelled')
+const available = computed(() => !isPersonallyHidden(props.item) && props.item.reply_context?.state === 'available' && props.item.reply_context.account_state !== 'cancelled')
+const canReply = computed(() => !isPersonallyHidden(props.item) && props.item.audit_status === 'approved' && props.item.visibility === 'visible' && !props.item.deleted && !!props.item.author_id && props.item.account_state !== 'cancelled')
 async function openMore() {
   const item = props.item, user = props.userId
-  const options = item.author_id === props.userId ? ['查看对话', '删除'] : ['查看对话']
+  if (isPersonallyHidden(item)) return
+  const options = item.author_id === props.userId ? ['查看对话', '删除'] : item.audit_status === 'approved' ? ['查看对话', '屏蔽这条评论（仅对你生效）'] : ['查看对话']
   try {
     const result = await uni.showActionSheet({ itemList: options })
     if (item !== props.item || user !== props.userId || props.busy) return
     if (result.tapIndex === 0) emit('context', item.id)
-    else if (result.tapIndex === 1 && props.canInteract) emit('remove', item)
+    else if (result.tapIndex === 1 && item.author_id === user && props.canInteract) emit('remove', item)
+    else if (result.tapIndex === 1 && item.author_id !== user && !props.preferenceBusy) emit('dislike', item)
   } catch { /* The action sheet was dismissed. */ }
 }
 </script>
 <template>
-  <view :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted, 'comment-reply': !!item.parent_id }">
+  <view v-if="isPersonallyHidden(item)" :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted, 'comment-reply': !!item.parent_id }">
+    <button class="author-home-button lj-button--plain" :aria-label="`进入${item.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(item.author_id)"><AuthorAvatar :source="item.author_avatar_url" :author="item.author_id" :version="item.author_avatar_version" :size="item.parent_id ? 48 : 72" /></button>
+    <view class="comment-main"><view class="comment-heading"><button class="comment-name author-home-button lj-button--plain" @tap.stop="openUserHome(item.author_id)">{{ item.author_name || '校园成员' }}</button></view><view class="folded-comment"><text role="status">{{ uncertain ? '屏蔽状态待确认' : '该评论已被你屏蔽' }}</text><button class="text-action lj-button--plain" :disabled="preferenceBusy" @tap.stop="emit('restore', item.id)">{{ uncertain ? '重试核对' : preferenceBusy ? '正在取消…' : '取消屏蔽' }}</button></view></view>
+  </view>
+  <view v-else :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted, 'comment-reply': !!item.parent_id }">
     <button class="author-home-button lj-button--plain" :disabled="!item.author_id || item.account_state === 'cancelled'" :aria-label="`进入${item.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(item.author_id)"><AuthorAvatar :source="item.account_state === 'cancelled' ? null : item.author_avatar_url" :author="item.author_id" :version="item.author_avatar_version" :size="item.parent_id ? 48 : 72" /></button>
     <view class="comment-main">
       <view class="comment-heading">
@@ -37,17 +42,17 @@ async function openMore() {
         <EmojiText :text="item.reply_context.excerpt" :segments="item.reply_context.excerpt_segments" />
         <button class="text-action" :disabled="busy" @tap="emit('context', item.reply_context.id)">定位原评论</button>
       </view>
-      <button v-if="item.reply_context?.state === 'personally_hidden'" class="text-action restore-reference" :disabled="preferenceBusy" @tap="emit('restore', item.reply_context.id)">取消对原评论的不喜欢</button>
+      <button v-if="item.reply_context?.state === 'personally_hidden'" class="text-action restore-reference" :disabled="preferenceBusy" @tap="emit('restore', item.reply_context.id)">取消屏蔽原评论</button>
       <text v-if="item.audit_status !== 'approved'" class="comment-context-state">{{ item.audit_status === 'pending' ? '待审核' : '未通过审核' }}</text>
       <view class="comment-actions">
         <text class="comment-date">{{ formatContentDate(item.created_at) }}</text>
         <button class="text-action" v-if="canReply" :disabled="busy || !canInteract" @tap="emit('reply', item)">回复</button>
-        <button v-if="item.author_id !== userId && item.audit_status === 'approved'" class="dislike-action" aria-label="不喜欢此评论" :disabled="preferenceBusy" @tap="emit('dislike', item)"><view class="dislike-icon"><AppIcon name="dislike" :size="36" /></view></button>
       </view>
     </view>
   </view>
 </template>
 <style scoped>
+.folded-comment { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; color: #737780; font-size: 14px; line-height: 1.5; }
 .author-home-button { display: flex; align-items: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; color: inherit; font-size: inherit; text-align: left; line-height: 1.5; }
 .comment-item { display: flex; align-items: flex-start; gap: 20rpx; padding: 24rpx 0 8rpx; font-size: var(--linjian-font-body); overflow-wrap: anywhere; }
 .comment-item.highlighted { background: #fff8df; border-radius: 12rpx; }

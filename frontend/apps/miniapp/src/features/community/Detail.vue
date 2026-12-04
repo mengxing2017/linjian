@@ -10,7 +10,7 @@ import { openUserHome } from './user-home-navigation'
 import { onUnmounted, ref, watch, nextTick } from 'vue'
 import { recordPage } from '../statistics/activity'
 import { postAuditLabel, postVisibilityLabel } from './post-status'
-import { communityApi, type Comment } from './api'
+import { communityApi, isPersonallyHidden, type Comment, type CommentListItem } from './api'
 import { requireSchool, scopeKey, onScopeChange } from '../school-context/context'
 import { session, restoreSession } from '../identity/session'
 import { saveReturnTarget, validPostTarget } from '../identity/return-target'
@@ -24,6 +24,8 @@ import PageStatus from '../../shared/PageStatus.vue'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 
 const props = defineProps<{ id: string; school: string; intent?: string; comment?: string }>()
+const approvedReplies = (items: CommentListItem[]) => items.filter(item => isPersonallyHidden(item) || item.audit_status === 'approved').length
+const hasPendingReplies = (items: CommentListItem[]) => items.some(item => !isPersonallyHidden(item) && item.audit_status !== 'approved')
 const emojiEditor = ref<InstanceType<typeof EmojiEditor>>()
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const invalidationScope = () => `${scopeKey()}:${session.user?.id ?? ''}`
@@ -39,7 +41,7 @@ const detail = createPostDetail({
   }, notify, confirm,
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
 })
-const { post, interaction, threads, targetComment, locating, locateError, content, parent, error, busy, loadingMore, operation, more, canInteract, canShare, page, personallyHidden, hiddenComment, preferencePending, replyValid, lastPreference } = detail
+const { post, interaction, threads, targetComment, locating, locateError, content, parent, error, busy, loadingMore, operation, more, canInteract, canShare, page, personallyHidden, hiddenComment, preferencePending, preferenceUnconfirmed, replyValid } = detail
 watch(post, (current, previous) => {
   if (!current && previous) for (const source of previous.images) {
     invalidateImage(props.school, source)
@@ -236,7 +238,7 @@ async function openMore() {
     choices.push({ label: '编辑', action: () => navigate(`/pages/community/edit?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(props.id)}`) })
     choices.push({ label: '删除', action: remove })
   }
-  if (post.value.author_id !== session.user?.id) choices.push({ label: '不喜欢', action: () => detail.preference('post', props.id, true) })
+  if (post.value.author_id !== session.user?.id) choices.push({ label: '不感兴趣（屏蔽这条帖子，仅对你生效）', action: () => detail.preference('post', props.id, true) })
   choices.push({ label: '举报', action: async () => {
     reporting.value = true
     await nextTick()
@@ -264,10 +266,9 @@ defineExpose({
   <PhoneBindingPanel ref="phone" />
   <view class="page compact-page detail-page">
     <PageStatus :busy="busy" :error="error" @retry="load(true)" />
-    <view v-if="lastPreference && !personallyHidden" class="preference-notice"><text>已不喜欢此{{ lastPreference.type === 'post' ? '帖子' : '评论' }}</text><button class="text-action lj-button--plain" :disabled="preferencePending.includes(`${lastPreference.type}:${lastPreference.id}`)" @tap="detail.preference(lastPreference.type, lastPreference.id, false)">撤销</button></view>
     <view v-if="personallyHidden" class="card hidden-content">
-      <text class="muted">你已屏蔽此帖子</text>
-      <button class="text-action lj-button--plain" :disabled="preferencePending.includes(`post:${props.id}`)" @tap="detail.preference('post', props.id, false)">取消不喜欢</button>
+      <text class="muted">该帖子已被你屏蔽，无法查看详情</text>
+      <button class="text-action lj-button--plain" @tap="navigate('/pages/index/index')">返回列表</button>
     </view>
     <template v-if="post && !personallyHidden">
       <view class="card">
@@ -301,19 +302,18 @@ defineExpose({
         <view v-if="!threads.length && !busy"><text class="muted">还没有评论，来说两句</text><button class="mini-button lj-button--plain" size="mini" :disabled="!canInteract" @tap="focusComment()">写评论</button></view>
         <view id="post-comments-anchor" />
         <PageWindow :page="page" :busy="busy || loadingMore" anchor="#post-comments-anchor" @previous="detail.loadComments" />
-        <view v-if="hiddenComment" class="hidden-content"><text class="muted">你已屏蔽此评论</text><button class="text-action lj-button--plain" :disabled="preferencePending.includes(`comment:${hiddenComment}`)" @tap="detail.preference('comment', hiddenComment, false)">取消不喜欢</button></view>
+        <view v-if="hiddenComment" class="hidden-content"><text class="muted">该评论已被你屏蔽</text><button class="text-action lj-button--plain" :disabled="locating" @tap="viewConversation(hiddenComment)">查看折叠位置</button></view>
         <text v-if="locating" class="muted">正在定位评论…</text>
         <view v-if="locateError" class="error"><text>评论定位失败：{{ locateError }}</text><button v-if="props.comment" class="mini-button lj-button--plain" size="mini" :disabled="locating" @tap="viewConversation(props.comment)">重试定位</button></view>
         <view v-for="thread in threads" :key="thread.id" class="comment-thread">
-          <CommentItem v-if="thread.root" :item="thread.root" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === thread.root.id" @reply="focusComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${thread.root.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.preference('comment', id, false)" @context="viewConversation" />
-          <view v-else-if="thread.root_state === 'personally_hidden'" class="hidden-content unavailable-root"><text class="muted">你已屏蔽此评论</text><button class="text-action lj-button--plain" :disabled="preferencePending.includes(`comment:${thread.id}`)" @tap="detail.preference('comment', thread.id, false)">取消不喜欢</button></view>
+          <CommentItem v-if="thread.root" :item="thread.root" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === thread.root.id" @reply="focusComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${thread.root.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${thread.root.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" />
           <text v-else class="muted unavailable-root">原评论已不可用</text>
           <view class="thread-replies">
-            <CommentItem v-for="item in thread.view.items" :key="item.id" :item="item" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === item.id" @reply="focusComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${item.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.preference('comment', id, false)" @context="viewConversation" />
+            <CommentItem v-for="item in thread.view.items" :key="item.id" :item="item" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === item.id" @reply="focusComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${item.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${item.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" />
             <text v-if="thread.view.error" class="error">回复加载失败：{{ thread.view.error }}</text>
             <PageWindow v-if="thread.view.expanded" :page="thread.view.page" :busy="thread.view.loading || busy" @previous="page => detail.loadReplies(thread.id, page)" />
             <view class="row thread-controls">
-              <button v-if="!thread.view.expanded && (thread.has_more_replies ?? (thread.reply_count > thread.view.items.filter(item => item.audit_status === 'approved').length || thread.view.items.some(item => item.audit_status !== 'approved')))" class="mini-button lj-button--multiline lj-button--plain" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id)">{{ thread.reply_count > thread.view.items.filter(item => item.audit_status === 'approved').length ? `─ 展开剩余 ${thread.reply_count - thread.view.items.filter(item => item.audit_status === 'approved').length} 条回复 ⌄` : '─ 展开回复 ⌄' }}</button>
+              <button v-if="!thread.view.expanded && (thread.has_more_replies ?? (thread.reply_count > approvedReplies(thread.view.items) || hasPendingReplies(thread.view.items)))" class="mini-button lj-button--multiline lj-button--plain" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id)">{{ thread.reply_count > approvedReplies(thread.view.items) ? `─ 展开剩余 ${thread.reply_count - approvedReplies(thread.view.items)} 条回复 ⌄` : '─ 展开回复 ⌄' }}</button>
               <button v-if="thread.view.expanded && (thread.view.more || thread.view.error)" class="mini-button lj-button--multiline lj-button--plain" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id, thread.view.error ? thread.view.requestedPage : thread.view.page + 1)">{{ thread.view.loading ? '正在加载…' : thread.view.error ? '重试加载' : '更多回复' }}</button>
               <button v-if="thread.view.expanded" class="mini-button lj-button--plain" size="mini" :disabled="busy" @tap="detail.collapseThread(thread.id)">收起回复</button>
               <text v-if="thread.view.loading" class="muted">正在加载回复…</text>
@@ -361,7 +361,6 @@ defineExpose({
 .thread-controls { flex-wrap: wrap; padding-bottom: 8rpx; }
 .detail-page .thread-controls .mini-button, .detail-page .text-action { min-width: 44px; min-height: 44px; margin: 0; padding: 0 8rpx; background: transparent; border: 0; color: #737780; font-size: 14px; line-height: 20px; border-radius: 0; }
 .thread-controls .mini-button::after, .text-action::after { border: 0; }
-.preference-notice { display: flex; align-items: center; justify-content: center; gap: 12rpx; font-size: 24rpx; color: #737780; }
 .hidden-content { display: flex; flex-wrap: wrap; align-items: center; gap: 8rpx; }
 .unavailable-root { display: block; padding: 20rpx 0; }
 .editor-quote { padding: 12rpx; background: #f8fafc; overflow-wrap: anywhere; }

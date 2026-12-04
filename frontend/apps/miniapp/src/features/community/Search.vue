@@ -3,7 +3,7 @@ import SearchControls from '../../shared/SearchControls.vue'
 import PageWindow from '../../shared/PageWindow.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue'
-import { communityApi, type CommunityPost } from './api'
+import { communityApi, isPersonallyHidden, type PostListItem as CommunityPost } from './api'
 import { createPostSearch } from './use-post-search'
 import { requireSchool, schoolContext, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
@@ -48,7 +48,6 @@ const actions = createPostListActions({
   api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
   school: () => schoolContext.id, visible: () => search.visible.value && ready.value,
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
-  onPreferenceChange: () => search.refresh(),
   failure: cause => {
     if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
     return handlePageError(cause)
@@ -73,6 +72,7 @@ async function focusInput() {
   if (turn === focusTurn && search.visible.value) focus.value = true
 }
 function detail(post: CommunityPost, comments = false) {
+  if (isPersonallyHidden(post)) return
   navigate(
     `/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`,
   )
@@ -121,11 +121,9 @@ defineExpose({
     <text v-else-if="page && !posts.length" class="search-status">
       暂无相关帖子，换个关键词试试
     </text>
-    <view v-if="actions.lastDisliked.value" class="preference-notice"><text>已不喜欢</text><button size="mini" :disabled="actions.pending.value.includes(actions.lastDisliked.value.id)" @tap="actions.undoDislike">撤销</button></view>
-    <text v-if="actions.preferenceError.value" class="error">{{ actions.preferenceError.value }}</text>
     <view class="search-results">
       <PageWindow :page="page" :busy="loading || loadingMore" @previous="search.loadPage" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :school="schoolContext.id" :user-id="session.user?.id" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @open-author="openUserHome" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :school="schoolContext.id" :user-id="session.user?.id" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
     </view>
     <text v-if="loadingMore" class="search-status">加载中…</text>
     <view v-else-if="moreError" class="search-status">
@@ -139,9 +137,6 @@ defineExpose({
   </view>
 </template>
 <style scoped>
-.preference-notice { display: flex; align-items: center; justify-content: center; gap: 12rpx; color: #737780; font-size: 24rpx; }
-.preference-notice button { min-height: 44px; min-width: 44px; background: transparent; border: 0; font-size: 14px; line-height: 20px; margin: 0; }
-.preference-notice button::after { border: 0; }
 .search-status {
   display: block;
   text-align: center;

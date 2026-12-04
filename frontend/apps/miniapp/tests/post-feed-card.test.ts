@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import type { CommunityPost } from '../src/features/community/api'
+import { isPersonallyHidden } from '../src/features/community/api'
+import { foldedPost } from '../src/features/community/api'
 import * as contentDate from '../src/shared/content-date'
 import * as copy from '../src/features/community/post-feed-card'
 import * as sharing from '../src/features/community/sharing'
@@ -65,6 +67,7 @@ const image = defineComponent({
     }),
 })
 const card = component(new URL('../src/features/community/PostFeedCard.vue', import.meta.url), {
+  './api': { isPersonallyHidden },
   './AuthorAvatar.vue': { default: defineComponent({ props: ['source', 'author', 'version'], setup: props => () => h('view', { class: 'test-avatar', ...props }) }) },
   './post-feed-card': copy,
   '../../shared/content-date': contentDate,
@@ -74,6 +77,22 @@ const card = component(new URL('../src/features/community/PostFeedCard.vue', imp
     './PrivateImage.vue': { default: image },
     '@dcloudio/uni-app': { onShow: vi.fn(), onHide: vi.fn() },
   }) },
+})
+
+it('keeps author identity but no body, media, counters or detail entry in folded cards', async () => {
+  const open = vi.fn(), restore = vi.fn(), author = vi.fn()
+  const folded = foldedPost(post)
+  const mounted = mount(card, { post: folded, school: 'school', onOpen: open, onRestore: restore, onOpenAuthor: author })
+  expect(text(mounted.root)).toContain('作者')
+  expect(text(mounted.root)).toContain('该帖子已被你屏蔽')
+  expect(text(mounted.root)).not.toContain('正文')
+  expect(findAll(mounted.root, node => node.props.role === 'link')).toHaveLength(0)
+  expect(findAll(mounted.root, node => node.props.class === 'feed-counts')).toHaveLength(0)
+  const button = findAll(mounted.root, node => node.type === 'button' && text(node) === '取消屏蔽')[0]
+  tap(button)
+  expect(restore).toHaveBeenCalledExactlyOnceWith(folded)
+  expect(open).not.toHaveBeenCalled()
+  mounted.unmount()
 })
 
 it('reformats a retained card across the calendar year without replacing its post or gallery', async () => {

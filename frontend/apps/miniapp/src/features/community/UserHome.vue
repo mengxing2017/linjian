@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch, nextTick } from 'vue'
-import { communityApi, type CommunityPost, type UserProfileComment } from './api'
+import { communityApi, isPersonallyHidden, type PostListItem as CommunityPost, type UserProfileComment } from './api'
 import { session } from '../identity/session'
 import { schoolContext, scopeKey, requireSchool, onScopeChange } from '../school-context/context'
 import { navigate, confirm, handlePageError } from '../../shared/use-page'
@@ -12,6 +12,8 @@ import { openUserHome } from './user-home-navigation'
 import { formatContentDate } from '../../shared/content-date'
 import CommunityUserAvatar from './CommunityUserAvatar.vue'
 import PostFeedCard from './PostFeedCard.vue'
+import AuthorAvatar from './AuthorAvatar.vue'
+import { setPreference, preferenceChanged } from './content-preferences'
 import PageStatus from '../../shared/PageStatus.vue'
 import PageWindow from '../../shared/PageWindow.vue'
 import SelectionTabs from '../../shared/SelectionTabs.vue'
@@ -26,7 +28,7 @@ const { profile, tab, lists, loading, error, unavailable } = home
 const currentList = computed(() => lists[tab.value])
 const activePosts = computed({ get: () => currentList.value.posts, set: value => { currentList.value.posts = value } })
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
-const actions = createPostListActions({ api: communityApi, posts: activePosts, scope, school: () => schoolContext.id, visible: home.isVisible, beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false), failure: handlePageError, onPreferenceChange: () => home.refresh(), readable: post => profile.value?.viewer.is_self && tab.value === 'posts' ? post.visibility !== 'deleted' : post.audience === 'public' && post.audit_status === 'approved' && post.visibility === 'visible' })
+const actions = createPostListActions({ api: communityApi, posts: activePosts, scope, school: () => schoolContext.id, visible: home.isVisible, beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false), failure: handlePageError, readable: post => isPersonallyHidden(post) || (profile.value?.viewer.is_self && tab.value === 'posts' ? post.visibility !== 'deleted' : post.audience === 'public' && post.audit_status === 'approved' && post.visibility === 'visible') })
 const relationshipBusy = ref(false), preferenceBusy = ref(false), operationError = ref('')
 const tabs = [{ id: 'posts', label: '动态' }, { id: 'comments', label: '评论' }, { id: 'likes', label: '赞同' }] as const
 const metrics = computed(() => profile.value ? [
@@ -37,8 +39,22 @@ const metrics = computed(() => profile.value ? [
   { key: 'following', label: '关注', value: profile.value.stats.following_count },
   { key: 'followers', label: '粉丝', value: profile.value.stats.follower_count },
 ] : [])
-function detail(post: { id: string }) { navigate(`/pages/index/detail?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(post.id)}`) }
-function commentDetail(item: UserProfileComment) { navigate(`/pages/index/detail?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(item.post_id)}&comment=${encodeURIComponent(item.id)}`) }
+function detail(post: { id: string }) { if (!isPersonallyHidden(post)) navigate(`/pages/index/detail?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(post.id)}`) }
+function commentDetail(item: UserProfileComment) { if (!isPersonallyHidden(item)) navigate(`/pages/index/detail?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(item.post_id)}&comment=${encodeURIComponent(item.id)}`) }
+const restoringComment = ref(''), commentError = ref('')
+async function restoreComment(item: UserProfileComment) {
+  if (restoringComment.value) return
+  const current = home.capture()
+  restoringComment.value = item.id; commentError.value = ''
+  try {
+    await setPreference(communityApi, props.school, 'comment', item.id, false)
+    if (!current()) return
+    preferenceChanged(scope(), props.school, 'comment', item.id, false, item.post_id)
+    await home.load('comments', false, lists.comments.page || 1)
+    if (current() && lists.comments.error) commentError.value = '已取消屏蔽，列表刷新失败，请重试'
+  } catch (cause) { if (current()) commentError.value = handlePageError(cause) }
+  finally { if (current()) restoringComment.value = '' }
+}
 async function select(kind: UserHomeTab) {
   if (kind === tab.value) return
   const scroll = lists[kind].scroll
@@ -89,12 +105,12 @@ async function like(post: CommunityPost) {
   const current = home.capture(), kind = tab.value
   await actions.like(post)
   if (!current()) return
-  if (kind === 'likes' && profile.value?.viewer.is_self) lists.likes.posts = lists.likes.posts.filter(item => item.liked !== false)
+  if (kind === 'likes' && profile.value?.viewer.is_self) lists.likes.posts = lists.likes.posts.filter(item => isPersonallyHidden(item) || item.liked !== false)
   await home.header()
 }
-function reset() { home.reset(); actions.reset(); relationshipBusy.value = false; preferenceBusy.value = false; operationError.value = '' }
+function reset() { home.reset(); actions.reset(); relationshipBusy.value = false; preferenceBusy.value = false; operationError.value = ''; restoringComment.value = ''; commentError.value = '' }
 async function show(refresh = false) {
-  relationshipBusy.value = false; preferenceBusy.value = false; operationError.value = ''; actions.reset()
+  relationshipBusy.value = false; preferenceBusy.value = false; operationError.value = ''; restoringComment.value = ''; commentError.value = ''; actions.reset()
   const scroll = refresh ? 0 : lists[tab.value].scroll
   const request = refresh ? home.refresh() : home.show(), current = home.capture()
   await request
@@ -129,17 +145,22 @@ defineExpose({ show: () => show(), hide: () => { home.hide(); actions.reset() },
         <PageWindow :page="currentList.page" :busy="currentList.busy" anchor=".home-tabs" @previous="target => home.load(tab, false, target)" />
         <view v-if="tab === 'likes'" class="list-note"><text>按帖子发布时间排序{{ profile.viewer.is_self ? (profile.viewer.likes_visibility === 'private' ? ' · 仅自己可见' : ' · 本校成员可见') : '' }}</text><button v-if="profile.viewer.is_self" class="text-action lj-button--plain" :disabled="preferenceBusy" @tap="privacy">管理可见性</button></view>
         <PageStatus :busy="currentList.busy && !currentList.loaded" :error="currentList.error" @retry="home.retry(tab)" />
-        <view v-if="actions.lastDisliked.value" class="list-note"><text>已不喜欢</text><button class="text-action lj-button--plain" @tap="actions.undoDislike">撤销</button></view>
-        <text v-if="actions.preferenceError.value" class="error">{{ actions.preferenceError.value }}</text>
         <template v-if="tab === 'comments'">
           <view v-for="item in currentList.comments" :key="item.id" class="card comment-summary">
+            <template v-if="isPersonallyHidden(item)">
+              <view class="identity"><AuthorAvatar :author="item.author_id" :source="item.author_avatar_url" :version="item.author_avatar_version" /><text>{{ item.author_name }}</text></view>
+              <text class="muted">该评论已被你屏蔽</text><button class="text-action lj-button--plain" :disabled="!!restoringComment" @tap="restoreComment(item)">取消屏蔽</button>
+              <text v-if="commentError" class="error">{{ commentError }}</text>
+            </template>
+            <template v-else>
             <text class="muted">{{ item.author_name }} {{ item.parent_id ? '回复了评论' : '评论了帖子' }} · {{ formatContentDate(item.created_at) }}</text>
             <EmojiText :text="item.content" :segments="item.content_segments" />
             <text v-if="item.audit_status !== 'approved'" class="muted">{{ item.audit_status === 'pending' ? '审核中 · 仅自己可见' : '审核未通过 · 仅自己可见' }}</text>
             <button class="comment-reference lj-button--plain" :disabled="!item.can_open_post" @tap="commentDetail(item)"><EmojiText :text="item.post.title || item.post.excerpt" :segments="item.post.title ? item.post.title_segments : item.post.excerpt_segments" /><text>查看原帖与评论 ›</text></button>
+            </template>
           </view>
         </template>
-        <PostFeedCard v-for="post in currentList.posts" v-else :key="post.id" :post="post" :school="school" :user-id="session.user?.id" :mine="profile.viewer.is_self && tab === 'posts'" show-time :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail" @like="like" @retry="actions.retry" @dislike="actions.dislike" @open-author="openUserHome" />
+        <PostFeedCard v-for="post in currentList.posts" v-else :key="post.id" :post="post" :school="school" :user-id="session.user?.id" :mine="profile.viewer.is_self && tab === 'posts'" show-time :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail" @like="like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
         <view v-if="currentList.loaded && !currentList.busy && !currentList.error && !currentList.posts.length && !currentList.comments.length" class="card privacy-state"><text>{{ tab === 'posts' ? (profile.viewer.is_self ? '还没有发布动态' : '暂无可查看的动态') : tab === 'comments' ? '暂无可查看的评论' : '还没有可查看的赞同' }}</text></view>
         <button v-if="currentList.more" class="text-action load-more lj-button--plain" :disabled="currentList.busy" @tap="home.loadMore">{{ currentList.busy ? '加载中…' : '加载更多' }}</button>
         <text v-else-if="currentList.loaded && currentList.posts.length + currentList.comments.length" class="end-note">已经到底了</text>

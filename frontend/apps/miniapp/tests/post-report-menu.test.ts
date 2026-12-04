@@ -5,6 +5,7 @@ import * as postStatus from '../src/features/community/post-status'
 import * as postDetail from '../src/features/community/use-post-detail'
 import * as sharing from '../src/features/community/sharing'
 import * as invalidations from '../src/features/community/post-invalidations'
+import { isPersonallyHidden } from '../src/features/community/api'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -49,10 +50,10 @@ async function setup(intent = '', comment = '') {
     '../../shared/PageWindow.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
     './AuthorAvatar.vue': { default: blank },
-    './CommentItem.vue': { default: component(new URL('../src/features/community/CommentItem.vue', import.meta.url), { './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
+    './CommentItem.vue': { default: component(new URL('../src/features/community/CommentItem.vue', import.meta.url), { './api': { isPersonallyHidden }, './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
     '../statistics/activity': { recordPage: vi.fn() },
     './post-status': postStatus,
-    './api': { communityApi: api },
+    './api': { communityApi: api, isPersonallyHidden },
     '../school-context/context': { requireSchool: async () => true, scopeKey: () => 'scope', onScopeChange: () => vi.fn() },
     '../identity/session': { restoreSession: vi.fn(), session: { user: { id: 'user', bound_school_id: 'school' } } },
     '../identity/return-target': { saveReturnTarget: vi.fn(), validPostTarget: () => true },
@@ -103,7 +104,7 @@ it('hides reporting by default and requires choosing it from the post more menu'
   expect(text(mounted.root)).not.toContain('举报')
   expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(0)
   await openReport()
-  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '不喜欢', '举报'] })
+  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '不感兴趣（屏蔽这条帖子，仅对你生效）', '举报'] })
   expect(text(mounted.root)).toContain('提交举报')
   expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#post-report-form', duration: 200 })
   expect(api.report).not.toHaveBeenCalled()

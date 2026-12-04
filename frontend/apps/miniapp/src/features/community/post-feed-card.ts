@@ -1,5 +1,5 @@
 import { textExcerpt } from '@linjian/emoji-data'
-import type { CommunityPost, PostSummary } from './api'
+import { isPersonallyHidden, type CommunityPost, type PostListItem, type PostSummaryItem } from './api'
 import { postAuditLabel, postVisibilityLabel } from './post-status'
 
 export const FEED_SUMMARY_LENGTH = 240
@@ -13,7 +13,8 @@ export function feedExcerpt(value: string, limit = FEED_SUMMARY_LENGTH) {
   return textExcerpt(value, limit)
 }
 
-export function feedSummary(summary: PostSummary): CommunityPost {
+export function feedSummary(summary: PostSummaryItem): PostListItem {
+  if (isPersonallyHidden(summary)) return summary
   const { excerpt, image_previews, ...fields } = summary
   return { ...fields, content: excerpt, content_segments: summary.excerpt_segments ?? null, images: image_previews.map(image => image.url), image_items: image_previews, image_asset_ids: image_previews.map(image => image.asset_id) }
 }
