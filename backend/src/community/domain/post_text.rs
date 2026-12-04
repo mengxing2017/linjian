@@ -57,7 +57,7 @@ pub fn display_label(title: &str, content: &str, has_images: bool) -> String {
         .into();
     }
     if cleaned.chars().count() > 80 {
-        cleaned.chars().take(79).chain(['…']).collect()
+        super::emoji::excerpt(&cleaned, 79)
     } else {
         cleaned
     }

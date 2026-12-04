@@ -4,10 +4,7 @@ use serde_json::Value;
 
 pub fn summary(mut value: Value) -> Result<Value> {
     let content = value["content"].as_str().ok_or(Error::Unavailable)?;
-    let mut excerpt: String = content.chars().take(240).collect();
-    if content.chars().count() > 240 {
-        excerpt.push('…');
-    }
+    let excerpt = super::emoji::excerpt(content, 240);
     let cover = value["images"]
         .as_array()
         .and_then(|images| images.first())

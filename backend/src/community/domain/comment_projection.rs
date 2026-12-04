@@ -8,7 +8,7 @@ pub fn excerpt(content: &str) -> String {
         .collect();
     let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     if cleaned.chars().count() > 80 {
-        cleaned.chars().take(79).chain(['…']).collect()
+        super::emoji::excerpt(&cleaned, 79)
     } else {
         cleaned
     }

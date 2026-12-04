@@ -27,3 +27,4 @@ pub mod comment_projection;
 pub mod account_notifications;
 
 pub mod content_preference;
+pub mod emoji;
