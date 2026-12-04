@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Linjian personal content preferences
-  version: 1.0.0
+  version: 1.1.0
   description: Account- and school-scoped reading preferences. Existing post detail,
     interaction-state and comment-context responses may return PersonallyHiddenContent
     in place of visible content. Reply references may return PersonallyHiddenReplyContext.
@@ -372,6 +372,45 @@ components:
           type: string
           format: uuid
           description: The directly replied-to comment ID
+    FoldedPostAttributes:
+      type: object
+      additionalProperties: false
+      required: [school_id, state, target_type, target_id, author_id, author_name]
+      properties: &foldedProperties
+        school_id: { type: string, format: uuid }
+        state: { const: personally_hidden }
+        target_type: { const: post }
+        target_id: { type: string, format: uuid }
+        author_id: { type: string, format: uuid }
+        author_name: { type: string }
+        author_avatar_url: { type: [string, 'null'] }
+        author_avatar_version: { type: [string, 'null'] }
+    FoldedCommentAttributes:
+      type: object
+      additionalProperties: false
+      required: [school_id, state, target_type, target_id, author_id, author_name, post_id, parent_id, root_id]
+      properties:
+        <<: *foldedProperties
+        target_type: { const: comment }
+        post_id: { type: string, format: uuid }
+        parent_id: { type: [string, 'null'], format: uuid }
+        root_id: { type: string, format: uuid }
+    PersonallyHiddenPost:
+      type: object
+      additionalProperties: false
+      required: [type, id, attributes]
+      properties:
+        type: { const: personally-hidden-posts }
+        id: { type: string, format: uuid, description: Must equal attributes.target_id }
+        attributes: { $ref: '#/components/schemas/FoldedPostAttributes' }
+    PersonallyHiddenComment:
+      type: object
+      additionalProperties: false
+      required: [type, id, attributes]
+      properties:
+        type: { const: personally-hidden-comments }
+        id: { type: string, format: uuid, description: Must equal attributes.target_id }
+        attributes: { $ref: '#/components/schemas/FoldedCommentAttributes' }
     ErrorDocument:
       type: object
       required:

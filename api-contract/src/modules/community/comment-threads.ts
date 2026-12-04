@@ -1,12 +1,14 @@
 import { decodeResource, invalidDocument, object, type ResourceObject } from '../../http/protocol'
-import type { Comment, CommentContext, CommentThread } from './types'
+import type { CommentContext, CommentThread } from './types'
 import { validAuthorAvatar } from './author-avatar'
 import { validEmojiFields } from './emoji'
+import { isPersonallyHidden, validFoldedContent, type CommentListItem } from './folded-content'
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
-function comment(value: unknown, school: string, post: string, root: string): value is Comment {
+function comment(value: unknown, school: string, post: string, root: string): value is CommentListItem {
+  if (isPersonallyHidden(value)) return validFoldedContent(value, school, 'comment') && value.target_type === 'comment' && value.post_id === post && value.root_id === root
   if (!validEmojiFields(value) || !uuid(root) || !object(value) || !uuid(value.id) || value.school_id !== school || value.post_id !== post || value.root_id !== root ||
       !(value.author_id === null || uuid(value.author_id)) || typeof value.author_name !== 'string' || typeof value.content !== 'string' ||
       typeof value.created_at !== 'string' || !Number.isFinite(Date.parse(value.created_at)) ||
@@ -26,7 +28,7 @@ function comment(value: unknown, school: string, post: string, root: string): va
 function thread(value: Record<string, unknown>, school: string, post: string, root: string, preview: boolean) {
   return uuid(root) && value.school_id === school && value.post_id === post && count(value.reply_count) &&
     (value.has_more_replies === undefined || typeof value.has_more_replies === 'boolean') &&
-    (value.root_state === undefined || (value.root_state === 'available' ? value.root !== null : ['personally_hidden', 'unavailable'].includes(String(value.root_state)) && value.root === null)) &&
+    (value.root_state === undefined || (value.root_state === 'available' ? value.root !== null && !isPersonallyHidden(value.root) : value.root_state === 'personally_hidden' ? isPersonallyHidden(value.root) : value.root_state === 'unavailable' && value.root === null)) &&
     (value.root === null || (comment(value.root, school, post, root) && value.root.id === root)) &&
     Array.isArray(value.replies) && value.replies.length <= (preview ? 2 : 100) &&
     value.replies.every(item => comment(item, school, post, root) && item.id !== root) &&
@@ -39,10 +41,16 @@ export function readCommentThread(resource: ResourceObject, school: string, post
   return value as unknown as CommentThread
 }
 
-export function readCommentReply(resource: ResourceObject, school: string, root: string): Comment {
+export function readCommentReply(resource: ResourceObject, school: string, root: string): CommentListItem {
   const value = decodeResource(resource)
-  if (resource.type !== 'comments' || !uuid(value.post_id) || !comment(value, school, value.post_id, root) || value.id === root) return invalidDocument()
-  return value as unknown as Comment
+  if (resource.type !== (isPersonallyHidden(value) ? 'personally-hidden-comments' : 'comments') || !uuid(value.post_id) || !comment(value, school, value.post_id, root) || value.id === root) return invalidDocument()
+  return value as unknown as CommentListItem
+}
+
+export function readCommentListItem(resource: ResourceObject, school: string, post: string): CommentListItem {
+  const value = decodeResource(resource)
+  if (resource.type !== (isPersonallyHidden(value) ? 'personally-hidden-comments' : 'comments') || !uuid(value.root_id) || !comment(value, school, post, value.root_id)) return invalidDocument()
+  return value as unknown as CommentListItem
 }
 
 export function readCommentContext(resource: ResourceObject | ResourceObject[] | null, school: string, post: string, target: string): CommentContext {

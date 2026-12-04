@@ -15,7 +15,7 @@ function setup(body: unknown = fixture) {
 it('uses a separate summary resource and stable ten-item pages with cancellation', async () => {
   const { api, transport } = setup()
   const signal = new AbortController().signal
-  expect((await api.postSummaries(school, { page: 2 }, signal)).items[0].excerpt).toBe('讨论正文')
+  expect((await api.postSummaries(school, { page: 2 }, signal)).items[0]).toMatchObject({ excerpt: '讨论正文' })
   expect(transport).toHaveBeenCalledWith(expect.objectContaining({
     path: `/api/v1/schools/${school}/post-summaries?page[number]=2&page[size]=10&search=&mine=false&tag=`, signal,
   }))
@@ -42,5 +42,5 @@ it('rejects wrong scopes, full-post masquerades and malformed summaries', async 
 it.each([true, false])('preserves pin state %s in summaries', async is_top => {
   const body = structuredClone(fixture)
   body.data[0].attributes.is_top = is_top
-  expect((await setup(body).api.postSummaries(school)).items[0].is_top).toBe(is_top)
+  expect((await setup(body).api.postSummaries(school)).items[0]).toMatchObject({ is_top })
 })

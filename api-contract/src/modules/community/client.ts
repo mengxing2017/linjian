@@ -16,13 +16,13 @@ import type {
   Reaction,
   Row,
 } from './types'
-import { readInteractionState, readPost, readPostSummary, readNotification } from './validation'
+import { readInteractionState, readPost, readPostListItem, readPostSummaryItem, readNotification } from './validation'
 import { normalizePostContent } from './post-content'
 import { normalizePostSearch } from './post-search'
 import { readNotificationSummary } from './notification-summary'
-import { readCommentContext, readCommentReply, readCommentThread } from './comment-threads'
+import { readCommentContext, readCommentReply, readCommentThread, readCommentListItem } from './comment-threads'
 import { checkPersonallyHidden, createContentPreferencesClient } from './content-preferences'
-import { createAuthorAvatarClient, validAuthorAvatar } from './author-avatar'
+import { createAuthorAvatarClient } from './author-avatar'
 import { createEmojiClient } from './emoji'
 import { createUserProfilesClient } from './user-profiles'
 export function createCommunityClient(client: Client) {
@@ -37,7 +37,7 @@ export function createCommunityClient(client: Client) {
       const query = `${pageQuery(filter.page, filter.pageSize ?? 10)}&search=${part(normalizePostSearch(filter.search))}&mine=${!!filter.mine}${filter.kind ? `&kind=${filter.kind}` : ''}&tag=${part(filter.tag ?? '')}`
       const doc = await client.requestDocument(`${scope(school, 'post-summaries')}?${query}`, 'GET', undefined, signal)
       if (!Array.isArray(doc.data)) return invalidDocument()
-      return { items: doc.data.map(resource => readPostSummary(resource, school)), page: doc.meta?.page }
+      return { items: doc.data.map(resource => readPostSummaryItem(resource, school)), page: doc.meta?.page }
     },
     async hotPosts(school: string, query: HotPostsQuery = {}, signal?: Cancellation) {
       const limit = hotPostsLimit(query)
@@ -58,7 +58,7 @@ export function createCommunityClient(client: Client) {
         signal,
       )
       if (!Array.isArray(doc.data)) return invalidDocument()
-      return { items: doc.data.map((resource) => readPost(resource, s)), page: doc.meta?.page }
+      return { items: doc.data.map((resource) => readPostListItem(resource, s)), page: doc.meta?.page }
     },
     async post(s: string, id: string, signal?: Cancellation) {
       const doc = await client.requestDocument(
@@ -104,11 +104,11 @@ export function createCommunityClient(client: Client) {
         'If-Match': `"${post.revision}"`,
       }),
     async comments(s: string, id: string, page = 1) {
-      const result = await client.requestCollection<Comment>(
+      const result = await client.requestDocument(
         scope(s, `posts/${part(id)}/comments`) + `?${pageQuery(page)}`,
       )
-      if (result.items.some(item => !validAuthorAvatar(item, s, 'comments'))) return invalidDocument()
-      return result
+      if (!Array.isArray(result.data)) return invalidDocument()
+      return { items: result.data.map(item => readCommentListItem(item, s, id)), page: result.meta?.page }
     },
     async commentThreads(school: string, post: string, page = 1, signal?: Cancellation) {
       const document = await client.requestDocument(`${scope(school, `posts/${part(post)}/comment-threads`)}?${pageQuery(page, 30)}`, 'GET', undefined, signal)

@@ -1,4 +1,6 @@
 export { createCommunityClient } from './client'
+export { isPersonallyHidden, foldedPost, foldedComment } from './folded-content'
+export type { PersonallyHiddenPost, PersonallyHiddenComment, PostListItem, PostSummaryItem, CommentListItem } from './folded-content'
 export { ContentHiddenError, isContentHidden } from './content-preferences'
 export type { ContentTarget, ContentPreference, PersonallyHiddenContent, ContentRead } from './content-preferences'
 export type { NotificationSummary } from './notification-summary'

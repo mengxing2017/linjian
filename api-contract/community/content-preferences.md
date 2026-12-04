@@ -22,7 +22,7 @@ PUT 请求为 `{"data":{"type":"content-preferences","attributes":{"disliked":tr
 
 ## 阅读响应
 
-公开内容原有的学校、身份、审核、删除和账号生命周期校验仍先执行。原本可读但被本人屏蔽的帖子详情、互动状态或评论定位返回 `personally-hidden-content` 资源，`id=target_id`，attributes **仅含**：
+公开内容原有的学校、身份、审核、删除和账号生命周期校验仍先执行。原本可读但被本人屏蔽的帖子详情、互动状态或所属帖子被屏蔽的评论定位返回 `personally-hidden-content` 资源，`id=target_id`，attributes **仅含**：
 
 ```json
 {
@@ -33,18 +33,22 @@ PUT 请求为 `{"data":{"type":"content-preferences","attributes":{"disliked":tr
 }
 ```
 
-共享 client 验证隐藏资源的字段白名单、学校、目标类型与 ID，然后抛出 `ContentHiddenError`。现有成功读取类型保持不变；消费方通过 `isContentHidden` 显示占位和取消入口，不能把它当作网络错误或无权限。同时导出 `ContentRead<T>` 供需要显式联合状态的消费者使用。
+共享 client 验证详情隐藏资源的字段白名单、学校、目标类型与 ID，然后抛出 `ContentHiddenError`。消费方通过 `isContentHidden` 显示最小占位和返回列表入口，不在帖子详情提供恢复操作，不能把它当作网络错误或无权限。
 
-帖子被屏蔽时，普通列表在 LIMIT/OFFSET 之前过滤，不展示其图片、评论或浏览计数；热榜保持公共评分和 rank，在最终 limit 前进行个人过滤。后台管理和来源读取继续遵守各自权限，不受个人偏好影响。
+帖子被屏蔽时，普通列表、搜索、收藏、关注、作者动态与赞同列表保留其自然排序和分页位置，返回 `personally-hidden-posts`，不传输正文与互动投影。属性白名单为 `school_id/state/target_type/target_id/author_id/author_name/author_avatar_url/author_avatar_version`（后两项可省略或为 null），资源 `id=target_id`。禁止标题、摘要、图片、表情片段、标签、计数等字段。client 返回 `PostListItem` / `PostSummaryItem` 联合类型，以 `isPersonallyHidden` 区分，不伪造正常帖子字段。头像仍可按内容原有学校和作者权限访问，帖子图片、评论和详情继续不可读。
 
-评论讨论根节点增加 `root_state: available | personally_hidden | unavailable`，老响应可省略。`available` 时 root 必须非空，另外两种状态 root 必须为空。根评论被屏蔽但仍有其他可见回复时保留讨论容器；其他已屏蔽回复从预览和分页中排除。`reply_count` 为当前用户可见的已审核回复数，公共帖子总评论数保持原口径。可选 `has_more_replies` 表示当前读者所有可读回复（含自己的待审回复）是否超过两条预览；即使公开回复数为零，也不能丢失剩余待审回复的展开入口。
+首页自动轮播的热榜属于主动推荐，不是自然浏览列表，继续排除已屏蔽帖子；不提升其排名或主动召回。后台管理和来源读取继续遵守各自权限，不受个人偏好影响。
 
-直接回复上下文 `reply_context` 增加 `{state:"personally_hidden",id:parent_id}` 分支，该分支禁止携带姓名、头像或摘要。原不可用分支仍只有 `{state:"unavailable"}`。正常分支保持原有直接对象与最多 80 字摘要。评论新增可选 `author_avatar_url: string | null`，注销或缺失时使用默认头像。定位页码、预览、回复分页使用一致的个人过滤规则。
+评论讨论根节点有 `root_state: available | personally_hidden | unavailable`，老正常响应可省略。`available` 时 root 为正常评论，`personally_hidden` 时 root 为带作者的安全折叠项，只有 `unavailable` 时 root 为 null。评论根节点、回复预览、回复分页、定位窗口及作者评论列表都保留被屏蔽评论的位置与作者；独立资源类型为 `personally-hidden-comments`，嵌套对象使用相同字段白名单。在帖子折叠字段基础上，评论的 `target_type=comment` 并且必须有 `post_id/parent_id/root_id`，不得含正文、引用或计数。`CommentListItem` 与 `UserProfileComment` 为对应联合类型。`reply_count` 包含已折叠但原本可读的已审核回复，公共帖子总评论数不变。可选 `has_more_replies` 仍覆盖自己的待审回复；定位与分页使用同一谓词。
+
+直接回复上下文 `reply_context` 的 `{state:"personally_hidden",id:parent_id}` 分支禁止携带姓名、头像或摘要。这是引用指针，不是列表折叠卡。原不可用分支仍只有 `{state:"unavailable"}`。正常分支保持原有直接对象与最多 80 字摘要。评论新增可选 `author_avatar_url: string | null`，注销或缺失时使用默认头像。
 
 ## 呈现规则
 
-评论与回复显示“发言者 ▸ 直接回复对象”，所有回复只缩进一级。回复、不喜欢使用无边框操作；保留 44px 点击热区，删除和查看对话移入更多菜单或对象入口。不喜欢的内容提供即时撤销及“我的 → 不喜欢的内容”长期恢复入口。
+帖子菜单为“不感兴趣（屏蔽这条帖子，仅对你生效）”，评论更多菜单为“屏蔽这条评论（仅对你生效）”。成功后原位显示“该帖子/评论已被你屏蔽”和“取消屏蔽”，保留头像昵称，但不挂整卡详情点击，也不显示正文和互动栏。取消时先提交 DELETE，再重新读取最新可读内容；不得恢复旧缓存正文。请求结果未知时先保守折叠并提供原位重试，避免旧响应覆盖个人决定。取消后的重新读取失败也保持折叠，直到核对完成。
+
+评论与回复仍只缩进一级。保留 44px 点击热区，不新增内容偏好页面、隐藏历史、通知、成功 Toast、“已不喜欢 / 撤销”提示条或定时恢复入口。
 
 双端按 `Asia/Shanghai` 格式化帖子发帖日期、评论和回复创建日期：当年 `MM-DD`，非当年 `YYYY-MM-DD`，月日补零，不显示相对时间或时分。无效日期显示“日期未知”。
 
-机器契约见 [content-preferences.openapi.yaml](content-preferences.openapi.yaml)，示例见 fixtures 中 `content-preference`、`personally-hidden-post`、`comment-thread-personally-hidden`。
+机器契约见 [content-preferences.openapi.yaml](content-preferences.openapi.yaml)，示例见 fixtures 中 `content-preference`、`personally-hidden-post`（详情最小响应）、`personally-hidden-post-list`（带作者的折叠列表）、`comment-thread-personally-hidden`。

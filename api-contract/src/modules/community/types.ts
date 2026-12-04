@@ -3,6 +3,7 @@ import type { PostImage } from '../media/types'
 import type { Post, Row } from '../business/types'
 export type { Post, Row } from '../business/types'
 export type CommunityPost = Post & {
+  state?: 'available'
   is_top: boolean
   like_count: number
   comment_count: number
@@ -13,6 +14,7 @@ export interface PostSummary extends Pick<CommunityPost,
   'audience' | 'tags' | 'audit_status' | 'visibility' | 'is_top' | 'revision' | 'display_published_at' |
   'published_at_text' | 'like_count' | 'comment_count'> {
   excerpt: string
+  state?: 'available'
   excerpt_segments?: EmojiSegment[]
   cover: string | null
   image_previews: PostImage[]
@@ -43,6 +45,7 @@ export type CommentReplyContext =
   | { state: 'unavailable' }
   | { state: 'personally_hidden'; id: string }
 export type Comment = Row & {
+  state?: 'available'
   school_id: string
   post_id: string
   visibility: 'visible' | 'hidden'
@@ -59,16 +62,36 @@ export type Comment = Row & {
   root_id?: string
   reply_context?: CommentReplyContext | null
 }
+export interface PersonallyHiddenPost {
+  id: string
+  school_id: string
+  state: 'personally_hidden'
+  target_type: 'post'
+  target_id: string
+  author_id: string
+  author_name: string
+  author_avatar_url?: string | null
+  author_avatar_version?: string | null
+}
+export interface PersonallyHiddenComment extends Omit<PersonallyHiddenPost, 'target_type'> {
+  target_type: 'comment'
+  post_id: string
+  parent_id: string | null
+  root_id: string
+}
+export type PostListItem = CommunityPost | PersonallyHiddenPost
+export type PostSummaryItem = PostSummary | PersonallyHiddenPost
+export type CommentListItem = Comment | PersonallyHiddenComment
 export interface CommentThread {
   id: string
   school_id: string
   post_id: string
-  root: Comment | null
+  root: CommentListItem | null
   root_state?: 'available' | 'personally_hidden' | 'unavailable'
   /** Includes the reader's own pending replies, unlike the public reply count. */
   has_more_replies?: boolean
   reply_count: number
-  replies: Comment[]
+  replies: CommentListItem[]
 }
 export interface CommentContext extends CommentThread {
   root_id: string

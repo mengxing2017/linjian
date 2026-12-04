@@ -24,6 +24,27 @@ it('sets an explicit, idempotent preference and cancels without sending a toggle
   expect(transport).toHaveBeenLastCalledWith(expect.objectContaining({ path: `/api/v1/schools/${school}/comments/${target}/content-preference`, method: 'DELETE', body: undefined }))
 })
 
+it('retains identity-only folded resources on all natural post lists', async () => {
+  const { api } = setup(fixture('personally-hidden-post-list'))
+  for (const read of [() => api.posts(school), () => api.postSummaries(school), () => api.userPosts(school, target), () => api.userLikedPosts(school, target)]) {
+    const result = await read()
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({ id: post, state: 'personally_hidden', author_name: '林同学' })
+    expect(result.items[0]).not.toHaveProperty('content')
+  }
+})
+
+it('rejects content, interaction and scope leaks in folded list resources', async () => {
+  for (const patch of [{ content: '正文' }, { title: '标题' }, { excerpt: '摘要' }, { content_segments: [] }, { images: [] }, { like_count: 0 }, { author_id: null }, { school_id: post }, { target_id: target }, { author_avatar_url: '/outside' }]) {
+    const body = fixture('personally-hidden-post-list')
+    Object.assign(body.data[0].attributes, patch)
+    await expect(setup(body).api.postSummaries(school)).rejects.toMatchObject({ code: 'invalid_document' })
+  }
+  const masquerade = fixture('post-summaries')
+  masquerade.data[0].attributes.state = 'personally_hidden'
+  await expect(setup(masquerade).api.postSummaries(masquerade.data[0].attributes.school_id)).rejects.toMatchObject({ code: 'invalid_document' })
+})
+
 it('reads scoped state and a paged management list without content', async () => {
   const item = fixture('content-preference')
   const { api, transport } = setup(item)
@@ -78,7 +99,7 @@ it('validates personally hidden roots and direct-parent references without text 
   const item = body.data[0]
   const scope = item.attributes.school_id, postId = item.attributes.post_id
   const result = await setup(body).api.commentThreads(scope, postId)
-  expect(result.items[0]).toMatchObject({ root: null, root_state: 'personally_hidden', replies: [{ reply_context: { state: 'personally_hidden' } }] })
+  expect(result.items[0]).toMatchObject({ root: { state: 'personally_hidden', author_name: '张同学' }, root_state: 'personally_hidden', replies: [{ reply_context: { state: 'personally_hidden' } }] })
   for (const patch of [{ excerpt: '旧摘要' }, { author_name: '旧姓名' }, { id: postId }]) {
     const invalid = structuredClone(body)
     Object.assign(invalid.data[0].attributes.replies[0].reply_context, patch)

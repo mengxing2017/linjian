@@ -35,7 +35,7 @@ it('reads the bounded target window and independently paged replies', async () =
 it('keeps a placeholder root without leaking inaccessible parent text', async () => {
   const result = await setup(fixture('comment-thread-unavailable')).api.commentThreads(school, post)
   expect(result.items[0].root).toBeNull()
-  expect(result.items[0].replies[0].reply_context).toEqual({ state: 'unavailable' })
+  expect(result.items[0].replies[0]).toMatchObject({ reply_context: { state: 'unavailable' } })
 })
 
 it('rejects wrong scope, parent context, roots and malformed previews', async () => {

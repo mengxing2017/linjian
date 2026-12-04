@@ -3,8 +3,9 @@ import { decodeResource, invalidDocument, object, type ResourceObject } from '..
 import { schoolPath } from '../schools/path'
 import { pageQuery } from './query'
 import { normalizePostSearch } from './post-search'
-import { readPostSummary } from './validation'
+import { readPostSummaryItem } from './validation'
 import { validAuthorAvatar } from './author-avatar'
+import { validFoldedContent } from './folded-content'
 import { validEmojiFields, type EmojiSegment } from './emoji'
 
 export type LikesVisibility = 'private' | 'public'
@@ -44,7 +45,9 @@ export interface UserProfile {
   }
   preference_revision?: number
 }
-export interface UserProfileComment {
+export type UserProfileComment = VisibleUserProfileComment | import('./folded-content').PersonallyHiddenComment
+export interface VisibleUserProfileComment {
+  state?: 'available'
   id: string
   school_id: string
   post_id: string
@@ -98,6 +101,10 @@ function readRelation(resource: ResourceObject, school: string): UserRelation {
 }
 function readComment(resource: ResourceObject, school: string, user: string): UserProfileComment {
   const value = decodeResource(resource), post = value.post
+  if (resource.type === 'personally-hidden-comments') {
+    if (!validFoldedContent(value, school, 'comment') || value.author_id !== user) return invalidDocument()
+    return value as unknown as UserProfileComment
+  }
   if (resource.type !== 'community-user-comments' || !uuid(value.id) || value.school_id !== school || !uuid(value.post_id) || value.author_id !== user ||
       typeof value.author_name !== 'string' || typeof value.content !== 'string' || !validEmojiFields(value) || !validAuthorAvatar(value, school, 'comments') ||
       typeof value.created_at !== 'string' || !Number.isFinite(Date.parse(value.created_at)) ||
@@ -119,7 +126,7 @@ export function createUserProfilesClient(client: Client) {
   const posts = async (school: string, user: string, kind: 'posts' | 'liked-posts', page = 1, signal?: Cancellation) => {
     const document = await client.requestDocument(`${base(school, user)}/${kind}?${query(page, 20)}`, 'GET', undefined, signal)
     if (!Array.isArray(document.data)) return invalidDocument()
-    const items = document.data.map(resource => readPostSummary(resource, school))
+    const items = document.data.map(resource => readPostSummaryItem(resource, school))
     if (kind === 'posts' && items.some(item => item.author_id !== user)) return invalidDocument()
     return { items, page: document.meta?.page }
   }

@@ -3,6 +3,13 @@ import type { PostImage } from '../media/types'
 import type { CommunityPost, PostInteractionState, PostSummary, Notification } from './types'
 import { validAuthorAvatar } from './author-avatar'
 import { validEmojiFields } from './emoji'
+import { readFoldedPost, type PostListItem, type PostSummaryItem } from './folded-content'
+export function readPostListItem(resource: ResourceObject, school: string): PostListItem {
+  return resource.type === 'personally-hidden-posts' ? readFoldedPost(resource, school) : readPost(resource, school)
+}
+export function readPostSummaryItem(resource: ResourceObject, school: string): PostSummaryItem {
+  return resource.type === 'personally-hidden-posts' ? readFoldedPost(resource, school) : readPostSummary(resource, school)
+}
 function count(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
@@ -21,6 +28,7 @@ function imageItems(value: unknown, school: string): value is PostImage[] {
 }
 export function readPost(resource: ResourceObject, school: string, id?: string): CommunityPost {
   const value = decodeResource(resource)
+  if (value.state !== undefined && value.state !== 'available') return invalidDocument()
   if (value.audience !== undefined && value.audience !== 'public' && value.audience !== 'author_only') return invalidDocument()
   const images = value.image_items
   if (!validEmojiFields(value) || !validAuthorAvatar(value, school, 'posts')) return invalidDocument()
@@ -44,6 +52,7 @@ export function readPost(resource: ResourceObject, school: string, id?: string):
 }
 export function readPostSummary(resource: ResourceObject, school: string): PostSummary {
   const value = decodeResource(resource)
+  if (value.state !== undefined && value.state !== 'available') return invalidDocument()
   if (value.audience !== undefined && value.audience !== 'public' && value.audience !== 'author_only') return invalidDocument()
   if (!validEmojiFields(value) || !validAuthorAvatar(value, school, 'posts')) return invalidDocument()
   if (
