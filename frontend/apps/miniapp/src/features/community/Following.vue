@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SearchControls from '../../shared/SearchControls.vue'
 import { ref, shallowRef, onUnmounted } from 'vue'
 import { communityApi, type Follow } from './api'
 import { schoolContext, requireSchool, scopeKey } from '../school-context/context'
@@ -42,7 +43,6 @@ async function load() {
     }
   }))
 }
-function editSearch(event: unknown) { search.value = (event as { detail: { value: string } }).detail.value }
 function submitSearch() { if (visible && !busy.value) void load() }
 function clearSearch() {
   if (!visible || busy.value) return
@@ -70,11 +70,8 @@ defineExpose({ show: load, hide })
     <text class="heading">关注的人</text>
     <text class="muted">管理在本校关注的作者</text>
     <button size="mini" @tap="navigate('/pages/index/hot')">查看关注内容</button>
-    <view class="row search-controls following-search">
-      <view class="input grow lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" :value="search" :disabled="busy" placeholder="搜索关注的人" :maxlength="100" confirm-type="search" @input="editSearch" @confirm="submitSearch" /></view>
-      <button size="mini" :disabled="busy" @tap="submitSearch">搜索</button>
-      <button v-if="search || appliedSearch" size="mini" :disabled="busy" @tap="clearSearch">清空</button>
-    </view>
+    <SearchControls v-model="search" placeholder="搜索关注的人" :maxlength="100" :disabled="busy"
+      :show-clear="!!(search || appliedSearch)" @submit="submitSearch" @clear="clearSearch" />
     <view v-for="item in rows" :key="item.id" class="card row spread">
       <text>{{ item.display_name }}</text>
       <button size="mini" :disabled="busy" @tap="remove(item)">取消关注</button>
@@ -85,8 +82,3 @@ defineExpose({ show: load, hide })
     </view>
   </view>
 </template>
-<style scoped>
-.following-search { flex-wrap: nowrap; }
-.following-search .input { min-width: 0; width: 0; }
-.following-search button { flex-shrink: 0; margin: 0; }
-</style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SearchControls from '../../shared/SearchControls.vue'
 import LoginShell from './LoginShell.vue'
 import Avatar from '../miniapp-users/Avatar.vue'
 import SiteBrand from '../site/SiteBrand.vue'
@@ -97,7 +98,7 @@ onUnmounted(hide)
       <text class="title">选择学校</text>
       <text class="muted">微信身份已验证，选择学校并完成入驻后才会绑定学校。</text>
       <SchoolRecommendations ref="recommendations" :request="recommend" :disabled="locked" @choose="chooseRecommendation" />
-      <view class="row search-controls"><view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="query" :disabled="locked" placeholder="搜索学校名称、简称或地区" /></view><button :disabled="locked" @tap="find()">搜索学校</button></view>
+      <SearchControls v-model="query" placeholder="搜索学校名称、简称或地区" :disabled="locked" search-label="搜索学校" @submit="find()" />
       <button class="lj-choice" v-for="school in schools" :key="school.id" :disabled="locked" :class="{ selected: selected === school.id }" @tap="choose(school.id)">{{ selected === school.id ? '✓ ' : '' }}{{ school.short_name || school.name }} · {{ school.province }} {{ school.city }}</button>
       <text v-if="loaded && !schools.length" class="muted">暂无可选学校，请尝试其他搜索条件。</text>
       <button v-if="more" :disabled="locked" @tap="find(false)">更多学校</button>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SearchControls from '../../shared/SearchControls.vue'
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { schoolChangesApi, type SchoolChangeDocument, type SchoolChangePolicy, type SchoolChangeRequest } from './api'
 import { createSubmissionKeys } from './submission'
@@ -192,7 +193,7 @@ defineExpose({ show: load, refresh: load, hide })
       <text>仅受理目标学校在读学生、新生；其他学生关系不予受理。审核期限 {{ policy.review_working_days }} 个工作日，提交次日起按北京时间计算，超期自动驳回。</text>
       <button class="lj-button--multiline" :disabled="busy" @tap="relationship = 'enrolled'">{{ relationship === 'enrolled' ? '✓ ' : '' }}在读</button>
       <button class="lj-button--multiline" :disabled="busy" @tap="relationship = 'new_student'">{{ relationship === 'new_student' ? '✓ ' : '' }}新生</button>
-      <view class="row search-controls"><view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="search" placeholder="搜索目标学校" /></view><button :disabled="busy" @tap="findSchools()">查询正常学校目录</button></view>
+      <SearchControls v-model="search" placeholder="搜索目标学校" :disabled="busy" search-label="查询正常学校目录" @submit="findSchools()" />
       <text v-if="!schools.length">请搜索目标学校；若目录中没有该学校，请联系平台。</text>
       <button class="lj-choice" v-for="school in schools" :key="school.id" :disabled="busy" @tap="target = school.id">{{ target === school.id ? '✓ ' : '' }}{{ school.name }}</button>
       <button v-if="more" :disabled="busy" @tap="findSchools(false)">加载更多</button>

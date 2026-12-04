@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SearchControls from '../../shared/SearchControls.vue'
 import { ref, reactive, shallowRef, onUnmounted, getCurrentInstance, nextTick } from 'vue'
 import { serviceApi, type EffectiveService } from './api'
 import { schoolContext, scopeKey, requireSchool, onScopeChange } from '../school-context/context'
@@ -59,7 +60,7 @@ function open(item: EffectiveService) { uni.navigateTo({ url: `/pages/operations
 defineExpose({ show: () => load(), hide, refresh: () => load(), loadMore: () => more.value ? load(false) : undefined })
 </script>
 <template><view class="page">
-  <view class="row search-controls"><view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="search" placeholder="搜索服务" confirm-type="search" @confirm="load()" /></view><button size="mini" @tap="load()">搜索</button></view>
+  <SearchControls v-model="search" placeholder="搜索服务" :disabled="busy" search-label="搜索" @submit="load()" />
   <scroll-view scroll-x><view class="category-list"><button size="mini" @tap="category = ''; load()">全部</button><button class="lj-button--multiline" v-for="item in categories" :key="item.id" size="mini" :class="{ selected: category === item.id }" @tap="category = item.id; load()">{{ item.name }}</button></view></scroll-view>
   <view v-if="error" @tap="load()">{{ error }}，点击重试</view><view v-if="!busy && !error && !items.length">暂无可用服务</view>
   <PageWindow :page="page" :busy="busy" @previous="target => load(false, target)" />

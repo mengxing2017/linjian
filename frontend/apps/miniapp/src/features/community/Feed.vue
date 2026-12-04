@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SearchControls from '../../shared/SearchControls.vue'
 import { recordPerformance } from '../../shared/performance'
 import { createFileCancellation } from '../../shared/file-cache'
 import { mergePageWindow } from '../../shared/page-window'
@@ -183,7 +184,6 @@ function selectTag(tag: string) {
   selectedTag.value = tag
   void load()
 }
-function editSearch(event: unknown) { search.value = (event as { detail: { value: string } }).detail.value }
 function submitSearch() {
   if (busy.value) return
   submittedSearch.value = search.value.trim()
@@ -310,18 +310,11 @@ defineExpose({
         <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" size="mini" :disabled="busy" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
       </view>
     </scroll-view>
-    <view v-if="!homePage" class="row search-controls">
-      <view class="input grow lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder"
-        :value="search"
-        :disabled="busy"
-
-        :placeholder="personalPostsPage ? (ownPostsPage ? '搜索我的帖子' : '搜索我的收藏') : (followingPage ? '搜索关注内容' : '搜索校园内容')"
-        confirm-type="search"
-        @input="editSearch"
-        @confirm="submitSearch"
-      /></view>
-      <button size="mini" :disabled="busy" @tap="submitSearch"><AppIcon name="search" :size="28" />搜索</button>
-    </view>
+    <SearchControls v-if="!homePage" v-model="search" :disabled="busy"
+      :placeholder="personalPostsPage ? (ownPostsPage ? '搜索我的帖子' : '搜索我的收藏') : (followingPage ? '搜索关注内容' : '搜索校园内容')"
+      @submit="submitSearch">
+      <template #search-icon><AppIcon name="search" :size="28" /></template>
+    </SearchControls>
     <view v-if="actions.lastDisliked.value" class="preference-notice"><text>已不喜欢</text><button size="mini" :disabled="actions.pending.value.includes(actions.lastDisliked.value.id)" @tap="actions.undoDislike">撤销</button></view>
     <text v-if="actions.preferenceError.value" class="error">{{ actions.preferenceError.value }}</text>
     <view class="feed-list">

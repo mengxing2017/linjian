@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SearchControls from '../../shared/SearchControls.vue'
 import PageWindow from '../../shared/PageWindow.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue'
@@ -104,23 +105,11 @@ defineExpose({
   <PhoneBindingPanel ref="phone" />
   <view class="page compact-page post-search">
     <text class="muted">当前学校：{{ school?.name || '学校暂不可用' }}</text>
-    <view class="row search-controls">
-      <view class="input grow lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder"
-        v-model="draftKeyword"
-
-        :focus="focus"
-        :maxlength="-1"
-        placeholder="搜索帖子标题或正文"
-        confirm-type="search"
-        @confirm="search.submit()"
-        @focus="focus = true"
-        @blur="focus = false"
-      /></view>
-      <button class="search-button" v-if="draftKeyword || submittedKeyword" size="mini" @tap="search.clear()">
-        清空
-      </button>
-      <button class="search-button" size="mini" :disabled="!ready" @tap="search.submit()"><AppIcon name="search" :size="28" />搜索</button>
-    </view>
+    <SearchControls v-model="draftKeyword" placeholder="搜索帖子标题或正文" :focus="focus" :submit-disabled="!ready"
+      :show-clear="!!(draftKeyword || submittedKeyword)" @submit="search.submit()" @clear="search.clear()"
+      @focus="focus = true" @blur="focus = false">
+      <template #search-icon><AppIcon name="search" :size="28" /></template>
+    </SearchControls>
     <text v-if="inputError" class="muted" role="alert">{{ inputError }}</text>
     <text v-if="loading" class="search-status">搜索中…</text>
     <view v-else-if="error" class="search-status">

@@ -287,7 +287,12 @@ it.each(personalViews)('searches only $title and preserves the submitted keyword
   const input = findAll(mounted.root, target => target.type === 'input')[0]
   expect(input.props.placeholder).toBe(placeholder)
   const write = (value: string) => (input.props.onInput as (event: unknown) => void)({ detail: { value } })
-  const submit = () => (input.props.onConfirm as () => Promise<void>)()
+  // Component events do not forward the parent's request Promise to the native input.
+  const submit = async () => {
+    ;(input.props.onConfirm as () => void)()
+    await nextTick()
+    await vi.waitFor(() => expect(input.props.disabled).toBe(false))
+  }
   write('  本人帖子关键词  ')
   await submit()
   write('尚未提交的新关键词')
@@ -300,6 +305,8 @@ it.each(personalViews)('searches only $title and preserves the submitted keyword
   ])
   const button = findAll(mounted.root, target => target.type === 'button' && text(target) === '搜索')[0]
   await (button.props.onTap as () => Promise<void>)()
+  await nextTick()
+  await vi.waitFor(() => expect(input.props.disabled).toBe(false))
   expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ page: 1, mine, kind, search: '尚未提交的新关键词' }), expect.any(Object))
   write('')
   await submit()
@@ -334,6 +341,8 @@ it('loads only following content once on overlapping shows and keeps submitted s
   expect(input.props.placeholder).toBe('搜索关注内容')
   ;(input.props.onInput as (event: unknown) => void)({ detail: { value: '  作者内容  ' } })
   await (input.props.onConfirm as () => Promise<void>)()
+  await nextTick()
+  await vi.waitFor(() => expect(input.props.disabled).toBe(false))
   ;(input.props.onInput as (event: unknown) => void)({ detail: { value: '未提交' } })
   await mounted.exposed.value.loadMore()
   expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ kind: 'following', search: '作者内容', page: 2, tag: '' }), expect.any(Object))
