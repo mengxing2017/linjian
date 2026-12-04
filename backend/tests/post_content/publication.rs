@@ -21,7 +21,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .bootstrap("root", "内容管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
+    let (token, actor) = app
         .identity
         .0
         .session(
@@ -128,6 +128,96 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .unwrap();
     assert_eq!(comments[0]["post_display_label"], "正文第一行 👩‍💻第二行");
     assert!(comments[0].get("_post").is_none());
+    // Emoji display is a read projection; original Unicode survives PostgreSQL.
+    let emoji_comment = Uuid::new_v4();
+    let original = "😀 👩‍💻 👍🏽 🇨🇳";
+    sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status) VALUES($1,$2,$3,$4,$5,'approved')")
+        .bind(emoji_comment).bind(school).bind(id).bind(root).bind(original).execute(&pool).await.unwrap();
+    let stored: String = sqlx::query_scalar("SELECT content FROM comments WHERE id=$1")
+        .bind(emoji_comment)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, original);
+    let router = linjian_api::http::app_router(app.clone());
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+    for supplied_csrf in [false, true] {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri(format!("/api/v1/schools/{school}/emoji-previews"))
+            .header("Cookie", format!("linjian_session={token}"))
+            .header("Origin", "http://localhost:5173")
+            .header("Content-Type", "application/vnd.api+json");
+        if supplied_csrf {
+            request = request.header("X-CSRF-Token", &actor.csrf);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"data":{"type":"emoji-previews","attributes":{"content":original}}})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            if supplied_csrf {
+                StatusCode::OK
+            } else {
+                StatusCode::FORBIDDEN
+            }
+        );
+        if supplied_csrf {
+            assert_eq!(response.headers()["cache-control"], "private, no-store");
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let document: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                document["data"]["attributes"]["segments"][0]["id"],
+                "grinning"
+            );
+            assert!(document.to_string().contains(":woman_technologist:"));
+        }
+    }
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/schools/{school}/posts/{id}/comments"))
+                .header("Cookie", format!("linjian_session={token}"))
+                .header("Origin", "http://localhost:5173")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let document: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    let projected = document["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == emoji_comment.to_string())
+        .unwrap();
+    assert_eq!(projected["attributes"]["content"], original);
+    assert_eq!(
+        projected["attributes"]["content_segments"][0]["id"],
+        "grinning"
+    );
+    assert!(
+        projected["attributes"]["content_segments"]
+            .to_string()
+            .contains(":woman_technologist:")
+    );
+
     let current = app
         .community
         .management_detail(&actor, school, id)
@@ -246,7 +336,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
             .fetch_one(&pool)
             .await
             .unwrap(),
-        3
+        4
     );
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))

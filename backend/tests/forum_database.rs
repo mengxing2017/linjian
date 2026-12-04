@@ -352,7 +352,8 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["cache-control"], "private, no-store");
     let doc: Value =
-        serde_json::from_slice(&to_bytes(response.into_body(), 100000).await.unwrap()).unwrap();
+        // Raw text plus the additive emoji display projection must both fit.
+        serde_json::from_slice(&to_bytes(response.into_body(), 200000).await.unwrap()).unwrap();
     assert_eq!(doc["data"][0]["type"], "post-reviews");
     assert_eq!(doc["data"][0]["attributes"]["content"], content);
     assert!(doc["data"][0]["attributes"].get("summary").is_none());
