@@ -1,3 +1,4 @@
+import type { EmojiSegment } from './emoji'
 import type { PostImage } from '../media/types'
 import type { Post, Row } from '../business/types'
 export type { Post, Row } from '../business/types'
@@ -12,6 +13,7 @@ export interface PostSummary extends Pick<CommunityPost,
   'tags' | 'audit_status' | 'visibility' | 'is_top' | 'revision' | 'display_published_at' |
   'published_at_text' | 'like_count' | 'comment_count'> {
   excerpt: string
+  excerpt_segments?: EmojiSegment[]
   cover: string | null
   image_previews: PostImage[]
   image_count: number
@@ -36,7 +38,7 @@ export interface PostInteractionState {
 }
 export type { CreatePostInput, UpdatePostInput } from './post-content'
 export type CommentReplyContext =
-  | { state: 'available'; id: string; author_id: string | null; author_name: string; excerpt: string; account_state?: 'cancelled' }
+  | { state: 'available'; id: string; author_id: string | null; author_name: string; excerpt: string; excerpt_segments?: EmojiSegment[]; account_state?: 'cancelled' }
   | { state: 'unavailable' }
   | { state: 'personally_hidden'; id: string }
 export type Comment = Row & {

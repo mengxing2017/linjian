@@ -148,6 +148,7 @@ export function resourceType(path: string): string {
   if(parts[2]==='schools' && parts[4]==='post-seed-authors')return 'post-seed-authors';
   if(parts[2]==='schools' && parts[4]==='post-seed-avatars')return 'post-seed-avatars';
   if(parts[2]==='schools' && parts[4]==='post-imports')return 'post-imports';
+  if(parts[2]==='schools' && parts[4]==='emoji-previews')return 'emoji-previews';
   if (parts[2] === 'schools' && parts[4] === 'home-menu-tags' && parts[5] === 'order') return 'home-menu-order';
   const kind=parts[2]==='platform'?parts[3]:parts[2]==='schools'?parts[4]:undefined;
   if(kind==='operation-service-targets' && ['submit','approve','reject','withdraw'].includes(parts[5]))return 'operation-target-reviews';

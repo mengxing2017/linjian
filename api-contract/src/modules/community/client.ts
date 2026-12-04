@@ -22,10 +22,12 @@ import { normalizePostSearch } from './post-search'
 import { readNotificationSummary } from './notification-summary'
 import { readCommentContext, readCommentReply, readCommentThread } from './comment-threads'
 import { checkPersonallyHidden, createContentPreferencesClient } from './content-preferences'
+import { createEmojiClient } from './emoji'
 export function createCommunityClient(client: Client) {
   const scope = (s: string, p: string) => `${schoolPath(s)}/${p}`
   const part = encodeURIComponent
   return {
+    emoji: createEmojiClient(client),
     ...createContentPreferencesClient(client),
     async postSummaries(school: string, filter: FeedFilter = {}, signal?: Cancellation) {
       const query = `${pageQuery(filter.page, filter.pageSize ?? 10)}&search=${part(normalizePostSearch(filter.search))}&mine=${!!filter.mine}${filter.kind ? `&kind=${filter.kind}` : ''}&tag=${part(filter.tag ?? '')}`

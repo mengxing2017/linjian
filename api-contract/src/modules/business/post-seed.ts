@@ -43,6 +43,7 @@ export interface SeedBatch {
   revoked_by: string | null;
   revoke_reason: string | null;
   row_labels: string[];
+  row_labels_segments?: import('../community/emoji').EmojiSegment[][];
   preview_payload: {
     authors: SeedAuthor[];
     rows: SeedRow[];
@@ -58,6 +59,7 @@ export type SeedBatchSummary = Omit<
   "preview_payload" | "row_labels" | "post_count" | "interaction_count"
 >;
 export interface SeedItem {
+  display_label_segments?: import('../community/emoji').EmojiSegment[];
   id: string;
   row_number: number;
   title: string;

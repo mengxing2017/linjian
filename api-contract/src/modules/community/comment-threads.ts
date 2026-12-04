@@ -1,11 +1,12 @@
 import { decodeResource, invalidDocument, object, type ResourceObject } from '../../http/protocol'
 import type { Comment, CommentContext, CommentThread } from './types'
+import { validEmojiFields } from './emoji'
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
 function comment(value: unknown, school: string, post: string, root: string): value is Comment {
-  if (!uuid(root) || !object(value) || !uuid(value.id) || value.school_id !== school || value.post_id !== post || value.root_id !== root ||
+  if (!validEmojiFields(value) || !uuid(root) || !object(value) || !uuid(value.id) || value.school_id !== school || value.post_id !== post || value.root_id !== root ||
       !(value.author_id === null || uuid(value.author_id)) || typeof value.author_name !== 'string' || typeof value.content !== 'string' ||
       typeof value.created_at !== 'string' || !Number.isFinite(Date.parse(value.created_at)) ||
       !count(value.revision) || value.revision < 1 || value.deleted !== false || value.visibility !== 'visible' ||

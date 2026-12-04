@@ -1,3 +1,5 @@
+import type { EmojiSegment } from './emoji'
+import { validEmojiFields } from './emoji'
 import { decodeResource, invalidDocument, object, type ResourceDocument } from '../../http/protocol'
 
 export interface HotPostSummary {
@@ -5,6 +7,7 @@ export interface HotPostSummary {
   school_id: string
   rank: number
   display_label: string
+  display_label_segments?: EmojiSegment[]
   like_count: number
   comment_count: number
 }
@@ -53,6 +56,7 @@ export function readHotPosts(document: ResourceDocument, school: string, limit: 
   let previousRank = 0
   const items = document.data.map((resource) => {
     const value = decodeResource(resource)
+    if (!validEmojiFields(value)) return invalidDocument()
     if (resource.type !== 'hot-posts' || !uuid.test(resource.id) || ids.has(resource.id.toLowerCase()) || value.school_id !== school || !count(value.rank) || value.rank <= previousRank || typeof value.display_label !== 'string' || !value.display_label.trim() || Array.from(value.display_label).length > 80 || !count(value.like_count) || !count(value.comment_count)) return invalidDocument()
     previousRank = value.rank
     ids.add(resource.id.toLowerCase())

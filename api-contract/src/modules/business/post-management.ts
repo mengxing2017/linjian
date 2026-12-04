@@ -66,6 +66,7 @@ export interface PostImportPreview {
   digest: string;
   rows: { row: number; post: PostContentInput }[];
   row_labels: string[];
+  row_labels_segments?: import('../community/emoji').EmojiSegment[][];
   errors: { row: number; message: string }[];
   state: "preview" | "committed" | "expired";
   result: string[];
@@ -108,6 +109,8 @@ export interface RecommendationPreview {
   title: string;
   display_label: string;
   summary: string | null;
+  display_label_segments?: import('../community/emoji').EmojiSegment[];
+  summary_segments?: import('../community/emoji').EmojiSegment[];
   revision: number;
   content_revision: number;
   publication_snapshot_id: string | null;
