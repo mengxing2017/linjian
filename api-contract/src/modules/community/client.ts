@@ -128,7 +128,7 @@ export function createCommunityClient(client: Client) {
         scope(s, `posts/${part(id)}/reactions/${kind}`),
         active ? 'PUT' : 'DELETE',
       ),
-    follows: (s: string) => client.requestResource<Follow[]>(scope(s, 'follows')),
+    follows: (s: string, search = '') => client.requestResource<Follow[]>(scope(s, 'follows') + (search ? `?search=${part(normalizePostSearch(search))}` : '')),
     follow: (s: string, id: string, active: boolean) =>
       client.requestResource<null>(scope(s, `follows/${part(id)}`), active ? 'PUT' : 'DELETE'),
     async notifications(s: string, page = 1, filter: NotificationFilter = {}) {

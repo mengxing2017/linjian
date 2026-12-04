@@ -46,6 +46,12 @@ client 统一编码/解码协议，向 feature 提供 `{id,...attributes}` 领�
 
 嵌套 `root`、`replies` 是评论值对象，包含自己的 ID 与同校同帖范围；外层仍使用 JSON:API 资源结构。新线程读取 client 严格校验类型、学校、帖子、根、直接父引用、唯一 ID、摘要边界和定位目标。共享 `comment-threads.json`、`comment-replies.json`、`comment-context.json`、`comment-thread-unavailable.json` 覆盖正常与不可用上下文。
 
+## 关注人员搜索
+
+`GET /api/v1/schools/{school}/follows?search=...` 搜索当前账号在该学校的**全部**关注关系，不以小程序已加载名单为范围，不分页、不截断。省略或空白关键词返回完整名单；去掉首尾空白后最多 100 个 Unicode 标量，按实际返回的 `display_name` 做不区分大小写的字面量子串匹配，`%`、`_` 不作通配符。展示名优先采用小程序昵称，否则账号展示名；只返回生命周期活跃账号，按账号 ID 排序。
+
+客户端 `follows(school, search?)` 保持原无参数调用兼容。返回类型仍为 `Follow[]`，JSON:API 资源类型 `accounts`、属性 `display_name`，无匹配返回 `data: []`。权限和学校可用校验沿用既有规则，不接受 follower ID。机器契约见 `community/follows.openapi.yaml`，共享响应夹具为 `fixtures/follows-search.json`。
+
 ## 验证命令
 
 ```bash

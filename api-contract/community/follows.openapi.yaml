@@ -1,0 +1,44 @@
+openapi: 3.1.0
+info:
+  title: Linjian followed people search
+  version: 1.0.0
+paths:
+  /api/v1/schools/{school}/follows:
+    get:
+      operationId: searchFollowedPeople
+      description: 当前账号在指定学校的全部关注人员，排除非活跃生命周期账号。要求该学校 member 权限及学校可用。不分页、不截断，不允许指定其他 follower。
+      parameters:
+        - name: school
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: search
+          in: query
+          description: 去除首尾空白后最多100个Unicode标量；按展示名进行不区分大小写的字面量子串匹配。昵称优先，否则账号展示名。省略或空白返回全部关注人。
+          schema: { type: string }
+      responses:
+        '200':
+          description: 按账号ID排序的完整匹配结果；无匹配为data空数组。
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, id, attributes]
+                      properties:
+                        type: { const: accounts }
+                        id: { type: string, format: uuid }
+                        attributes:
+                          type: object
+                          required: [display_name]
+                          properties:
+                            display_name: { type: string }
+        '401': { description: 未登录 }
+        '403': { description: 无该学校成员权限 }
+        '404': { description: 学校不可用 }
+        '422': { description: 关键词过长，沿用项目JSON:API错误协议 }
