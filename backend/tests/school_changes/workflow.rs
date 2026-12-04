@@ -11,6 +11,9 @@ use linjian_api::{
 };
 use std::io::Cursor;
 
+#[path = "notification_read_all.rs"]
+mod notification_read_all;
+
 struct Fixture {
     admin: PgPool,
     pool: PgPool,

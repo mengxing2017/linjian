@@ -62,6 +62,21 @@ fn visibility() -> String {
     )
 }
 impl crate::community::south::port::AccountNotificationStore for Repository {
+    async fn read_all_account_notifications(&self, actor: &Actor) -> Result<()> {
+        let mut tx = self.0.begin().await?;
+        let school = account_scope(&mut tx, actor, true).await?;
+        let sql = format!(
+            "UPDATE notifications n SET read_at=now() WHERE n.read_at IS NULL AND ({})",
+            visibility()
+        );
+        sqlx::query(&sql)
+            .bind(school)
+            .bind(actor.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
     async fn account_notifications(
         &self,
         actor: &Actor,

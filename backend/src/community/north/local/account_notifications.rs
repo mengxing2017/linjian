@@ -41,4 +41,7 @@ impl<R: AccountNotificationStore> Service<R> {
     pub async fn read_account_notification(&self, actor: &Actor, id: Uuid) -> Result<()> {
         self.0.read_account_notification(actor, id).await
     }
+    pub async fn read_all_account_notifications(&self, actor: &Actor) -> Result<()> {
+        self.0.read_all_account_notifications(actor).await
+    }
 }

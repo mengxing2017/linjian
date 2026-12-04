@@ -42,6 +42,10 @@ pub fn router() -> Router<Application> {
             get(account_notifications::account_summary),
         )
         .route(
+            "/api/v1/miniapp/notifications/read-all",
+            post(account_notifications::account_read_all),
+        )
+        .route(
             "/api/v1/miniapp/notifications/{id}/read",
             post(account_notifications::account_read),
         )

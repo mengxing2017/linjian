@@ -1,6 +1,25 @@
 use super::*;
 use crate::community::domain::account_notifications::AccountNotificationQuery;
 use axum::response::{IntoResponse, Response};
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct EmptyQuery {}
+
+pub(super) async fn account_read_all(
+    State(application): State<Application>,
+    actor: Actor,
+    Query(_query): Query<EmptyQuery>,
+    body: axum::body::Bytes,
+) -> Result<Response> {
+    crate::business::require(body.is_empty(), "全部已读不接受请求体")?;
+    application
+        .community
+        .read_all_account_notifications(&actor)
+        .await?;
+    Ok(private(completed()))
+}
+
 fn private(response: ApiResponse) -> Response {
     let mut response = response.into_response();
     response.headers_mut().insert(
