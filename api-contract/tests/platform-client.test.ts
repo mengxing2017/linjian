@@ -11,6 +11,16 @@ const response = (body: unknown, status = 200) => ({
 })
 
 describe('platform-independent clients', () => {
+  it('does not misreport local request encoding failures as network interruptions', async () => {
+    const transport = vi.fn<Transport>()
+    const client = createClient(transport)
+    await expect(client.requestResource('/api/v1/platform/unknown-action', 'POST', {})).rejects.toMatchObject({
+      code: 'request_encoding_error',
+      message: '请求数据构造失败，请刷新页面后重试',
+      cause: { message: 'Unknown write resource path' },
+    })
+    expect(transport).not.toHaveBeenCalled()
+  })
   it('consumes the Rust miniapp session and encodes a fresh code without browser globals', async () => {
     const transport = vi.fn<Transport>().mockResolvedValue(response(fixture))
     expect(await createIdentityClient(createClient(transport)).startOnboarding('fresh-code')).toEqual({

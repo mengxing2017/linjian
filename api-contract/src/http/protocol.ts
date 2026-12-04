@@ -46,6 +46,8 @@ export function failureDetails(value: unknown): {
 }
 
 export class ApiError extends Error {
+  declare cause?: unknown;
+
   constructor(
     public readonly status: number,
     public readonly code: string,

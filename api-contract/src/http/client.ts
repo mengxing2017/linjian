@@ -72,6 +72,19 @@ export function createClient(transport: Transport) {
       ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
       ...extra,
     }
+    if (signal?.aborted) throw new ApiError(0, 'cancelled', '请求已取消')
+    let requestBody: string | ArrayBuffer | undefined
+    try {
+      requestBody = body === undefined
+        ? undefined
+        : bytes
+          ? body as ArrayBuffer
+          : JSON.stringify(path.startsWith('/api/') ? writeDocument(path, body) : body)
+    } catch (cause) {
+      const error = new ApiError(0, 'request_encoding_error', '请求数据构造失败，请刷新页面后重试')
+      error.cause = cause
+      throw error
+    }
     let response: TransportResponse
     try {
       if (signal?.aborted) throw new ApiError(0, 'cancelled', '请求已取消')
@@ -79,12 +92,7 @@ export function createClient(transport: Transport) {
         path,
         method,
         headers,
-        body:
-          body === undefined
-            ? undefined
-            : bytes
-              ? body
-              : JSON.stringify(path.startsWith('/api/') ? writeDocument(path, body) : body),
+        body: requestBody,
         signal,
         binary,
         priority,
