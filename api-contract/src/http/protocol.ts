@@ -143,6 +143,13 @@ export function resourceType(path: string): string {
   if(parts[2]==='schools' && parts[4]==='members' && parts[6]==='authorization')return 'school-member-authorizations';
   if(parts[2]==='schools' && parts[4]==='members' && parts[6]==='authorization-actions')return 'school-member-authorization-actions';
   if(parts[2]==='schools' && parts[4]==='posts' && parts[6]==='audience')return 'post-audience-settings';
+  if(parts[2]==='schools' && parts[4]==='community-users') {
+    if(parts[6]==='preferences')return 'community-profile-preferences';
+    if(parts[6]==='posts' || parts[6]==='liked-posts')return 'post-summaries';
+    if(parts[6]==='comments')return 'community-user-comments';
+    if(parts[6]==='following' || parts[6]==='followers')return 'community-user-relations';
+    return 'community-user-profiles';
+  }
   if(parts[2]==='schools' && parts[4]==='post-management' && parts[6]==='recommendations')return 'post-recommendations';
   if(parts[2]==='schools' && parts[4]==='source-outbox' && parts[6]==='preparation-retries')return 'source-preparation-retries';
   if(parts[2]==='schools' && parts[4]==='source-outbox' && parts[6]==='replays')return 'source-outbox-replays';

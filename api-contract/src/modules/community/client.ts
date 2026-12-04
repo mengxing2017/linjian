@@ -24,10 +24,12 @@ import { readCommentContext, readCommentReply, readCommentThread } from './comme
 import { checkPersonallyHidden, createContentPreferencesClient } from './content-preferences'
 import { createAuthorAvatarClient, validAuthorAvatar } from './author-avatar'
 import { createEmojiClient } from './emoji'
+import { createUserProfilesClient } from './user-profiles'
 export function createCommunityClient(client: Client) {
   const scope = (s: string, p: string) => `${schoolPath(s)}/${p}`
   const part = encodeURIComponent
   return {
+    ...createUserProfilesClient(client),
     emoji: createEmojiClient(client),
     ...createAuthorAvatarClient(client),
     ...createContentPreferencesClient(client),

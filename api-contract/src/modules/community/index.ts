@@ -36,3 +36,5 @@ export type { EmojiSegment } from './emoji'
 
 export { isAuthorAvatarPath } from './author-avatar'
 export type { PostAudience, SetPostAudience } from './post-content'
+export { isCommunityUserAvatarPath } from './user-profiles'
+export type { UserProfile, UserProfileStats, UserRelation, UserProfileComment, LikesVisibility } from './user-profiles'
