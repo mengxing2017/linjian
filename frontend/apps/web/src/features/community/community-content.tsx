@@ -106,18 +106,22 @@ export function CommunityContent({ user }: { user: User }) {
         if (active()) setError(options.refreshFailure)
       }
     } catch (e) {
-      if (active()) setError((e as Error).message)
+      if (active()) {
+        setError((e as Error).message)
+        await cache.invalidateQueries({ queryKey: ['business'] })
+      }
     } finally {
       pending.current = false
       setBusy(false)
     }
   }
-  async function publish(values: { title: string; content: string; tags?: string[] }) {
+  async function publish(values: { title: string; content: string; tags?: string[]; audience?: 'public' | 'author_only' }) {
     await run(async () => {
       await workspace.mutate(
         s,
         editing ? `posts/${editing.id}` : 'posts',
         {
+          audience: values.audience,
           title: values.title,
           content: values.content,
           image_asset_ids: postImageAssetIds(s, images),
@@ -172,7 +176,7 @@ export function CommunityContent({ user }: { user: User }) {
       </section>
     )
   const hiddenPost = !!params.id && (preferences.hidden('post', params.id) || isContentHidden(detail.error))
-  const list = hiddenPost ? [] : params.id ? (detail.data ? [detail.data] : []) : (posts.data?.items ?? [])
+  const list = hiddenPost || (params.id && detail.isError) ? [] : params.id ? (detail.data ? [detail.data] : []) : (posts.data?.items ?? [])
   const filtered = list
     .filter(
       (p) =>
@@ -268,13 +272,14 @@ export function CommunityContent({ user }: { user: User }) {
                 change={setPage}
               />
             )}
-            {params.id && !hiddenPost && (
+            {params.id && !hiddenPost && !detail.isError && (
               <PostComments
+                readOnly={detail.data?.audience === 'author_only'}
                 form={commentForm}
                 school={s}
                 postId={params.id}
                 user={user}
-                threads={comments.data?.items ?? []}
+                threads={detail.isError ? [] : comments.data?.items ?? []}
                 busy={busy}
                 fetching={comments.isFetching}
                 page={commentPage}

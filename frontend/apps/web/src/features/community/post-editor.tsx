@@ -23,7 +23,7 @@ export function PostEditor({
   setImages: (images: string[]) => void
   busy: boolean
   run: CommunityAction
-  publish: (values: { title: string; content: string; tags?: string[] }) => Promise<void>
+  publish: (values: { title: string; content: string; tags?: string[]; audience?: 'public' | 'author_only' }) => Promise<void>
   error?: string
 }) {
   const [failed, setFailed] = useState<File[]>([])
@@ -74,6 +74,7 @@ export function PostEditor({
       disabled={busy}
       key={editing?.id ?? 'new'}
       initialValues={{
+        audience: editing?.audience ?? 'public',
         title: editing?.title ?? '',
         content: editing?.content,
         tags: editing?.tags ?? [],
@@ -88,6 +89,8 @@ export function PostEditor({
       </Form.Item>
       <Button htmlType="button" onClick={() => setTitleExpanded(!titleExpanded)}>{titleExpanded ? '收起标题' : '添加标题（选填）'}</Button>
       <Button htmlType="button" onClick={() => { form.setFieldValue('title', ''); setTitleExpanded(false) }}>移除标题</Button>
+      <Form.Item name="audience" label="谁可以看"><Select options={[{ value: 'public', label: '公开' }, { value: 'author_only', label: '仅自己可见' }]} /></Form.Item>
+      <p>仅自己可见时，其他用户不可见，平台仍可按权限审核。</p>
       <Field name="tags" label={<>标签</>}>
         <Select
           mode="tags"

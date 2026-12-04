@@ -21,7 +21,8 @@ export function PostComments(props: Parameters<typeof ScopedPostComments>[0]) {
 }
 
 function ScopedPostComments({ form: commentForm, school: s, postId, user, threads, busy, fetching, page,
-  more, onPage, run, error, onRetry, targetCommentId = '', refreshVersion = 0 }: {
+  more, onPage, run, error, readOnly = false, onRetry, targetCommentId = '', refreshVersion = 0 }: {
+  readOnly?: boolean
   school: string
   postId: string
   user: User
@@ -120,7 +121,7 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
       if (active()) setSending(false)
     }
   }
-  const disabled = busy || sending
+  const disabled = busy || sending || readOnly
   const remove = (item: Comment) => {
     void run(() => workspace.mutate(s, `comments/${item.id}`, { revision: item.revision }, 'DELETE'))
   }
