@@ -27,6 +27,8 @@ client 统一编码/解码协议，向 feature 提供 `{id,...attributes}` 领�
 
 健康探针 `/healthz`、`/readyz` 使用普通 JSON；图片上传请求为二进制、下载响应为图片；OAuth 是重定向。这些是明确的传输用途，不提供第二套业务 JSON 协议。不提供历史业务路由或图片 token 读取。
 
+发帖、评论及阅读投影的固定平台表情、输入法兼容和自托管资源见 [Emoji 契约](community/emoji.md)。
+
 ## 分页与任务记录
 
 帖子列表、我的发布、详情及审核状态的阅读边界见 [帖子阅读范围与审核状态](community/post-visibility.md)。普通帖子列表不包含作者自己的非公开帖子，只有 `mine=true` 可读取本人非删除的审核中或驳回记录。

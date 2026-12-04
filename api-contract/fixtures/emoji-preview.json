@@ -1,0 +1,16 @@
+{
+  "input": "今天😀 👩‍💻 👍🏽 © 1 :grinning:",
+  "response": {
+    "data": {
+      "type": "emoji-previews",
+      "id": "10000000-0000-4000-8000-000000000001",
+      "attributes": {
+        "segments": [
+          { "type": "text", "text": "今天" },
+          { "type": "emoji", "id": "grinning", "fallback": ":grinning:" },
+          { "type": "text", "text": " :woman_technologist: :+1_tone3: © 1 :grinning:" }
+        ]
+      }
+    }
+  }
+}
