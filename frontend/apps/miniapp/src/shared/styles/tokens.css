@@ -9,6 +9,10 @@ page {
   --linjian-space-card: 20rpx;
   --linjian-space-list: 12rpx;
   --linjian-radius-card: 18rpx;
+  --linjian-button-height: 44px;
+  --linjian-button-radius: 12rpx;
+  --linjian-button-padding: 24rpx;
+  --linjian-button-border: rgba(0, 0, 0, .2);
 }
 .page.compact-page {
   padding: var(--linjian-space-page);

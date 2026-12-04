@@ -299,7 +299,7 @@ defineExpose({
         <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" size="mini" :disabled="busy" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
       </view>
     </scroll-view>
-    <view v-if="!homePage" class="row feed-search">
+    <view v-if="!homePage" class="row search-controls">
       <input
         :value="search"
         :disabled="busy"
@@ -334,7 +334,5 @@ defineExpose({
 .feed-filters { width: 100%; }
 .filter-strip { display: flex; flex-wrap: nowrap; align-items: center; gap: 8rpx; }
 .filter-strip .filter-button { flex-shrink: 0; min-height: 44px; margin: 0; padding: 0 16rpx; display: flex; align-items: center; line-height: 1.4; white-space: nowrap; }
-.feed-search { flex-wrap: nowrap; }
-.feed-search .input { width: auto; min-width: 0; }
 .hot-tag { margin-right: 8rpx; color: #b45309; font-size: var(--linjian-font-caption); }
 </style>

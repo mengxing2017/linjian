@@ -135,12 +135,50 @@ page {
   margin-top: 24rpx;
 }
 button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--linjian-button-height);
+  min-width: var(--linjian-button-height);
+  box-sizing: border-box;
+  padding: 12rpx var(--linjian-button-padding);
   font-size: 28rpx;
-  border-radius: 12rpx;
+  line-height: 1.4;
+  text-align: center;
+  border-radius: var(--linjian-button-radius);
+}
+/* 微信的外边框按双倍尺寸绘制再缩小，圆角同步翻倍以贴合按钮。 */
+button::after {
+  border: 1px solid var(--linjian-button-border);
+  border-radius: calc(var(--linjian-button-radius) * 2);
 }
 button[size='mini'] {
+  display: inline-flex;
+  vertical-align: middle;
   font-size: 24rpx;
   margin: 8rpx 0;
+}
+.primary::after {
+  border: 0;
+}
+.search-controls {
+  flex-wrap: nowrap;
+  margin: 18rpx 0;
+}
+.search-controls .input,
+.search-controls button {
+  height: var(--linjian-button-height);
+  min-height: var(--linjian-button-height);
+  margin: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.search-controls .input {
+  width: auto;
+  min-width: 0;
+}
+.search-controls button {
+  flex-shrink: 0;
 }
 .selected {
   color: var(--primary);
@@ -202,7 +240,7 @@ button[size='mini'] {
   padding: 20rpx 0;
   border-bottom: 1rpx solid #eee;
 }
-.menu button {
+.menu .menu-item {
   background: #fff;
   text-align: left;
   border-bottom: 1rpx solid #eef1f5;
@@ -212,7 +250,7 @@ button[size='mini'] {
 .login button {
   width: 100%;
   box-sizing: border-box;
-  border-radius: 44rpx;
+  border-radius: var(--linjian-button-radius);
   font-size: 28rpx;
 }
 .login button::after {
