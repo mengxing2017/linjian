@@ -65,6 +65,7 @@ function pageSetup() {
   const show: (() => void)[] = []
   const hide: (() => void)[] = []
   const ready: (() => void)[] = []
+  const scroll: ((event: { scrollTop: number }) => void)[] = []
   const allowed = ref(true)
   const schoolContext = reactive<{ school: { name: string; short_name?: string } | undefined }>({ school: { name: '当前学校' } })
   const navigate = vi.fn()
@@ -73,21 +74,87 @@ function pageSetup() {
   const capsule = vi.fn(() => ({ top: 54, bottom: 86, height: 32, left: 297, right: 383 }))
   const onResize = vi.fn()
   const offResize = vi.fn()
-  vi.stubGlobal('uni', { getWindowInfo: info, getSystemInfoSync: system, getMenuButtonBoundingClientRect: capsule, onWindowResize: onResize, offWindowResize: offResize })
+  const pageScrollTo = vi.fn()
+  vi.stubGlobal('uni', { pageScrollTo, getWindowInfo: info, getSystemInfoSync: system, getMenuButtonBoundingClientRect: capsule, onWindowResize: onResize, offWindowResize: offResize })
   const page = component(new URL('../src/pages/index/index.vue', import.meta.url), {
     '../../shared/PageStatus.vue': { default: defineComponent({ setup: () => () => h('view') }) },
-    '@dcloudio/uni-app': { onShow: (callback: () => void) => show.push(callback), onHide: (callback: () => void) => hide.push(callback), onReady: (callback: () => void) => ready.push(callback) },
+    '@dcloudio/uni-app': { onPageScroll: (callback: (event: { scrollTop: number }) => void) => scroll.push(callback), onShow: (callback: () => void) => show.push(callback), onHide: (callback: () => void) => hide.push(callback), onReady: (callback: () => void) => ready.push(callback) },
     '../../features/school-context/theme': { schoolTheme: '' },
     '../../features/school-context/context': { schoolContext },
     '../../features/school-context/HomeTopbar.vue': { default: topbar },
     '../../shared/home-topbar-layout': { homeTopbarLayout },
     '../../shared/use-page': { navigate },
     '../../app/page-lifecycle': { useProtectedScreen: () => ({ screen: ref(), allowed }) },
-    '../../features/community/Feed.vue': { default: defineComponent({ setup: () => () => h('view', { class: 'test-feed' }) }) },
+    '../../features/community/Feed.vue': { default: defineComponent({ props: ['stickyTop', 'showBackTop', 'returningTop'], emits: ['backTop'], setup: (props, { emit }) => () => h('view', { class: 'test-feed', 'data-sticky-top': props.stickyTop }, props.showBackTop ? [h('button', { 'aria-label': '回到顶部', disabled: props.returningTop, onTap: () => emit('backTop') })] : []) }) },
   })
   const mounted = mount(page)
-  return { mounted, allowed, schoolContext, navigate, info, system, capsule, onResize, offResize, show: () => show.forEach(callback => callback()), hide: () => hide.forEach(callback => callback()), ready: () => ready.forEach(callback => callback()) }
+  return { mounted, allowed, schoolContext, navigate, info, system, capsule, onResize, offResize, pageScrollTo, scroll: (scrollTop: number) => scroll.forEach(callback => callback({ scrollTop })), show: () => show.forEach(callback => callback()), hide: () => hide.forEach(callback => callback()), ready: () => ready.forEach(callback => callback()) }
 }
+
+it('passes measured navigation height and returns to absolute top without reloading the feed', async () => {
+  const state = pageSetup()
+  state.show()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await nextTick()
+  const feed = findAll(state.mounted.root, node => node.props.class === 'test-feed')[0]
+  expect(feed.props['data-sticky-top']).toBe(93)
+  const back = () => findAll(state.mounted.root, node => node.props['aria-label'] === '回到顶部')
+  state.scroll(479); await nextTick()
+  expect(back()).toHaveLength(0)
+  state.scroll(480); await nextTick()
+  expect(back()).toHaveLength(1)
+  tap(back()[0]); tap(back()[0])
+  expect(state.pageScrollTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scrollTop: 0, duration: 250 }))
+  expect(findAll(state.mounted.root, node => node.props.class === 'test-feed')[0]).toBe(feed)
+  state.scroll(0); await nextTick()
+  expect(back()).toHaveLength(0)
+  state.scroll(800); state.hide(); state.scroll(900); await nextTick()
+  expect(back()).toHaveLength(0)
+  state.show(); await nextTick()
+  expect(back()).toHaveLength(1)
+  state.allowed.value = false; await nextTick()
+  expect(back()).toHaveLength(0)
+  state.mounted.unmount()
+})
+
+it('uses the window-based threshold and honors reduced motion', async () => {
+  const state = pageSetup()
+  state.info.mockReturnValue({ windowWidth: 390, statusBarHeight: 47, windowHeight: 900 } as ReturnType<typeof state.info>)
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  state.show()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const back = () => findAll(state.mounted.root, node => node.props['aria-label'] === '回到顶部')
+  state.scroll(719); await nextTick()
+  expect(back()).toHaveLength(0)
+  state.scroll(720); await nextTick()
+  tap(back()[0])
+  expect(state.pageScrollTo).toHaveBeenCalledWith(expect.objectContaining({ duration: 0 }))
+  state.mounted.unmount()
+})
+
+it('restores the actual page offset on show and ignores measurements delivered after hiding', async () => {
+  const state = pageSetup()
+  const callbacks: ((result: { scrollTop: number }) => void)[] = []
+  const query = { selectViewport: vi.fn(), scrollOffset: vi.fn((callback: (result: { scrollTop: number }) => void) => { callbacks.push(callback); return query }), exec: vi.fn() }
+  query.selectViewport.mockReturnValue(query)
+  Object.assign(uni, { createSelectorQuery: () => query })
+  const back = () => findAll(state.mounted.root, node => node.props['aria-label'] === '回到顶部')
+  state.show()
+  state.hide()
+  callbacks[0]({ scrollTop: 900 })
+  await nextTick()
+  expect(back()).toHaveLength(0)
+  state.show()
+  callbacks[1]({ scrollTop: 900 })
+  await nextTick()
+  expect(back()).toHaveLength(1)
+  tap(back()[0])
+  state.pageScrollTo.mock.calls[0][0].complete()
+  await nextTick()
+  expect(back()[0].props.disabled).toBe(false)
+  state.mounted.unmount()
+  callbacks[1]({ scrollTop: 1200 })
+})
 
 it('assembles one topbar and one spacer, navigates to ordinary search and tracks school scope', async () => {
   const state = pageSetup()

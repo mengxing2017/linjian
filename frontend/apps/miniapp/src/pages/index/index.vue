@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
-import { onHide, onReady, onShow } from '@dcloudio/uni-app'
+import { onUnmounted, ref, watch } from 'vue'
+import { onHide, onPageScroll, onReady, onShow } from '@dcloudio/uni-app'
 import { schoolTheme } from '../../features/school-context/theme'
 import { schoolContext } from '../../features/school-context/context'
 import HomeTopbar from '../../features/school-context/HomeTopbar.vue'
@@ -11,6 +11,11 @@ import PageStatus from '../../shared/PageStatus.vue'
 const { screen, allowed, checking, error, retry } = useProtectedScreen(true)
 import Screen from '../../features/community/Feed.vue'
 const layout = ref(homeTopbarLayout())
+const showBackTop = ref(false)
+const returningTop = ref(false)
+let scrollTop = 0
+let threshold = 480
+let visibilityTurn = 0
 let visible = true
 let measured = false
 let pendingMeasure: ReturnType<typeof setTimeout> | undefined
@@ -20,6 +25,9 @@ function measureTopbar() {
   let window
   let capsule
   try { window = uni.getWindowInfo() } catch { window = undefined }
+  const height = window?.windowHeight
+  threshold = typeof height === 'number' && Number.isFinite(height) && height > 0 ? Math.max(480, height * .8) : 480
+  showBackTop.value = visible && allowed.value && scrollTop >= threshold
   try { capsule = uni.getMenuButtonBoundingClientRect() } catch { capsule = undefined }
   const next = homeTopbarLayout(window, capsule)
   if (next.statusBarHeight !== layout.value.statusBarHeight || next.rowHeight !== layout.value.rowHeight || next.rightInset !== layout.value.rightInset) layout.value = next
@@ -35,17 +43,42 @@ function scheduleMeasure() {
 function search() {
   if (visible && allowed.value) navigate('/pages/index/search')
 }
-onShow(() => { visible = true; scheduleMeasure() })
+function backTop() {
+  if (!visible || !allowed.value || !showBackTop.value || returningTop.value) return
+  const turn = visibilityTurn
+  returningTop.value = true
+  const duration = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250
+  void uni.pageScrollTo({ scrollTop: 0, duration, complete: () => { if (turn === visibilityTurn) returningTop.value = false } })
+}
+onPageScroll(event => {
+  if (!visible || !Number.isFinite(event.scrollTop)) return
+  scrollTop = Math.max(0, event.scrollTop)
+  showBackTop.value = allowed.value && scrollTop >= threshold
+  if (scrollTop === 0) returningTop.value = false
+})
+watch([allowed, () => schoolContext.id], () => { visibilityTurn++; returningTop.value = false; showBackTop.value = false; scrollTop = 0 })
+onShow(() => {
+  visible = true
+  showBackTop.value = allowed.value && scrollTop >= threshold
+  scheduleMeasure()
+  if (typeof uni.createSelectorQuery !== 'function') return
+  const turn = ++visibilityTurn
+  uni.createSelectorQuery().selectViewport().scrollOffset(result => {
+    if (turn !== visibilityTurn || !visible || !result || Array.isArray(result) || typeof result.scrollTop !== 'number' || !Number.isFinite(result.scrollTop)) return
+    scrollTop = result.scrollTop
+    showBackTop.value = allowed.value && scrollTop >= threshold
+  }).exec()
+})
 onReady(scheduleMeasure)
-onHide(() => { visible = false; if (pendingMeasure !== undefined) { globalThis.clearTimeout(pendingMeasure); pendingMeasure = undefined } })
+onHide(() => { visible = false; visibilityTurn++; returningTop.value = false; showBackTop.value = false; if (pendingMeasure !== undefined) { globalThis.clearTimeout(pendingMeasure); pendingMeasure = undefined } })
 uni.onWindowResize?.(onWindowResize)
-onUnmounted(() => { visible = false; if (pendingMeasure !== undefined) { globalThis.clearTimeout(pendingMeasure); pendingMeasure = undefined }; uni.offWindowResize?.(onWindowResize) })
+onUnmounted(() => { visible = false; visibilityTurn++; if (pendingMeasure !== undefined) { globalThis.clearTimeout(pendingMeasure); pendingMeasure = undefined }; uni.offWindowResize?.(onWindowResize) })
 </script>
 <template>
   <view class="root-page" :style="schoolTheme">
     <HomeTopbar :school="allowed ? schoolContext.school : undefined" :layout="layout" @search="search" />
     <view class="home-topbar-spacer" :style="{ height: `${layout.totalHeight}px` }" aria-hidden="true" />
     <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
-    <Screen v-if="allowed" ref="screen" initial="feed" home-page />
+    <Screen v-if="allowed" ref="screen" initial="feed" home-page :sticky-top="layout.totalHeight" :show-back-top="showBackTop" :returning-top="returningTop" @back-top="backTop" />
   </view>
 </template>

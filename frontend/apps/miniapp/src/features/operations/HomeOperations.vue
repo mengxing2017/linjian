@@ -21,7 +21,7 @@ function hide() { overlay.reset(); hideDisplay() }
 const stop = onScopeChange(hide)
 watch(() => session.user?.id, hide, { flush: 'sync' })
 onUnmounted(() => { stop(); hide() })
-defineExpose({ show, hide, refresh, manual: () => { if (active.value) group.value?.manual() } })
+defineExpose({ show, hide, refresh, obscured: overlay.obscured, manual: () => { if (active.value) group.value?.manual() } })
 </script>
 <template>
   <view>

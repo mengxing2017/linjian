@@ -18,7 +18,7 @@ const calendarYear = ref(new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYea
 let pageTurn = 0
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const operations = shallowRef<InstanceType<typeof HomeOperations>>()
-import { shallowRef, ref, computed, onUnmounted, nextTick, watch } from 'vue'
+import { shallowRef, ref, computed, getCurrentInstance, onUnmounted, nextTick, watch } from 'vue'
 import { isContentHidden, communityApi, homeMenuApi, type HomeMenu, type CommunityPost, type FeedFilter, type PostInteractionState } from './api'
 import { requireSchool, schoolContext, scopeKey } from '../school-context/context'
 import { filterVisiblePosts, invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion, postRefreshVersion } from './post-invalidations'
@@ -37,7 +37,36 @@ const props = defineProps<{
   searchPage?: boolean
   homePage?: boolean
   lockedMode?: boolean
+  stickyTop?: number
+  showBackTop?: boolean
+  returningTop?: boolean
 }>()
+const emit = defineEmits<{ backTop: [] }>()
+const instance = getCurrentInstance()
+let positioningTurn = 0
+const obscured = computed(() => !!operations.value?.obscured || !!phone.value?.visible)
+async function positionFeed() {
+  if (!props.homePage || !pageVisible.value) return
+  const turn = ++positioningTurn, visibilityTurn = pageTurn, scope = scopeKey()
+  await nextTick()
+  if (turn !== positioningTurn || visibilityTurn !== pageTurn || !pageVisible.value || scope !== scopeKey() || typeof uni.createSelectorQuery !== 'function') return
+  const query = uni.createSelectorQuery().in(instance?.proxy)
+  query.select('.feed-list').boundingClientRect()
+  query.select('.home-filter-dock').boundingClientRect()
+  query.selectViewport().scrollOffset(() => {})
+  query.exec(results => {
+    if (turn !== positioningTurn || visibilityTurn !== pageTurn || !pageVisible.value || scope !== scopeKey()) return
+    const [list, filters, viewport] = results as [{ top?: number } | null, { height?: number } | null, { scrollTop?: number } | null]
+    if (!Number.isFinite(list?.top) || !Number.isFinite(viewport?.scrollTop)) return
+    const offset = (props.stickyTop ?? 0) + (filters?.height ?? 0)
+    void uni.pageScrollTo({ scrollTop: Math.max(0, list!.top! + viewport!.scrollTop! - offset), duration: 0 })
+  })
+}
+function backTop() {
+  if (!pageVisible.value || obscured.value) return
+  positioningTurn++
+  emit('backTop')
+}
 const mode = computed(() => props.homePage ? 'feed' : (props.initial ?? 'feed'))
 const discoveryPage = computed(() => mode.value === 'feed')
 const followingPage = computed(() => mode.value === 'following')
@@ -180,10 +209,18 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
     recordPerformance({ stage: 'feed_load', durationMs: Date.now() - started, outcome: error.value ? 'error' : 'settled' })
   })
 }
-function selectTag(tag: string) {
+async function selectTag(tag: string) {
   if (busy.value) return
+  const turn = ++positioningTurn, visibilityTurn = pageTurn, scope = scopeKey()
+  const previousTag = selectedTag.value
   selectedTag.value = tag
-  void load()
+  await load()
+  if (turn !== positioningTurn || visibilityTurn !== pageTurn || scope !== scopeKey()) return
+  if (error.value || preparationError.value) {
+    selectedTag.value = previousTag && menu.value?.tags.some(item => item.name === previousTag) ? previousTag : ''
+    return
+  }
+  void positionFeed()
 }
 function submitSearch() {
   if (busy.value) return
@@ -305,12 +342,14 @@ defineExpose({
     <text v-if="lockedMode" class="heading">{{ personalPostsPage ? (ownPostsPage ? '我的发布' : '我的收藏') : '关注动态' }}</text>
     <button v-if="followingPage" class="manage-following" size="mini" @tap="navigate('/pages/user/attentions')">管理关注</button>
     <text v-if="personalPostsPage" class="muted">{{ ownPostsPage ? '仅展示本人在本校的发布' : '仅展示本人在本校收藏的帖子' }}</text>
-    <scroll-view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" scroll-x class="feed-filters" :show-scrollbar="false">
+    <view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" :class="{ 'home-filter-dock': homePage }" :style="homePage ? { top: `${stickyTop ?? 0}px` } : undefined">
+    <scroll-view scroll-x class="feed-filters" :show-scrollbar="false">
       <view class="filter-strip">
-        <button class="filter-button lj-button--multiline" v-if="menu.settings.latest_visible" size="mini" :disabled="busy" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
-        <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" size="mini" :disabled="busy" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
+        <button class="filter-button lj-button--multiline" v-if="menu.settings.latest_visible" size="mini" :disabled="busy" :aria-pressed="!selectedTag" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
+        <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" size="mini" :disabled="busy" :aria-pressed="selectedTag === tag.name" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
       </view>
     </scroll-view>
+    </view>
     <SearchControls v-if="!homePage" v-model="search" :disabled="busy"
       :placeholder="personalPostsPage ? (ownPostsPage ? '搜索我的帖子' : '搜索我的收藏') : (followingPage ? '搜索关注内容' : '搜索校园内容')"
       @submit="submitSearch">
@@ -319,8 +358,8 @@ defineExpose({
     <view v-if="actions.lastDisliked.value" class="preference-notice"><text>已不喜欢</text><button size="mini" :disabled="actions.pending.value.includes(actions.lastDisliked.value.id)" @tap="actions.undoDislike">撤销</button></view>
     <text v-if="actions.preferenceError.value" class="error">{{ actions.preferenceError.value }}</text>
     <view class="feed-list">
-      <PageWindow :page="page" :busy="busy" @previous="target => load(false, true, target)" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :show-time="discoveryPage || followingPage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @open-author="openUserHome" />
+      <PageWindow :page="page" :busy="busy" :custom-position="homePage" @position="positionFeed" @previous="target => load(false, true, target)" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :show-tags="homePage" :show-time="discoveryPage || followingPage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @open-author="openUserHome" />
     </view>
     <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
     <view v-if="loaded && followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">
@@ -328,6 +367,7 @@ defineExpose({
       <button size="mini" @tap="navigate('/pages/index/index')">去首页看看</button>
     </view>
     <button class="lj-button--multiline" v-if="more" :disabled="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
+    <button v-if="homePage && pageVisible && showBackTop && !obscured" class="home-back-top lj-button--plain" aria-label="回到顶部" :disabled="returningTop" @tap.stop="backTop"><view class="home-back-top-arrow" aria-hidden="true" /></button>
   </view>
 </template>
 <style scoped>
@@ -342,6 +382,14 @@ defineExpose({
 .school-group-pressed { opacity: .65; }
 .feed-list { display: flex; flex-direction: column; gap: var(--linjian-space-list); margin-top: 12rpx; }
 .feed-filters { width: 100%; }
+.home-filter-dock { position: sticky; z-index: 15; margin: 0 calc(0px - var(--linjian-space-page)); padding: 0 var(--linjian-space-page); background: #fff; border-bottom: 1px solid #e5ebf3; box-shadow: 0 3px 6px rgba(36, 60, 92, .04); }
+.home-filter-dock .filter-button { min-height: 44px; }
+.home-filter-dock .filter-button.selected { font-weight: 700; box-shadow: inset 0 -3px 0 var(--primary); }
+.home-back-top { position: fixed; right: 16px; bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 16; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; min-height: 48px; padding: 0; margin: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .65); background: var(--primary); color: #fff; box-shadow: 0 5px 18px rgba(36, 60, 92, .2); }
+.home-back-top::after { border: 0; }
+.home-back-top-arrow { position: relative; width: 18px; height: 22px; border-top: 2px solid currentColor; }
+.home-back-top-arrow::before { content: ''; position: absolute; top: 6px; left: 3px; width: 10px; height: 10px; border-top: 2px solid currentColor; border-left: 2px solid currentColor; transform: rotate(45deg); }
+.home-back-top-arrow::after { content: ''; position: absolute; top: 5px; left: 8px; height: 16px; border-left: 2px solid currentColor; }
 .filter-strip { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 8px 0; }
 .filter-strip .filter-button { flex-shrink: 0; min-height: var(--linjian-button-height); margin: 0; padding: 0 10px; display: flex; align-items: center; font-size: 14px; line-height: 20px; white-space: nowrap; }
 .hot-tag { margin-right: 8rpx; color: #b45309; font-size: var(--linjian-font-caption); }

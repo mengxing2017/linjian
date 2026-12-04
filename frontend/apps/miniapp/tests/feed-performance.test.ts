@@ -19,6 +19,7 @@ const personalViews = [
 
 function setup(schoolContext = reactive({ id: 'school', generation: 0, school: { id: 'school', name: '学校' } as { id: string; name: string } | undefined, loaded: true }), props: Record<string, unknown> = { homePage: true }) {
   const auxiliaryShow = vi.fn()
+  const obscured = ref(false)
   const blank = defineComponent({ setup: (_, { expose }) => {
     expose({ show: auxiliaryShow, hide: vi.fn(), refresh: vi.fn(), close: vi.fn() })
     return () => h('view')
@@ -29,17 +30,17 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     emits: ['qrcodeAvailable'],
     setup: (_, { emit, expose }) => {
       announceQrcode = available => emit('qrcodeAvailable', available)
-      expose({ show: auxiliaryShow, hide: () => announceQrcode(false), refresh: vi.fn(), manual })
+      expose({ show: auxiliaryShow, hide: () => announceQrcode(false), refresh: vi.fn(), manual, obscured })
       return () => h('view')
     },
   })
-  const card = defineComponent({ props: ['post', 'mine'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine }, props.post.content) })
+  const card = defineComponent({ props: ['post', 'mine', 'showTags'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine, 'data-show-tags': props.showTags }, props.post.content) })
   const requireSchool = vi.fn().mockResolvedValue(true)
   const posts = vi.fn(async (_school: string, query: { page: number }) => ({
     items: [{ id: `page-${query.page}`, author_id: 'user', audit_status: 'approved', visibility: 'visible', title: '标题', excerpt: '长'.repeat(240) + '…', cover: null, image_previews: [], image_count: 0 }],
     page: { has_more: true },
   }))
-  const homeMenu = vi.fn().mockResolvedValue({ tags: [], settings: { latest_visible: true, latest_label: '最新' } })
+  const homeMenu = vi.fn().mockResolvedValue({ tags: [{ id: 'study', name: '学习交流' }], settings: { latest_visible: true, latest_label: '最新' } })
   const interactionState = vi.fn()
   const navigate = vi.fn()
   vi.stubGlobal('uni', { pageScrollTo: vi.fn() })
@@ -78,8 +79,97 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   })
   invalidations.clearPostInvalidations()
   const mounted = mount(screen, props)
-  return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow, manual, announceQrcode, navigate }
+  return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow, manual, announceQrcode, navigate, obscured }
 }
+
+function positionQuery() {
+  const callbacks: ((results: unknown[]) => void)[] = []
+  const query = { in: vi.fn(), select: vi.fn(), selectViewport: vi.fn(), boundingClientRect: vi.fn(), scrollOffset: vi.fn(), exec: vi.fn((callback: (results: unknown[]) => void) => callbacks.push(callback)) }
+  for (const key of ['in', 'select', 'selectViewport', 'boundingClientRect', 'scrollOffset'] as const) query[key].mockReturnValue(query)
+  Object.assign(uni, { createSelectorQuery: vi.fn(() => query) })
+  return { query, callbacks, finish: () => callbacks.shift()?.([{ top: -100 }, { height: 60 }, { scrollTop: 1000 }]) }
+}
+
+it('keeps one stable filter row, enables home tags and hides the back button beneath overlays', async () => {
+  const state = setup(undefined, { homePage: true, stickyTop: 93, showBackTop: true })
+  await state.mounted.exposed.value.show(); await nextTick()
+  const dock = () => findAll(state.mounted.root, node => String(node.props.class).includes('home-filter-dock'))
+  const back = () => findAll(state.mounted.root, node => node.props['aria-label'] === '回到顶部')
+  expect(dock()).toHaveLength(1)
+  expect(dock()[0].props.style).toEqual({ top: '93px' })
+  expect(findAll(state.mounted.root, node => node.props.class === 'test-card')[0].props['data-show-tags']).toBe(true)
+  const original = dock()[0]
+  state.mounted.props.showBackTop = false; await nextTick()
+  state.mounted.props.showBackTop = true; await nextTick()
+  expect(dock()[0]).toBe(original)
+  expect(state.posts).toHaveBeenCalledOnce()
+  expect(state.homeMenu).toHaveBeenCalledOnce()
+  expect(back()).toHaveLength(1)
+  state.obscured.value = true; await nextTick()
+  expect(back()).toHaveLength(0)
+  state.obscured.value = false; await nextTick()
+  expect(back()).toHaveLength(1)
+  state.mounted.exposed.value.hide(); await nextTick()
+  expect(back()).toHaveLength(0)
+  state.mounted.unmount()
+})
+
+it('positions successful tag changes below both fixed rows without rebuilding the menu', async () => {
+  const state = setup(undefined, { homePage: true, stickyTop: 93 })
+  await state.mounted.exposed.value.show(); await nextTick()
+  const position = positionQuery()
+  const strip = () => findAll(state.mounted.root, node => node.props.class === 'filter-strip')[0]
+  const original = strip()
+  tap(findAll(original, node => node.type === 'button')[1])
+  await vi.waitFor(() => expect(position.query.exec).toHaveBeenCalledOnce())
+  position.finish()
+  expect(uni.pageScrollTo).toHaveBeenCalledWith({ scrollTop: 747, duration: 0 })
+  expect(strip()).toBe(original)
+  expect(state.posts).toHaveBeenCalledTimes(2)
+  expect(state.posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ tag: '学习交流' }), expect.anything())
+  expect(findAll(original, node => node.props['aria-pressed'] === true).map(text)).toEqual(['学习交流'])
+  state.posts.mockRejectedValueOnce(new Error('加载失败'))
+  tap(findAll(original, node => node.type === 'button')[0])
+  await vi.waitFor(() => expect(text(state.mounted.root)).toContain('加载失败'))
+  expect(position.query.exec).toHaveBeenCalledOnce()
+  expect(findAll(original, node => node.props['aria-pressed'] === true).map(text)).toEqual(['学习交流'])
+  state.mounted.unmount()
+})
+
+it('cancels late list positioning when the user explicitly returns to the top', async () => {
+  const backTop = vi.fn()
+  const state = setup(undefined, { homePage: true, showBackTop: true, onBackTop: backTop })
+  await state.mounted.exposed.value.show()
+  const position = positionQuery()
+  const filter = findAll(state.mounted.root, node => node.props.class === 'filter-strip')[0]
+  tap(findAll(filter, node => node.type === 'button')[1])
+  await vi.waitFor(() => expect(position.query.exec).toHaveBeenCalledOnce())
+  tap(findAll(state.mounted.root, node => node.props['aria-label'] === '回到顶部')[0])
+  position.finish()
+  expect(backTop).toHaveBeenCalledOnce()
+  expect(uni.pageScrollTo).not.toHaveBeenCalled()
+  state.mounted.unmount()
+})
+
+it('positions a new page window at the list instead of the absolute top and ignores hidden measurements', async () => {
+  const state = setup(undefined, { homePage: true, stickyTop: 68 })
+  await state.mounted.exposed.value.show()
+  const position = positionQuery()
+  await state.mounted.exposed.value.loadMore()
+  await state.mounted.exposed.value.loadMore()
+  await state.mounted.exposed.value.loadMore()
+  await vi.waitFor(() => expect(position.query.exec).toHaveBeenCalledOnce())
+  position.finish()
+  expect(uni.pageScrollTo).toHaveBeenCalledExactlyOnceWith({ scrollTop: 772, duration: 0 })
+  await state.mounted.exposed.value.loadMore()
+  await state.mounted.exposed.value.loadMore()
+  await state.mounted.exposed.value.loadMore()
+  await vi.waitFor(() => expect(position.query.exec).toHaveBeenCalledTimes(2))
+  state.mounted.exposed.value.hide()
+  position.finish()
+  expect(uni.pageScrollTo).toHaveBeenCalledOnce()
+  state.mounted.unmount()
+})
 
 it.each(['feed', 'following', 'collect', 'mine'] as const)('applies the %s reading scope on initial summaries, pagination and refreshed states', async initial => {
   const { mounted, posts, interactionState } = setup(undefined, { initial, lockedMode: true })

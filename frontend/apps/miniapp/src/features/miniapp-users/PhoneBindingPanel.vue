@@ -11,7 +11,7 @@ const phone = createPhoneBinding({ api: miniappUserApi, key: scopeKey, uuid, con
 const { binding, visible, busy, error } = phone
 const stop = onScopeChange(phone.reset)
 onUnmounted(() => { stop(); phone.dispose() })
-defineExpose({ ensure: phone.ensure, open: phone.open, close: phone.close })
+defineExpose({ ensure: phone.ensure, open: phone.open, close: phone.close, visible })
 </script>
 <template>
   <view v-if="manage" class="card lj-control-stack">
