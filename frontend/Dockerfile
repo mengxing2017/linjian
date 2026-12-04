@@ -7,7 +7,8 @@ COPY frontend/apps/web/package.json apps/web/package.json
 COPY frontend/apps/miniapp/package.json apps/miniapp/package.json
 COPY frontend/packages packages
 COPY api-contract ../api-contract
-RUN pnpm --dir ../api-contract install --frozen-lockfile && pnpm --dir ../api-contract build && pnpm --filter @linjian/web install --frozen-lockfile
+# Include workspace dependencies so shared packages receive their own runtime dependencies.
+RUN pnpm --dir ../api-contract install --frozen-lockfile && pnpm --dir ../api-contract build && pnpm --filter '@linjian/web...' install --frozen-lockfile
 COPY frontend/apps/web apps/web
 COPY frontend/tools/api-contract-aliases.ts tools/api-contract-aliases.ts
 RUN pnpm build:web
