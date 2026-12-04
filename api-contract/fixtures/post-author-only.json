@@ -1,0 +1,27 @@
+{
+  "data": {
+    "type": "posts",
+    "id": "00000000-0000-0000-0000-000000000001",
+    "attributes": {
+      "school_id": "00000000-0000-0000-0000-000000000002",
+      "author_id": "00000000-0000-0000-0000-000000000003",
+      "title": "Campus",
+      "content": "Hello",
+      "images": [],
+      "tags": [],
+      "audit_status": "approved",
+      "visibility": "visible",
+      "browse": 0,
+      "revision": 1,
+      "display_published_at": "2026-10-21T00:00:00+00:00",
+      "published_at_text": "2026-10-21 08:00",
+      "display_label": "Campus",
+      "image_asset_ids": [],
+      "image_items": [],
+      "is_top": false,
+      "audience": "author_only",
+      "can_interact": false,
+      "can_share": false
+    }
+  }
+}

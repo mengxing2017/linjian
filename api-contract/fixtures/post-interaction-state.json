@@ -13,7 +13,8 @@
       "author_followed": false,
       "can_interact": true,
       "can_share": true,
-      "phone_verification_required": false
+      "phone_verification_required": false,
+      "audience": "public"
     }
   }
 }
