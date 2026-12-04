@@ -81,6 +81,79 @@ it('filters the real school Select by displayed school name and restores options
   expect(workspace.directory).not.toHaveBeenCalled()
 })
 
+const directorySchools = Array.from({ length: 31 }, (_, index) => ({
+  id: `school-${index + 1}`, name: `目录学校${index + 1}`, ...schoolDefaults, revision: 1,
+}))
+function unbound() {
+  session.user.bound_school_id = ''
+  vi.mocked(workspace.schools).mockResolvedValue([])
+}
+it('pages through the server directory and searches beyond the first 30 schools before binding', async () => {
+  unbound()
+  vi.mocked(workspace.directory).mockImplementation(async (query = {}) => {
+    const matches = query.search === '学校31' ? [directorySchools[30]] : directorySchools
+    return {
+      items: matches.slice(((query.page ?? 1) - 1) * 30, (query.page ?? 1) * 30),
+      page: { number: query.page ?? 1, size: 30, has_more: matches.length > (query.page ?? 1) * 30 },
+    }
+  })
+  show()
+  await screen.findByRole('button', { name: '目录学校30' })
+  expect(screen.queryByRole('button', { name: '目录学校31' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '下一页学校' }))
+  await screen.findByRole('button', { name: '目录学校31' })
+  expect(workspace.directory).toHaveBeenLastCalledWith({ search: '', page: 2 }, expect.any(AbortSignal))
+  expect(screen.getByRole('button', { name: '下一页学校' })).toHaveProperty('disabled', true)
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索绑定学校' }), { target: { value: '  学校31  ' } })
+  fireEvent.click(screen.getByRole('button', { name: /^搜\s*索$/ }))
+  await waitFor(() => expect(workspace.directory).toHaveBeenLastCalledWith({ search: '学校31', page: 1 }, expect.any(AbortSignal)))
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索绑定学校' }), { target: { value: '目录' } })
+  fireEvent.click(screen.getByRole('button', { name: /^搜\s*索$/ }))
+  await screen.findByRole('button', { name: '目录学校30' })
+  fireEvent.click(screen.getByRole('button', { name: '下一页学校' }))
+  await waitFor(() => expect(workspace.directory).toHaveBeenLastCalledWith({ search: '目录', page: 2 }, expect.any(AbortSignal)))
+  const target = await screen.findByRole('button', { name: '目录学校31' })
+  vi.mocked(workspace.schools).mockResolvedValue([{ ...directorySchools[30], revision: 1, config: {} }])
+  fireEvent.click(target)
+  await waitFor(() => expect(workspace.bind).toHaveBeenCalledWith('school-31'))
+  await screen.findByRole('combobox', { name: '学校' })
+  expect(screen.queryByRole('heading', { name: '绑定学校' })).toBeNull()
+})
+
+it('shows directory failures separately from empty results and retries with the submitted keyword', async () => {
+  unbound()
+  vi.mocked(workspace.directory).mockRejectedValueOnce(new Error('目录读取失败'))
+  show()
+  await screen.findByText('目录读取失败')
+  expect(screen.queryByText('暂无可绑定学校')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '重试学校目录' }))
+  await screen.findByText('暂无可绑定学校')
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索绑定学校' }), { target: { value: '不存在' } })
+  vi.mocked(workspace.directory).mockRejectedValueOnce(new Error('筛选读取失败'))
+  fireEvent.click(screen.getByRole('button', { name: /^搜\s*索$/ }))
+  await screen.findByText('筛选读取失败')
+  fireEvent.click(screen.getByRole('button', { name: '重试学校目录' }))
+  await screen.findByText('未找到匹配的学校')
+  expect(workspace.directory).toHaveBeenLastCalledWith({ search: '不存在', page: 1 }, expect.any(AbortSignal))
+})
+
+it('rejects a late directory result after a newer search and clears back to the first page', async () => {
+  unbound()
+  let finish!: (value: Awaited<ReturnType<typeof workspace.directory>>) => void
+  vi.mocked(workspace.directory).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  show()
+  await screen.findByText('正在加载学校目录…')
+  expect(screen.queryByText('暂无可绑定学校')).toBeNull()
+  vi.mocked(workspace.directory).mockResolvedValueOnce({ items: [directorySchools[30]], page: { number: 1, size: 30, has_more: false } })
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索绑定学校' }), { target: { value: '新查询' } })
+  fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索绑定学校' }), { key: 'Enter', code: 'Enter', keyCode: 13 })
+  await screen.findByRole('button', { name: '目录学校31' })
+  await act(async () => finish({ items: [directorySchools[0]], page: { number: 1, size: 30, has_more: false } }))
+  expect(screen.queryByRole('button', { name: '目录学校1' })).toBeNull()
+  expect(screen.getByRole('button', { name: '目录学校31' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'close-circle' }))
+  await waitFor(() => expect(workspace.directory).toHaveBeenLastCalledWith({ search: '', page: 1 }, expect.any(AbortSignal)))
+})
 it('submits body-only posts without opening the optional title field', async () => {
   show()
   fireEvent.click(await screen.findByRole('button', { name: /^发\s*布$/ }))

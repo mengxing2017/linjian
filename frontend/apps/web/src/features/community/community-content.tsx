@@ -24,12 +24,14 @@ export function CommunityContent({ user }: { user: User }) {
   const navigate = useNavigate()
   const cache = useQueryClient()
   const schools = useSchools()
-  const directory = useSchoolDirectory()
   const [selected, setSelected] = useState(() => new URLSearchParams(location.search).get('school') ?? '')
   const school = schools.data?.find(
     (v) => v.id === (params.school || selected || user.bound_school_id || schools.data[0]?.id),
   )
   const s = school?.id ?? ''
+  const [directoryDraft, setDirectoryDraft] = useState('')
+  const [directoryQuery, setDirectoryQuery] = useState({ search: '', page: 1 })
+  const directory = useSchoolDirectory(directoryQuery.search, directoryQuery.page, user.id, schools.isSuccess && !s)
   const [search, setSearch] = useState(''),
     [view, setView] = useState(
       new URLSearchParams(window.location.search).get('service') ?? 'feed',
@@ -128,12 +130,27 @@ export function CommunityContent({ user }: { user: User }) {
       setView('mine')
     })
   }
+  if (!s && schools.isPending) return <p role="status">正在加载学校…</p>
+  if (!s && schools.error) return <Alert type="error" title={schools.error.message} action={<Button onClick={() => void schools.refetch()}>重试</Button>} />
   if (!s)
     return (
       <section>
         <h1>绑定学校</h1>
         <p>绑定后不能自行换校，请确认学校。</p>
-        {directory.data?.items.map((v) => (
+        <Input.Search
+          aria-label="搜索绑定学校"
+          placeholder="搜索学校名称、简称或区域"
+          value={directoryDraft}
+          onChange={event => setDirectoryDraft(event.target.value)}
+          onSearch={value => setDirectoryQuery({ search: value.trim(), page: 1 })}
+          allowClear
+          enterButton="搜索"
+          disabled={busy}
+        />
+        {directory.isFetching && <p role="status">正在加载学校目录…</p>}
+        {directory.error && <Alert type="error" title={directory.error.message} action={<Button onClick={() => void directory.refetch()}>重试学校目录</Button>} />}
+        {directory.isSuccess && !directory.isFetching && !directory.data.items.length && <p>{directoryQuery.search ? '未找到匹配的学校' : '暂无可绑定学校'}</p>}
+        {!directory.isFetching && !directory.error && directory.data?.items.map((v) => (
           <Button
             key={v.id}
             disabled={busy}
@@ -148,6 +165,7 @@ export function CommunityContent({ user }: { user: User }) {
             {v.name}
           </Button>
         ))}
+        <PaginationControls page={directoryQuery.page} more={directory.data?.page?.has_more} busy={busy || directory.isFetching} subject="学校" change={page => setDirectoryQuery(current => ({ ...current, page }))} />
         {error && <Alert type="error" showIcon title={<>{error}</>} />}
       </section>
     )

@@ -4,9 +4,10 @@ import { schoolsApi } from './api'
 export function useSchools() {
   return useQuery({ queryKey: ['schools'], queryFn: schoolsApi.schools })
 }
-export function useSchoolDirectory() {
+export function useSchoolDirectory(search: string, page: number, accountId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['directory'],
-    queryFn: ({ signal }) => schoolsApi.directory({}, signal),
+    queryKey: ['linjian', 'school-directory', accountId, search, page],
+    queryFn: ({ signal }) => schoolsApi.directory({ search, page }, signal),
+    enabled,
   })
 }
