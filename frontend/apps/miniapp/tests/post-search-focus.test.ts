@@ -25,7 +25,7 @@ function setup() {
     '../identity/session': { session: { user: { id: 'user' } } },
     '../../shared/use-page': { handlePageError: String, navigate: vi.fn() },
     './use-post-list-actions': {
-      createPostListActions: () => ({ pending: ref([]), errors: ref({}), reset: vi.fn(), loaded: vi.fn() }),
+      createPostListActions: () => ({ pending: ref([]), errors: ref({}), lastDisliked: ref(), preferenceError: ref(''), reset: vi.fn(), loaded: vi.fn() }),
     },
   })
   const mounted = mount(screen)

@@ -1,3 +1,5 @@
+import { isContentHidden } from './api/contract'
+import { setPreference, preferenceChanged } from './content-preferences'
 import { commentExcerpt } from './comment-excerpt'
 import { computed, ref, shallowRef } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
@@ -5,7 +7,7 @@ import { createCommentThreads } from './comment-threads'
 import { mergePostState, postStateVersion, publishPostState } from './post-invalidations'
 import type { communityApi, CommunityPost, Comment, PostInteractionState } from './api'
 
-type DetailApi = Pick<typeof communityApi, 'post' | 'interactionState' | 'commentThreads' | 'commentReplies' | 'commentContext' | 'react' | 'follow' | 'comment' | 'deleteComment'>
+type DetailApi = Pick<typeof communityApi, 'post' | 'interactionState' | 'commentThreads' | 'commentReplies' | 'commentContext' | 'react' | 'follow' | 'comment' | 'deleteComment'> & Partial<Pick<typeof communityApi, 'setContentPreference' | 'contentPreference'>>
 interface Environment {
   api: DetailApi
   school: () => string
@@ -25,6 +27,11 @@ export function createPostDetail(env: Environment) {
   const content = ref('')
   const parent = shallowRef<{ id: string; authorName: string; excerpt: string }>()
   const error = ref('')
+  const personallyHidden = ref(false)
+  const hiddenComment = ref('')
+  const preferencePending = ref<string[]>([])
+  const replyValid = ref(true)
+  const lastPreference = shallowRef<{ type: 'post' | 'comment'; id: string }>()
   const loading = ref(false)
   const loadingMore = ref(false)
   const operation = ref('')
@@ -41,7 +48,7 @@ export function createPostDetail(env: Environment) {
   const busy = computed(() => loading.value || !!operation.value)
   const canInteract = computed(() => visible.value && validated.value && !!interaction.value?.can_interact)
   const canShare = computed(() => visible.value && validated.value && !!interaction.value?.can_share)
-  const board = createCommentThreads({ api: env.api, school: env.school, post: env.id, key: env.key, allowed: () => visible.value && validated.value && !!post.value && interaction.value?.audit_status === 'approved' && interaction.value.visibility === 'visible', failure: env.failure })
+  const board = createCommentThreads({ api: env.api, school: env.school, post: env.id, key: env.key, allowed: () => visible.value && validated.value && !!post.value && interaction.value?.audit_status === 'approved' && interaction.value.visibility === 'visible', failure: env.failure, onHidden: (id, type) => { if (type === 'post') { personallyHidden.value = true; post.value = undefined; interaction.value = undefined; clearComments() } else hiddenComment.value = id } })
   function clearComments() { comments.value = []; board.clear(); more.value = false }
   function token() {
     const turn = generation
@@ -50,6 +57,12 @@ export function createPostDetail(env: Environment) {
   }
   function failure(cause: unknown, prefix = '') {
     const current = token()
+    if (isContentHidden(cause)) {
+      if (cause.targetType === 'post') { personallyHidden.value = true; post.value = undefined; interaction.value = undefined; clearComments() }
+      else hiddenComment.value = cause.targetId
+      error.value = ''
+      return
+    }
     if (!(cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required')) validated.value = false
     const message = env.failure(cause)
     if (current()) error.value = prefix + message
@@ -103,6 +116,8 @@ export function createPostDetail(env: Environment) {
         ? await env.api.commentThreads(env.school(), env.id()) : undefined
       if (!current() || stateTurn !== stateGeneration) return
       if (env.scope) resolved = mergePostState(env.scope(), state, started)
+      personallyHidden.value = false
+      hiddenComment.value = ''
       post.value = item
       if (result && commentsTurn === commentGeneration) {
         comments.value = result.items.flatMap(item => item.root ? [item.root] : [])
@@ -130,7 +145,7 @@ export function createPostDetail(env: Environment) {
     error.value = ''
     const previousTarget = board.target.value
     board.clear()
-    if (parent.value) parent.value = { id: parent.value.id, authorName: '原评论', excerpt: '请重新选择回复对象以核对内容' }
+    if (parent.value) { replyValid.value = false; parent.value = { id: parent.value.id, authorName: '原评论', excerpt: '请重新选择回复对象以核对内容' } }
     const resumeTurn = stateGeneration + 1
     try { await sync(current, true); if (current() && resumeTurn === stateGeneration && previousTarget) await board.locate(previousTarget) } catch (cause) {
       if (current()) {
@@ -189,6 +204,7 @@ export function createPostDetail(env: Environment) {
     return write('follow', () => env.api.follow(env.school(), author, desired))
   }
   async function comment() {
+    if (parent.value && !replyValid.value) { error.value = '请重新选择回复对象；草稿已保留'; return }
     if (!content.value.trim()) { error.value = '请填写评论内容'; return }
     if ([...content.value.trim()].length > 2000) { error.value = '评论最多2000字'; return }
     const current = token()
@@ -227,7 +243,7 @@ export function createPostDetail(env: Environment) {
   }
   function reply(item: Comment) {
     if (!busy.value && canInteract.value && item.author_id && item.account_state !== 'cancelled' && item.school_id === env.school() && item.post_id === env.id() && item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted)
-      parent.value = { id: item.id, authorName: item.author_name, excerpt: commentExcerpt(item.content) }
+      { parent.value = { id: item.id, authorName: item.author_name, excerpt: commentExcerpt(item.content) }; replyValid.value = true }
   }
   function reset() {
     fullLoad = undefined
@@ -236,6 +252,11 @@ export function createPostDetail(env: Environment) {
     stateGeneration++
     writeSequence++
     post.value = undefined
+    personallyHidden.value = false
+    hiddenComment.value = ''
+    preferencePending.value = []
+    replyValid.value = true
+    lastPreference.value = undefined
     interaction.value = undefined
     clearComments()
     content.value = ''
@@ -248,12 +269,40 @@ export function createPostDetail(env: Environment) {
     error.value = ''
     page.value = 1
   }
+  async function preference(type: 'post' | 'comment', id: string, disliked: boolean) {
+    if (!visible.value || !env.api.setContentPreference || !env.api.contentPreference) return
+    const pending = `${type}:${id}`
+    if (preferencePending.value.includes(pending)) return
+    const current = token(), school = env.school()
+    preferencePending.value = [...preferencePending.value, pending]
+    error.value = ''
+    try {
+      await setPreference({ setContentPreference: env.api.setContentPreference, contentPreference: env.api.contentPreference }, school, type, id, disliked)
+      if (!current()) return
+      lastPreference.value = disliked ? { type, id } : undefined
+      preferenceChanged(env.scope?.() ?? env.key(), school, type, id, disliked, env.id())
+      env.invalidate('preference')
+      stateGeneration++; commentGeneration++
+      board.clear()
+      if (type === 'post' && disliked) {
+        personallyHidden.value = true
+        post.value = undefined; interaction.value = undefined; validated.value = false; clearComments()
+      } else {
+        if (parent.value?.id === id && disliked) { replyValid.value = false; parent.value = { id, authorName: '原评论', excerpt: '回复对象已被你屏蔽，请重新选择' } }
+        hiddenComment.value = ''
+        if (type === 'post') await load()
+        else await sync(current, true)
+      }
+      if (current() && visible.value) env.notify(disliked ? '已不喜欢，可在我的内容中恢复' : '已取消不喜欢')
+    } catch (cause) { if (current()) failure(cause) }
+    finally { if (current()) preferencePending.value = preferencePending.value.filter(item => item !== pending) }
+  }
   return {
-    post, interaction, comments, content, parent, error, loading, loadingMore, operation, more, busy, canInteract, canShare, page,
+    post, interaction, comments, content, parent, error, personallyHidden, hiddenComment, preferencePending, replyValid, lastPreference, preference, loading, loadingMore, operation, more, busy, canInteract, canShare, page,
     load, resume, react, follow, comment, removeComment, next, loadComments, reply, reset,
     threads: board.threads, targetComment: board.target, locating: board.locating, locateError: board.locateError,
-    loadReplies: board.loadReplies, collapseThread: board.collapse, locateComment: board.locate,
-    cancelReply: () => { if (!busy.value) parent.value = undefined },
+    loadReplies: board.loadReplies, collapseThread: board.collapse, locateComment: (id: string) => { hiddenComment.value = ''; return board.locate(id) },
+    cancelReply: () => { if (!busy.value) { parent.value = undefined; replyValid.value = true } },
     show: () => { visible.value = true; validated.value = false },
     hide: () => { visible.value = false; validated.value = false; board.suspend() },
     dispose: () => { reset(); disposed = true; visible.value = false },

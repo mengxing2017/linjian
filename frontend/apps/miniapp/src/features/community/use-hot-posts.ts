@@ -1,3 +1,4 @@
+import { filterVisiblePosts } from './post-invalidations'
 import { computed, ref, shallowRef } from 'vue'
 import type { Cancellation, HotPostSummary, HotPostsMeta, HotPostsResult } from './api'
 
@@ -100,7 +101,7 @@ export function createHotPosts(env: Environment) {
         const result = await env.read(scope.school, { limit: 10 }, requestController.signal)
         if (!current()) return
         const anchor = pages.value[page.value]?.[0]?.id
-        items.value = result.items
+        items.value = filterVisiblePosts(scope.key, scope.school, result.items)
         meta.value = result.meta
         const next = anchor ? result.items.findIndex(item => item.id === anchor) : -1
         page.value = next >= 0 ? Math.floor(next / rowsPerPage.value) : 0
@@ -145,6 +146,7 @@ export function createHotPosts(env: Environment) {
   function invalidate(event: { scope: string; school: string }) {
     const scope = currentScope()
     if (!scope || event.scope !== scope.key || event.school !== scope.school) return
+    items.value = filterVisiblePosts(scope.key, scope.school, items.value)
     clearTimeout(invalidationTimer)
     invalidationTimer = setTimeout(() => { void refresh() }, 200)
   }

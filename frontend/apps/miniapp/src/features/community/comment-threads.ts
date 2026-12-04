@@ -1,3 +1,4 @@
+import { isContentHidden } from './api/contract'
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
 import type { Comment, CommentThread, communityApi } from './api'
@@ -19,6 +20,7 @@ interface Environment {
   key: () => string
   allowed: () => boolean
   failure: (cause: unknown) => string
+  onHidden?: (id: string, type: 'post' | 'comment') => void
 }
 
 export function createCommentThreads(env: Environment) {
@@ -118,7 +120,7 @@ export function createCommentThreads(env: Environment) {
     try {
       const context = await env.api.commentContext(env.school(), env.post(), id)
       if (!current()) return false
-      const thread: CommentThread = { id: context.root_id, school_id: context.school_id, post_id: context.post_id, root: context.root, reply_count: context.reply_count, replies: context.replies.slice(0, 2) }
+      const thread: CommentThread = { id: context.root_id, school_id: context.school_id, post_id: context.post_id, root: context.root, root_state: context.root_state, has_more_replies: context.has_more_replies, reply_count: context.reply_count, replies: context.replies.slice(0, 2) }
       if (!roots.value.some(item => item.id === context.root_id)) pinned.value = thread
       else roots.value = roots.value.map(item => item.id === context.root_id ? thread : item)
       replies[thread.id] = { items: context.replies, expanded: true, page: context.page.number, more: context.page.has_more, loading: false, error: '', sequence: (replies[thread.id]?.sequence ?? 0) + 1, requestedPage: context.page.number }
@@ -126,8 +128,8 @@ export function createCommentThreads(env: Environment) {
       return true
     } catch (cause) {
       if (current()) {
-        const message = env.failure(cause)
-        if (current()) locateError.value = message
+        if (isContentHidden(cause)) { env.onHidden?.(cause.targetId, cause.targetType); locateError.value = '' }
+        else { const message = env.failure(cause); if (current()) locateError.value = message }
       }
       return false
     } finally { if (current()) locating.value = false }

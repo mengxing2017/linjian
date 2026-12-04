@@ -1,19 +1,29 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatContentDate, formatContentDateTime } from '../../shared/content-date'
 import type { CommunityPost } from './api'
 import { postFeedCopy, postFeedStatus, placeholderFeedPost } from './post-feed-card'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostGallery from '../media/PostGallery.vue'
 import { formatPostCount } from './sharing'
-const props = withDefaults(defineProps<{ post?: CommunityPost; school: string; mine?: boolean; busy?: boolean; error?: string }>(), { post: () => placeholderFeedPost() })
-const emit = defineEmits<{ open: [post: CommunityPost]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost] }>()
+const props = withDefaults(defineProps<{ post?: CommunityPost; school: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; calendarYear?: number; showTime?: boolean }>(), { post: () => placeholderFeedPost() })
+const emit = defineEmits<{ open: [post: CommunityPost]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; dislike: [post: CommunityPost] }>()
 const copy = computed(() => postFeedCopy(props.post))
+const publishedDate = computed(() => (props.showTime ? formatContentDateTime : formatContentDate)(props.post.display_published_at, props.calendarYear === undefined ? undefined : new Date(Date.UTC(props.calendarYear, 0, 1))))
+async function openMore() {
+  const item = props.post, school = props.school, user = props.userId
+  try {
+    const choice = await uni.showActionSheet({ itemList: ['不喜欢'] })
+    if (choice.tapIndex === 0 && item === props.post && school === props.school && user === props.userId) emit('dislike', item)
+  } catch { /* The action sheet was dismissed. */ }
+}
 </script>
 <template>
   <view class="feed-card" role="link" aria-label="查看帖子详情" @tap="emit('open', post)">
     <view class="feed-meta">
       <text class="feed-author">{{ post.author_name || '校园成员' }}</text>
-      <text class="feed-time">{{ post.published_at_text }}</text>
+      <text class="feed-time">{{ publishedDate }}</text>
+      <button v-if="!mine && post.author_id !== userId" class="feed-more" aria-label="更多操作" :disabled="busy" @tap.stop="openMore">⋯</button>
     </view>
     <view class="feed-content">
       <view class="feed-copy">
@@ -40,6 +50,8 @@ const copy = computed(() => postFeedCopy(props.post))
   background: #fff;
   border-radius: var(--linjian-radius-card);
 }
+.feed-more { display: flex; align-items: center; justify-content: center; min-height: 44px; width: 44px; padding: 0; margin: -8rpx 0; background: transparent; color: #6b7280; font-size: 36rpx; line-height: 1; }
+.feed-more::after { border: 0; }
 .feed-meta {
   display: flex;
   align-items: baseline;

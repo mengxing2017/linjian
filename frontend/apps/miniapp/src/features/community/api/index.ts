@@ -28,3 +28,6 @@ export { communityApi, homeMenuApi, accountNotificationsApi } from './client'
 
 export { normalizePostContent, postFieldError } from '@linjian/api-contract/community'
 export { normalizePostSearch } from '@linjian/api-contract/community'
+
+export { isContentHidden } from '@linjian/api-contract/community'
+export type { ContentPreference, ContentHiddenError } from '@linjian/api-contract/community'

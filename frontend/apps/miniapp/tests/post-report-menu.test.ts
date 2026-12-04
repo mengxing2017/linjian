@@ -1,11 +1,27 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
+import * as contentDate from '../src/shared/content-date'
 import * as postDetail from '../src/features/community/use-post-detail'
 import * as sharing from '../src/features/community/sharing'
 import * as invalidations from '../src/features/community/post-invalidations'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('keeps the expansion entry for pending-only replies when public reply count is zero', async () => {
+  const { mounted, api } = await setup()
+  const pending = (id: string) => ({ ...replyFixture(id), audit_status: 'pending', author_id: 'user', content: `待审内容 ${id}` })
+  api.commentThreads.mockResolvedValue({ items: [{ id: 'root', school_id: 'school', post_id: 'post', root: null, root_state: 'unavailable', reply_count: 0, has_more_replies: true, replies: [pending('p1'), pending('p2')] }], page: { number: 1, has_more: false } })
+  api.commentReplies.mockResolvedValue({ items: [pending('p1'), pending('p2'), pending('p3')], page: { number: 1, size: 30, has_more: false } })
+  await mounted.exposed.value.refresh()
+  await nextTick()
+  const expand = findAll(mounted.root, node => node.type === 'button' && text(node).includes('展开回复'))[0]
+  expect(expand).toBeTruthy()
+  await tap(expand)
+  await nextTick()
+  expect(text(mounted.root)).toContain('待审内容 p3')
+  mounted.unmount()
+})
 
 async function setup(intent = '', comment = '') {
   invalidations.clearPostInvalidations()
@@ -19,7 +35,7 @@ async function setup(intent = '', comment = '') {
     comment: vi.fn().mockResolvedValue({ audit_status: 'approved' }),
     react: vi.fn().mockResolvedValue(undefined),
   }
-  const uni = { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 2 }), pageScrollTo: vi.fn((options: { success?: () => void }) => options.success?.()), showToast: vi.fn() }
+  const uni = { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 3 }), pageScrollTo: vi.fn((options: { success?: () => void }) => options.success?.()), showToast: vi.fn() }
   vi.stubGlobal('uni', uni)
   vi.stubGlobal('document', { activeElement: null })
   const blank = defineComponent({ setup: () => () => h('view') })
@@ -27,9 +43,10 @@ async function setup(intent = '', comment = '') {
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: vi.fn(), ensure }); return () => h('view') } })
   const status = defineComponent({ props: ['error'], setup: props => () => h('text', props.error) })
   const screen = component(new URL('../src/features/community/Detail.vue', import.meta.url), {
+    '../../shared/content-date': contentDate,
     '../../shared/PageWindow.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
-    './CommentItem.vue': { default: component(new URL('../src/features/community/CommentItem.vue', import.meta.url)) },
+    './CommentItem.vue': { default: component(new URL('../src/features/community/CommentItem.vue', import.meta.url), { '../../shared/content-date': contentDate, '../miniapp-users/Avatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
     '../statistics/activity': { recordPage: vi.fn() },
     './post-status': { postVisibilityLabel: () => '' },
     './api': { communityApi: api },
@@ -66,7 +83,7 @@ it('hides reporting by default and requires choosing it from the post more menu'
   expect(text(mounted.root)).not.toContain('举报')
   expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(0)
   await openReport()
-  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '举报'] })
+  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '不喜欢', '举报'] })
   expect(text(mounted.root)).toContain('提交举报')
   expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#post-report-form', duration: 200 })
   expect(api.report).not.toHaveBeenCalled()
@@ -187,8 +204,12 @@ it('shows direct reply context under an unavailable root and edits the actual ch
   await mounted.exposed.value.refresh()
   await nextTick()
   expect(text(mounted.root)).toContain('原评论已不可用')
-  expect(text(mounted.root)).toContain('王同学 回复 张同学')
-  expect(text(mounted.root)).toContain('张同学：上周是晚上十点')
+  expect(text(mounted.root)).toContain('王同学')
+  expect(text(mounted.root)).toContain('张同学')
+  expect(text(mounted.root)).not.toContain('上周是晚上十点')
+  tap(button('回复 张同学，查看引用'))
+  await nextTick()
+  expect(text(mounted.root)).toContain('上周是晚上十点')
   tap(button('回复'))
   await nextTick(); await nextTick(); await nextTick()
   expect(text(mounted.root)).toContain('回复 王同学')

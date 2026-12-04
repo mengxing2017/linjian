@@ -79,6 +79,7 @@ defineExpose({
       <text class="content-title">我的内容</text>
       <MenuItem title="我的发布" icon="posts" @activate="navigate('/pages/index/search?view=mine')" />
       <MenuItem title="我的收藏" icon="collection" @activate="navigate('/pages/index/search?view=collect')" />
+      <MenuItem title="不喜欢的内容" icon="dislike" @activate="navigate('/pages/user/contentPreferences')" />
       <MenuItem title="关注的人" icon="attention" @activate="navigate('/pages/user/attentions')" />
     </view>
     <CustomerContacts ref="contacts" @retry-prepare="page.retryPrepare" />

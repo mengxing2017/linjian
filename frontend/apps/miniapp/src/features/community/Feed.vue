@@ -12,13 +12,14 @@ import HotPosts from './HotPosts.vue'
 import { isHotPostsHome } from './use-hot-posts'
 const hotPosts = shallowRef<InstanceType<typeof HotPosts>>()
 const pageVisible = ref(false)
+const calendarYear = ref(new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear())
 let pageTurn = 0
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const operations = shallowRef<InstanceType<typeof HomeOperations>>()
 import { shallowRef, ref, computed, onUnmounted, nextTick, watch } from 'vue'
-import { communityApi, homeMenuApi, type HomeMenu, type CommunityPost, type FeedFilter, type PostInteractionState } from './api'
+import { isContentHidden, communityApi, homeMenuApi, type HomeMenu, type CommunityPost, type FeedFilter, type PostInteractionState } from './api'
 import { requireSchool, schoolContext, scopeKey } from '../school-context/context'
-import { invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion, postRefreshVersion } from './post-invalidations'
+import { filterVisiblePosts, invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion, postRefreshVersion } from './post-invalidations'
 import { session } from '../identity/session'
 import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
@@ -55,6 +56,7 @@ const actions = createPostListActions({
   api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
   school: () => schoolContext.id, visible: () => pageVisible.value,
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
+  onPreferenceChange: () => load(),
   failure: cause => {
     if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
     return handlePageError(cause)
@@ -123,6 +125,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
   preparationError.value = ''
   const started = Date.now()
   let ownRequest: ReturnType<typeof createFileCancellation> | undefined
+  let preferenceReload = false
   return run(async (current) => {
     const visibilityTurn = pageTurn, startingScope = scopeKey()
     preparing.value = false
@@ -157,9 +160,10 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       id === schoolContext.id &&
       user === session.user?.id
     ) {
+      if (refreshVersion !== postRefreshVersion()) { preferenceReload = true; return }
       if (reset) loadedRefreshVersion = refreshVersion
       loaded.value = true
-      posts.value = mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(item => mergePostState(scope, feedSummary(item), stateVersion)), next)
+      posts.value = filterVisiblePosts(scope, id, mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(item => mergePostState(scope, feedSummary(item), stateVersion)), next))
       actions.loaded(response.items.map(item => item.id))
       page.value = next
       more.value = !!response.page?.has_more
@@ -168,6 +172,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
     }
   }, timeoutMs).finally(() => {
     ownRequest?.abort()
+    if (preferenceReload && pageVisible.value) void Promise.resolve().then(() => load())
     recordPerformance({ stage: 'feed_load', durationMs: Date.now() - started, outcome: error.value ? 'error' : 'settled' })
   })
 }
@@ -205,7 +210,7 @@ async function syncInvalidated(current: () => boolean) {
       const readable = mode.value === 'mine' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible')
       const matches = readable && (mode.value !== 'collect' || resolved.collected) && (mode.value !== 'following' || resolved.author_followed)
       changes.set(item.id, matches ? resolved : null)
-    } else if (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404) {
+    } else if (isContentHidden(cause) || (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404)) {
       changes.set(item.id, null)
     } else { failures.push(cause); continue }
     acknowledgePost(scope, school, item.id, item.version)
@@ -221,6 +226,7 @@ function detail(post: CommunityPost, comments = false) {
 }
 onUnmounted(() => { pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); actions.reset(); pageVisible.value = false; hotPosts.value?.hide() })
 function show() {
+  calendarYear.value = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear()
   if (showing) return showing
   const operation = (async () => {
     const turn = ++pageTurn, started = Date.now()
@@ -311,9 +317,11 @@ defineExpose({
       />
       <button size="mini" :disabled="busy" @tap="submitSearch"><AppIcon name="search" :size="28" />搜索</button>
     </view>
+    <view v-if="actions.lastDisliked.value" class="preference-notice"><text>已不喜欢</text><button size="mini" :disabled="actions.pending.value.includes(actions.lastDisliked.value.id)" @tap="actions.undoDislike">撤销</button></view>
+    <text v-if="actions.preferenceError.value" class="error">{{ actions.preferenceError.value }}</text>
     <view class="feed-list">
       <PageWindow :page="page" :busy="busy" @previous="target => load(false, true, target)" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :show-time="discoveryPage || followingPage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" />
     </view>
     <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
     <view v-if="loaded && followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">
@@ -324,6 +332,9 @@ defineExpose({
   </view>
 </template>
 <style scoped>
+.preference-notice { display: flex; align-items: center; justify-content: center; gap: 12rpx; color: #737780; font-size: 24rpx; }
+.preference-notice button { min-height: 44px; min-width: 44px; background: transparent; margin: 0; }
+.preference-notice button::after { border: 0; }
 .home-actions { display: flex; justify-content: flex-end; margin-bottom: 12rpx; }
 .manage-following { margin: 0 0 12rpx auto; }
 .following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx 0; color: var(--linjian-color-muted, #6b7280); }

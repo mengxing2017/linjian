@@ -1,4 +1,5 @@
 import { ref, shallowRef } from 'vue'
+import { isContentHidden } from './api/contract'
 import { mergePageWindow } from '../../shared/page-window'
 import { feedSummary } from './post-feed-card'
 import { mapConcurrent } from '../../shared/concurrency'
@@ -9,7 +10,7 @@ import {
   type PostInteractionState,
   type Cancellation,
 } from './api'
-import { acknowledgePost, invalidatedPosts, mergePostState, postStateVersion, postRefreshVersion } from './post-invalidations'
+import { filterVisiblePosts, acknowledgePost, invalidatedPosts, mergePostState, postStateVersion, postRefreshVersion } from './post-invalidations'
 
 interface Scope {
   key: string
@@ -131,9 +132,10 @@ export function createPostSearch(env: Environment) {
         requestController.signal,
       )
       if (!current()) return
+      if (refreshVersion !== postRefreshVersion()) { void start(keyword); return }
       if (!response.page || response.page.number !== next)
         throw new Error('搜索分页信息异常，请重试')
-      posts.value = mergePageWindow(posts.value, page.value, response.items.map(item => mergePostState(scope.key, feedSummary(item), started)), next)
+      posts.value = filterVisiblePosts(scope.key, scope.school, mergePageWindow(posts.value, page.value, response.items.map(item => mergePostState(scope.key, feedSummary(item), started)), next))
       env.onRead?.(response.items.map(item => item.id))
       if (next === 1) loadedRefreshVersion = refreshVersion
       page.value = next
@@ -248,7 +250,7 @@ export function createPostSearch(env: Environment) {
     for (const { item, state, cause } of results) {
       if (latest.get(item.id) !== item.version) continue
       if (state) changes.set(item.id, mergePostState(scope.key, state, started))
-      else if (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404) changes.set(item.id, null)
+      else if (isContentHidden(cause) || (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404)) changes.set(item.id, null)
       else { failures.push(cause); continue }
       acknowledgePost(scope.key, scope.school, item.id, item.version)
     }

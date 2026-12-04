@@ -85,6 +85,7 @@
         "enablePullDownRefresh": true
       }
     },
+    { "path": "pages/user/contentPreferences", "style": { "navigationBarTitleText": "不喜欢的内容", "enablePullDownRefresh": true } },
     {
       "path": "pages/user/attentions",
       "style": {

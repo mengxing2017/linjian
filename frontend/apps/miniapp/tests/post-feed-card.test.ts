@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import type { CommunityPost } from '../src/features/community/api'
+import * as contentDate from '../src/shared/content-date'
 import * as copy from '../src/features/community/post-feed-card'
 import * as sharing from '../src/features/community/sharing'
 import { component, findAll, mount, tap, text } from './support/vue-component'
@@ -40,12 +41,28 @@ const image = defineComponent({
 })
 const card = component(new URL('../src/features/community/PostFeedCard.vue', import.meta.url), {
   './post-feed-card': copy,
+  '../../shared/content-date': contentDate,
   './sharing': sharing,
   '../../shared/AppIcon.vue': { default: icon },
   '../media/PostGallery.vue': { default: component(new URL('../src/features/media/PostGallery.vue', import.meta.url), {
     './PrivateImage.vue': { default: image },
     '@dcloudio/uni-app': { onShow: vi.fn(), onHide: vi.fn() },
   }) },
+})
+
+it('reformats a retained card across the calendar year without replacing its post or gallery', async () => {
+  const mounted = mount(card, { post, school: 'school', calendarYear: 2026, showTime: true })
+  const retained = mounted.props.post
+  expect(text(mounted.root)).toContain('11-21 08:00')
+  expect(text(mounted.root)).not.toContain('2026-11-21')
+  mounted.props.calendarYear = 2027
+  await nextTick()
+  expect(text(mounted.root)).toContain('2026-11-21 08:00')
+  mounted.props.showTime = false
+  await nextTick()
+  expect(text(mounted.root)).not.toContain('08:00')
+  expect(mounted.props.post).toBe(retained)
+  mounted.unmount()
 })
 
 it.each([
@@ -114,7 +131,7 @@ it('keeps list actions separate from card navigation and carries the native shar
   const open = vi.fn(), like = vi.fn(), comment = vi.fn()
   const item = { ...post, liked: false, can_interact: true, can_share: true }
   const mounted = mount(card, { post: item, school: 'school', onOpen: open, onLike: like, onComment: comment })
-  const buttons = findAll(mounted.root, target => target.type === 'button')
+  const buttons = findAll(mounted.root, target => target.type === 'button' && String(target.props.class).includes('count-button'))
   tap(buttons[0]); tap(buttons[1]); tap(buttons[2])
   expect(like).toHaveBeenCalledExactlyOnceWith(item)
   expect(comment).toHaveBeenCalledExactlyOnceWith(item)

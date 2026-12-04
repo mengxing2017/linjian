@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { shallowRef } from 'vue'
 import { createPostListActions } from '../src/features/community/use-post-list-actions'
-import { clearPostInvalidations, mergePostState, postStateVersion, publishPostState } from '../src/features/community/post-invalidations'
+import { clearPostInvalidations, filterVisiblePosts, isPostHidden, mergePostState, postStateVersion, publishPostState } from '../src/features/community/post-invalidations'
 import type { CommunityPost, PostInteractionState } from '../src/features/community/api'
 
 function deferred<Value>() {
@@ -15,7 +15,7 @@ function state(id = 'one', liked = false): PostInteractionState {
 function setup() {
   const posts = shallowRef([state('one'), state('two')] as CommunityPost[])
   let scope = 'session:user', visible = true
-  const api = { react: vi.fn().mockResolvedValue(undefined), interactionState: vi.fn(async (_school, id) => state(id, true)) }
+  const api = { setContentPreference: vi.fn().mockResolvedValue(undefined), contentPreference: vi.fn().mockResolvedValue({ disliked: true }), react: vi.fn().mockResolvedValue(undefined), interactionState: vi.fn(async (_school, id) => state(id, true)) }
   const beforePublicAction = vi.fn().mockResolvedValue(true)
   const actions = createPostListActions({ api, posts, scope: () => scope, school: () => 'school', visible: () => visible, beforePublicAction, failure: () => '请求失败' })
   return { posts, api, beforePublicAction, actions, setScope: (value: string) => { scope = value }, hide: () => { visible = false } }
@@ -88,4 +88,44 @@ it('does not write when verification is cancelled or a page is hidden', async ()
   await actions.like(posts.value[1])
   expect(api.react).not.toHaveBeenCalled()
   expect(actions.pending.value).toEqual([])
+})
+
+it('persists dislike without public verification and prevents stale list content returning until undo', async () => {
+  const { posts, api, actions, beforePublicAction } = setup()
+  const original = posts.value[0]
+  await actions.dislike(original)
+  expect(api.setContentPreference).toHaveBeenCalledExactlyOnceWith('school', 'post', 'one', true)
+  expect(beforePublicAction).not.toHaveBeenCalled()
+  expect(posts.value.map(item => item.id)).toEqual(['two'])
+  expect(filterVisiblePosts('session:user', 'school', [original])).toEqual([])
+  expect(filterVisiblePosts('other:user', 'school', [original])).toEqual([original])
+  expect(actions.lastDisliked.value?.id).toBe('one')
+  await actions.undoDislike()
+  expect(api.setContentPreference).toHaveBeenLastCalledWith('school', 'post', 'one', false)
+  expect(isPostHidden('session:user', 'school', 'one')).toBe(false)
+  expect(actions.lastDisliked.value).toBeUndefined()
+})
+it('reconciles an uncertain dislike result with a read rather than reversing the write', async () => {
+  const { posts, api, actions } = setup()
+  api.setContentPreference.mockRejectedValueOnce({ status: 0 })
+  await actions.dislike(posts.value[0])
+  expect(api.contentPreference).toHaveBeenCalledExactlyOnceWith('school', 'post', 'one')
+  expect(api.setContentPreference).toHaveBeenCalledTimes(1)
+  expect(posts.value.map(item => item.id)).toEqual(['two'])
+})
+it('keeps content on a failed preference write and ignores old-account completion', async () => {
+  const { posts, api, actions, setScope } = setup()
+  api.setContentPreference.mockRejectedValueOnce(new Error('断网'))
+  await actions.dislike(posts.value[0])
+  expect(posts.value).toHaveLength(2)
+  expect(actions.errors.value.one).toBe('请求失败')
+  const pending = deferred<void>()
+  api.setContentPreference.mockReturnValueOnce(pending.promise)
+  const action = actions.dislike(posts.value[0])
+  setScope('other:user'); actions.reset()
+  pending.resolve()
+  await action
+  expect(posts.value).toHaveLength(2)
+  expect(actions.lastDisliked.value).toBeUndefined()
+  expect(isPostHidden('other:user', 'school', 'one')).toBe(false)
 })

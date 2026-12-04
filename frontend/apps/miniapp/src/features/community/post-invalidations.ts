@@ -80,7 +80,21 @@ export function acknowledgePost(scope: string, school: string, id: string, versi
 }
 export function clearPostInvalidations() {
   pending.clear()
+  hiddenPosts.clear()
   snapshots.clear()
   follows.clear()
   refreshVersion = ++sequence
 }
+
+// A separate preference snapshot prevents older list responses restoring hidden text.
+const hiddenPosts = new Map<string, boolean>()
+const preferenceKey = (scope: string, school: string, id: string) => JSON.stringify([scope, school, id])
+export function markPostHidden(scope: string, school: string, id: string, hidden: boolean) {
+  const key = preferenceKey(scope, school, id)
+  hiddenPosts.delete(key)
+  hiddenPosts.set(key, hidden)
+  if (hiddenPosts.size > 1000) hiddenPosts.delete(hiddenPosts.keys().next().value!)
+}
+export function isPostHidden(scope: string, school: string, id: string) { return hiddenPosts.get(preferenceKey(scope, school, id)) === true }
+export function filterVisiblePosts<T extends { id: string }>(scope: string, school: string, posts: T[]) { return posts.filter(post => !isPostHidden(scope, school, post.id)) }
+export function invalidatePreference() { refreshVersion = ++sequence }

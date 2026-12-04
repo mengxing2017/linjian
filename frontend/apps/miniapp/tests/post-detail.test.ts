@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { ContentHiddenError } from '../src/features/community/api/contract'
 import { createPostDetail } from '../src/features/community/use-post-detail'
 import type { CommunityPost, Comment, PostInteractionState } from '../src/features/community/api'
 
@@ -17,6 +18,7 @@ function deferred<T>() {
 function setup(beforePublicAction?: () => Promise<boolean>) {
   let key = 'account:school:post'
   const api = {
+    setContentPreference: vi.fn().mockResolvedValue(undefined), contentPreference: vi.fn().mockResolvedValue({ disliked: true }),
     post: vi.fn().mockResolvedValue(post), interactionState: vi.fn().mockResolvedValue(snapshot),
     comments: vi.fn().mockResolvedValue({ items: [comment()], page: { number: 1, size: 20, has_more: true } }),
     react: vi.fn().mockResolvedValue(null), follow: vi.fn().mockResolvedValue(null),
@@ -314,4 +316,42 @@ it('refreshes visible quoted contexts on resume without retaining the old reply 
   expect(detail.parent.value?.id).toBe('comment')
   expect(detail.parent.value?.authorName).toBe('原评论')
   expect(detail.content.value).toBe('未发送')
+})
+
+it('replaces a hidden post with a recoverable state and reloads after cancellation', async () => {
+  const { detail, api } = setup()
+  await detail.load()
+  detail.content.value = '未发送草稿'
+  await detail.preference('post', id, true)
+  expect(api.setContentPreference).toHaveBeenCalledWith(school, 'post', id, true)
+  expect(detail.personallyHidden.value).toBe(true)
+  expect(detail.post.value).toBeUndefined()
+  expect(detail.threads.value).toEqual([])
+  expect(detail.content.value).toBe('未发送草稿')
+  await detail.preference('post', id, false)
+  expect(detail.personallyHidden.value).toBe(false)
+  expect(detail.post.value?.content).toBe('正文')
+})
+it('recognizes hidden direct reads and never keeps the old post text', async () => {
+  const { detail, api } = setup()
+  await detail.load()
+  api.post.mockRejectedValueOnce(new ContentHiddenError(school, 'post', id))
+  await detail.load()
+  expect(detail.personallyHidden.value).toBe(true)
+  expect(detail.post.value).toBeUndefined()
+  expect(detail.error.value).toBe('')
+})
+it('retains the draft but requires another reply target after disliking the selected parent', async () => {
+  const { detail, api } = setup()
+  await detail.load()
+  detail.reply(comment())
+  detail.content.value = '草稿'
+  api.comments.mockResolvedValueOnce({ items: [], page: { number: 1, size: 20, has_more: false } })
+  await detail.preference('comment', 'comment', true)
+  expect(detail.replyValid.value).toBe(false)
+  expect(detail.lastPreference.value).toEqual({ type: 'comment', id: 'comment' })
+  await detail.comment()
+  expect(api.comment).not.toHaveBeenCalled()
+  expect(detail.content.value).toBe('草稿')
+  expect(detail.error.value).toContain('重新选择')
 })

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { isContentHidden } from '../src/features/community/api/contract'
 import * as pageWindow from '../src/shared/page-window'
 import * as fileCache from '../src/shared/file-cache'
 import * as concurrency from '../src/shared/concurrency'
@@ -53,7 +54,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     '../operations/HomeShortcuts.vue': { default: blank },
     './HotPosts.vue': { default: blank },
     './use-hot-posts': { isHotPostsHome: () => true },
-    './api': { communityApi: { postSummaries: posts, interactionState }, homeMenuApi: { public: homeMenu } },
+    './api': { isContentHidden, communityApi: { postSummaries: posts, interactionState }, homeMenuApi: { public: homeMenu } },
     '../school-context/context': { requireSchool, schoolContext, scopeKey: () => 'scope' },
     './post-invalidations': invalidations,
     './use-post-list-actions': actions,
@@ -377,5 +378,23 @@ it('reloads the feed after capped invalidations evict an offscreen content updat
   expect(posts).toHaveBeenCalledTimes(2)
   await mounted.exposed.value.show()
   expect(posts).toHaveBeenCalledTimes(2)
+  mounted.unmount()
+})
+
+it('discards an older list page and reloads page one after personal preferences change', async () => {
+  const { mounted, posts } = setup()
+  await mounted.exposed.value.show()
+  let finish!: (value: Awaited<ReturnType<typeof posts>>) => void
+  posts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const loading = mounted.exposed.value.loadMore()
+  await vi.waitFor(() => expect(posts).toHaveBeenCalledTimes(2))
+  invalidations.markPostHidden('scope:user', 'school', 'page-2', true)
+  invalidations.invalidatePreference()
+  finish({ items: [{ id: 'page-2', title: '旧的已屏蔽内容', excerpt: '旧的已屏蔽内容', cover: null, image_previews: [], image_count: 0 }], page: { has_more: false } })
+  await loading
+  await vi.waitFor(() => expect(posts).toHaveBeenCalledTimes(3))
+  await nextTick()
+  expect(posts.mock.calls[2][1].page).toBe(1)
+  expect(text(mounted.root)).not.toContain('旧的已屏蔽内容')
   mounted.unmount()
 })

@@ -2,7 +2,7 @@
 import { ref, watch, onUnmounted } from 'vue'
 import { avatarFile, releaseAvatars } from './avatar-files'
 import { onScopeChange } from '../school-context/context'
-const props = defineProps<{ source?: string | null }>()
+const props = withDefaults(defineProps<{ source?: string | null; size?: number }>(), { size: 120 })
 const local = ref('')
 const owner = {}
 let generation = 0
@@ -36,6 +36,6 @@ watch(
 <template>
   <image
     :src="local || '/static/images/avatar.png'"
-    style="width: 120rpx; height: 120rpx; border-radius: 50%"
+    :style="{ width: `${size}rpx`, height: `${size}rpx`, borderRadius: '50%', flexShrink: 0 }"
   />
 </template>

@@ -1,33 +1,67 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import type { Comment } from './api'
-defineProps<{ item: Comment; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean }>()
-defineEmits<{ reply: [item: Comment]; remove: [item: Comment]; context: [id: string] }>()
+import Avatar from '../miniapp-users/Avatar.vue'
+import AppIcon from '../../shared/AppIcon.vue'
+import { formatContentDate } from '../../shared/content-date'
+const props = defineProps<{ item: Comment; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean }>()
+const emit = defineEmits<{ reply: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string] }>()
+const quoteOpen = ref(false)
+const available = computed(() => props.item.reply_context?.state === 'available' && props.item.reply_context.account_state !== 'cancelled')
+const canReply = computed(() => props.item.audit_status === 'approved' && props.item.visibility === 'visible' && !props.item.deleted && !!props.item.author_id && props.item.account_state !== 'cancelled')
+async function openMore() {
+  const item = props.item, user = props.userId
+  const options = item.author_id === props.userId ? ['查看对话', '删除'] : ['查看对话']
+  try {
+    const result = await uni.showActionSheet({ itemList: options })
+    if (item !== props.item || user !== props.userId || props.busy) return
+    if (result.tapIndex === 0) emit('context', item.id)
+    else if (result.tapIndex === 1 && props.canInteract) emit('remove', item)
+  } catch { /* The action sheet was dismissed. */ }
+}
 </script>
 <template>
-  <view :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted }">
-    <view class="comment-heading">
-      <text>{{ item.author_name }}</text>
-      <text v-if="item.parent_id" class="muted">{{ item.reply_context?.state === 'available' && item.reply_context.account_state !== 'cancelled' ? ` 回复 ${item.reply_context.author_name}` : item.reply_context ? ' 回复的评论已不可用' : ' 回复上下文暂不可用' }}</text>
-    </view>
-    <text class="comment-body">{{ item.content }}</text>
-    <view v-if="item.reply_context?.state === 'available' && item.reply_context.account_state !== 'cancelled'" class="comment-quote">
-      <text class="quote-text">{{ item.reply_context.author_name }}：{{ item.reply_context.excerpt }}</text>
-    </view>
-    <text v-if="item.audit_status !== 'approved'" class="muted">{{ item.audit_status === 'pending' ? '待审核' : '未通过审核' }}</text>
-    <view class="comment-actions">
-      <button class="action-button" v-if="item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted && item.author_id && item.account_state !== 'cancelled'" size="mini" :disabled="busy || !canInteract" @tap="$emit('reply', item)">回复</button>
-      <button class="action-button" v-if="item.parent_id" size="mini" :disabled="busy" @tap="$emit('context', item.id)">查看对话</button>
-      <button class="action-button" v-if="item.author_id === userId" size="mini" :disabled="busy || !canInteract" @tap="$emit('remove', item)">删除</button>
+  <view :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted, 'comment-reply': !!item.parent_id }">
+    <Avatar :source="item.author_avatar_url" :size="item.parent_id ? 48 : 64" />
+    <view class="comment-main">
+      <view class="comment-heading">
+        <text class="comment-name">{{ item.author_name || '校园成员' }}</text>
+        <button v-if="item.parent_id && available" class="reply-target" :aria-label="`回复 ${item.reply_context?.state === 'available' ? item.reply_context.author_name : ''}，查看引用`" :aria-expanded="quoteOpen" @tap="quoteOpen = !quoteOpen"><text aria-hidden="true">▸</text><text>{{ item.reply_context?.state === 'available' ? item.reply_context.author_name : '' }}</text></button>
+        <text v-else-if="item.parent_id" class="comment-context-state">{{ item.reply_context?.state === 'personally_hidden' ? '回复对象已被你屏蔽' : '回复的评论已不可用' }}</text>
+        <button class="comment-more" aria-label="更多评论操作" :disabled="busy" @tap="openMore">⋯</button>
+      </view>
+      <text class="comment-body">{{ item.content }}</text>
+      <view v-if="quoteOpen && item.reply_context?.state === 'available' && available" class="comment-quote">
+        <text>{{ item.reply_context.excerpt }}</text>
+        <button class="text-action" :disabled="busy" @tap="emit('context', item.reply_context.id)">定位原评论</button>
+      </view>
+      <button v-if="item.reply_context?.state === 'personally_hidden'" class="text-action restore-reference" :disabled="preferenceBusy" @tap="emit('restore', item.reply_context.id)">取消对原评论的不喜欢</button>
+      <text v-if="item.audit_status !== 'approved'" class="comment-context-state">{{ item.audit_status === 'pending' ? '待审核' : '未通过审核' }}</text>
+      <view class="comment-actions">
+        <text class="comment-date">{{ formatContentDate(item.created_at) }}</text>
+        <button class="text-action" v-if="canReply" :disabled="busy || !canInteract" @tap="emit('reply', item)">回复</button>
+        <button v-if="item.author_id !== userId && item.audit_status === 'approved'" class="dislike-action" aria-label="不喜欢此评论" :disabled="preferenceBusy" @tap="emit('dislike', item)"><view class="dislike-icon"><AppIcon name="dislike" :size="36" /></view></button>
+      </view>
     </view>
   </view>
 </template>
 <style scoped>
-.comment-item { padding: 20rpx 0; font-size: var(--linjian-font-body); overflow-wrap: anywhere; }
-.comment-item.highlighted { background: #fff8df; border-radius: 12rpx; padding-left: 12rpx; padding-right: 12rpx; }
-.comment-heading { display: flex; flex-wrap: wrap; }
-.comment-body { display: block; margin: 8rpx 0; white-space: pre-wrap; }
-.comment-quote { margin: 12rpx 0; padding: 8rpx 16rpx; border-left: 4rpx solid #cbd5e1; color: #64748b; background: #f8fafc; }
-.comment-quote .quote-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.comment-actions { display: flex; flex-wrap: wrap; gap: 8rpx; }
-.comment-actions .action-button { margin: 0; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; line-height: 1.4; }
+.comment-item { display: flex; align-items: flex-start; gap: 16rpx; padding: 24rpx 0 8rpx; font-size: var(--linjian-font-body); overflow-wrap: anywhere; }
+.comment-item.highlighted { background: #fff8df; border-radius: 12rpx; }
+.comment-main { flex: 1; min-width: 0; }
+.comment-heading { display: flex; align-items: center; min-height: 44px; margin-top: -12px; gap: 8rpx; color: #737780; font-size: 24rpx; }
+.comment-name { min-width: 0; overflow-wrap: anywhere; }
+.comment-heading .reply-target { display: inline-flex; align-items: center; gap: 8rpx; min-height: 44px; min-width: 44px; padding: 0 4rpx; margin: 0; background: transparent; font: inherit; line-height: 1.4; color: inherit; text-align: left; }
+.comment-heading .comment-more { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; flex-shrink: 0; margin: 0 0 0 auto; padding: 0; color: #8b8e97; font-size: 32rpx; background: transparent; line-height: 1; }
+.comment-body { display: block; white-space: pre-wrap; font-size: 30rpx; line-height: 1.5; color: #24252a; }
+.comment-context-state { font-size: 24rpx; color: #737780; }
+.comment-quote { margin-top: 8rpx; padding: 8rpx 16rpx; border-left: 3rpx solid #cbd5e1; color: #64748b; background: #f8fafc; font-size: 24rpx; }
+.comment-actions { display: flex; align-items: center; gap: 8rpx; color: #8b8e97; font-size: 24rpx; }
+.comment-date { flex-shrink: 0; }
+.comment-item .text-action, .comment-item .dislike-action { min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; display: inline-flex; align-items: center; justify-content: center; color: #737780; background: transparent; border: 0; border-radius: 0; font-size: 24rpx; line-height: 1.4; }
+.comment-item .dislike-action { margin-left: auto; }
+.dislike-icon { transform: rotate(180deg); display: flex; }
+.dislike-icon :deep(.app-icon) { margin-right: 0; }
+.comment-item button::after { border: 0; }
+.restore-reference { text-align: left; }
 </style>
