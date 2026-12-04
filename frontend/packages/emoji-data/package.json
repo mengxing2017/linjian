@@ -1,0 +1,8 @@
+{
+  "name": "@linjian/emoji-data",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/emoji.ts" },
+  "dependencies": { "unicode-segmenter": "0.17.3" }
+}
