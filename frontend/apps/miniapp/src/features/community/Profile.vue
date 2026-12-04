@@ -4,6 +4,7 @@ import CustomerContacts from '../operations/CustomerContacts.vue'
 import LegalLinks from '../legal-documents/LegalLinks.vue'
 import MenuItem from '../../shared/MenuItem.vue'
 import Avatar from '../miniapp-users/Avatar.vue'
+import { openUserHome } from './user-home-navigation'
 import { miniappUserApi, type MiniappUser } from '../miniapp-users/api'
 import { session, restoreSession, logout } from '../identity/session'
 import { schoolContext, loadSchool, scopeKey, onScopeChange } from '../school-context/context'
@@ -55,11 +56,11 @@ defineExpose({
   <view class="page compact-page profile-page">
     <view class="card">
       <view class="profile-summary">
-        <Avatar :source="profile?.avatar_url" />
+        <button class="profile-home-button lj-button--plain" :disabled="!session.user" aria-label="进入我的个人主页" @tap="openUserHome(session.user?.id)"><Avatar :source="profile?.avatar_url" /></button>
         <view class="profile-copy">
-          <text class="heading">
+          <button class="heading profile-home-button lj-button--plain" :disabled="!session.user" @tap="openUserHome(session.user?.id)">
             {{ profile?.nickname || session.user?.display_name || '校园成员' }}
-          </text>
+          </button>
           <text class="muted">
             {{ schoolContext.school?.name || (session.user?.bound_school_id ? '学校资料加载中…' : '尚未绑定学校') }}
           </text>
@@ -89,6 +90,8 @@ defineExpose({
   </view>
 </template>
 <style scoped>
+.profile-home-button { min-width: 44px; min-height: 44px; display: flex; align-items: center; text-align: left; padding: 0; margin: 0; background: transparent; border: 0; color: inherit; }
+.profile-home-button::after { border: 0; }
 .content-title { font-weight: 600; font-size: 28rpx; }
 .profile-summary { display: flex; align-items: center; gap: 20rpx; }
 .profile-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }

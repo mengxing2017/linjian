@@ -1,0 +1,98 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import { component, findAll, mount, tap, text } from './support/vue-component'
+import { createUserHome } from '../src/features/community/use-user-home'
+import type { UserProfile } from '../src/features/community/api'
+
+vi.mock('../src/features/community/user-home-navigation', () => ({ validCommunityUserId: (value: string) => /^[0-9a-f-]{36}$/.test(value) }))
+afterEach(() => vi.unstubAllGlobals())
+const school = '11111111-1111-4111-8111-111111111111'
+const user = '22222222-2222-4222-8222-222222222222'
+const blank = defineComponent({ setup: () => () => h('view') })
+async function flush() { for (let turn = 0; turn < 8; turn++) await nextTick() }
+function setup(own = false) {
+  const value: UserProfile = {
+    id: user, school_id: school, nickname: '小林', school_name: '林间大学', avatar_url: null, avatar_version: null,
+    stats: { post_count: 12, collection_count: 8, received_like_count: 24, received_collect_count: 6, following_count: 3, follower_count: 9 },
+    viewer: { is_self: own, following: false, followed_by: false, can_follow: !own, can_view_likes: own, likes_visibility: 'private' },
+    ...(own ? { preference_revision: 0 } : {}),
+  }
+  const api = {
+    userProfile: vi.fn().mockResolvedValue(value), userPosts: vi.fn().mockResolvedValue({ items: [] }),
+    userComments: vi.fn().mockResolvedValue({ items: [] }), userLikedPosts: vi.fn().mockResolvedValue({ items: [] }),
+    setProfilePreferences: vi.fn().mockResolvedValue({ ...value, preference_revision: 1, viewer: { ...value.viewer, likes_visibility: 'public' } }),
+  }
+  const confirm = vi.fn().mockResolvedValue(true), navigate = vi.fn(), showToast = vi.fn()
+  const setUserFollow = vi.fn().mockResolvedValue({ ...value, viewer: { ...value.viewer, following: true } })
+  vi.stubGlobal('uni', { pageScrollTo: vi.fn(), showToast, showModal: vi.fn() })
+  const screen = component(new URL('../src/features/community/UserHome.vue', import.meta.url), {
+    './api': { communityApi: api }, '../identity/session': { session: { user: { id: own ? user : school } } },
+    '../school-context/context': { scopeKey: () => 'scope', schoolContext: { id: school }, requireSchool: async () => true, onScopeChange: () => vi.fn() },
+    '../../shared/use-page': { navigate, confirm, handlePageError: () => '请求失败' },
+    './use-user-home': { createUserHome }, './user-follow': { setUserFollow }, './post-invalidations': { invalidateFollow: vi.fn() },
+    './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': { formatContentDate: () => '' },
+    './use-post-list-actions': { createPostListActions: () => ({ reset: vi.fn(), pending: ref([]), errors: ref({}), lastDisliked: ref(), preferenceError: ref('') }) },
+    './CommunityUserAvatar.vue': { default: blank }, './PostFeedCard.vue': { default: blank },
+    '../../shared/PageStatus.vue': { default: blank }, '../../shared/PageWindow.vue': { default: blank },
+    '../miniapp-users/PhoneBindingPanel.vue': { default: blank },
+  })
+  const mounted = mount(screen, { school, user })
+  return { mounted, api, confirm, navigate, showToast, setUserFollow }
+}
+function button(root: ReturnType<typeof mount>['root'], label: string) {
+  return findAll(root, node => node.type === 'button' && text(node).trim() === label)[0]
+}
+it('renders six metrics, keeps other collections private and lazily shows private likes', async () => {
+  const { mounted, api, showToast, navigate } = setup()
+  await mounted.exposed.value.show(); await flush()
+  expect(findAll(mounted.root, node => node.props.class === 'stat lj-button--plain')).toHaveLength(6)
+  tap(button(mounted.root, '8收藏'))
+  expect(showToast).toHaveBeenCalledWith({ title: '收藏内容仅本人可见', icon: 'none' })
+  tap(button(mounted.root, '赞同')); await flush()
+  expect(text(mounted.root)).toContain('赞同列表仅本人可见')
+  expect(api.userLikedPosts).not.toHaveBeenCalled()
+  expect(uni.pageScrollTo).toHaveBeenCalledWith({ scrollTop: 0, duration: 0 })
+  tap(button(mounted.root, '9粉丝'))
+  expect(navigate).toHaveBeenCalledWith(`/pages/user/relations?school=${school}&user=${user}&kind=followers`)
+  mounted.unmount()
+})
+it('offers editing and confirms a single optimistic-version privacy write', async () => {
+  const { mounted, api, confirm, navigate } = setup(true)
+  await mounted.exposed.value.show(); await flush()
+  tap(button(mounted.root, '编辑资料'))
+  expect(navigate).toHaveBeenCalledWith('/pages/user/userInfo')
+  tap(button(mounted.root, '赞同')); await flush()
+  const privacy = button(mounted.root, '管理可见性')
+  tap(privacy); tap(privacy); await flush()
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(api.setProfilePreferences).toHaveBeenCalledOnce()
+  expect(api.setProfilePreferences).toHaveBeenCalledWith(school, 'public', 0)
+  mounted.unmount()
+})
+it('deduplicates follow taps and ignores a result after hiding', async () => {
+  const { mounted, setUserFollow } = setup()
+  await mounted.exposed.value.show(); await flush()
+  let finish!: (value: unknown) => void
+  setUserFollow.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const follow = button(mounted.root, '＋ 关注')
+  tap(follow); tap(follow)
+  expect(setUserFollow).toHaveBeenCalledOnce()
+  mounted.exposed.value.hide()
+  finish({ viewer: { following: true } }); await flush()
+  expect(text(mounted.root)).not.toContain('已关注')
+  mounted.unmount()
+})
+
+it('restores relationship controls after refreshing an uncertain pending operation', async () => {
+  const { mounted, setUserFollow } = setup()
+  await mounted.exposed.value.show(); await flush()
+  let finish!: (value: unknown) => void
+  setUserFollow.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  tap(button(mounted.root, '＋ 关注')); await flush()
+  expect(button(mounted.root, '＋ 关注').props.disabled).toBe(true)
+  await mounted.exposed.value.refresh(); await flush()
+  expect(button(mounted.root, '＋ 关注').props.disabled).toBe(false)
+  finish({ viewer: { following: true } }); await flush()
+  expect(text(mounted.root)).not.toContain('已关注')
+  mounted.unmount()
+})

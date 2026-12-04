@@ -27,6 +27,7 @@ import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostFeedCard from './PostFeedCard.vue'
+import { openUserHome } from './user-home-navigation'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 import { createPostListActions } from './use-post-list-actions'
 import { mergePostState, postStateVersion } from './post-invalidations'
@@ -319,7 +320,7 @@ defineExpose({
     <text v-if="actions.preferenceError.value" class="error">{{ actions.preferenceError.value }}</text>
     <view class="feed-list">
       <PageWindow :page="page" :busy="busy" @previous="target => load(false, true, target)" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :show-time="discoveryPage || followingPage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :show-time="discoveryPage || followingPage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @open-author="openUserHome" />
     </view>
     <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
     <view v-if="loaded && followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">

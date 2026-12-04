@@ -44,11 +44,12 @@ async function setup(intent = '', comment = '') {
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: vi.fn(), ensure }); return () => h('view') } })
   const status = defineComponent({ props: ['error'], setup: props => () => h('text', props.error) })
   const screen = component(new URL('../src/features/community/Detail.vue', import.meta.url), {
+    './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/content-date': contentDate,
     '../../shared/PageWindow.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
     './AuthorAvatar.vue': { default: blank },
-    './CommentItem.vue': { default: component(new URL('../src/features/community/CommentItem.vue', import.meta.url), { '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
+    './CommentItem.vue': { default: component(new URL('../src/features/community/CommentItem.vue', import.meta.url), { './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
     '../statistics/activity': { recordPage: vi.fn() },
     './post-status': postStatus,
     './api': { communityApi: api },

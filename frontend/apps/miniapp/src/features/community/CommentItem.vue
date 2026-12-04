@@ -3,6 +3,7 @@ import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { computed, ref } from 'vue'
 import type { Comment } from './api'
 import AuthorAvatar from './AuthorAvatar.vue'
+import { openUserHome } from './user-home-navigation'
 import AppIcon from '../../shared/AppIcon.vue'
 import { formatContentDate } from '../../shared/content-date'
 const props = defineProps<{ item: Comment; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean }>()
@@ -23,10 +24,10 @@ async function openMore() {
 </script>
 <template>
   <view :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted, 'comment-reply': !!item.parent_id }">
-    <AuthorAvatar :source="item.account_state === 'cancelled' ? null : item.author_avatar_url" :author="item.author_id" :version="item.author_avatar_version" :size="item.parent_id ? 48 : 72" />
+    <button class="author-home-button lj-button--plain" :disabled="!item.author_id || item.account_state === 'cancelled'" :aria-label="`进入${item.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(item.author_id)"><AuthorAvatar :source="item.account_state === 'cancelled' ? null : item.author_avatar_url" :author="item.author_id" :version="item.author_avatar_version" :size="item.parent_id ? 48 : 72" /></button>
     <view class="comment-main">
       <view class="comment-heading">
-        <text class="comment-name">{{ item.author_name || '校园成员' }}</text>
+        <button class="comment-name author-home-button lj-button--plain" :disabled="!item.author_id || item.account_state === 'cancelled'" @tap.stop="openUserHome(item.author_id)">{{ item.author_name || '校园成员' }}</button>
         <button v-if="item.parent_id && available" class="reply-target" :aria-label="`回复 ${item.reply_context?.state === 'available' ? item.reply_context.author_name : ''}，查看引用`" :aria-expanded="quoteOpen" @tap="quoteOpen = !quoteOpen"><text aria-hidden="true">▸</text><text>{{ item.reply_context?.state === 'available' ? item.reply_context.author_name : '' }}</text></button>
         <text v-else-if="item.parent_id" class="comment-context-state">{{ item.reply_context?.state === 'personally_hidden' ? '回复对象已被你屏蔽' : '回复的评论已不可用' }}</text>
         <button class="comment-more" aria-label="更多评论操作" :disabled="busy" @tap="openMore">⋯</button>
@@ -47,6 +48,7 @@ async function openMore() {
   </view>
 </template>
 <style scoped>
+.author-home-button { display: flex; align-items: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; color: inherit; font-size: inherit; text-align: left; line-height: 1.5; }
 .comment-item { display: flex; align-items: flex-start; gap: 20rpx; padding: 24rpx 0 8rpx; font-size: var(--linjian-font-body); overflow-wrap: anywhere; }
 .comment-item.highlighted { background: #fff8df; border-radius: 12rpx; }
 .comment-main { flex: 1; min-width: 0; }

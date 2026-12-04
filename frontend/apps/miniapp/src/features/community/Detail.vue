@@ -6,6 +6,7 @@ import PageWindow from '../../shared/PageWindow.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import CommentItem from './CommentItem.vue'
 import AuthorAvatar from './AuthorAvatar.vue'
+import { openUserHome } from './user-home-navigation'
 import { onUnmounted, ref, watch, nextTick } from 'vue'
 import { recordPage } from '../statistics/activity'
 import { postAuditLabel, postVisibilityLabel } from './post-status'
@@ -272,8 +273,8 @@ defineExpose({
       <view class="card">
         <view v-if="post.is_top" class="post-pin-label" aria-label="学校置顶"><view class="post-pin-icon" aria-hidden="true" /><text>置顶</text></view>
         <view class="post-author-row">
-          <AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" />
-          <text class="post-author-name muted">{{ post.author_name || '校园成员' }}</text>
+          <button class="author-home-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(post.author_id)"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
+          <button class="post-author-name muted author-home-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openUserHome(post.author_id)">{{ post.author_name || '校园成员' }}</button>
           <text class="post-date muted">{{ formatContentDate(post.display_published_at) }}</text>
           <button class="post-more-button mini-button lj-button--plain" size="mini" aria-label="更多操作" :disabled="busy || auxiliaryBusy || menuBusy" @tap="openMore"><text aria-hidden="true">⋯</text></button>
         </view>
@@ -340,6 +341,7 @@ defineExpose({
   </view>
 </template>
 <style scoped>
+.author-home-button { min-width: 44px; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; display: flex; align-items: center; text-align: left; font-size: 28rpx; line-height: 1.5; }
 .post-author-row { display: flex; align-items: center; gap: 20rpx; margin-bottom: 16rpx; }
 .post-author-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-date { flex-shrink: 0; white-space: nowrap; }

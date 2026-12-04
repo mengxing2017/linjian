@@ -9,7 +9,8 @@ import AppIcon from '../../shared/AppIcon.vue'
 import PostGallery from '../media/PostGallery.vue'
 import { formatPostCount } from './sharing'
 const props = withDefaults(defineProps<{ post?: CommunityPost; school: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; calendarYear?: number; showTime?: boolean }>(), { post: () => placeholderFeedPost() })
-const emit = defineEmits<{ open: [post: CommunityPost]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; dislike: [post: CommunityPost] }>()
+const emit = defineEmits<{ open: [post: CommunityPost]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; dislike: [post: CommunityPost]; 'open-author': [author: string] }>()
+function openAuthor() { if (props.post.author_id) emit('open-author', props.post.author_id) }
 const status = computed(() => props.mine && props.userId && props.post.author_id === props.userId ? postFeedStatus(props.post) : '')
 const copy = computed(() => postFeedCopy(props.post))
 const publishedDate = computed(() => (props.showTime ? formatContentDateTime : formatContentDate)(props.post.display_published_at, props.calendarYear === undefined ? undefined : new Date(Date.UTC(props.calendarYear, 0, 1))))
@@ -24,8 +25,8 @@ async function openMore() {
 <template>
   <view class="feed-card" role="link" aria-label="查看帖子详情" @tap="emit('open', post)">
     <view class="feed-meta">
-      <AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" />
-      <text class="feed-author">{{ post.author_name || '校园成员' }}</text>
+      <button class="author-avatar-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openAuthor"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
+      <button class="feed-author author-name-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openAuthor">{{ post.author_name || '校园成员' }}</button>
       <text class="feed-time">{{ publishedDate }}</text>
       <button v-if="!mine && post.author_id !== userId" class="feed-more lj-button--plain" aria-label="更多操作" :disabled="busy" @tap.stop="openMore">⋯</button>
     </view>
@@ -48,6 +49,9 @@ async function openMore() {
   </view>
 </template>
 <style scoped>
+.author-avatar-button { min-width: 44px; min-height: 44px; padding: 0; margin: 0; background: transparent; border: 0; display: flex; align-items: center; justify-content: center; }
+.author-name-button { min-height: 44px; padding: 0; margin: 0; background: transparent; border: 0; text-align: left; line-height: 1.5; }
+.author-avatar-button::after, .author-name-button::after { border: 0; }
 .feed-card {
   width: 100%;
   box-sizing: border-box;

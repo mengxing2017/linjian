@@ -13,6 +13,7 @@ function setup() {
   const list = vi.fn().mockResolvedValue(summaries)
   const navigateTo = vi.fn()
   const navigate = vi.fn()
+  const openUserHome = vi.fn()
   vi.stubGlobal('uni', { navigateTo })
   const blank = defineComponent({ setup: () => () => h('view') })
   const menu = defineComponent({ props: ['title'], emits: ['activate'], setup: (props, { emit }) => () => h('button', { onTap: () => emit('activate') }, props.title) })
@@ -23,6 +24,7 @@ function setup() {
   })
   const page = { busy: ref(false), error: ref('学校资料加载失败'), show: vi.fn().mockResolvedValue(undefined), hide: vi.fn(), dispose: vi.fn(), resetProfile: vi.fn(), reloadProfile: vi.fn() }
   const screen = component(new URL('../src/features/community/Profile.vue', import.meta.url), {
+    './user-home-navigation': { openUserHome },
     '../../app/auth-navigation': { redirectToLogin: vi.fn() },
     '../operations/CustomerContacts.vue': { default: blank },
     '../legal-documents/LegalLinks.vue': { default: links },
@@ -36,7 +38,7 @@ function setup() {
     '../../shared/PageStatus.vue': { default: blank },
     './use-contacts-page': { createContactsPage: () => page },
   })
-  return { mounted: mount(screen), list, navigateTo, navigate, page }
+  return { mounted: mount(screen), list, navigateTo, navigate, page, openUserHome }
 }
 
 
@@ -53,6 +55,13 @@ it('keeps personal content navigation without a disliked content entry', () => {
     tap(entries[0])
     expect(navigate).toHaveBeenLastCalledWith(url)
   }
+  mounted.unmount()
+})
+
+it('opens the owner homepage from the profile avatar', () => {
+  const { mounted, openUserHome } = setup()
+  tap(findAll(mounted.root, node => node.props['aria-label'] === '进入我的个人主页')[0])
+  expect(openUserHome).toHaveBeenCalledWith('user')
   mounted.unmount()
 })
 

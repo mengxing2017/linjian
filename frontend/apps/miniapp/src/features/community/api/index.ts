@@ -31,3 +31,4 @@ export { normalizePostSearch } from '@linjian/api-contract/community'
 
 export { isContentHidden } from '@linjian/api-contract/community'
 export type { ContentPreference, ContentHiddenError } from '@linjian/api-contract/community'
+export type { UserProfile, UserProfileStats, UserRelation, UserProfileComment, LikesVisibility } from '@linjian/api-contract/community'

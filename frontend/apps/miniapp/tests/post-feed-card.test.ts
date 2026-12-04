@@ -164,9 +164,19 @@ it('binds the current author avatar and version without giving the post body an 
   const mounted = mount(card, { post: { ...post, author_avatar_url: '/avatar-one', author_avatar_version: 'one' }, school: 'school' })
   const avatar = () => findAll(mounted.root, node => node.props.class === 'test-avatar')[0]
   expect(avatar().props).toMatchObject({ source: '/avatar-one', author: 'author', version: 'one' })
-  expect(avatar().parent?.props.class).toBe('feed-meta')
+  expect(avatar().parent?.parent?.props.class).toBe('feed-meta')
   mounted.props.post = { ...post, author_avatar_url: '/avatar-two', author_avatar_version: 'two' }
   await nextTick()
   expect(avatar().props).toMatchObject({ source: '/avatar-two', version: 'two' })
+  mounted.unmount()
+})
+
+it('opens the author from avatar or nickname without opening the enclosing post', () => {
+  const open = vi.fn(), openAuthor = vi.fn()
+  const mounted = mount(card, { post, school: 'school', onOpen: open, onOpenAuthor: openAuthor })
+  const avatar = findAll(mounted.root, node => node.type === 'button' && node.props['aria-label'] === '进入作者的个人主页')[0]
+  tap(avatar)
+  expect(openAuthor).toHaveBeenCalledWith('author')
+  expect(open).not.toHaveBeenCalled()
   mounted.unmount()
 })

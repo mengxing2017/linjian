@@ -12,6 +12,7 @@ function setup() {
   const blank = defineComponent({ setup: () => () => h('view') })
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: vi.fn() }); return () => h('view') } })
   const screen = component(new URL('../src/features/community/Search.vue', import.meta.url), {
+    './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/PageWindow.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
     './PostFeedCard.vue': { default: blank },

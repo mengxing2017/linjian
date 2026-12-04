@@ -44,6 +44,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   const navigate = vi.fn()
   vi.stubGlobal('uni', { pageScrollTo: vi.fn() })
   const screen = component(new URL('../src/features/community/Feed.vue', import.meta.url), {
+    './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/page-window': pageWindow,
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
     './post-feed-card': feedCopy,
