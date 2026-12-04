@@ -45,7 +45,7 @@ defineExpose({ prepare: contacts.prepare, show: contacts.show, hide: () => { con
 </script>
 <template>
   <view v-if="state !== 'idle' && state !== 'disabled'" class="card menu">
-    <text class="heading">平台服务</text>
+    <text class="heading service-title">平台服务</text>
     <text v-if="state === 'preparing' || state === 'loading'" class="muted">平台服务加载中…</text>
     <view v-else-if="state === 'login-required'">
       <text>登录后查看平台联系方式</text>
@@ -80,6 +80,7 @@ defineExpose({ prepare: contacts.prepare, show: contacts.show, hide: () => { con
   </view>
 </template>
 <style scoped>
+.service-title{font-size:28rpx}
 .contact-mask{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 24rpx env(safe-area-inset-bottom);box-sizing:border-box}
 .contact-dialog{width:640rpx;max-width:100%;height:1000rpx;max-height:80vh;background:#fff;border-radius:24rpx;padding:32rpx;box-sizing:border-box;color:#222}
 .contact-description{display:block;margin:16rpx 0;line-height:1.6}
