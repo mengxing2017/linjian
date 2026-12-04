@@ -177,6 +177,11 @@ impl IntoResponse for Error {
                 "学校暂不可用，请联系管理员".into(),
             ),
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden", "没有操作权限".into()),
+            Self::ProfileLikesPrivate => (
+                StatusCode::FORBIDDEN,
+                "profile_likes_private",
+                "赞同列表仅本人可见".into(),
+            ),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "记录不存在".into()),
             Self::RateLimited => (
                 StatusCode::TOO_MANY_REQUESTS,

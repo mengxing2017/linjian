@@ -19,6 +19,7 @@ pub enum Error {
     MiniappBanned,
     SchoolUnavailable,
     Forbidden,
+    ProfileLikesPrivate,
     NotFound,
     Conflict,
     BannerLimitExceeded,

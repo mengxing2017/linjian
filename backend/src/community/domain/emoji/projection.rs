@@ -212,6 +212,7 @@ pub fn project_resource(kind: &str, value: &mut Value) {
         "posts"
             | "post-summaries"
             | "comments"
+            | "community-user-comments"
             | "comment-threads"
             | "comment-contexts"
             | "post-reviews"

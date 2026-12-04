@@ -30,3 +30,4 @@ mod content_preferences;
 
 mod author_avatars;
 pub use author_avatars::AuthorAvatarRepository;
+mod user_profiles;

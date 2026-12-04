@@ -31,3 +31,5 @@ pub use content_preferences::ContentPreferenceStore;
 
 mod author_avatars;
 pub use author_avatars::AuthorAvatarStore;
+mod user_profiles;
+pub use user_profiles::{UserAvatarStore, UserProfileStore};

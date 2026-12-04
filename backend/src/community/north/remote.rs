@@ -19,6 +19,7 @@ mod interaction;
 mod notifications;
 mod posts;
 mod reviews;
+mod user_profiles;
 use cases::{case, cases, resolve};
 use comments::{
     all_comments, comment, comment_context, comment_replies, comment_threads, comment_visibility,
@@ -33,6 +34,7 @@ pub fn router() -> Router<Application> {
     Router::new()
         .merge(content_preferences::router())
         .merge(author_avatars::router())
+        .merge(user_profiles::router())
         .route(
             "/api/v1/miniapp/notifications",
             get(account_notifications::account_notices),

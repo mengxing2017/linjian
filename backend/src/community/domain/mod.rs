@@ -28,3 +28,4 @@ pub mod account_notifications;
 
 pub mod content_preference;
 pub mod emoji;
+pub mod user_profile;

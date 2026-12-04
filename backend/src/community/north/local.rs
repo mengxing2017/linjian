@@ -19,3 +19,4 @@ pub mod account_notifications;
 mod content_preferences;
 
 mod author_avatars;
+mod user_profiles;
