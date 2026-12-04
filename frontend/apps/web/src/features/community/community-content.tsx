@@ -170,18 +170,13 @@ export function CommunityContent({ user }: { user: User }) {
           optionFilterProp="label"
           popupMatchSelectWidth={false}
           value={s}
+          options={schools.data?.map(v => ({ value: v.id, label: v.name }))}
           onChange={async (value) => {
             await cache.cancelQueries({ queryKey: ['business'] })
             cache.removeQueries({ queryKey: ['business'] })
             setSelected(value)
           }}
-        >
-          {schools.data?.map((v) => (
-            <Select.Option key={v.id} value={v.id}>
-              {v.name}
-            </Select.Option>
-          ))}
-        </Select>
+        />
         <nav className="community-nav">
           {[
             ['feed', '发现'],

@@ -7,10 +7,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Community from './index'
 import { identity, workspace, communityApi } from './api'
 
+const session = vi.hoisted(() => ({ user: { id: 'u', display_name: '用户', bound_school_id: 's' } }))
 vi.mock('../school-context/api', async () => ({ schoolsApi: (await import('./api')).workspace }))
 vi.mock('../identity', () => ({
   SessionGate: ({ children }: { children: (user: unknown) => ReactNode }) =>
-    children({ id: 'u', display_name: '用户', bound_school_id: 's' }),
+    children(session.user),
   label: (value: unknown) => String(value ?? ''),
 }))
 vi.mock('./api', async original => ({
@@ -20,6 +21,7 @@ vi.mock('./api', async original => ({
   workspace: {
     schools: vi.fn(),
     directory: vi.fn(),
+    bind: vi.fn(),
     list: vi.fn(),
     mutate: vi.fn(),
     upload: vi.fn(),
@@ -28,10 +30,12 @@ vi.mock('./api', async original => ({
   },
 }))
 beforeEach(() => {
+  session.user.bound_school_id = 's'
   vi.mocked(workspace.schools).mockResolvedValue([
     { id: 's', name: '测试学校', ...schoolDefaults, revision: 1, config: {} },
   ])
   vi.mocked(workspace.directory).mockResolvedValue({ items: [] })
+  vi.mocked(workspace.bind).mockResolvedValue(null)
   vi.mocked(workspace.list).mockResolvedValue({
     items: [],
     page: { number: 1, size: 20, has_more: false },
@@ -59,6 +63,24 @@ function show(path = '/community') {
   )
   return client
 }
+
+it('filters the real school Select by displayed school name and restores options after clearing', async () => {
+  vi.mocked(workspace.schools).mockResolvedValue([
+    { id: 's', name: '测试学校', ...schoolDefaults, revision: 1, config: {} },
+    { id: 'second', name: '另一学校', ...schoolDefaults, revision: 1, config: {} },
+  ])
+  show()
+  const control = await screen.findByRole('combobox', { name: '学校' })
+  fireEvent.mouseDown(control)
+  const options = () => [...document.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option-content')].map(node => node.textContent)
+  await waitFor(() => expect(options()).toEqual(['测试学校', '另一学校']))
+  fireEvent.change(control, { target: { value: '另一' } })
+  await waitFor(() => expect(options()).toEqual(['另一学校']))
+  fireEvent.change(control, { target: { value: '' } })
+  await waitFor(() => expect(options()).toEqual(['测试学校', '另一学校']))
+  expect(workspace.directory).not.toHaveBeenCalled()
+})
+
 it('submits body-only posts without opening the optional title field', async () => {
   show()
   fireEvent.click(await screen.findByRole('button', { name: /^发\s*布$/ }))
