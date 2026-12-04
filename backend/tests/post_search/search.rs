@@ -251,12 +251,12 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .await
         .unwrap();
     assert!(
-        privileged
+        !privileged
             .iter()
             .any(|item| item["id"] == hidden.to_string())
     );
     assert!(
-        privileged
+        !privileged
             .iter()
             .any(|item| item["id"] == pending.to_string())
     );

@@ -1,5 +1,6 @@
 mod community_avatars;
 mod content_preferences;
+mod post_audience;
 use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
@@ -147,7 +148,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        (1..=13).collect::<Vec<_>>()
+        (1..=14).collect::<Vec<_>>()
     );
     let router = linjian_api::http::app_router(bootstrap::build_application(
         pool.clone(),
@@ -950,9 +951,14 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
         .execute(&pool)
         .await
         .unwrap();
-    let retry = store.claim().await.unwrap().unwrap();
-    assert_eq!(retry.id, uncertain.id);
-    assert_eq!(retry.body, uncertain.body);
+    // No new delivery starts after the school becomes unavailable, including retries.
+    assert!(store.claim().await.unwrap().is_none());
+    let frozen: String = sqlx::query_scalar("SELECT request_body FROM forum_outbox WHERE id=$1")
+        .bind(uncertain.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(frozen, uncertain.body);
     assert!(!sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM forum_outbox WHERE payload->>'event_type'<>'content.upsert')").fetch_one(&pool).await.unwrap());
     assert!(
         sqlx::query("UPDATE forum_outbox SET request_body='tampered' WHERE id=$1")
@@ -3409,6 +3415,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     };
     fn content(title: &str, revision: Option<i64>) -> PostInput {
         PostInput {
+            audience: None,
             title: title.into(),
             content: format!("{title}的正文"),
             image_asset_ids: vec![],
