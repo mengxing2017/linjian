@@ -19,6 +19,18 @@ impl crate::community::south::port::PostCommands for Repository {
 }
 
 impl Repository {
+    async fn with_author_avatar(&self, mut item: Value, school: Uuid) -> Result<Value> {
+        let fields: Value = sqlx::query_scalar("SELECT linjian_author_avatar($1,$2,'posts',$3)")
+            .bind(crate::business::uuid(&item, "author_id")?)
+            .bind(school)
+            .bind(crate::business::uuid(&item, "id")?)
+            .fetch_one(&self.0)
+            .await?;
+        item.as_object_mut()
+            .ok_or(Error::Unavailable)?
+            .extend(fields.as_object().ok_or(Error::Unavailable)?.clone());
+        Ok(item)
+    }
     pub async fn create(&self, a: &Actor, s: Uuid, v: PostInput) -> Result<Value> {
         if a.is_admin_browser() {
             a.platform()?;
@@ -32,7 +44,7 @@ impl Repository {
         crate::miniapp_users::south::adapter::postgres::phone::require_verified(&mut tx, a).await?;
         let item = post_content::create(&mut tx, a, s, v).await?;
         tx.commit().await?;
-        Ok(item)
+        self.with_author_avatar(item, s).await
     }
     pub async fn update(&self, a: &Actor, s: Uuid, id: Uuid, v: PostInput) -> Result<Value> {
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
@@ -51,7 +63,7 @@ impl Repository {
         crate::miniapp_users::south::adapter::postgres::phone::require_verified(&mut tx, a).await?;
         let item = post_content::update(&mut tx, a, s, id, v).await?;
         tx.commit().await?;
-        Ok(item)
+        self.with_author_avatar(item, s).await
     }
     pub async fn delete_post(
         &self,

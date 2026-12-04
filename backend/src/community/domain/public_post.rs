@@ -56,6 +56,8 @@ pub fn project(value: Value) -> Result<Value> {
         "revision",
         "display_published_at",
         "author_name",
+        "author_avatar_url",
+        "author_avatar_version",
         "like_count",
         "collect_count",
         "comment_count",
