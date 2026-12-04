@@ -34,6 +34,30 @@ it('preserves artwork MIME, pixel and byte metadata for QR selection policies', 
   const result = await createProductClient(createClient(transport)).artwork.list()
   expect(result.items[0]).toMatchObject({ mime_type: 'image/png', width: 600, height: 600, size_bytes: 131072 })
 })
+
+it('sends contact QR validation through the real JSON:API serializer before saving configuration', async () => {
+  const { createProductClient } = await import('../src/modules/product-workflows/client')
+  const transport = vi.fn().mockResolvedValue({
+    status: 200,
+    headers: { 'content-type': 'application/vnd.api+json' },
+    body: { data: { type: 'resource-artwork', id: 'asset', attributes: { policy_version: 1 } } },
+  })
+  const client = createClient(transport)
+  const product = createProductClient(client)
+  await expect(product.artwork.prepareContactQr('asset')).resolves.toEqual({ id: 'asset', policy_version: 1 })
+  expect(transport).toHaveBeenCalledWith(expect.objectContaining({
+    path: '/api/v1/platform/resource-artwork/asset/contact-qr-validation',
+    method: 'POST',
+    body: JSON.stringify({ data: { type: 'resource-artwork', attributes: {} } }),
+  }))
+  const input = { revision: 1, enabled: true, service_asset_id: 'asset', join_asset_id: null, business_asset_id: null, fallback_asset_id: null, note: '' }
+  await createOperationsClient(client).saveCustomer(input)
+  expect(transport).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    path: '/api/v1/platform/customer-config',
+    method: 'PATCH',
+    body: JSON.stringify({ data: { type: 'customer-config', attributes: input } }),
+  }))
+})
 it('identifies untitled post options by display label and searches body text', async () => {
   const body = JSON.parse(readFileSync(new URL('../fixtures/operations-post-options.json', import.meta.url), 'utf8'))
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
