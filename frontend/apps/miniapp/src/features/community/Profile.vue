@@ -100,7 +100,7 @@ defineExpose({
 .profile-summary { display: flex; align-items: center; gap: 20rpx; }
 .profile-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .profile-name-row { display: flex; align-items: center; gap: 12rpx; }
-.school-change-button { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0; margin: 0; background: transparent; }
+.school-change-button { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0; margin: 0; border: 0; background: transparent; }
 .school-change-button::after { border: 0; }
 .school-change-pressed { background: #f3f4f6; }
 .profile-name-row .heading { flex: 1; min-width: 0; }

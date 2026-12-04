@@ -330,14 +330,14 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); visible = f
       {{ schoolContext.school?.name }}
     </text>
     <PageStatus :busy="busy" :error="error" @retry="load" />
-    <view class="card">
-      <view v-if="titleExpanded">
-        <input :value="title" :disabled="busy || submitting || pickerOpen" class="input" :maxlength="-1" placeholder="标题（选填，最多 200 字）" @input="inputTitle" />
+    <view class="card lj-control-stack">
+      <view v-if="titleExpanded" class="lj-control-stack">
+        <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" :value="title" :disabled="busy || submitting || pickerOpen" :maxlength="-1" placeholder="标题（选填，最多 200 字）" @input="inputTitle" /></view>
         <button size="mini" :disabled="busy || submitting" @tap="titleExpanded = false">收起标题</button>
         <button size="mini" :disabled="busy || submitting" @tap="title = ''; titleExpanded = false">移除标题</button>
       </view>
       <EmojiEditor ref="emojiEditor" :key="`${schoolContext.id}:${props.id ?? 'new'}`" v-model="content" :school="schoolContext.id" :limit="DRAFT_CONTENT_LIMIT" :disabled="busy || submitting || pickerOpen" placeholder="分享此刻的想法，或说说你想问的事……" />
-      <button v-if="!titleExpanded" size="mini" :disabled="busy || submitting" @tap="titleExpanded = true">{{ title ? '展开标题' : '添加标题（选填）' }}</button>
+      <button class="lj-button--multiline" v-if="!titleExpanded" size="mini" :disabled="busy || submitting" @tap="titleExpanded = true">{{ title ? '展开标题' : '添加标题（选填）' }}</button>
       <button class="publish-tag-summary" :disabled="busy || submitting || uploading || (!candidates.length && !tagNames.length && !tags.unresolved.length && !tagConfirmationRequired)" aria-label="选择标签" @tap="openTags">
         <text>标签（选填）</text>
         <text class="publish-tag-copy">{{ tagSummary || (tags.unresolved.length ? '有待处理的旧草稿标签' : candidates.length ? '选择标签' : '暂无可选标签') }}</text>
@@ -352,7 +352,7 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); visible = f
         <button size="mini" :disabled="busy || uploading || submitting" @tap="discard">丢弃草稿</button>
       </view>
       <text v-if="error" class="error">{{ error }}</text>
-      <button class="primary" :disabled="busy || submitting || uploading" :loading="submitting" @tap="submit"><AppIcon name="send" :size="32" />发布</button>
+      <button class="primary lj-button--block" :disabled="busy || submitting || uploading" :loading="submitting" @tap="submit"><AppIcon name="send" :size="32" />发布</button>
       <text class="muted">网络中断时请先在“我的发布”核对结果，再决定是否重新提交。</text>
       <text class="muted">首次发布需通过微信验证手机号；暂不验证仍可浏览和保存正文草稿。</text>
       <text class="muted">点击“取消”可选择保存或放弃；使用系统返回时自动保存本地草稿，草稿图片恢复时会重新核验。</text>
@@ -362,7 +362,7 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); visible = f
   </view>
 </template>
 <style scoped>
-.publish-tag-summary { display: flex; align-items: center; gap: 16rpx; width: 100%; min-height: 88rpx; margin: 16rpx 0; font-size: 28rpx; text-align: left; }
+.publish-tag-summary { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--linjian-button-height); margin: 0; font-size: 14px; line-height: 20px; text-align: left; }
 .publish-tag-copy { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.publish-tag-count { flex-shrink: 0; font-size: 24rpx; }
+.publish-tag-count { flex-shrink: 0; font-size: 14px; }
 </style>

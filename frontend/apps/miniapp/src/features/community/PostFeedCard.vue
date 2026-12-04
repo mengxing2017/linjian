@@ -55,7 +55,7 @@ async function openMore() {
   background: #fff;
   border-radius: var(--linjian-radius-card);
 }
-.feed-more { display: flex; align-items: center; justify-content: center; min-height: 44px; width: 44px; padding: 0; margin: -8rpx 0; background: transparent; color: #6b7280; font-size: 36rpx; line-height: 1; }
+.feed-more { display: flex; align-items: center; justify-content: center; min-height: 44px; width: 44px; padding: 0; margin: -8rpx 0; background: transparent; border: 0; color: #6b7280; font-size: 20px; line-height: 1; }
 .feed-more::after { border: 0; }
 .feed-meta {
   display: flex;
@@ -121,7 +121,7 @@ async function openMore() {
   font-size: var(--linjian-font-caption);
   line-height: 1.4;
 }
-.feed-counts .count-button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6rpx; min-width: 44px; min-height: 44px; padding: 0; margin: 0; font-size: inherit; color: inherit; background: transparent; line-height: 1.4; }
+.feed-counts .count-button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6rpx; min-width: 44px; min-height: 44px; padding: 0; margin: 0; font-size: 14px; border: 0; color: inherit; background: transparent; line-height: 1.4; }
 .feed-counts .count-button::after { border: 0; }
 .feed-counts .count-button.liked { color: #dc2626; }
 .feed-error { color: #b91c1c; font-size: var(--linjian-font-caption); }

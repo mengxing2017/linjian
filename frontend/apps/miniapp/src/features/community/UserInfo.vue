@@ -36,7 +36,7 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
   <view class="page">
     <text class="heading">个人信息</text>
     <PageStatus v-if="!profile" :busy="busy" :error="error" @retry="info.show" />
-    <view v-if="profile" class="card">
+    <view v-if="profile" class="card lj-control-stack">
       <Avatar :source="avatar" />
       <button :disabled="!canEdit" @tap="info.openAvatarPicker">选择系统头像</button>
       <button open-type="chooseAvatar" :disabled="!canEdit" @chooseavatar="choose">上传头像</button>
@@ -58,11 +58,11 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
       </view>
       <text v-if="uploadResult">{{ uploadResult }}</text>
       <text>昵称</text>
-      <input v-model="name" type="nickname" :maxlength="-1" :disabled="!canEdit" class="input" placeholder="昵称" />
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="name" type="nickname" :maxlength="-1" :disabled="!canEdit" placeholder="昵称" /></view>
       <text class="muted">{{ length }}/100 个字符，昵称允许重名。</text>
       <text v-if="error" class="error">{{ error }}</text>
       <button v-if="conflict || writeUncertain" :disabled="busy" @tap="info.reload">重新读取资料</button>
-      <button class="primary" :disabled="!canSave" @tap="info.save">保存头像昵称</button>
+      <button class="primary lj-button--block" :disabled="!canSave" @tap="info.save">保存头像昵称</button>
       <text v-if="refreshWarning" class="error">{{ refreshWarning }}</text>
       <button v-if="refreshWarning" :disabled="busy" @tap="info.retryRefresh">重试刷新显示信息</button>
       <PhoneBindingPanel ref="phone" manage />
@@ -83,7 +83,7 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
 .avatar-picker { display: flex; flex-direction: column; gap: 20rpx; }
 .avatar-picker-scroll { height: 540rpx; }
 .avatar-picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16rpx; padding: 4rpx; }
-.avatar-picker-option { display: flex; flex-direction: column; align-items: center; gap: 8rpx; padding: 12rpx 4rpx; border: 2rpx solid transparent; border-radius: 16rpx; font-size: 24rpx; line-height: 1.5; }
+.avatar-picker-option { display: flex; flex-direction: column; align-items: center; gap: 8rpx; padding: 12rpx 4rpx; border: 2rpx solid transparent; border-radius: 16rpx; font-size: 14px; line-height: 20px; }
 .avatar-picker-selected { border-color: #48a9a6; background: #e7f5f2; }
 
 .profile-details { display: flex; flex-direction: column; gap: 16rpx; margin-top: 24rpx; }

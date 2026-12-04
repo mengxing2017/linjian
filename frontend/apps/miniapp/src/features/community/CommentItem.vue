@@ -52,14 +52,14 @@ async function openMore() {
 .comment-main { flex: 1; min-width: 0; }
 .comment-heading { display: flex; align-items: center; min-height: 44px; margin-top: -12px; gap: 8rpx; color: #737780; font-size: 24rpx; }
 .comment-name { min-width: 0; overflow-wrap: anywhere; }
-.comment-heading .reply-target { display: inline-flex; align-items: center; gap: 8rpx; min-height: 44px; min-width: 44px; padding: 0 4rpx; margin: 0; background: transparent; font: inherit; line-height: 1.4; color: inherit; text-align: left; }
-.comment-heading .comment-more { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; flex-shrink: 0; margin: 0 0 0 auto; padding: 0; color: #8b8e97; font-size: 32rpx; background: transparent; line-height: 1; }
+.comment-heading .reply-target { display: inline-flex; align-items: center; gap: 8rpx; min-height: 44px; min-width: 44px; padding: 0 4rpx; margin: 0; background: transparent; border: 0; font-size: 14px; line-height: 20px; color: inherit; text-align: left; }
+.comment-heading .comment-more { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; flex-shrink: 0; margin: 0 0 0 auto; padding: 0; color: #8b8e97; font-size: 20px; border: 0; background: transparent; line-height: 1; }
 .comment-body { display: block; white-space: pre-wrap; font-size: 30rpx; line-height: 1.5; color: #24252a; }
 .comment-context-state { font-size: 24rpx; color: #737780; }
 .comment-quote { margin-top: 8rpx; padding: 8rpx 16rpx; border-left: 3rpx solid #cbd5e1; color: #64748b; background: #f8fafc; font-size: 24rpx; }
 .comment-actions { display: flex; align-items: center; gap: 8rpx; color: #8b8e97; font-size: 24rpx; }
 .comment-date { flex-shrink: 0; }
-.comment-item .text-action, .comment-item .dislike-action { min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; display: inline-flex; align-items: center; justify-content: center; color: #737780; background: transparent; border: 0; border-radius: 0; font-size: 24rpx; line-height: 1.4; }
+.comment-item .text-action, .comment-item .dislike-action { min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; display: inline-flex; align-items: center; justify-content: center; color: #737780; background: transparent; border: 0; border-radius: 0; font-size: 14px; line-height: 20px; }
 .comment-item .dislike-action { margin-left: auto; }
 .dislike-icon { transform: rotate(180deg); display: flex; }
 .dislike-icon :deep(.app-icon) { margin-right: 0; }

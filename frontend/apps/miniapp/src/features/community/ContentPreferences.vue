@@ -63,10 +63,11 @@ defineExpose({ show: () => { visible = true; return load() }, hide: () => { visi
   </view>
 </template>
 <style scoped>
-.preference-tabs { display: flex; gap: 24rpx; margin-bottom: 16rpx; }
-.preference-tabs button, .restore-button { min-width: 44px; min-height: 44px; margin: 0; padding: 0 16rpx; background: transparent; font-size: 26rpx; line-height: 44px; color: #737780; }
+.preference-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16rpx; }
+.restore-button { min-width: 44px; min-height: 44px; margin: 0; padding: 0 16rpx; background: transparent; border: 0; font-size: 14px; line-height: 20px; color: #737780; }
 .preference-tabs button::after, .restore-button::after { border: 0; }
 .preference-tabs .selected { color: var(--primary); font-weight: 600; }
 .preference-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .preference-date { display: block; margin-top: 8rpx; font-size: 24rpx; color: #8b8e97; }
+.preference-tabs button { min-height: var(--linjian-button-height); margin: 0; padding: 0 10px; font-size: 14px; line-height: 20px; }
 </style>

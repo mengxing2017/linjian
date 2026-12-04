@@ -70,8 +70,8 @@ defineExpose({ show: load, hide })
     <text class="heading">关注的人</text>
     <text class="muted">管理在本校关注的作者</text>
     <button size="mini" @tap="navigate('/pages/index/hot')">查看关注内容</button>
-    <view class="row following-search">
-      <input :value="search" :disabled="busy" class="input grow" placeholder="搜索关注的人" :maxlength="100" confirm-type="search" @input="editSearch" @confirm="submitSearch" />
+    <view class="row search-controls following-search">
+      <view class="input grow lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" :value="search" :disabled="busy" placeholder="搜索关注的人" :maxlength="100" confirm-type="search" @input="editSearch" @confirm="submitSearch" /></view>
       <button size="mini" :disabled="busy" @tap="submitSearch">搜索</button>
       <button v-if="search || appliedSearch" size="mini" :disabled="busy" @tap="clearSearch">清空</button>
     </view>
@@ -86,7 +86,7 @@ defineExpose({ show: load, hide })
   </view>
 </template>
 <style scoped>
-.following-search { flex-wrap: nowrap; margin: 16rpx 0; }
+.following-search { flex-wrap: nowrap; }
 .following-search .input { min-width: 0; width: 0; }
 .following-search button { flex-shrink: 0; margin: 0; }
 </style>

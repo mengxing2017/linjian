@@ -37,7 +37,7 @@ defineExpose({
   <view v-if="active && items.length" class="hot-posts">
     <view class="hot-posts-header">
       <text class="hot-posts-label">本校热榜</text>
-      <button class="header-button" v-if="items.length > 1" size="mini" :aria-expanded="rowsPerPage === 3" @tap="board.setRowsPerPage(rowsPerPage === 1 ? 3 : 1)">{{ rowsPerPage === 1 ? '展开' : '收起' }}</button>
+      <button class="header-button lj-button--multiline" v-if="items.length > 1" size="mini" :aria-expanded="rowsPerPage === 3" @tap="board.setRowsPerPage(rowsPerPage === 1 ? 3 : 1)">{{ rowsPerPage === 1 ? '展开' : '收起' }}</button>
     </view>
     <swiper
       class="hot-posts-swiper"
@@ -69,7 +69,7 @@ defineExpose({
 .hot-posts { padding: 0 16rpx; margin: 8rpx 0; background: #fff; border-radius: var(--linjian-radius-card); }
 .hot-posts-header { display: flex; align-items: center; gap: 8rpx; }
 .hot-posts-label { flex: 1; min-width: 0; font-size: var(--linjian-font-body); font-weight: 600; }
-.hot-posts-header .header-button { flex-shrink: 0; min-height: 44px; min-width: 44px; margin: 0; padding: 0 12rpx; line-height: 1.4; display: flex; align-items: center; justify-content: center; background: transparent; }
+.hot-posts-header .header-button { flex-shrink: 0; min-height: 44px; min-width: 44px; margin: 0; padding: 0 12rpx; line-height: 1.4; display: flex; align-items: center; justify-content: center; border: 0; font-size: 14px; line-height: 20px; background: transparent; }
 .hot-posts-header .header-button::after { border: 0; }
 .hot-post-row { display: flex; align-items: center; gap: 12rpx; height: 44px; }
 .hot-post-rank { width: 36rpx; font-weight: 700; text-align: center; }

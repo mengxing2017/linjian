@@ -102,7 +102,7 @@ defineExpose({
     <scroll-view class="notification-tabs" scroll-x :scroll-into-view="scrollTarget">
       <view class="notification-tab-track">
         <button v-for="tab in notificationTabs" :id="`notification-tab-${tab.id}`" :key="tab.id"
-          class="notification-tab" :class="{ selected: state.activeTab === tab.id }"
+          class="notification-tab lj-button--multiline" :class="{ selected: state.activeTab === tab.id }"
           :aria-label="`${tab.label}${state.activeTab === tab.id ? '，已选中' : ''}`" @tap="select(tab.id)">
           {{ tab.label }}
         </button>
@@ -126,7 +126,7 @@ defineExpose({
         </button>
         <text v-if="(item.kind === 'like' || item.kind === 'comment') && !notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-target-hint">该消息暂无法打开对应帖子</text>
       </view>
-      <button class="notification-read" size="mini" :disabled="state.readingIds.includes(item.id) || !!item.read_at" @tap.stop="board.read(item)">
+      <button class="notification-read lj-button--multiline" size="mini" :disabled="state.readingIds.includes(item.id) || !!item.read_at" @tap.stop="board.read(item)">
         {{ item.read_at ? '已读' : state.readingIds.includes(item.id) ? '处理中…' : '标记已读' }}
       </button>
     </view>
@@ -142,7 +142,7 @@ defineExpose({
       <text>加载失败：{{ current.appendError }}</text>
       <button size="mini" @tap="board.loadMore()">重试</button>
     </view>
-    <button v-else-if="current.hasMore && !current.stale" :disabled="current.loadingMore" @tap="board.loadMore()">
+    <button class="lj-button--multiline" v-else-if="current.hasMore && !current.stale" :disabled="current.loadingMore" @tap="board.loadMore()">
       {{ current.loadingMore ? '正在加载…' : current.page % 3 === 0 ? '下一组消息' : '更多消息' }}
     </button>
     <view v-else-if="current.loaded && current.items.length && !current.loading && !current.error" class="notification-hint">没有更多消息了</view>
@@ -151,7 +151,7 @@ defineExpose({
 <style scoped>
 .notification-tabs { width: 100%; margin-bottom: 20rpx; border-radius: 28rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(31, 41, 55, .05); }
 .notification-tab-track { display: flex; min-width: 100%; width: max-content; padding: 8rpx; box-sizing: border-box; }
-.notification-tab { flex: 1 0 auto; min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; margin: 0; padding: 8rpx 18rpx; border-radius: 999rpx; background: transparent; color: #4b5563; font-size: var(--linjian-font-body); line-height: 1.5; white-space: nowrap; }
+.notification-tab { flex: 1 0 auto; min-width: 44px; min-height: var(--linjian-button-height); display: flex; align-items: center; justify-content: center; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #4b5563; font-size: 14px; line-height: 20px; white-space: nowrap; }
 .notification-tab::after { border: 0; }
 .notification-tab.selected { background: var(--primary); color: var(--notification-tab-text); font-weight: 600; }
 .notification-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 16rpx; padding: 16rpx 20rpx; margin-bottom: var(--linjian-space-list); border-radius: var(--linjian-radius-card); background: #fff; }
@@ -161,11 +161,11 @@ defineExpose({
 .notification-time, .notification-read-state { font-size: var(--linjian-font-caption); line-height: 1.5; color: #6b7280; }
 .notification-result { display: block; margin-top: 12rpx; font-size: var(--linjian-font-body); line-height: 1.6; white-space: pre-wrap; }
 .notification-time { display: block; margin-top: 4rpx; }
-.notification-open { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0; background: transparent; color: var(--primary); font-size: var(--linjian-font-caption); text-align: left; }
+.notification-open { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0; background: transparent; color: var(--primary); font-size: 14px; line-height: 20px; text-align: left; border: 0; }
 .notification-open::after { border: 0; }
 .notification-target-hint { display: block; color: #6b7280; font-size: var(--linjian-font-caption); }
 .notification-unread-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: var(--primary); flex-shrink: 0; }
-.notification-read { min-height: 44px; min-width: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; line-height: 1.4; margin: 0; }
+.notification-read { min-height: var(--linjian-button-height); min-width: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; line-height: 1.4; margin: 0; }
 .unread .notification-title { font-weight: 600; }
 .notification-error { padding: 20rpx; color: #b91c1c; font-size: var(--linjian-font-caption); }
 .notification-hint, .notification-empty { display: block; padding: 24rpx 0; text-align: center; color: #6b7280; font-size: var(--linjian-font-caption); }

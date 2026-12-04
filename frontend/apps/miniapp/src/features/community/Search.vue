@@ -105,9 +105,9 @@ defineExpose({
   <view class="page compact-page post-search">
     <text class="muted">当前学校：{{ school?.name || '学校暂不可用' }}</text>
     <view class="row search-controls">
-      <input
+      <view class="input grow lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder"
         v-model="draftKeyword"
-        class="input grow"
+
         :focus="focus"
         :maxlength="-1"
         placeholder="搜索帖子标题或正文"
@@ -115,7 +115,7 @@ defineExpose({
         @confirm="search.submit()"
         @focus="focus = true"
         @blur="focus = false"
-      />
+      /></view>
       <button class="search-button" v-if="draftKeyword || submittedKeyword" size="mini" @tap="search.clear()">
         清空
       </button>
@@ -142,7 +142,7 @@ defineExpose({
       <text>{{ moreError }}</text>
       <button size="mini" @tap="search.loadMore()">重试加载</button>
     </view>
-    <button v-else-if="hasMore" :disabled="loading" @tap="search.loadMore()">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
+    <button class="lj-button--multiline" v-else-if="hasMore" :disabled="loading" @tap="search.loadMore()">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
     <text v-else-if="page && posts.length && !loading && !error" class="search-status">
       没有更多帖子了
     </text>
@@ -150,7 +150,7 @@ defineExpose({
 </template>
 <style scoped>
 .preference-notice { display: flex; align-items: center; justify-content: center; gap: 12rpx; color: #737780; font-size: 24rpx; }
-.preference-notice button { min-height: 44px; min-width: 44px; background: transparent; margin: 0; }
+.preference-notice button { min-height: 44px; min-width: 44px; background: transparent; border: 0; font-size: 14px; line-height: 20px; margin: 0; }
 .preference-notice button::after { border: 0; }
 .search-status {
   display: block;

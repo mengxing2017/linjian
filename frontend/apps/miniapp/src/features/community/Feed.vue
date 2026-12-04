@@ -306,20 +306,20 @@ defineExpose({
     <text v-if="personalPostsPage" class="muted">{{ ownPostsPage ? '仅展示本人在本校的发布' : '仅展示本人在本校收藏的帖子' }}</text>
     <scroll-view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" scroll-x class="feed-filters" :show-scrollbar="false">
       <view class="filter-strip">
-        <button class="filter-button" v-if="menu.settings.latest_visible" size="mini" :disabled="busy" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
+        <button class="filter-button lj-button--multiline" v-if="menu.settings.latest_visible" size="mini" :disabled="busy" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
         <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" size="mini" :disabled="busy" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
       </view>
     </scroll-view>
     <view v-if="!homePage" class="row search-controls">
-      <input
+      <view class="input grow lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder"
         :value="search"
         :disabled="busy"
-        class="input grow"
+
         :placeholder="personalPostsPage ? (ownPostsPage ? '搜索我的帖子' : '搜索我的收藏') : (followingPage ? '搜索关注内容' : '搜索校园内容')"
         confirm-type="search"
         @input="editSearch"
         @confirm="submitSearch"
-      />
+      /></view>
       <button size="mini" :disabled="busy" @tap="submitSearch"><AppIcon name="search" :size="28" />搜索</button>
     </view>
     <view v-if="actions.lastDisliked.value" class="preference-notice"><text>已不喜欢</text><button size="mini" :disabled="actions.pending.value.includes(actions.lastDisliked.value.id)" @tap="actions.undoDislike">撤销</button></view>
@@ -333,22 +333,22 @@ defineExpose({
       <text>暂无关注内容，可去首页发现感兴趣的人</text>
       <button size="mini" @tap="navigate('/pages/index/index')">去首页看看</button>
     </view>
-    <button v-if="more" :disabled="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
+    <button class="lj-button--multiline" v-if="more" :disabled="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
   </view>
 </template>
 <style scoped>
 .preference-notice { display: flex; align-items: center; justify-content: center; gap: 12rpx; color: #737780; font-size: 24rpx; }
-.preference-notice button { min-height: 44px; min-width: 44px; background: transparent; margin: 0; }
+.preference-notice button { min-height: 44px; min-width: 44px; background: transparent; border: 0; font-size: 14px; line-height: 20px; margin: 0; }
 .preference-notice button::after { border: 0; }
 .home-actions { display: flex; justify-content: flex-end; margin-bottom: 12rpx; }
 .manage-following { margin: 0 0 12rpx auto; }
 .following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx 0; color: var(--linjian-color-muted, #6b7280); }
-.school-group { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; margin: 0; padding: 0 8rpx; font-size: var(--linjian-font-meta); font-weight: 400; line-height: 1.4; color: inherit; background: transparent; border: 0; border-radius: 12rpx; white-space: nowrap; }
+.school-group { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; margin: 0; padding: 0 8rpx; font-size: 14px; font-weight: 400; line-height: 1.4; color: inherit; background: transparent; border: 0; border-radius: 12rpx; white-space: nowrap; }
 .school-group::after { border: 0; }
 .school-group-pressed { opacity: .65; }
 .feed-list { display: flex; flex-direction: column; gap: var(--linjian-space-list); margin-top: 12rpx; }
 .feed-filters { width: 100%; }
-.filter-strip { display: flex; flex-wrap: nowrap; align-items: center; gap: 8rpx; }
-.filter-strip .filter-button { flex-shrink: 0; min-height: 44px; margin: 0; padding: 0 16rpx; display: flex; align-items: center; line-height: 1.4; white-space: nowrap; }
+.filter-strip { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 8px 0; }
+.filter-strip .filter-button { flex-shrink: 0; min-height: var(--linjian-button-height); margin: 0; padding: 0 10px; display: flex; align-items: center; font-size: 14px; line-height: 20px; white-space: nowrap; }
 .hot-tag { margin-right: 8rpx; color: #b45309; font-size: var(--linjian-font-caption); }
 </style>

@@ -258,7 +258,7 @@ defineExpose({
       <view v-if="reporting" id="post-report-form" class="card">
         <text class="title">举报动态</text>
         <text v-if="reportError" class="error">{{ reportError }}</text>
-        <input v-model="reason" class="input" placeholder="请填写举报原因" maxlength="500" :disabled="auxiliaryBusy" />
+        <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="reason" placeholder="请填写举报原因" maxlength="500" :disabled="auxiliaryBusy" /></view>
         <view class="row">
           <button class="mini-button" size="mini" :disabled="busy || auxiliaryBusy" @tap="report">提交举报</button>
           <button class="mini-button" size="mini" :disabled="auxiliaryBusy" @tap="cancelReport">取消</button>
@@ -281,14 +281,14 @@ defineExpose({
             <text v-if="thread.view.error" class="error">回复加载失败：{{ thread.view.error }}</text>
             <PageWindow v-if="thread.view.expanded" :page="thread.view.page" :busy="thread.view.loading || busy" @previous="page => detail.loadReplies(thread.id, page)" />
             <view class="row thread-controls">
-              <button v-if="!thread.view.expanded && (thread.has_more_replies ?? (thread.reply_count > thread.view.items.filter(item => item.audit_status === 'approved').length || thread.view.items.some(item => item.audit_status !== 'approved')))" class="mini-button" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id)">{{ thread.reply_count > thread.view.items.filter(item => item.audit_status === 'approved').length ? `─ 展开剩余 ${thread.reply_count - thread.view.items.filter(item => item.audit_status === 'approved').length} 条回复 ⌄` : '─ 展开回复 ⌄' }}</button>
-              <button v-if="thread.view.expanded && (thread.view.more || thread.view.error)" class="mini-button" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id, thread.view.error ? thread.view.requestedPage : thread.view.page + 1)">{{ thread.view.loading ? '正在加载…' : thread.view.error ? '重试加载' : '更多回复' }}</button>
+              <button v-if="!thread.view.expanded && (thread.has_more_replies ?? (thread.reply_count > thread.view.items.filter(item => item.audit_status === 'approved').length || thread.view.items.some(item => item.audit_status !== 'approved')))" class="mini-button lj-button--multiline" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id)">{{ thread.reply_count > thread.view.items.filter(item => item.audit_status === 'approved').length ? `─ 展开剩余 ${thread.reply_count - thread.view.items.filter(item => item.audit_status === 'approved').length} 条回复 ⌄` : '─ 展开回复 ⌄' }}</button>
+              <button v-if="thread.view.expanded && (thread.view.more || thread.view.error)" class="mini-button lj-button--multiline" size="mini" :disabled="busy || thread.view.loading" @tap="detail.loadReplies(thread.id, thread.view.error ? thread.view.requestedPage : thread.view.page + 1)">{{ thread.view.loading ? '正在加载…' : thread.view.error ? '重试加载' : '更多回复' }}</button>
               <button v-if="thread.view.expanded" class="mini-button" size="mini" :disabled="busy" @tap="detail.collapseThread(thread.id)">收起回复</button>
               <text v-if="thread.view.loading" class="muted">正在加载回复…</text>
             </view>
           </view>
         </view>
-        <button v-if="more" :disabled="busy || loadingMore" @tap="detail.next()">{{ page % 3 === 0 ? '下一组评论' : '更多评论' }}</button>
+        <button class="lj-button--multiline" v-if="more" :disabled="busy || loadingMore" @tap="detail.next()">{{ page % 3 === 0 ? '下一组评论' : '更多评论' }}</button>
       </view>
       <view v-if="!editorOpen && !keyboardHeight" class="post-actions">
         <button class="write-comment action-button" :disabled="busy || !canInteract" @tap="focusComment()">写评论……</button>
@@ -302,7 +302,7 @@ defineExpose({
           <view v-if="parent" class="editor-quote"><view class="quote-text"><text>{{ parent.authorName }}：</text><EmojiText :text="parent.excerpt" :segments="parent.excerptSegments" /></view><button class="mini-button" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></view>
           <text v-if="error" class="error" role="alert">{{ error }}</text>
           <EmojiEditor ref="emojiEditor" id="post-comment-input" :key="`${props.school}:${props.id}`" v-model="content" :school="props.school" :limit="2000" :focus="focused" :adjust-position="false" :disabled="busy || !canInteract" placeholder="友善交流，留下你的评论" @blur="focused = false" />
-          <view class="row spread"><text class="muted">{{ [...content].length }}/2000</text><button class="primary" :disabled="busy || !canInteract || !content.trim() || [...content.trim()].length > 2000 || (parent && !replyValid)" :loading="operation === 'comment'" @tap="submitComment">{{ operation === 'comment' ? '发送中…' : '发送' }}</button></view>
+          <view class="row spread"><text class="muted">{{ [...content].length }}/2000</text><button class="primary lj-button--multiline" :disabled="busy || !canInteract || !content.trim() || [...content.trim()].length > 2000 || (parent && !replyValid)" :loading="operation === 'comment'" @tap="submitComment">{{ operation === 'comment' ? '发送中…' : '发送' }}</button></view>
         </view>
       </page-container>
     </template>
@@ -313,20 +313,20 @@ defineExpose({
 .post-author-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-date { flex-shrink: 0; white-space: nowrap; }
 .detail-page { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-.post-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 8rpx; padding: 12rpx 16rpx calc(12rpx + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #e5e7eb; }
-.post-actions .action-button { display: flex; align-items: center; justify-content: center; gap: 4rpx; min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; background: transparent; font-size: var(--linjian-font-caption); line-height: 1.4; }
+.post-actions { flex-wrap: wrap; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 8rpx; padding: 12rpx 16rpx calc(12rpx + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #e5e7eb; }
+.post-actions .action-button { display: flex; align-items: center; justify-content: center; gap: 4rpx; min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; background: transparent; font-size: 14px; line-height: 20px; border: 0; }
 .post-actions .action-button::after { border: 0; }
-.post-actions .write-comment { flex: 1; background: #f3f4f6; }
+.post-actions .write-comment { min-width: 72px; flex: 1; background: #f3f4f6; }
 .comment-editor { padding: 24rpx; background: #fff; max-height: 100vh; box-sizing: border-box; overflow-y: auto; }
 .comment-editor .comment-input { width: 100%; min-height: 160rpx; box-sizing: border-box; margin: 16rpx 0; }
-.detail-page .mini-button { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; line-height: 1.4; }
-.detail-page .post-more-button { width: 44px; height: 44px; padding: 0; background: transparent; color: #6b7280; font-size: 40rpx; }
+.detail-page .mini-button { min-height: var(--linjian-button-height); min-width: 48px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 20px; }
+.detail-page .post-more-button { width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #6b7280; font-size: 40rpx; }
 .post-more-button::after { border: none; }
 .detail-page .row { gap: 8rpx; }
 .comment-thread { border-bottom: 1px solid #eef2f7; }
 .thread-replies { padding-left: 92rpx; }
 .thread-controls { flex-wrap: wrap; padding-bottom: 8rpx; }
-.detail-page .thread-controls .mini-button, .detail-page .text-action { min-width: 44px; min-height: 44px; margin: 0; padding: 0 8rpx; background: transparent; border: 0; color: #737780; font-size: 24rpx; border-radius: 0; }
+.detail-page .thread-controls .mini-button, .detail-page .text-action { min-width: 44px; min-height: 44px; margin: 0; padding: 0 8rpx; background: transparent; border: 0; color: #737780; font-size: 14px; line-height: 20px; border-radius: 0; }
 .thread-controls .mini-button::after, .text-action::after { border: 0; }
 .preference-notice { display: flex; align-items: center; justify-content: center; gap: 12rpx; font-size: 24rpx; color: #737780; }
 .hidden-content { display: flex; flex-wrap: wrap; align-items: center; gap: 8rpx; }
