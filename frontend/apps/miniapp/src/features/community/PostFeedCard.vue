@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { computed } from 'vue'
 import { formatContentDate, formatContentDateTime } from '../../shared/content-date'
 import type { CommunityPost } from './api'
@@ -29,8 +30,8 @@ async function openMore() {
     <view class="feed-content">
       <view class="feed-copy">
         <view v-if="post.is_top" class="post-pin-label" aria-label="学校置顶"><view class="post-pin-icon" aria-hidden="true" /><text>置顶</text></view>
-        <text v-if="copy.title" class="feed-title">{{ copy.title }}</text>
-        <text class="feed-summary">{{ copy.summary }}</text>
+        <view v-if="copy.title" class="feed-title"><EmojiText :text="copy.title" :segments="post.title_segments" /></view>
+        <view class="feed-summary"><EmojiText :text="copy.summary" :segments="post.preview_segments ?? post.content_segments" /></view>
       </view>
     </view>
     <PostGallery :school="school" :sources="post.images" feed />

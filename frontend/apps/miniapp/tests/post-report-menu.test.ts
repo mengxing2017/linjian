@@ -196,7 +196,7 @@ it('retains a failed comment draft in the editor and closes it after successful 
   const container = () => findAll(mounted.root, target => target.type === 'page-container')[0]
   const input = () => findAll(mounted.root, target => target.type === 'textarea')[0]
   expect(container().props.show).toBe(true)
-  ;(input().props['onUpdate:modelValue'] as (value: string) => void)('评论草稿')
+  ;(input().props.onInput as (event: unknown) => void)({ detail: { value: '评论草稿' } })
   await nextTick()
   api.comment.mockRejectedValueOnce(new Error('提交失败'))
   tap(button('发送'))
@@ -232,7 +232,7 @@ it('shows direct reply context under an unavailable root and edits the actual ch
   expect(text(mounted.root)).toContain('回复 王同学')
   expect(text(mounted.root)).toContain('王同学：考试周会延长')
   const textarea = findAll(mounted.root, node => node.type === 'textarea')[0]
-  ;(textarea.props['onUpdate:modelValue'] as (value: string) => void)('我的回复草稿')
+  ;(textarea.props.onInput as (event: unknown) => void)({ detail: { value: '我的回复草稿' } })
   tap(button('收起'))
   await nextTick()
   tap(button('写评论……'))

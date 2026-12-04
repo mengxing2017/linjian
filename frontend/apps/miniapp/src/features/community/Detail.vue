@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import EmojiEditor from '../../shared/emoji/EmojiEditor.vue'
+import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { formatContentDate } from '../../shared/content-date'
 import PageWindow from '../../shared/PageWindow.vue'
 import AppIcon from '../../shared/AppIcon.vue'
@@ -19,6 +21,7 @@ import PageStatus from '../../shared/PageStatus.vue'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 
 const props = defineProps<{ id: string; school: string; intent?: string; comment?: string }>()
+const emojiEditor = ref<InstanceType<typeof EmojiEditor>>()
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const invalidationScope = () => `${scopeKey()}:${session.user?.id ?? ''}`
 const key = () => `${invalidationScope()}:${props.school}:${props.id}`
@@ -147,6 +150,7 @@ async function viewConversation(id: string) {
   if (await detail.locateComment(id) && target === key() && visible) { await nextTick(); if (target === key() && visible) scrollComments() }
 }
 function closeEditor() {
+  emojiEditor.value?.close()
   focused.value = false
   editorOpen.value = false
   uni.hideKeyboard?.()
@@ -218,7 +222,7 @@ async function openMore() {
 function cancelReport() { reporting.value = false; reason.value = ''; reportError.value = '' }
 defineExpose({
   show: () => { visible = true; return load() },
-  hide: () => { visible = false; displayEpoch++; focused.value = false; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
+  hide: () => { emojiEditor.value?.close(); visible = false; displayEpoch++; focused.value = false; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
   refresh: () => load(true),
   loadMore: detail.next,
   share: () => postShare(interaction.value, props.school, props.id, canShare.value),
@@ -236,13 +240,13 @@ defineExpose({
     <template v-if="post && !personallyHidden">
       <view class="card">
         <view v-if="post.is_top" class="post-pin-label" aria-label="学校置顶"><view class="post-pin-icon" aria-hidden="true" /><text>置顶</text></view>
-        <text v-if="post.title" class="heading">{{ post.title }}</text>
+        <view v-if="post.title" class="heading"><EmojiText :text="post.title" :segments="post.title_segments" /></view>
         <view class="row spread">
           <text class="muted">{{ post.author_name || '校园成员' }} · {{ formatContentDate(post.display_published_at) }}</text>
           <button class="post-more-button mini-button" size="mini" aria-label="更多操作" :disabled="busy || auxiliaryBusy || menuBusy" @tap="openMore"><text aria-hidden="true">⋯</text></button>
         </view>
         <text v-if="post.visibility !== 'visible'" class="muted">状态：{{ postVisibilityLabel(post.visibility) }}</text>
-        <text class="body">{{ post.content }}</text>
+        <view class="body"><EmojiText :text="post.content" :segments="post.content_segments" /></view>
         <PostGallery :school="props.school" :sources="post.images" />
         <view class="row"><text v-for="tag in post.tags" :key="tag" class="tag">#{{ tag }}</text></view>
         <text v-if="post.author_id === session.user?.id && postAuditLabel(post.audit_status)" class="muted">{{ postAuditLabel(post.audit_status) }}</text>
@@ -292,10 +296,10 @@ defineExpose({
       <page-container :show="editorOpen" position="bottom" :round="true" :duration="0" @clickoverlay="closeEditor" @beforeleave="closeEditor">
         <view class="comment-editor" :style="{ paddingBottom: keyboardHeight ? `${keyboardHeight}px` : 'env(safe-area-inset-bottom)' }">
           <view class="row spread"><text class="title">{{ parent ? `回复 ${parent.authorName}` : '评论帖子' }}</text><button class="mini-button" size="mini" @tap="closeEditor">收起</button></view>
-          <view v-if="parent" class="editor-quote"><text class="quote-text">{{ parent.authorName }}：{{ parent.excerpt }}</text><button class="mini-button" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></view>
+          <view v-if="parent" class="editor-quote"><view class="quote-text"><text>{{ parent.authorName }}：</text><EmojiText :text="parent.excerpt" :segments="parent.excerptSegments" /></view><button class="mini-button" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></view>
           <text v-if="error" class="error" role="alert">{{ error }}</text>
-          <textarea id="post-comment-input" v-model="content" :focus="focused" :adjust-position="false" :disabled="busy || !canInteract" class="input comment-input" maxlength="2000" placeholder="友善交流，留下你的评论" @blur="focused = false" />
-          <view class="row spread"><text class="muted">{{ [...content].length }}/2000</text><button class="primary" :disabled="busy || !canInteract || !content.trim() || (parent && !replyValid)" :loading="operation === 'comment'" @tap="submitComment">{{ operation === 'comment' ? '发送中…' : '发送' }}</button></view>
+          <EmojiEditor ref="emojiEditor" id="post-comment-input" :key="`${props.school}:${props.id}`" v-model="content" :school="props.school" :limit="2000" :focus="focused" :adjust-position="false" :disabled="busy || !canInteract" placeholder="友善交流，留下你的评论" @blur="focused = false" />
+          <view class="row spread"><text class="muted">{{ [...content].length }}/2000</text><button class="primary" :disabled="busy || !canInteract || !content.trim() || [...content.trim()].length > 2000 || (parent && !replyValid)" :loading="operation === 'comment'" @tap="submitComment">{{ operation === 'comment' ? '发送中…' : '发送' }}</button></view>
         </view>
       </page-container>
     </template>

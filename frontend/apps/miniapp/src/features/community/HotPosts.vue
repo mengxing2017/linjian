@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { onUnmounted, watch } from 'vue'
 import { communityApi } from './api'
 import { createHotPosts } from './use-hot-posts'
@@ -56,7 +57,7 @@ defineExpose({
           <AppIcon :name="rankIcon(item.rank)" :size="32" />
           <text class="hot-post-rank">{{ item.rank }}</text>
           <view class="hot-post-body">
-            <text class="hot-post-title">{{ item.display_label }}</text>
+            <view class="hot-post-title"><EmojiText :text="item.display_label" :segments="item.display_label_segments" /></view>
             <text class="hot-post-counts">赞 {{ item.like_count }} · 评论 {{ item.comment_count }}</text>
           </view>
         </view>

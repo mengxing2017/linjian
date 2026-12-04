@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { computed, ref } from 'vue'
 import type { Comment } from './api'
 import Avatar from '../miniapp-users/Avatar.vue'
@@ -30,9 +31,9 @@ async function openMore() {
         <text v-else-if="item.parent_id" class="comment-context-state">{{ item.reply_context?.state === 'personally_hidden' ? '回复对象已被你屏蔽' : '回复的评论已不可用' }}</text>
         <button class="comment-more" aria-label="更多评论操作" :disabled="busy" @tap="openMore">⋯</button>
       </view>
-      <text class="comment-body">{{ item.content }}</text>
+      <view class="comment-body"><EmojiText :text="item.content" :segments="item.content_segments" /></view>
       <view v-if="quoteOpen && item.reply_context?.state === 'available' && available" class="comment-quote">
-        <text>{{ item.reply_context.excerpt }}</text>
+        <EmojiText :text="item.reply_context.excerpt" :segments="item.reply_context.excerpt_segments" />
         <button class="text-action" :disabled="busy" @tap="emit('context', item.reply_context.id)">定位原评论</button>
       </view>
       <button v-if="item.reply_context?.state === 'personally_hidden'" class="text-action restore-reference" :disabled="preferenceBusy" @tap="emit('restore', item.reply_context.id)">取消对原评论的不喜欢</button>

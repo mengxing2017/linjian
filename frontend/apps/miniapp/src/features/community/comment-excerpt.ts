@@ -1,16 +1,6 @@
+import { textExcerpt } from '@linjian/emoji-data'
 /** Normalize controls/whitespace while retaining at most limit Unicode code points. */
 export function commentExcerpt(value: string, limit = 80) {
-  let result = '', count = 0, space = false
-  for (const character of value) {
-    if (count === limit) break
-    const control = character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127
-    if (control || /\s/u.test(character)) { if (count) space = true; continue }
-    if (space) {
-      if (count === limit) break
-      result += ' '; count++; space = false
-    }
-    if (count === limit) break
-    result += character; count++
-  }
-  return result
+  const cleaned = Array.from(value, character => { const code = character.codePointAt(0)!; return code < 32 || code >= 127 && code <= 159 ? ' ' : character }).join('').replace(/\s+/g, ' ').trim()
+  return textExcerpt(cleaned, limit, false)
 }

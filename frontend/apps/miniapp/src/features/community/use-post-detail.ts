@@ -25,7 +25,7 @@ export function createPostDetail(env: Environment) {
   const interaction = shallowRef<PostInteractionState>()
   const comments = shallowRef<Comment[]>([])
   const content = ref('')
-  const parent = shallowRef<{ id: string; authorName: string; excerpt: string }>()
+  const parent = shallowRef<{ id: string; authorName: string; excerpt: string; excerptSegments?: unknown }>()
   const error = ref('')
   const personallyHidden = ref(false)
   const hiddenComment = ref('')
@@ -243,7 +243,7 @@ export function createPostDetail(env: Environment) {
   }
   function reply(item: Comment) {
     if (!busy.value && canInteract.value && item.author_id && item.account_state !== 'cancelled' && item.school_id === env.school() && item.post_id === env.id() && item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted)
-      { parent.value = { id: item.id, authorName: item.author_name, excerpt: commentExcerpt(item.content) }; replyValid.value = true }
+      { parent.value = { id: item.id, authorName: item.author_name, excerpt: commentExcerpt(item.content), excerptSegments: item.quote_segments ?? item.content_segments }; replyValid.value = true }
   }
   function reset() {
     fullLoad = undefined

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { DRAFT_TITLE_LIMIT, DRAFT_CONTENT_LIMIT, editorText, draftWithinLimits } from './draft-limits'
+import EmojiEditor from '../../shared/emoji/EmojiEditor.vue'
+import { DRAFT_CONTENT_LIMIT, draftWithinLimits } from './draft-limits'
 import AppIcon from '../../shared/AppIcon.vue'
 import { invalidatePost } from './post-invalidations'
 import { postDraftKey } from './post-draft'
@@ -20,6 +21,7 @@ import { clearReturnTarget } from '../identity/return-target'
 import PublishTagPicker from './PublishTagPicker.vue'
 import { emptyPublishTags, matchPublishTags, restorePublishTags, publishTagNames, publishTagInput, publishTagDraft, type PublishTags } from './publish-tags'
 const props = defineProps<{ id?: string; school?: string }>()
+const emojiEditor = ref<InstanceType<typeof EmojiEditor>>()
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const ensurePhone = () => phone.value?.ensure() ?? Promise.resolve(false)
 const titleExpanded = ref(false)
@@ -229,15 +231,8 @@ function cancel() {
 }
 function inputTitle(event: unknown) {
   const value = (event as { detail: { value: string } }).detail.value
-  title.value = editorText(value, DRAFT_TITLE_LIMIT)
-  if (title.value !== value) uni.showToast({ title: '标题最多200字，超出部分未写入草稿', icon: 'none' })
+  title.value = value
   return title.value
-}
-function inputContent(event: unknown) {
-  const value = (event as { detail: { value: string } }).detail.value
-  content.value = editorText(value, DRAFT_CONTENT_LIMIT)
-  if (content.value !== value) uni.showToast({ title: '正文最多20000字，超出部分未写入草稿', icon: 'none' })
-  return content.value
 }
 
 async function submit() {
@@ -323,7 +318,7 @@ function discard() {
   })
 }
 // Scope changes clear in-memory fields; drafts are explicitly saved under account + school.
-defineExpose({ show: load, hide: () => { visible = false; pickerOpen.value = false; exit.saveOnHide(); phone.value?.close() }, cancel })
+defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); visible = false; pickerOpen.value = false; exit.saveOnHide(); phone.value?.close() }, cancel })
 </script>
 <template>
   <view class="page">
@@ -337,18 +332,11 @@ defineExpose({ show: load, hide: () => { visible = false; pickerOpen.value = fal
     <PageStatus :busy="busy" :error="error" @retry="load" />
     <view class="card">
       <view v-if="titleExpanded">
-        <input :value="title" :disabled="busy || submitting || pickerOpen" class="input" :maxlength="DRAFT_TITLE_LIMIT * 2" placeholder="标题（选填，最多 200 字）" @input="inputTitle" />
+        <input :value="title" :disabled="busy || submitting || pickerOpen" class="input" :maxlength="-1" placeholder="标题（选填，最多 200 字）" @input="inputTitle" />
         <button size="mini" :disabled="busy || submitting" @tap="titleExpanded = false">收起标题</button>
         <button size="mini" :disabled="busy || submitting" @tap="title = ''; titleExpanded = false">移除标题</button>
       </view>
-      <textarea
-        :value="content"
-        :disabled="busy || submitting || pickerOpen"
-        class="input editor"
-        :maxlength="DRAFT_CONTENT_LIMIT * 2"
-        placeholder="分享此刻的想法，或说说你想问的事……"
-        @input="inputContent"
-      />
+      <EmojiEditor ref="emojiEditor" :key="`${schoolContext.id}:${props.id ?? 'new'}`" v-model="content" :school="schoolContext.id" :limit="DRAFT_CONTENT_LIMIT" :disabled="busy || submitting || pickerOpen" placeholder="分享此刻的想法，或说说你想问的事……" />
       <button v-if="!titleExpanded" size="mini" :disabled="busy || submitting" @tap="titleExpanded = true">{{ title ? '展开标题' : '添加标题（选填）' }}</button>
       <button class="publish-tag-summary" :disabled="busy || submitting || uploading || (!candidates.length && !tagNames.length && !tags.unresolved.length && !tagConfirmationRequired)" aria-label="选择标签" @tap="openTags">
         <text>标签（选填）</text>

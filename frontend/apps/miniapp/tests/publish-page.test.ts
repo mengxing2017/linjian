@@ -82,12 +82,16 @@ it('keeps candidates off the form and submits only confirmed names with IDs', as
   mounted.unmount()
 })
 
-it('limits pasted drafts and avoids rewriting an unchanged draft on repeated hides', async () => {
+it('preserves oversized pasted input and only saves after it is shortened', async () => {
   const { mounted, write, storage } = setup()
   await mounted.exposed.value.show(); await settle()
   const save = vi.spyOn(uni, 'setStorageSync')
   write('😀'.repeat(20001))
   await settle()
+  mounted.exposed.value.hide()
+  expect(storage.has(draftState.postDraftKey('account', 'school'))).toBe(false)
+  expect(findAll(mounted.root, target => target.type === 'textarea')[0].props.value).toBe('😀'.repeat(20001))
+  write('😀'.repeat(20000)); await settle()
   mounted.exposed.value.hide()
   expect(storage.get(draftState.postDraftKey('account', 'school'))).toMatchObject({ content: '😀'.repeat(20000) })
   mounted.exposed.value.hide()
