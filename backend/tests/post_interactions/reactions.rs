@@ -293,6 +293,19 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         .post_summaries(&member, school, Default::default())
         .await
         .unwrap();
+    assert!(!summaries.iter().any(|item| item["id"] == own.to_string()));
+    let summaries = app
+        .community
+        .post_summaries(
+            &member,
+            school,
+            linjian_api::business::Page {
+                mine: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
     let pending_summary = summaries
         .iter()
         .find(|item| item["id"] == own.to_string())
