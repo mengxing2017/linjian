@@ -4,6 +4,11 @@ import { postAuditLabel, postVisibilityLabel } from './post-status'
 
 export const FEED_SUMMARY_LENGTH = 240
 
+export function postFeedTags(tags: readonly string[] = []) {
+  const unique = [...new Set(tags.map(tag => tag.trim()).filter(Boolean))]
+  return { visible: unique.slice(0, 2), remaining: Math.max(0, unique.length - 2) }
+}
+
 export function feedExcerpt(value: string, limit = FEED_SUMMARY_LENGTH) {
   return textExcerpt(value, limit)
 }

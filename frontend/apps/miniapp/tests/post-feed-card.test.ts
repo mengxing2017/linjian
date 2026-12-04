@@ -27,6 +27,31 @@ const post: CommunityPost = {
   comment_count: 1,
 }
 const preview = vi.fn()
+
+it('normalizes real tags in server order and caps the visible set at two', () => {
+  expect(copy.postFeedTags()).toEqual({ visible: [], remaining: 0 })
+  expect(copy.postFeedTags([' ', ' 学习交流 ', '学习交流', '历史标签', '摄影', '日常'])).toEqual({ visible: ['学习交流', '历史标签'], remaining: 2 })
+})
+
+it('opts into informational tags without adding nested navigation or changing post actions', async () => {
+  const open = vi.fn()
+  const item = { ...post, tags: [' 超长标签'.repeat(15).trim(), '学习交流', '校园日常'] }
+  const mounted = mount(card, { post: item, school: 'school', onOpen: open })
+  const tags = () => findAll(mounted.root, node => node.props.class === 'feed-tags')
+  expect(tags()).toHaveLength(0)
+  mounted.props.showTags = true
+  await nextTick()
+  expect(tags()).toHaveLength(1)
+  expect(text(tags()[0])).toContain('#学习交流+1')
+  expect(findAll(tags()[0], node => node.type === 'button')).toHaveLength(0)
+  expect(findAll(tags()[0], node => node.props['aria-label'] === item.tags[0])).toHaveLength(1)
+  tap(tags()[0])
+  expect(open).toHaveBeenCalledExactlyOnceWith(item)
+  mounted.props.post = { ...item, tags: [] }
+  await nextTick()
+  expect(tags()).toHaveLength(0)
+  mounted.unmount()
+})
 const icon = defineComponent({ setup: () => () => h('text') })
 const image = defineComponent({
   props: ['school', 'source', 'variant'],

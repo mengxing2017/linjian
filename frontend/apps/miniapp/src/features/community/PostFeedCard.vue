@@ -4,15 +4,16 @@ import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { computed } from 'vue'
 import { formatContentDate, formatContentDateTime } from '../../shared/content-date'
 import type { CommunityPost } from './api'
-import { postFeedCopy, postFeedStatus, placeholderFeedPost } from './post-feed-card'
+import { postFeedCopy, postFeedStatus, postFeedTags, placeholderFeedPost } from './post-feed-card'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostGallery from '../media/PostGallery.vue'
 import { formatPostCount } from './sharing'
-const props = withDefaults(defineProps<{ post?: CommunityPost; school: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; calendarYear?: number; showTime?: boolean }>(), { post: () => placeholderFeedPost() })
+const props = withDefaults(defineProps<{ post?: CommunityPost; school: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; calendarYear?: number; showTime?: boolean; showTags?: boolean }>(), { post: () => placeholderFeedPost() })
 const emit = defineEmits<{ open: [post: CommunityPost]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; dislike: [post: CommunityPost]; 'open-author': [author: string] }>()
 function openAuthor() { if (props.post.author_id) emit('open-author', props.post.author_id) }
 const status = computed(() => props.mine && props.userId && props.post.author_id === props.userId ? postFeedStatus(props.post) : '')
 const copy = computed(() => postFeedCopy(props.post))
+const tags = computed(() => postFeedTags(props.showTags ? props.post.tags : []))
 const publishedDate = computed(() => (props.showTime ? formatContentDateTime : formatContentDate)(props.post.display_published_at, props.calendarYear === undefined ? undefined : new Date(Date.UTC(props.calendarYear, 0, 1))))
 async function openMore() {
   const item = props.post, school = props.school, user = props.userId
@@ -38,6 +39,10 @@ async function openMore() {
       </view>
     </view>
     <PostGallery :school="school" :sources="post.images" feed />
+    <view v-if="tags.visible.length" class="feed-tags" aria-label="帖子所属标签">
+      <text v-for="tag in tags.visible" :key="tag" class="feed-tag" :aria-label="tag">#{{ tag }}</text>
+      <text v-if="tags.remaining" class="feed-tag feed-tag-extra" :aria-label="`另有 ${tags.remaining} 个标签，详情页查看全部`">+{{ tags.remaining }}</text>
+    </view>
     <view class="feed-counts">
       <button class="count-button lj-button--plain" :disabled="busy || post.can_interact !== true" :loading="busy" :aria-label="`${post.liked === true ? '取消点赞' : '点赞'}，${post.like_count} 个赞`" :class="{ liked: post.liked === true }" @tap.stop="emit('like', post)"><AppIcon name="like" :selected="post.liked === true" :size="26" />{{ post.liked === true ? '已赞' : '赞' }}{{ post.like_count ? ` ${formatPostCount(post.like_count)}` : '' }}</button>
       <button class="count-button lj-button--plain" :aria-label="`查看 ${post.comment_count} 条评论`" @tap.stop="emit('comment', post)"><AppIcon name="comment" :size="26" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
@@ -125,6 +130,9 @@ async function openMore() {
   font-size: var(--linjian-font-caption);
   line-height: 1.4;
 }
+.feed-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.feed-tag { min-width: 0; max-width: min(128px, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 8px; border-radius: 5px; color: var(--primary); background: #edf3ff; font-size: 12px; line-height: 20px; }
+.feed-tag-extra { flex-shrink: 0; color: #6b7280; background: #f3f4f6; }
 .feed-counts .count-button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6rpx; min-width: 44px; min-height: 44px; padding: 0; margin: 0; font-size: 14px; border: 0; color: inherit; background: transparent; line-height: 1.4; }
 .feed-counts .count-button::after { border: 0; }
 .feed-counts .count-button.liked { color: #dc2626; }
