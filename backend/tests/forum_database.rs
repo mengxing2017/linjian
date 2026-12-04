@@ -146,7 +146,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        (1..=11).collect::<Vec<_>>()
+        (1..=12).collect::<Vec<_>>()
     );
     let router = linjian_api::http::app_router(bootstrap::build_application(
         pool.clone(),
@@ -1281,6 +1281,17 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         )
         .await
         .unwrap();
+    assert_eq!(
+        app.community.detail(&mini, school, post).await.unwrap()["is_top"],
+        true
+    );
+    let summaries = app
+        .community
+        .post_summaries(&mini, school, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(summaries[0]["id"], post.to_string());
+    assert_eq!(summaries[0]["is_top"], true);
     let unpinned = app
         .community
         .management_pin(
@@ -1294,6 +1305,10 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         )
         .await
         .unwrap();
+    assert_eq!(
+        app.community.detail(&mini, school, post).await.unwrap()["is_top"],
+        false
+    );
     assert_eq!(unpinned.post.audit_status, "approved");
     assert_eq!(
         unpinned.post.content_revision,

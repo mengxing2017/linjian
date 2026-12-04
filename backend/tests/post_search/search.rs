@@ -198,6 +198,8 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .unwrap();
     assert_eq!(matches.len(), 3);
     assert_eq!(matches[0]["id"], titled.to_string());
+    assert_eq!(matches[0]["is_top"], true);
+    assert!(matches.iter().skip(1).all(|item| item["is_top"] == false));
     assert!(matches.iter().any(|item| item["id"] == own.to_string()));
     assert!(!matches.iter().any(|item| {
         [pending, hidden, deleted]

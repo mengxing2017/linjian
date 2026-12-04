@@ -54,6 +54,7 @@ pub fn project(value: Value) -> Result<Value> {
         "tags",
         "audit_status",
         "visibility",
+        "is_top",
         "browse",
         "revision",
         "display_published_at",
@@ -95,6 +96,14 @@ mod tests {
             "updated_at",
         ] {
             assert!(value.get(field).is_none());
+        }
+    }
+    #[test]
+    fn pin_state_survives_public_projection_and_summary() {
+        for pinned in [true, false] {
+            let value = project(json!({"is_top": pinned, "content":"notice", "images":[], "display_published_at":"2026-01-01T00:00:00Z"})).unwrap();
+            assert_eq!(value["is_top"], pinned);
+            assert_eq!(summary(value).unwrap()["is_top"], pinned);
         }
     }
     #[test]
