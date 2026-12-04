@@ -126,6 +126,7 @@ it('shows content provenance columns in order and separates creation privileges 
   await screen.findAllByText('公开昵称')
   expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
     '内容概览',
+    '作者范围',
     '投稿来源',
     '模拟批次',
     '创建操作者',

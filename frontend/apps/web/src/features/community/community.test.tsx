@@ -17,7 +17,7 @@ vi.mock('../identity', () => ({
 vi.mock('./api', async original => ({
   ...await original<typeof import('./api')>(),
   identity: { profile: vi.fn() },
-  communityApi: { posts: vi.fn(), post: vi.fn(), setContentPreference: vi.fn(), contentPreference: vi.fn(), contentPreferences: vi.fn(), commentThreads: vi.fn(), commentReplies: vi.fn(), commentContext: vi.fn() },
+  communityApi: { setAudience: vi.fn(), posts: vi.fn(), post: vi.fn(), setContentPreference: vi.fn(), contentPreference: vi.fn(), contentPreferences: vi.fn(), commentThreads: vi.fn(), commentReplies: vi.fn(), commentContext: vi.fn() },
   workspace: {
     schools: vi.fn(),
     directory: vi.fn(),
@@ -164,7 +164,7 @@ it('submits body-only posts without opening the optional title field', async () 
   fireEvent.change(screen.getByLabelText('正文'), { target: { value: '随手写下的想法 👩‍💻' } })
   fireEvent.click(screen.getByRole('button', { name: '提交审核' }))
   await waitFor(() => expect(workspace.mutate).toHaveBeenCalledWith('s', 'posts', {
-    title: '', content: '随手写下的想法 👩‍💻', image_asset_ids: [], tags: [], revision: undefined,
+    audience: 'public', title: '', content: '随手写下的想法 👩‍💻', image_asset_ids: [], tags: [], revision: undefined,
   }, 'POST'))
 })
 
@@ -441,4 +441,20 @@ it('shows a personally hidden detail without rendering its comments and restores
   await screen.findByText('恢复的正文')
   expect(communityApi.setContentPreference).toHaveBeenCalledWith('s', 'post', 'post', false)
   expect(workspace.mutate).not.toHaveBeenCalled()
+})
+
+
+it('shows private scope and confirms the author command using the current revision', async () => {
+  const post = { is_top: false, id: 'post', school_id: 's', author_id: 'u', author_name: '我', title: '仅作者的帖子', display_label: '仅作者的帖子', content: '私密正文', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved' as const, visibility: 'visible' as const, audience: 'author_only' as const, revision: 7, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00', like_count: 0, comment_count: 0 }
+  vi.mocked(communityApi.post).mockResolvedValue(post)
+  vi.mocked(communityApi.setAudience).mockResolvedValue({ ...post, audience: 'public', revision: 8 })
+  show('/community/s/posts/post')
+  expect(await screen.findByText(/仅自己可见 · 其他用户不可见/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: '点赞' })).toHaveProperty('disabled', true)
+  expect(screen.getByLabelText('评论内容')).toHaveProperty('disabled', true)
+  fireEvent.click(screen.getByRole('button', { name: '恢复公开' }))
+  expect(await screen.findAllByText('恢复后，帖子仍需符合审核及上架要求。')).not.toHaveLength(0)
+  expect(communityApi.setAudience).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: /^确\s*认$/ }))
+  await waitFor(() => expect(communityApi.setAudience).toHaveBeenCalledExactlyOnceWith('s', 'post', { audience: 'public', revision: 7 }))
 })
