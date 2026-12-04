@@ -30,8 +30,9 @@ impl<R: InteractionStore> Service<R> {
         require(a.id != id, "不能关注自己")?;
         self.0.follow(a, s, id, add).await
     }
-    pub async fn follows(&self, a: &Actor, s: Uuid) -> Result<Vec<Value>> {
+    pub async fn follows(&self, a: &Actor, s: Uuid, search: Option<&str>) -> Result<Vec<Value>> {
         a.authorize(s, "member")?;
-        self.0.follows(a, s).await
+        let search = crate::community::domain::post_search::normalize(search)?;
+        self.0.follows(a, s, search.as_deref()).await
     }
 }

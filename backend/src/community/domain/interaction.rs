@@ -1,6 +1,11 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[derive(Debug, Default, Deserialize)]
+pub struct FollowQuery {
+    pub search: Option<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PostInteractionState {
     pub id: Uuid,

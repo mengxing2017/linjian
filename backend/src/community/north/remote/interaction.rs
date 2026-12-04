@@ -55,6 +55,12 @@ pub(super) async fn follows(
     State(a): State<Application>,
     actor: Actor,
     Path(s): Path<Uuid>,
+    Query(query): Query<crate::community::domain::interaction::FollowQuery>,
 ) -> Result<ApiResponse> {
-    Ok(resource("accounts", a.community.follows(&actor, s).await?))
+    Ok(resource(
+        "accounts",
+        a.community
+            .follows(&actor, s, query.search.as_deref())
+            .await?,
+    ))
 }

@@ -36,5 +36,6 @@ pub trait InteractionStore: Clone + Send + Sync + 'static {
         &self,
         a: &Actor,
         s: Uuid,
+        search: Option<&str>,
     ) -> impl std::future::Future<Output = Result<Vec<Value>>> + Send;
 }
