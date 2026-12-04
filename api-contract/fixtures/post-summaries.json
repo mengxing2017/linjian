@@ -24,7 +24,8 @@
         "phone_verification_required": false,
         "comment_count": 0,
         "image_previews": [],
-        "image_count": 0
+        "image_count": 0,
+        "is_top": false
       }
     }
   ],

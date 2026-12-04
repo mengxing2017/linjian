@@ -17,7 +17,8 @@
       "published_at_text": "2026-10-21 08:00",
       "display_label": "想到什么，就写什么。",
       "image_asset_ids": [],
-      "image_items": []
+      "image_items": [],
+      "is_top": false
     }
   }
 }

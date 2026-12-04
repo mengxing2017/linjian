@@ -29,6 +29,7 @@ export function readPost(resource: ResourceObject, school: string, id?: string):
     value.image_asset_ids.some((asset, position) => asset !== images[position]?.asset_id) ||
     value.school_id !== school ||
     (id !== undefined && value.id !== id) ||
+    typeof value.is_top !== 'boolean' ||
     typeof value.title !== 'string' ||
     typeof value.display_label !== 'string' || !value.display_label.trim() || Array.from(value.display_label).length > 80 ||
     !count(value.like_count) ||
@@ -46,6 +47,7 @@ export function readPostSummary(resource: ResourceObject, school: string): PostS
     !imageItems(value.image_previews, school) ||
     value.image_count !== value.image_previews.length ||
     value.cover !== (value.image_previews[0]?.url ?? null) ||
+    typeof value.is_top !== 'boolean' ||
     typeof value.title !== 'string' || typeof value.author_id !== 'string' ||
     typeof value.author_name !== 'string' || typeof value.published_at_text !== 'string' ||
     typeof value.display_published_at !== 'string' ||

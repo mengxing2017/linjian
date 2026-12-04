@@ -2,13 +2,14 @@ import type { PostImage } from '../media/types'
 import type { Post, Row } from '../business/types'
 export type { Post, Row } from '../business/types'
 export interface CommunityPost extends Post {
+  is_top: boolean
   like_count: number
   comment_count: number
   author_name: string
 }
 export interface PostSummary extends Pick<CommunityPost,
   'id' | 'school_id' | 'author_id' | 'author_name' | 'title' | 'display_label' |
-  'tags' | 'audit_status' | 'visibility' | 'revision' | 'display_published_at' |
+  'tags' | 'audit_status' | 'visibility' | 'is_top' | 'revision' | 'display_published_at' |
   'published_at_text' | 'like_count' | 'comment_count'> {
   excerpt: string
   cover: string | null

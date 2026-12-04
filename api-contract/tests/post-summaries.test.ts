@@ -25,7 +25,7 @@ it('uses a separate summary resource and stable ten-item pages with cancellation
 
 it('rejects wrong scopes, full-post masquerades and malformed summaries', async () => {
   for (const patch of [
-    { school_id: 'other' }, { excerpt: '🌟'.repeat(242) }, { excerpt: null },
+    { is_top: undefined }, { is_top: null }, { is_top: 'true' }, { school_id: 'other' }, { excerpt: '🌟'.repeat(242) }, { excerpt: null },
     { content: '全文' }, { images: [] }, { cover: 1 }, { like_count: -1 }, { tags: [1] },
     { liked: undefined }, { liked: 0 }, { can_interact: undefined }, { can_share: 'true' }, { phone_verification_required: 1 },
   ]) {
@@ -37,4 +37,10 @@ it('rejects wrong scopes, full-post masquerades and malformed summaries', async 
     await expect(api.postSummaries(school, { pageSize })).rejects.toThrow()
     expect(transport).not.toHaveBeenCalled()
   }
+})
+
+it.each([true, false])('preserves pin state %s in summaries', async is_top => {
+  const body = structuredClone(fixture)
+  body.data[0].attributes.is_top = is_top
+  expect((await setup(body).api.postSummaries(school)).items[0].is_top).toBe(is_top)
 })

@@ -19,7 +19,8 @@
       "comment_count": 0,
       "display_label": "校园讨论",
       "image_items": [],
-      "image_asset_ids": []
+      "image_asset_ids": [],
+      "is_top": false
     }
   }
 }
