@@ -126,7 +126,7 @@ async function previewAll() {
 </template>
 <style scoped>
 .gallery-slot { position: relative; width: 100%; height: 0; padding-bottom: 100%; min-width: 0; overflow: hidden; border-radius: 12rpx; }
-.all-images { position: absolute; bottom: 0; right: 0; z-index: 1; font-size: 20rpx; padding: 0 8rpx; }
+.all-images { position: absolute; bottom: 0; right: 0; z-index: 1; font-size: 14px; line-height: 20px; padding: 0 10px; }
 .gallery-slot .post-image, .gallery-slot .image-placeholder { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; box-sizing: border-box; }
 .upload-image-slot .image-placeholder { display: flex; align-items: center; justify-content: center; padding: 8rpx; font-size: var(--linjian-font-caption); }
 .feed-image, .feed-placeholder {

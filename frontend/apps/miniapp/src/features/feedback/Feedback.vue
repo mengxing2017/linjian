@@ -100,8 +100,8 @@ defineExpose({ show: load, hide })
   <view class="page">
     <text class="heading">投诉反馈</text>
     <PageStatus :busy="busy" :error="error" @retry="load" />
-    <view class="card">
-      <picker :range="typeLabels" :disabled="busy || submitting" @change="feedbackType=typeValues[Number($event.detail.value)]"><view class="input">{{ feedbackType ? typeLabels[typeValues.indexOf(feedbackType)] : '请选择反馈类型' }}</view></picker>
+    <view class="card lj-control-stack">
+      <picker :range="typeLabels" :disabled="busy || submitting" @change="feedbackType=typeValues[Number($event.detail.value)]"><view class="input lj-picker-field">{{ feedbackType ? typeLabels[typeValues.indexOf(feedbackType)] : '请选择反馈类型' }}</view></picker>
       <textarea
         v-model="content"
         :disabled="busy || submitting"
@@ -109,12 +109,12 @@ defineExpose({ show: load, hide })
         maxlength="500"
         placeholder="请描述你的意见或遇到的问题"
       />
-      <input v-model="contact" :disabled="busy || submitting" class="input" maxlength="120" placeholder="联系方式（必填）" />
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="contact" :disabled="busy || submitting" maxlength="120" placeholder="联系方式（必填）" /></view>
       <ImageUploads v-model="images" purpose="feedback_evidence" :disabled="busy || submitting" @busy="uploading = $event" @pending="pending = $event" />
       <text v-if="submitted" class="muted">提交成功，感谢你的反馈。</text>
       <text v-if="pending" class="error">还有 {{ pending }} 张图片未上传，请重试或移除后提交。</text>
       <text v-if="submitError" class="error">{{ submitError }}</text>
-      <button class="primary" :loading="submitting" :disabled="busy || submitting || uploading || pending > 0" @tap="submit">{{ submitting ? '正在提交…' : uploading ? '图片上传中…' : submitError ? '重新提交' : '提交反馈' }}</button>
+      <button class="primary lj-button--block lj-button--multiline" :loading="submitting" :disabled="busy || submitting || uploading || pending > 0" @tap="submit">{{ submitting ? '正在提交…' : uploading ? '图片上传中…' : submitError ? '重新提交' : '提交反馈' }}</button>
     </view>
   </view>
 </template>

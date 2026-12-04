@@ -72,7 +72,7 @@ onUnmounted(stop)
 <template>
   <view class="platform-emoji-editor">
     <textarea :value="modelValue" :disabled="disabled" :focus="focused" :cursor="cursor" :selection-start="cursor" :selection-end="cursor" :adjust-position="adjustPosition" :maxlength="-1" class="input emoji-input" :placeholder="placeholder" @input="input" @blur="blur" />
-    <view class="emoji-toolbar"><button size="mini" :disabled="disabled" aria-label="选择表情" @touchstart="captureSelection" @tap="toggle">表情</button><button size="mini" :disabled="disabled" @tap="preview = !preview">{{ preview ? '收起预览' : '预览效果' }}</button><text :class="over ? 'error' : 'muted'">{{ [...modelValue.trim()].length }}/{{ limit }}</text></view>
+    <view class="emoji-toolbar"><button size="mini" :disabled="disabled" aria-label="选择表情" @touchstart="captureSelection" @tap="toggle">表情</button><button class="lj-button--multiline" size="mini" :disabled="disabled" @tap="preview = !preview">{{ preview ? '收起预览' : '预览效果' }}</button><text :class="over ? 'error' : 'muted'">{{ [...modelValue.trim()].length }}/{{ limit }}</text></view>
     <text v-if="over || error" class="error">{{ over ? `最多 ${limit} 字，请删减后提交` : error }}</text>
     <view v-if="open" class="emoji-grid"><button v-for="item in platformEmoji" :key="item.id" :aria-label="item.label" :disabled="disabled" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
     <text v-if="open" class="muted emoji-credits">Twemoji · CC BY 4.0 / Emojibase · MIT</text>
@@ -83,9 +83,9 @@ onUnmounted(stop)
 .emoji-credits { display: block; font-size: 20rpx; margin-top: 8rpx; }
 .emoji-input { width: 100%; min-height: 180rpx; box-sizing: border-box; margin: 16rpx 0; }
 .emoji-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; margin: 12rpx 0; font-size: 24rpx; }
-.emoji-toolbar button { margin: 0; min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.emoji-toolbar button { margin: 0; min-width: 48px; min-height: var(--linjian-button-height); display: flex; align-items: center; justify-content: center; }
 .emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4rpx; max-height: 400rpx; overflow-y: auto; }
-.emoji-grid button { min-height: 44px; padding: 8rpx 0; margin: 0; width: 100%; font-size: 36rpx; background: #f8fafc; overflow-wrap: anywhere; line-height: 1.3; }
+.emoji-grid button { min-height: 44px; min-width: 0; border: 0; padding: 0; margin: 0; width: 100%; font-size: 20px; background: #f8fafc; overflow-wrap: anywhere; line-height: 1.3; }
 .emoji-grid button::after { border: 0; }
 .emoji-preview { padding: 16rpx; margin: 12rpx 0; border: 1px solid #e5e7eb; border-radius: 8rpx; white-space: pre-wrap; max-height: 400rpx; overflow-y: auto; }
 </style>

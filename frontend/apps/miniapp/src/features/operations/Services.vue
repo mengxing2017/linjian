@@ -59,12 +59,12 @@ function open(item: EffectiveService) { uni.navigateTo({ url: `/pages/operations
 defineExpose({ show: () => load(), hide, refresh: () => load(), loadMore: () => more.value ? load(false) : undefined })
 </script>
 <template><view class="page">
-  <input v-model="search" placeholder="搜索服务" confirm-type="search" @confirm="load()" /><button size="mini" @tap="load()">搜索</button>
-  <scroll-view scroll-x><view class="category-list"><button size="mini" @tap="category = ''; load()">全部</button><button v-for="item in categories" :key="item.id" size="mini" :class="{ selected: category === item.id }" @tap="category = item.id; load()">{{ item.name }}</button></view></scroll-view>
+  <view class="row search-controls"><view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="search" placeholder="搜索服务" confirm-type="search" @confirm="load()" /></view><button size="mini" @tap="load()">搜索</button></view>
+  <scroll-view scroll-x><view class="category-list"><button size="mini" @tap="category = ''; load()">全部</button><button class="lj-button--multiline" v-for="item in categories" :key="item.id" size="mini" :class="{ selected: category === item.id }" @tap="category = item.id; load()">{{ item.name }}</button></view></scroll-view>
   <view v-if="error" @tap="load()">{{ error }}，点击重试</view><view v-if="!busy && !error && !items.length">暂无可用服务</view>
   <PageWindow :page="page" :busy="busy" @previous="target => load(false, target)" />
   <view v-for="item in items" :id="`service-${item.id}`" :key="item.id" class="service-row" @tap="open(item)">
     <image class="service-logo" v-if="paths[item.id]" :src="paths[item.id]" mode="aspectFit" @load="loaded(item)" /><view><text>{{ item.title }} {{ item.badge }}</text><view class="muted">{{ item.subtitle }}</view></view>
-  </view><button v-if="more" :loading="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
+  </view><button class="lj-button--multiline" v-if="more" :loading="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
 </view></template>
-<style scoped>.category-list{display:flex;gap:12rpx;white-space:nowrap}.service-row{display:flex;gap:24rpx;padding:24rpx}.service-row .service-logo{width:80rpx;height:80rpx}</style>
+<style scoped>.category-list{display:flex;align-items:center;gap:8px;padding:8px 0;white-space:nowrap}.category-list button{flex-shrink:0}.service-row{display:flex;gap:24rpx;padding:24rpx}.service-row .service-logo{width:80rpx;height:80rpx}</style>

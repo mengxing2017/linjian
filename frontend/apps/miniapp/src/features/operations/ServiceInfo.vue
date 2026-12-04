@@ -77,7 +77,7 @@ defineExpose({ show, hide, refresh: show })
     <view v-if="service.cooperation">合作披露：{{ service.cooperation.disclosure }}</view>
     <button v-if="service.disclosure" size="mini" @tap="contact">复制服务联系方式</button><button size="mini" @tap="complaint">反馈此服务</button>
     <view v-if="service.channels.length">以下按钮将由你主动访问第三方服务；复制成功不代表已打开，展示二维码不代表已扫码。</view>
-    <button v-for="channel in service.channels" :key="channel.key" :disabled="busy" @tap="access(channel)">{{ channel.label }}</button>
+    <button class="lj-button--multiline" v-for="channel in service.channels" :key="channel.key" :disabled="busy" @tap="access(channel)">{{ channel.label }}</button>
     <button v-if="service.action.kind === 'internal_page'" @tap="access()">打开站内页面</button>
   </view>
 </view></template>

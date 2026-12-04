@@ -56,7 +56,7 @@ defineExpose({ show, hide, refresh: show })
 <template><view v-if="slots.length" class="official-marketing">
   <view v-for="slot in slots" :key="slot.id"><template v-if="!failed.includes(slot.id)">
     <ad-custom v-if="slot.format === 'custom'" :unit-id="slot.ad_unit_id" @load="metric(slot, 'loaded')" @error="failed.push(slot.id); metric(slot, 'error')" />
-    <view v-else><text>自愿观看官方激励视频，可切换本次服务区配色；不影响论坛使用，不产生现金、积分或可交易权益。</text><button :disabled="!!busy || themeGranted" @tap="reward(slot)">{{ themeGranted ? '本次配色已解锁' : '自愿观看并切换配色' }}</button></view>
+    <view v-else><text>自愿观看官方激励视频，可切换本次服务区配色；不影响论坛使用，不产生现金、积分或可交易权益。</text><button class="lj-button--multiline" :disabled="!!busy || themeGranted" @tap="reward(slot)">{{ themeGranted ? '本次配色已解锁' : '自愿观看并切换配色' }}</button></view>
   </template></view>
 </view></template>
 <style scoped>.official-marketing{padding:20rpx;font-size:24rpx}</style>

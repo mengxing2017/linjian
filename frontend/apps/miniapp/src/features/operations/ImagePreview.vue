@@ -32,7 +32,7 @@ watch(() => props.source, reset)
     <view class="preview-toolbar">
       <text class="preview-title">{{ title }}</text>
       <button class="tool-button" size="mini" @tap.stop="reset">还原</button>
-      <button class="tool-button" size="mini" @tap.stop="emit('close')">{{ closeLabel ?? '关闭' }}</button>
+      <button class="tool-button lj-button--multiline" size="mini" @tap.stop="emit('close')">{{ closeLabel ?? '关闭' }}</button>
     </view>
     <movable-area class="preview-area" scale-area>
       <movable-view :key="resetKey" class="preview-image" :direction="direction" scale :scale-min="1" :scale-max="3" :scale-value="scale" :x="0" :y="0" @scale="scaled" @touchstart="touchStart" @touchmove="touchMove" @touchcancel="touchCancel" @tap.stop="imageTap">
@@ -46,7 +46,7 @@ watch(() => props.source, reset)
 .image-preview { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; background: #111827; color: #fff; }
 .preview-toolbar { display: flex; align-items: center; gap: 16rpx; padding: 20rpx; flex-shrink: 0; }
 .preview-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.preview-toolbar .tool-button { margin: 0; min-width: 44px; min-height: 44px; }
+.preview-toolbar .tool-button { margin: 0; min-width: 48px; min-height: var(--linjian-button-height); }
 .preview-area { flex: 1; min-height: 0; width: 100%; overflow: hidden; }
 .preview-image { width: 100%; height: 100%; }
 .preview-help { text-align: center; font-size: 24rpx; padding: 20rpx; flex-shrink: 0; }
