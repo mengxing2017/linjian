@@ -31,13 +31,14 @@ pub async fn project(State(pool): State<PgPool>, request: Request, next: Next) -
     let projected = async {
         let bytes = to_bytes(body, 16 * 1024 * 1024).await.map_err(|_| ())?;
         let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
-        let (projected, changed) = crate::identity::south::adapter::postgres::Repository(pool)
+        let (mut projected, changed) = crate::identity::south::adapter::postgres::Repository(pool)
             .privacy_projection_checked(value)
             .await
             .map_err(|_| ())?;
         if !changed {
             return Ok((bytes, false));
         }
+        crate::community::domain::emoji::project_document(&mut projected);
         Ok((
             serde_json::to_vec(&projected).map_err(|_| ())?.into(),
             changed,

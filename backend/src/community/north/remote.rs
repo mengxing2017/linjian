@@ -128,3 +128,4 @@ pub fn router() -> Router<Application> {
 mod hot_posts;
 
 mod content_preferences;
+pub mod emoji;

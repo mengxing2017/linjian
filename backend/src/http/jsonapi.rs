@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 
 pub struct ApiResponse(Result<DocumentData>);
 
-fn model(kind: &str, value: Value) -> Result<Resource> {
+fn model(kind: &str, mut value: Value) -> Result<Resource> {
+    crate::community::domain::emoji::project_resource(kind, &mut value);
     let Value::Object(mut attributes) = value else {
         return Err(Error::Database("resource must be an object".into()));
     };
