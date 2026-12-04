@@ -1,3 +1,4 @@
+import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Drawer, Space, Table, Upload } from 'antd'
 import { workspace, type PostImportPreview } from './api'
@@ -189,8 +190,8 @@ export function PostImport({
                 dataSource={job.rows}
                 columns={[
                   { title: '行号', width: 80, dataIndex: 'row' },
-                  { title: '内容概览', width: 220, render: (_, _row, index) => job.row_labels[index] },
-                  { title: '正文', width: 360, render: (_, r) => r.post.content },
+                  { title: '内容概览', width: 220, render: (_, _row, index) => <EmojiText text={job.row_labels[index]} segments={job.row_labels_segments?.[index]} /> },
+                  { title: '正文', width: 360, render: (_, r) => <EmojiText text={r.post.content} segments={(r.post as unknown as Record<string, unknown>).content_segments} /> },
                   { title: '标签名称', width: 220, render: (_, r) => r.post.tags.join('、') },
                   { title: '图片数', width: 100, render: (_, r) => r.post.image_asset_ids.length },
                 ]}

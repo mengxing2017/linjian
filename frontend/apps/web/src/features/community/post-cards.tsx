@@ -1,3 +1,4 @@
+import { EmojiText } from '../../shared/emoji/emoji-text'
 import { Button, Card, Dropdown } from 'antd'
 import { DislikeOutlined, MoreOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
@@ -40,11 +41,11 @@ export function PostCards({
       {dialogs.contextHolder}
       {posts.map((p) => preferences?.hidden('post', p.id) ? <HiddenContent key={p.id} type="post" id={p.id} preferences={preferences} /> : (
         <Card className="community-card" key={p.id}>
-          {p.title && <h2><Link to={`/community/${s}/posts/${p.id}`}>{p.title}</Link></h2>}
+          {p.title && <h2><Link to={`/community/${s}/posts/${p.id}`}>{<EmojiText text={p.title} segments={p.title_segments} />}</Link></h2>}
           <p className="community-comment-meta">
             <time dateTime={p.display_published_at}>{(showTime ? formatContentDateTime : formatContentDate)(p.display_published_at)}</time>
           </p>
-          <p className={`text-content${detail ? '' : ' post-content-preview'}`}>{p.content}</p>
+          <p className={`text-content${detail ? '' : ' post-content-preview'}`}><EmojiText text={p.content} segments={p.content_segments} /></p>
           {!detail && <Link to={`/community/${s}/posts/${p.id}`} aria-label={`查看全文：${p.display_label}`}>查看全文</Link>}
           <PrivateGallery sources={p.images} load={(source, signal, variant) => workspace.reviewImage(s, postImageAssetIds(s, [source])[0]!, signal, variant)} />
           <p>

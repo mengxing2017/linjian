@@ -1,3 +1,5 @@
+import { textExcerpt } from '@linjian/emoji-data'
+import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useSchoolPermission } from './permissions-context'
 import { ReviewImage } from './review-image'
 import { useCallback, useRef, useState } from 'react'
@@ -25,8 +27,7 @@ import { useOperationScope } from '../../../shared/use-operation-scope'
 const states = { pending: '待审核', approved: '已通过', rejected: '已拒绝' }
 
 function contentPreview(content: string) {
-  const chars = Array.from(content.trim().replace(/\s+/g, ' '))
-  return chars.length > 120 ? chars.slice(0, 119).join('') + '…' : chars.join('')
+  return textExcerpt(content.trim().replace(/\s+/g, ' '), 119)
 }
 
 
@@ -155,7 +156,7 @@ export function ReviewDetail({
           <Descriptions
             column={1}
             items={[
-              { key: 'title', label: '标题（选填）', children: post.title || '未填写' },
+              { key: 'title', label: '标题（选填）', children: <EmojiText text={post.title || '未填写'} segments={post.title_segments} /> },
               { key: 'school', label: '学校', children: post.school_name },
               { key: 'author', label: '用户昵称', children: post.author_nickname },
               { key: 'created', label: '创建时间', children: formatDate(post.created_at) },
@@ -169,7 +170,7 @@ export function ReviewDetail({
             ]}
           />
           <h3>内容</h3>
-          <p className="review-full-text">{post.content}</p>
+          <p className="review-full-text"><EmojiText text={post.content} segments={post.content_segments} /></p>
           <Image.PreviewGroup>
             {post.images.map((source, i) => (
               <ReviewImage
@@ -307,7 +308,7 @@ export function PostReviews({ school }: { school: string }) {
                 title={row.display_label}
                 onClick={() => setSelected(row.id)}
               >
-                {row.display_label}
+                {<EmojiText text={row.display_label} segments={row.display_label_segments} />}
               </Button>
             ),
           },
@@ -325,9 +326,9 @@ export function PostReviews({ school }: { school: string }) {
             title: '内容摘要',
             width: 420,
             render: (_, row) => (
-              <Tooltip title={contentPreview(row.content)} trigger={['hover', 'focus']}>
+              <Tooltip title={<EmojiText text={contentPreview(row.content)} segments={row.preview_segments ?? row.content_segments} />} trigger={['hover', 'focus']}>
                 <span className="review-list-preview" tabIndex={0}>
-                  {contentPreview(row.content)}
+                  {<EmojiText text={contentPreview(row.content)} segments={row.preview_segments ?? row.content_segments} />}
                 </span>
               </Tooltip>
             ),

@@ -1,3 +1,4 @@
+import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { Button, Tag, Tooltip, type TableColumnsType } from 'antd'
 import type { CaseManagementView, CaseState } from './api'
 import { formatDate } from '../../../shared/format-date'
@@ -8,7 +9,7 @@ export function CaseStateTag({ state }: { state: CaseState }) {
 }
 export function caseColumns(open: (id: string) => void): TableColumnsType<CaseManagementView> {
   return [
-    { title: '内容概览 / 名称', key: 'title', width: 240, render: (_, row) => <div className="table-title-with-tag"><Button className="record-title" type="link" onClick={() => open(row.id)}>{row.kind === 'report' ? row.post_display_label || '举报内容不可用' : row.title}</Button>{row.kind === 'feedback' && <Tag>反馈</Tag>}</div> },
+    { title: '内容概览 / 名称', key: 'title', width: 240, render: (_, row) => <div className="table-title-with-tag"><Button className="record-title" type="link" onClick={() => open(row.id)}>{row.kind === 'report' ? <EmojiText text={row.post_display_label || '举报内容不可用'} segments={row.post_display_label_segments} /> : row.title}</Button>{row.kind === 'feedback' && <Tag>反馈</Tag>}</div> },
     { title: '举报原因', key: 'content', width: 280, render: (_, row) => <Tooltip title={row.content}>{Array.from(row.content).slice(0, 100).join('')}{Array.from(row.content).length > 100 ? '…' : ''}</Tooltip> },
     { title: '举报人', dataIndex: 'reporter_name', width: 140 },
     { title: '学校', dataIndex: 'school_name', width: 160 },

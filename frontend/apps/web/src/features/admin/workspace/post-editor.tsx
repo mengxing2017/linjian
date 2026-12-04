@@ -1,3 +1,4 @@
+import { EmojiTextarea } from '../../../shared/emoji/emoji-textarea'
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Form, Image, Input, Modal, Select, Space, Upload } from 'antd'
@@ -98,7 +99,7 @@ function ContentForm({
         label="正文"
         rules={[{ validator: (_, value = '') => { const error = postFieldError('content', value); return error ? Promise.reject(new Error(error)) : Promise.resolve() } }]}
       >
-        <Input.TextArea rows={8} placeholder="分享此刻的想法，或说说你想问的事……" />
+        <EmojiTextarea school={school} limit={20000} disabled={blocked || busy || uploading} rows={8} placeholder="分享此刻的想法，或说说你想问的事……" />
       </Form.Item>
       <Space>
         <Button htmlType="button" onClick={() => setTitleExpanded(!titleExpanded)}>{titleExpanded ? '收起标题' : '添加标题（选填）'}</Button>

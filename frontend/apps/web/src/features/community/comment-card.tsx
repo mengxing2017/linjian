@@ -1,3 +1,5 @@
+import { textExcerpt } from '@linjian/emoji-data'
+import { EmojiText } from '../../shared/emoji/emoji-text'
 import { useState } from 'react'
 import { Avatar, Button, Dropdown, Tag } from 'antd'
 import { DislikeOutlined, MoreOutlined, UserOutlined } from '@ant-design/icons'
@@ -10,8 +12,7 @@ export function commentExcerpt(content: string) {
     const code = character.codePointAt(0)!
     return code < 32 || (code >= 127 && code <= 159) ? ' ' : character
   }).join('').replace(/\s+/g, ' ').trim()
-  const characters = [...cleaned]
-  return characters.length > 80 ? `${characters.slice(0, 79).join('')}…` : cleaned
+  return [...cleaned].length > 80 ? textExcerpt(cleaned, 79) : cleaned
 }
 
 export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web-comment-', onReply, onDelete, onContext, preferences }: {
@@ -45,9 +46,9 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
           ...(item.author_id === userId ? [{ key: 'delete', label: '删除', danger: true, onClick: () => onDelete(item) }] : []),
         ] }}><Button type="text" className="community-comment-more" aria-label="评论更多操作" disabled={busy} icon={<MoreOutlined />} /></Dropdown>
       </div>
-      <p className="community-comment-body">{item.content}</p>
+      <p className="community-comment-body"><EmojiText text={item.content} segments={item.content_segments} /></p>
       {quoteOpen && available && <blockquote className="community-comment-reference">
-        <span>{reference.author_name}：{reference.excerpt}</span>
+        <EmojiText prefix={`${reference.author_name}：`} text={reference.excerpt} segments={reference.excerpt_segments} />
         <Button type="link" disabled={busy} onClick={() => onContext(reference.id)}>查看原评论</Button>
       </blockquote>}
       {item.audit_status !== 'approved' && <Tag>{item.audit_status === 'pending' ? '待审核' : '未通过审核'}</Tag>}

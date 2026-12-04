@@ -1,3 +1,4 @@
+import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { Button, Dropdown, Tag, Tooltip } from 'antd'
 import { DownOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
@@ -28,7 +29,7 @@ export function postColumns(
       render: (_, r) => (
         <div className="post-title-with-pin">
           <Button type="link" className="record-title review-title" onClick={() => detail(r.id)}>
-            {r.display_label}
+            {<EmojiText text={r.display_label} segments={r.display_label_segments} />}
           </Button>
           <Tooltip title={r.is_top ? '取消置顶' : '置顶'}>
             <Button

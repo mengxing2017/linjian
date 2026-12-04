@@ -1,3 +1,4 @@
+import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useSchoolPermission } from './permissions-context'
 import { useState } from 'react'
 import { Alert, Button, Select, Space, Tag } from 'antd'
@@ -24,7 +25,7 @@ export function CommentReviews({ school, refresh }: { school: School; refresh: (
     columns={open => [recordTitleColumn(open, '所属帖子'),
       { title: '审核状态', key: 'status', width: 140, render: (_, row) => <Tag color={row.audit_status === 'approved' ? 'success' : row.audit_status === 'rejected' ? 'error' : 'processing'}>{stateLabel(row.audit_status)}</Tag> },
       { title: '显示状态', key: 'visibility', width: 100, render: (_, row) => <Tag>{row.visibility === 'hidden' ? '隐藏' : '正常'}</Tag> },
-      { title: '内容', key: 'summary', width: 360, render: (_, row) => <p className="review-full-text">{label(row.content ?? row.body) || '—'}</p> },
+      { title: '内容', key: 'summary', width: 360, render: (_, row) => <p className="review-full-text">{<EmojiText text={label(row.content ?? row.body) || '—'} segments={row.content_segments} />}</p> },
       { title: '用户昵称', key: 'author', dataIndex: 'author_name', width: 160, ellipsis: true, render: value => label(value) || '—' },
     ]}
     detail={props => <CommentReviewDetail {...props} school={school} refresh={refresh} />}

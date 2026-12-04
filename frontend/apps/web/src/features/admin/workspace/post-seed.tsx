@@ -1,3 +1,4 @@
+import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Input, Modal, Select, Space, Table, Tabs, Tag } from 'antd'
@@ -320,7 +321,7 @@ export function PostSeed({
                         preview_row: index + 1,
                       }))}
                       columns={[
-                        { title: '内容概览', render: (_, _row, index) => preview.row_labels[index] },
+                        { title: '内容概览', render: (_, _row, index) => <EmojiText text={preview.row_labels[index]} segments={preview.row_labels_segments?.[index]} /> },
                         {
                           title: '作者',
                           render: (_, row) =>
@@ -475,10 +476,10 @@ export function PostSeed({
                                 disabled={locked}
                                 onClick={() => onOpenPost(item.id)}
                               >
-                                {item.display_label}
+                                {<EmojiText text={item.display_label} segments={item.display_label_segments} />}
                               </Button>
                             ) : (
-                              item.display_label
+                              <EmojiText text={item.display_label} segments={item.display_label_segments} />
                             ),
                         },
                         { title: '作者', dataIndex: 'author_nickname' },

@@ -1,3 +1,4 @@
+import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Input, Space, Table } from 'antd'
@@ -159,9 +160,9 @@ export function PostRecommendation({
                 />
               )}
               <p>
-                学校：{p?.school_name}；内容概览：{p?.display_label}（帖子 ID：{p?.id}）
+                学校：{p?.school_name}；内容概览：<EmojiText text={p?.display_label} segments={p?.display_label_segments} />（帖子 ID：{p?.id}）
               </p>
-              <p>审核摘要：{p?.summary ?? '暂无有效审核摘要'}</p>
+              <p>审核摘要：<EmojiText text={p?.summary ?? '暂无有效审核摘要'} segments={p?.summary_segments} /></p>
               <p>
                 最近推送：
                 {p?.latest

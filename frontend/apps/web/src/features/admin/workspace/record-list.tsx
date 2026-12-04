@@ -1,3 +1,4 @@
+import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -100,7 +101,7 @@ function recordName(row: Row) {
 
 export function recordTitleColumn(open: (id: string) => void, title = '标题 / 名称'): TableColumnsType<Row>[number] {
   return { title, key: 'title', width: 240, render: (_, row) => <Button className="record-title" type="link" onClick={() => open(row.id)}>
-    {recordName(row)}
+    {<EmojiText text={recordName(row)} segments={row.post_display_label_segments ?? row.title_segments} />}
   </Button> }
 }
 
@@ -137,7 +138,7 @@ export function RecordInformation({ record, statusLabel = '状态', extra = [] }
 
 export function RecordBody({ record: row }: { record: Row }) {
   return <>
-    {row.content && <p className="review-full-text">{label(row.content)}</p>}
+    {row.content && <p className="review-full-text">{<EmojiText text={label(row.content)} segments={row.content_segments} />}</p>}
     {row.body && <p className="text-content">{label(row.body)}</p>}
     {row.contact && <p>联系方式：{label(row.contact)}</p>}
     {row.visibility && <Tag>{stateLabel(row.visibility)}</Tag>}

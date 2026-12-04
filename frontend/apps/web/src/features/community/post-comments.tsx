@@ -1,6 +1,8 @@
+import { EmojiText } from '../../shared/emoji/emoji-text'
+import { EmojiTextarea } from '../../shared/emoji/emoji-textarea'
 import { useContentDateRefresh } from '../../shared/content-date'
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Form, Input, Modal, type FormInstance } from 'antd'
+import { Alert, Button, Form, Modal, type FormInstance } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { Field } from '../../shared/field'
 import { PaginationControls } from '../../shared/pagination-controls'
@@ -97,6 +99,7 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
   }, [context.data])
   async function comment(content: string, reply?: Comment) {
     if (pending.current || busy || !content.trim()) return
+    if (Array.from(content.trim()).length > 2000) throw new Error('评论最多 2000 字')
     const active = capture()
     pending.current = true
     setSending(true)
@@ -132,7 +135,7 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
     {preferences.error && <Alert type="error" title={preferences.error} />}
     <Form form={commentForm} layout="vertical" className="business-form" disabled={disabled}
       onFinish={({ content }: { content: string }) => run(() => comment(content), { refreshFailure: '评论已提交，列表刷新失败，请刷新查看' })}>
-      <Field name="content" required label="评论内容"><Input.TextArea maxLength={2000} /></Field>
+      <Field name="content" required label="评论内容"><EmojiTextarea school={s} limit={2000} disabled={disabled} /></Field>
       <div className="form-actions form-actions-sticky">
         {error && <Alert type="error" title={error} action={onRetry ? <Button disabled={disabled || fetching} onClick={onRetry}>刷新评论</Button> : undefined} />}
         <Button type="primary" htmlType="submit" loading={disabled}>提交评论</Button>
@@ -156,18 +159,18 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
     <PaginationControls page={page} more={more} busy={fetching} change={onPage} subject="评论" />
     <Modal title={validTarget ? `回复 ${validTarget.author_name || '校园成员'}` : '回复评论'} open={!!parentId}
       okText="发送回复" cancelText="取消回复" confirmLoading={sending}
-      okButtonProps={{ disabled: disabled || !replyDraft.trim() || !validTarget }} cancelButtonProps={{ disabled: sending }}
+      okButtonProps={{ disabled: disabled || !replyDraft.trim() || Array.from(replyDraft.trim()).length > 2000 || !validTarget }} cancelButtonProps={{ disabled: sending }}
       closable={!sending} mask={{ closable: !sending }}
       onCancel={() => { if (!sending) setParentId('') }}
       onOk={() => { if (validTarget) void run(() => comment(replyDraft, validTarget), { refreshFailure: '评论已提交，列表刷新失败，请刷新查看' }) }}>
-      {validTarget ? <blockquote className="community-comment-reference">{validTarget.author_name}：{commentExcerpt(validTarget.content)}</blockquote>
+      {validTarget ? <blockquote className="community-comment-reference"><EmojiText prefix={`${validTarget.author_name}：`} text={commentExcerpt(validTarget.content)} segments={validTarget.quote_segments ?? validTarget.content_segments} /></blockquote>
         : <p role="status">{validatingTarget ? '正在核对回复对象…' : preferences.hidden('comment', parentId) || isContentHidden(replyTarget.error)
           ? '回复对象已被你屏蔽，请取消不喜欢或重新选择，草稿已保留' : temporaryTargetFailure
           ? '回复对象暂无法核对，请重试，草稿已保留'
           : '原评论已不可用，请重新选择回复对象，草稿已保留'}</p>}
       {parentId && !validatingTarget && !validTarget && <Button onClick={() => void refetchReplyTarget()}>重新核对回复对象</Button>}
       {error && <Alert type="error" title={error} />}
-      <Input.TextArea aria-label="回复内容" value={replyDraft} onChange={event => setReplyDraft(event.target.value)} maxLength={2000} disabled={disabled} />
+      <EmojiTextarea school={s} limit={2000} aria-label="回复内容" value={replyDraft} onChange={setReplyDraft} disabled={disabled} />
     </Modal>
   </section>
 }
