@@ -1,3 +1,4 @@
+import { useContentDateRefresh } from '../../shared/content-date'
 import { postImageAssetIds } from './api'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, ConfigProvider, Form, Input, Select } from 'antd'
@@ -5,7 +6,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSchools, useSchoolDirectory } from '../school-context'
 import { PaginationControls } from '../../shared/pagination-controls'
-import { workspace, communityApi, type User, type Post } from './api'
+import { workspace, communityApi, isContentHidden, type User, type Post } from './api'
 import { PostCards } from './post-cards'
 import { PostComments } from './post-comments'
 import { PostEditor } from './post-editor'
@@ -14,9 +15,11 @@ import { ProfilePanel } from './profile-panel'
 import { Notifications } from './notifications'
 import { FeedbackForm } from './feedback-form'
 import { useSiteTitle } from '../site'
+import { ContentPreferenceList, HiddenContent, UndoContentPreference, useContentPreferences } from './content-preferences'
 import { useOperationScope } from '../../shared/use-operation-scope'
 
 export function CommunityContent({ user }: { user: User }) {
+  useContentDateRefresh()
   const [commentForm] = Form.useForm()
   const params = useParams()
   useSiteTitle(params.id ? '帖子详情' : '校园社区')
@@ -41,25 +44,24 @@ export function CommunityContent({ user }: { user: User }) {
     [busy, setBusy] = useState(false),
     [images, setImages] = useState<string[]>([]),
     [editing, setEditing] = useState<Post>()
+  const preferences = useContentPreferences(s, user.id, () => { setPage(1); setCommentPage(1) })
   const pending = useRef(false)
-  const capture = useOperationScope(`${s}:${view}:${params.id ?? ''}`)
+  const capture = useOperationScope(`${user.id}:${s}:${view}:${params.id ?? ''}`)
   useEffect(() => {
     setView(new URLSearchParams(location.search).get('service') ?? 'feed')
     setPage(1)
   }, [location.search, location.pathname])
   const posts = useQuery({
-    queryKey: ['business', s, 'feed', search, view, page],
-    queryFn: () =>
-      workspace.list<Post>(
-        s,
-        'posts',
-        `?${new URLSearchParams({ search, 'page[number]': String(page), 'page[size]': '20', mine: String(view === 'mine'), ...(['collect', 'following'].includes(view) ? { kind: view } : {}) })}`,
-      ),
+    queryKey: ['business', s, 'feed', user.id, search, view, page],
+    queryFn: () => communityApi.posts(s, {
+      search, page, pageSize: 20, mine: view === 'mine',
+      ...(['collect', 'following'].includes(view) ? { kind: view as 'collect' | 'following' } : {}),
+    }),
     enabled: !!s,
   })
   const detail = useQuery({
-    queryKey: ['business', s, 'post', params.id],
-    queryFn: () => workspace.getPost(s, params.id!),
+    queryKey: ['business', s, 'post', user.id, params.id],
+    queryFn: () => communityApi.post(s, params.id!),
     enabled: !!s && !!params.id,
   })
   const [commentPage, setCommentPage] = useState(1),
@@ -71,21 +73,21 @@ export function CommunityContent({ user }: { user: User }) {
   const comments = useQuery({
     queryKey: ['business', s, 'comment-threads', params.id, user.id, commentPage],
     queryFn: () => communityApi.commentThreads(s, params.id!, commentPage),
-    enabled: !!s && !!params.id,
+    enabled: !!s && !!params.id && !preferences.hidden('post', params.id) && !isContentHidden(detail.error),
     gcTime: 0,
   })
   const reactions = useQuery({
-    queryKey: ['business', s, 'reactions'],
+    queryKey: ['business', s, 'reactions', user.id],
     queryFn: () => workspace.list(s, 'reactions'),
     enabled: !!s,
   })
   const notices = useQuery({
-    queryKey: ['business', s, 'notifications', noticePage],
+    queryKey: ['business', s, 'notifications', user.id, noticePage],
     queryFn: () => workspace.list(s, 'notifications', `?page[number]=${noticePage}&page[size]=30`),
     enabled: !!s,
   })
   const follows = useQuery({
-    queryKey: ['business', s, 'follows'],
+    queryKey: ['business', s, 'follows', user.id],
     queryFn: () => workspace.list(s, 'follows'),
     enabled: !!s,
   })
@@ -169,7 +171,8 @@ export function CommunityContent({ user }: { user: User }) {
         {error && <Alert type="error" showIcon title={<>{error}</>} />}
       </section>
     )
-  const list = params.id ? (detail.data ? [detail.data] : []) : (posts.data?.items ?? [])
+  const hiddenPost = !!params.id && (preferences.hidden('post', params.id) || isContentHidden(detail.error))
+  const list = hiddenPost ? [] : params.id ? (detail.data ? [detail.data] : []) : (posts.data?.items ?? [])
   const filtered = list
     .filter(
       (p) =>
@@ -181,6 +184,7 @@ export function CommunityContent({ user }: { user: User }) {
     <ConfigProvider theme={{ token: { colorPrimary: school?.theme_primary || '#6A5AF9' } }}>
       <div>
         <h1>{school?.name}</h1>
+        <UndoContentPreference preferences={preferences} />
         <Select
           className="full-width"
           aria-label="学校"
@@ -204,6 +208,7 @@ export function CommunityContent({ user }: { user: User }) {
             ['publish', '发布'],
             ['notifications', '消息'],
             ['profile', '个人信息'],
+            ['preferences', '不喜欢的内容'],
             ['feedback', '反馈'],
           ].map(([key, title]) => (
             <Button
@@ -219,11 +224,11 @@ export function CommunityContent({ user }: { user: User }) {
             </Button>
           ))}
         </nav>
-        {(error || posts.error || detail.error) && (
+        {(error || preferences.error || posts.error || (detail.error && !isContentHidden(detail.error))) && (
           <Alert
             type="error"
             showIcon
-            title={<>{error || posts.error?.message || detail.error?.message}</>}
+            title={<>{error || preferences.error || posts.error?.message || detail.error?.message}</>}
           />
         )}
         {['feed', 'mine', 'collect', 'following'].includes(view) && (
@@ -241,6 +246,8 @@ export function CommunityContent({ user }: { user: User }) {
               user={user}
               posts={filtered}
               detail={!!params.id}
+              showTime={!params.id && (view === 'feed' || view === 'following')}
+              preferences={preferences}
               reactions={reactions.data?.items ?? []}
               follows={follows.data?.items ?? []}
               busy={busy}
@@ -251,7 +258,8 @@ export function CommunityContent({ user }: { user: User }) {
                 setView('publish')
               }}
             />
-            {!filtered.length && <p>暂无内容</p>}
+            {hiddenPost && <HiddenContent type="post" id={params.id!} preferences={preferences} />}
+            {!filtered.length && !hiddenPost && <p>暂无内容</p>}
             {!params.id && (
               <PaginationControls
                 page={page}
@@ -260,7 +268,7 @@ export function CommunityContent({ user }: { user: User }) {
                 change={setPage}
               />
             )}
-            {params.id && (
+            {params.id && !hiddenPost && (
               <PostComments
                 form={commentForm}
                 school={s}
@@ -306,6 +314,7 @@ export function CommunityContent({ user }: { user: User }) {
             run={run}
           />
         )}
+        {view === 'preferences' && <ContentPreferenceList key={`${s}:${user.id}`} school={s} userId={user.id} />}
         {view === 'profile' && (
           <ProfilePanel
             key={s}

@@ -1,17 +1,20 @@
+import { useContentDateRefresh } from '../../shared/content-date'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Form, Input, Modal, type FormInstance } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { Field } from '../../shared/field'
 import { PaginationControls } from '../../shared/pagination-controls'
-import { workspace, communityApi, type Comment, type CommentThread, type User } from './api'
+import { workspace, communityApi, isContentHidden, type Comment, type CommentThread, type User } from './api'
 import type { CommunityAction } from './actions'
 import { notifySuccess } from '../../shared/notify'
 import { useOperationScope } from '../../shared/use-operation-scope'
 import { CommentThreadView } from './comment-thread'
 import { commentExcerpt } from './comment-card'
+import { HiddenContent, UndoContentPreference, useContentPreferences } from './content-preferences'
 import './post-comments.css'
 
 export function PostComments(props: Parameters<typeof ScopedPostComments>[0]) {
+  useContentDateRefresh()
   return <ScopedPostComments key={`${props.school}:${props.postId}:${props.user.id}`} {...props} />
 }
 
@@ -34,6 +37,7 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
   refreshVersion?: number
 }) {
   const capture = useOperationScope(`${s}:${postId}:${user.id}`)
+  const preferences = useContentPreferences(s, user.id, () => onPage(1))
   const [parentId, setParentId] = useState('')
   const [targetSuspended, setTargetSuspended] = useState(false)
   const [replyDraft, setReplyDraft] = useState('')
@@ -82,8 +86,8 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
     : replyTarget.data?.replies.find(item => item.id === parentId)
   const validatingTarget = targetSuspended || replyTarget.isFetching || replyTarget.isPending
   const targetFailure = replyTarget.error
-  const temporaryTargetFailure = !!targetFailure && (!('status' in targetFailure) || targetFailure.status !== 404)
-  const validTarget = !validatingTarget && !replyTarget.error && target?.audit_status === 'approved'
+  const temporaryTargetFailure = !!targetFailure && !isContentHidden(targetFailure) && (!('status' in targetFailure) || targetFailure.status !== 404)
+  const validTarget = !preferences.hidden('comment', parentId) && !validatingTarget && !replyTarget.error && target?.audit_status === 'approved'
     && target.visibility === 'visible' && !target.deleted && target.account_state !== 'cancelled' ? target : undefined
   useEffect(() => {
     if (!context.data) return
@@ -124,6 +128,8 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
   const contextData = context.data
   return <section>
     <h2>评论</h2>
+    <UndoContentPreference preferences={preferences} />
+    {preferences.error && <Alert type="error" title={preferences.error} />}
     <Form form={commentForm} layout="vertical" className="business-form" disabled={disabled}
       onFinish={({ content }: { content: string }) => run(() => comment(content), { refreshFailure: '评论已提交，列表刷新失败，请刷新查看' })}>
       <Field name="content" required label="评论内容"><Input.TextArea maxLength={2000} /></Field>
@@ -136,16 +142,17 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
       <h3>查看对话</h3>
       <Button onClick={() => setContextTarget('')}>关闭对话</Button>
       {context.isFetching && <p role="status">正在定位评论…</p>}
-      {context.error && <Alert type="error" title={`评论暂不可用：${context.error.message}`} action={<Button onClick={() => void context.refetch()}>重试定位</Button>} />}
+      {context.error && isContentHidden(context.error) && <HiddenContent type={context.error.targetType} id={context.error.targetId} preferences={preferences} />}
+      {context.error && !isContentHidden(context.error) && <Alert type="error" title={`评论暂不可用：${context.error.message}`} action={<Button onClick={() => void context.refetch()}>重试定位</Button>} />}
       {contextData && <CommentThreadView key={`${s}:${postId}:${user.id}:context:${contextData.target_id}:${context.dataUpdatedAt}`}
         school={s} postId={postId} userId={user.id} busy={disabled} context={contextData}
-        thread={{ id: contextData.root_id, school_id: s, post_id: postId, root: contextData.root, replies: contextData.replies, reply_count: contextData.reply_count }}
-        onReply={openReply} onDelete={remove} onContext={openContext} />}
+        thread={{ id: contextData.root_id, school_id: s, post_id: postId, root: contextData.root, root_state: contextData.root_state, has_more_replies: contextData.has_more_replies, replies: contextData.replies, reply_count: contextData.reply_count }}
+        onReply={openReply} onDelete={remove} onContext={openContext} preferences={preferences} />}
     </section>}
     {!fetching && !threads.length && <p>还没有评论，来说两句</p>}
     {threads.map(thread => <CommentThreadView key={`${s}:${postId}:${user.id}:${thread.id}:${refreshVersion}`}
       thread={thread} school={s} postId={postId} userId={user.id} busy={disabled}
-      onReply={openReply} onDelete={remove} onContext={openContext} />)}
+      onReply={openReply} onDelete={remove} onContext={openContext} preferences={preferences} />)}
     <PaginationControls page={page} more={more} busy={fetching} change={onPage} subject="评论" />
     <Modal title={validTarget ? `回复 ${validTarget.author_name || '校园成员'}` : '回复评论'} open={!!parentId}
       okText="发送回复" cancelText="取消回复" confirmLoading={sending}
@@ -154,7 +161,8 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
       onCancel={() => { if (!sending) setParentId('') }}
       onOk={() => { if (validTarget) void run(() => comment(replyDraft, validTarget), { refreshFailure: '评论已提交，列表刷新失败，请刷新查看' }) }}>
       {validTarget ? <blockquote className="community-comment-reference">{validTarget.author_name}：{commentExcerpt(validTarget.content)}</blockquote>
-        : <p role="status">{validatingTarget ? '正在核对回复对象…' : temporaryTargetFailure
+        : <p role="status">{validatingTarget ? '正在核对回复对象…' : preferences.hidden('comment', parentId) || isContentHidden(replyTarget.error)
+          ? '回复对象已被你屏蔽，请取消不喜欢或重新选择，草稿已保留' : temporaryTargetFailure
           ? '回复对象暂无法核对，请重试，草稿已保留'
           : '原评论已不可用，请重新选择回复对象，草稿已保留'}</p>}
       {parentId && !validatingTarget && !validTarget && <Button onClick={() => void refetchReplyTarget()}>重新核对回复对象</Button>}

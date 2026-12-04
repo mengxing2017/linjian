@@ -1,10 +1,13 @@
-import { Button, Card } from 'antd'
+import { Button, Card, Dropdown } from 'antd'
+import { DislikeOutlined, MoreOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { label } from '../../shared/label'
 import { useDialogs } from '../../shared/use-dialogs'
 import { workspace, postImageAssetIds, type Post, type Row, type User } from './api'
 import { PrivateGallery } from '../../shared/private-gallery'
 import type { CommunityAction } from './actions'
+import { formatContentDate, formatContentDateTime } from '../../shared/content-date'
+import { HiddenContent, type ContentPreferences } from './content-preferences'
 
 export function PostCards({
   school: s,
@@ -16,6 +19,8 @@ export function PostCards({
   run,
   onEdit,
   detail = false,
+  showTime = false,
+  preferences,
 }: {
   school: string
   user: User
@@ -26,24 +31,29 @@ export function PostCards({
   run: CommunityAction
   onEdit: (post: Post) => void
   detail?: boolean
+  showTime?: boolean
+  preferences?: ContentPreferences
 }) {
   const dialogs = useDialogs()
   return (
     <>
       {dialogs.contextHolder}
-      {posts.map((p) => (
+      {posts.map((p) => preferences?.hidden('post', p.id) ? <HiddenContent key={p.id} type="post" id={p.id} preferences={preferences} /> : (
         <Card className="community-card" key={p.id}>
           {p.title && <h2><Link to={`/community/${s}/posts/${p.id}`}>{p.title}</Link></h2>}
-          <p>
-            发布时间：<time dateTime={p.display_published_at}>{p.published_at_text}</time>
+          <p className="community-comment-meta">
+            <time dateTime={p.display_published_at}>{(showTime ? formatContentDateTime : formatContentDate)(p.display_published_at)}</time>
           </p>
           <p className={`text-content${detail ? '' : ' post-content-preview'}`}>{p.content}</p>
           {!detail && <Link to={`/community/${s}/posts/${p.id}`} aria-label={`查看全文：${p.display_label}`}>查看全文</Link>}
           <PrivateGallery sources={p.images} load={(source, signal, variant) => workspace.reviewImage(s, postImageAssetIds(s, [source])[0]!, signal, variant)} />
           <p>
-            {label(p.author_name)} · {p.audit_status} · {p.visibility}
+            {label(p.author_name)}{p.audit_status !== 'approved' && ` · ${p.audit_status === 'pending' ? '待审核' : '审核未通过'}`}{p.visibility !== 'visible' && ' · 已隐藏'}
           </p>
           <div className="community-nav">
+            {p.author_id !== user.id && preferences && <Dropdown trigger={['click']} menu={{ items: [
+              { key: 'dislike', label: '不喜欢', icon: <DislikeOutlined />, disabled: preferences.busy('post', p.id), onClick: () => void preferences.set('post', p.id, true) },
+            ] }}><Button type="text" aria-label="帖子更多操作" icon={<MoreOutlined />} /></Dropdown>}
             {(['like', 'collect'] as const).map((kind) => {
               const active = reactions.some((r) => r.post_id === p.id && r.kind === kind)
               return (

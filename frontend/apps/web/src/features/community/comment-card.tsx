@@ -1,5 +1,9 @@
-import { Button, Space, Tag } from 'antd'
+import { useState } from 'react'
+import { Avatar, Button, Dropdown, Tag } from 'antd'
+import { DislikeOutlined, MoreOutlined, UserOutlined } from '@ant-design/icons'
 import type { Comment } from './api'
+import { formatContentDate } from '../../shared/content-date'
+import { HiddenContent, type ContentPreferences } from './content-preferences'
 
 export function commentExcerpt(content: string) {
   const cleaned = [...content].map(character => {
@@ -10,7 +14,7 @@ export function commentExcerpt(content: string) {
   return characters.length > 80 ? `${characters.slice(0, 79).join('')}…` : cleaned
 }
 
-export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web-comment-', onReply, onDelete, onContext }: {
+export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web-comment-', onReply, onDelete, onContext, preferences }: {
   item: Comment
   userId: string
   busy: boolean
@@ -19,22 +23,40 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
   onReply: (item: Comment) => void
   onDelete: (item: Comment) => void
   onContext: (id: string) => void
+  preferences?: ContentPreferences
 }) {
+  const [quoteOpen, setQuoteOpen] = useState(false)
+  if (preferences?.hidden('comment', item.id)) return <HiddenContent type="comment" id={item.id} preferences={preferences} />
   const reference = item.reply_context
-  const available = reference?.state === 'available' && reference.account_state !== 'cancelled'
+  const locallyHidden = reference && 'id' in reference && preferences?.hidden('comment', reference.id)
+  const personallyHidden = locallyHidden || reference?.state === 'personally_hidden'
+  const available = !personallyHidden && reference?.state === 'available' && reference.account_state !== 'cancelled'
   const canReply = item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted && item.account_state !== 'cancelled'
   return <article id={`${anchorPrefix}${item.id}`} className={`community-comment${highlight === item.id ? ' community-comment-highlight' : ''}`} tabIndex={highlight === item.id ? -1 : undefined}>
-    <p className="community-comment-author">{item.author_name || '校园成员'}{item.parent_id && (available ? ` 回复 ${reference.author_name}` : reference ? ' · 回复的评论已不可用' : ' · 回复上下文暂不可用')}</p>
-    <p className="community-comment-body">{item.content}</p>
-    {item.parent_id && <blockquote className="community-comment-reference">
-      {available ? <>{reference.author_name}：{reference.excerpt}</> : reference ? '回复的评论已不可用' : '回复上下文暂不可用'}
-    </blockquote>}
-    {item.audit_status !== 'approved' && <Tag>{item.audit_status === 'pending' ? '待审核' : '未通过审核'}</Tag>}
-    <Space wrap>
-      {canReply && <Button disabled={busy} onClick={() => onReply(item)}>回复</Button>}
-      <Button disabled={busy} onClick={() => onContext(item.id)}>查看对话</Button>
-      {available && <Button disabled={busy} onClick={() => onContext(reference.id)}>查看原评论</Button>}
-      {item.author_id === userId && <Button disabled={busy} onClick={() => onDelete(item)}>删除</Button>}
-    </Space>
+    <Avatar className="community-comment-avatar" size={item.parent_id ? 24 : 32} src={item.author_avatar_url || undefined} icon={<UserOutlined />} />
+    <div className="community-comment-main">
+      <div className="community-comment-heading">
+        <span className="community-comment-author">{item.author_name || '校园成员'}</span>
+        {item.parent_id && (available ? <button className="community-reply-target" aria-label={`回复 ${reference.author_name}，查看引用`} onClick={() => setQuoteOpen(value => !value)}>
+          <span aria-hidden="true">▸ </span><span>{reference.author_name}</span>
+        </button> : <span className="community-comment-meta">{personallyHidden ? '▸ 回复对象已被你屏蔽' : reference ? '▸ 回复的评论已不可用' : '▸ 回复上下文暂不可用'}</span>)}
+        <Dropdown trigger={['click']} menu={{ items: [
+          { key: 'context', label: '查看对话', onClick: () => onContext(item.id) },
+          ...(item.author_id === userId ? [{ key: 'delete', label: '删除', danger: true, onClick: () => onDelete(item) }] : []),
+        ] }}><Button type="text" className="community-comment-more" aria-label="评论更多操作" disabled={busy} icon={<MoreOutlined />} /></Dropdown>
+      </div>
+      <p className="community-comment-body">{item.content}</p>
+      {quoteOpen && available && <blockquote className="community-comment-reference">
+        <span>{reference.author_name}：{reference.excerpt}</span>
+        <Button type="link" disabled={busy} onClick={() => onContext(reference.id)}>查看原评论</Button>
+      </blockquote>}
+      {item.audit_status !== 'approved' && <Tag>{item.audit_status === 'pending' ? '待审核' : '未通过审核'}</Tag>}
+      <div className="community-comment-actions">
+        <time className="community-comment-meta" dateTime={item.created_at}>{formatContentDate(item.created_at)}</time>
+        {canReply && <Button type="text" disabled={busy} onClick={() => onReply(item)}>回复</Button>}
+        {personallyHidden && reference && 'id' in reference && preferences && <Button type="text" disabled={preferences.busy('comment', reference.id)} onClick={() => void preferences.set('comment', reference.id, false)}>取消不喜欢</Button>}
+        {canReply && item.author_id !== userId && preferences && <Button type="text" className="community-comment-dislike" aria-label="不喜欢此评论" title="不喜欢此评论" disabled={preferences.busy('comment', item.id)} icon={<DislikeOutlined />} onClick={() => void preferences.set('comment', item.id, true)} />}
+      </div>
+    </div>
   </article>
 }

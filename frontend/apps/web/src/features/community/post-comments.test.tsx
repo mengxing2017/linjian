@@ -6,9 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PostComments } from './post-comments'
 import { workspace, communityApi, type Comment, type CommentThread, type User } from './api'
 
-vi.mock('./api', () => ({
+vi.mock('./api', async original => ({
+  ...await original<typeof import('./api')>(),
   workspace: { mutate: vi.fn() },
-  communityApi: { commentReplies: vi.fn(), commentContext: vi.fn() },
+  communityApi: { commentReplies: vi.fn(), commentContext: vi.fn(), setContentPreference: vi.fn(), contentPreference: vi.fn() },
 }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 beforeEach(() => {
@@ -32,6 +33,15 @@ function Host({ school = 's', threads = defaultThreads, target = '' }: { school?
     run={async action => { try { setError(''); await action() } catch (cause) { setError((cause as Error).message) } }}
   /></QueryClientProvider>
 }
+
+it('keeps pending-only replies expandable without inventing a public reply count', async () => {
+  const pending = (id: string) => item(id, { parent_id: 'comment', author_id: 'u', audit_status: 'pending', content: `待审内容 ${id}` })
+  vi.mocked(communityApi.commentReplies).mockResolvedValue({ items: [pending('p1'), pending('p2'), pending('p3')], page: { number: 1, size: 30, has_more: false } })
+  render(<Host threads={[{ ...defaultThreads[0], reply_count: 0, has_more_replies: true, replies: [pending('p1'), pending('p2')] }]} />)
+  fireEvent.click(screen.getByRole('button', { name: '展开回复 ⌄' }))
+  await screen.findByText('待审内容 p3')
+  expect(communityApi.commentReplies).toHaveBeenCalledWith('s', 'comment', 1)
+})
 
 it.each([
   ['approved', '评论已发布'], ['pending', '评论已提交，等待审核'], ['unknown', '评论已提交'],
@@ -99,7 +109,9 @@ it('shows direct nested reply targets and a deleted root placeholder', () => {
   const reply = item('reply', { parent_id: 'parent', author_name: '王同学', content: '考试周延长', reply_context: { state: 'available', id: 'parent', author_id: 'zhang', author_name: '张同学', excerpt: '晚上十点' } })
   render(<Host threads={[{ id: 'root', school_id: 's', post_id: 'post', root: null, reply_count: 1, replies: [reply] }]} />)
   expect(screen.getByText('原评论已不可用')).toBeTruthy()
-  expect(screen.getByText('王同学 回复 张同学')).toBeTruthy()
+  expect(screen.getByText('王同学')).toBeTruthy()
+  expect(screen.queryByText('张同学：晚上十点')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '回复 张同学，查看引用' }))
   expect(screen.getByText('张同学：晚上十点')).toBeTruthy()
 })
 
@@ -111,7 +123,7 @@ it('loads replies independently, pages a thread and restores its preview when co
   render(<Host threads={[{ ...defaultThreads[0], reply_count: 32, replies: [preview] }]} />)
   expect(screen.getByText('预览回复')).toBeTruthy()
   expect(communityApi.commentReplies).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: '展开回复（32）' }))
+  fireEvent.click(screen.getByRole('button', { name: '展开剩余 31 条回复 ⌄' }))
   await screen.findByText('线程第1页')
   expect(communityApi.commentReplies).toHaveBeenCalledWith('s', 'comment', 1)
   fireEvent.click(screen.getByRole('button', { name: '下一页回复' }))
@@ -141,7 +153,7 @@ it('ignores a reply-page response from a previous school', async () => {
   vi.mocked(communityApi.commentReplies).mockReturnValueOnce(new Promise(finish => { resolve = finish }))
   const threads = [{ ...defaultThreads[0], reply_count: 1 }]
   const { rerender } = render(<Host threads={threads} />)
-  fireEvent.click(screen.getByRole('button', { name: '展开回复（1）' }))
+  fireEvent.click(screen.getByRole('button', { name: '展开剩余 1 条回复 ⌄' }))
   await waitFor(() => expect(communityApi.commentReplies).toHaveBeenCalledTimes(1))
   rerender(<Host school="other" threads={[]} />)
   await act(async () => { resolve({ items: [item('late', { content: '旧学校回复' })], page: undefined }) })
@@ -211,4 +223,19 @@ it.each([
   expect(within(dialog).getByRole('textbox', { name: '回复内容' })).toHaveProperty('value', '核对失败的草稿')
   expect(within(dialog).getByRole('button', { name: '发送回复' })).toHaveProperty('disabled', false)
   expect(workspace.mutate).not.toHaveBeenCalled()
+})
+
+it('hides a disliked direct parent and its quote while preserving other replies', async () => {
+  vi.mocked(communityApi.setContentPreference).mockResolvedValue(undefined)
+  const reply = item('reply', { parent_id: 'comment', author_name: '王同学', content: '继续讨论', reply_context: { state: 'available', id: 'comment', author_id: 'other', author_name: '同学', excerpt: '正文' } })
+  render(<Host threads={[{ ...defaultThreads[0], replies: [reply], reply_count: 1 }]} />)
+  fireEvent.click(screen.getByRole('button', { name: '回复 同学，查看引用' }))
+  expect(screen.getByText('同学：正文')).toBeTruthy()
+  fireEvent.click(screen.getAllByRole('button', { name: '不喜欢此评论' })[0])
+  await screen.findByText('你已屏蔽此评论')
+  expect(screen.queryByText('正文')).toBeNull()
+  expect(screen.queryByText('同学：正文')).toBeNull()
+  expect(screen.getByText('继续讨论')).toBeTruthy()
+  expect(screen.getByText('▸ 回复对象已被你屏蔽')).toBeTruthy()
+  expect(communityApi.setContentPreference).toHaveBeenCalledWith('s', 'comment', 'comment', true)
 })

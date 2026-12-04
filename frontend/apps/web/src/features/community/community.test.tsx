@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Community from './index'
-import { identity, workspace, communityApi } from './api'
+import { identity, workspace, communityApi, ContentHiddenError } from './api'
 
 const session = vi.hoisted(() => ({ user: { id: 'u', display_name: '用户', bound_school_id: 's' } }))
 vi.mock('../school-context/api', async () => ({ schoolsApi: (await import('./api')).workspace }))
@@ -17,7 +17,7 @@ vi.mock('../identity', () => ({
 vi.mock('./api', async original => ({
   ...await original<typeof import('./api')>(),
   identity: { profile: vi.fn() },
-  communityApi: { commentThreads: vi.fn(), commentReplies: vi.fn(), commentContext: vi.fn() },
+  communityApi: { posts: vi.fn(), post: vi.fn(), setContentPreference: vi.fn(), contentPreference: vi.fn(), contentPreferences: vi.fn(), commentThreads: vi.fn(), commentReplies: vi.fn(), commentContext: vi.fn() },
   workspace: {
     schools: vi.fn(),
     directory: vi.fn(),
@@ -43,6 +43,9 @@ beforeEach(() => {
   vi.mocked(workspace.mutate).mockResolvedValue({})
   vi.mocked(workspace.upload).mockResolvedValue({ url: '/api/v1/schools/s/media/40000000-0000-0000-0000-000000000001' })
   vi.mocked(workspace.comments).mockResolvedValue({ items: [] })
+  vi.mocked(communityApi.posts).mockImplementation(async school => await workspace.list(school, 'posts') as Awaited<ReturnType<typeof communityApi.posts>>)
+  vi.mocked(communityApi.post).mockImplementation(async (school, id) => ({ ...await workspace.getPost(school, id), like_count: 0, comment_count: 0, author_name: '同学' }))
+  vi.mocked(communityApi.contentPreferences).mockResolvedValue({ items: [], page: undefined })
   vi.mocked(communityApi.commentThreads).mockResolvedValue({ items: [], page: undefined })
 })
 afterEach(() => {
@@ -179,8 +182,8 @@ it.each(['feed', 'detail'])('renders body-only posts once with a usable entry in
   expect(screen.queryByRole('heading', { name: '校园动态' })).toBeNull()
   if (view === 'feed') expect(screen.getByRole('link', { name: '查看全文：正文内容' }).getAttribute('href')).toBe('/community/s/posts/post')
 })
-it.each(['feed', 'mine', 'detail'])(
-  'shows only server-provided publication time in %s',
+it.each(['feed', 'following', 'mine', 'detail'])(
+  'shows a compact calendar date from the server publication time in %s',
   async (view) => {
     const post = {
       id: 'post',
@@ -199,14 +202,16 @@ it.each(['feed', 'mine', 'detail'])(
     }
     vi.mocked(workspace.getPost).mockResolvedValue(post)
     vi.mocked(workspace.list).mockImplementation(async (_school, resource) => ({
-      items: resource === 'posts' ? [post] : [],
+      items: resource === 'posts' ? [post] : resource === 'follows' ? [{ id: 'u' }] : [],
       page: { number: 1, size: 20, has_more: false },
     }))
     show(view === 'detail' ? '/community/s/posts/post' : '/community')
     if (view === 'mine') fireEvent.click(await screen.findByRole('button', { name: '我的发布' }))
-    const published = await screen.findByText(post.published_at_text)
+    if (view === 'following') fireEvent.click(await screen.findByRole('button', { name: '关注动态' }))
+    const published = await screen.findByText(view === 'feed' || view === 'following' ? /^(?:2026-)?11-20 01:30$/ : /^(?:2026-)?11-20$/)
     expect(published.getAttribute('datetime')).toBe(post.display_published_at)
-    expect(screen.getByText('发布时间：')).toBeTruthy()
+    expect(screen.queryByText('发布时间：')).toBeNull()
+    expect(screen.queryByText(post.published_at_text)).toBeNull()
     expect(screen.queryByText(/创建时间/)).toBeNull()
     expect(screen.queryByText(post.created_at)).toBeNull()
   },
@@ -422,4 +427,18 @@ it('preserves comment input across service switches and clears it after submissi
     }),
   )
   await waitFor(() => expect(screen.getByLabelText('评论内容')).toHaveProperty('value', ''))
+})
+
+it('shows a personally hidden detail without rendering its comments and restores through the preference API', async () => {
+  vi.mocked(communityApi.post).mockRejectedValueOnce(new ContentHiddenError('s', 'post', 'post'))
+  vi.mocked(communityApi.setContentPreference).mockResolvedValue(undefined)
+  show('/community/s/posts/post')
+  await screen.findByText('你已屏蔽此帖子')
+  expect(screen.queryByRole('textbox', { name: '评论内容' })).toBeNull()
+  expect(screen.queryByText('暂无内容')).toBeNull()
+  vi.mocked(communityApi.post).mockResolvedValue({ id: 'post', school_id: 's', author_id: 'other', author_name: '同学', title: '恢复的帖子', display_label: '恢复的帖子', content: '恢复的正文', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved', visibility: 'visible', revision: 1, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00', like_count: 0, comment_count: 0 })
+  fireEvent.click(screen.getByRole('button', { name: '取消不喜欢' }))
+  await screen.findByText('恢复的正文')
+  expect(communityApi.setContentPreference).toHaveBeenCalledWith('s', 'post', 'post', false)
+  expect(workspace.mutate).not.toHaveBeenCalled()
 })

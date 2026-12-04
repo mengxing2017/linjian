@@ -6,3 +6,6 @@ export { normalizePostContent, postFieldError } from '@linjian/api-contract/comm
 export { postImageAssetIds } from '@linjian/api-contract/community'
 export type { Comment, CommentThread, CommentContext } from './contract'
 export { communityApi } from './client'
+
+export { isContentHidden, ContentHiddenError } from '@linjian/api-contract/community'
+export type { ContentPreference } from '@linjian/api-contract/community'

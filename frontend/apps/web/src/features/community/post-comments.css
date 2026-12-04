@@ -1,9 +1,22 @@
-.community-comment-thread { margin-block: 20px; border-bottom: 1px solid var(--ant-color-border-secondary, #eee); padding-bottom: 16px; }
-.community-comment { padding: 12px; border-radius: 8px; overflow-wrap: anywhere; }
-.community-comment-author { font-weight: 600; margin-block: 0 8px; }
-.community-comment-body { white-space: pre-wrap; }
-.community-comment-reference { margin: 8px 0; padding: 8px 12px; border-left: 3px solid #d1d5db; background: #f5f5f5; color: #4b5563; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.community-comment-replies { margin-left: clamp(12px, 4vw, 32px); }
-.community-comment-unavailable { padding: 12px; color: #6b7280; }
+.community-comment-thread { margin-block: 16px; padding-bottom: 8px; }
+.community-comment { display: flex; gap: 8px; padding: 8px 0; border-radius: 8px; overflow-wrap: anywhere; }
+.community-comment-avatar { flex-shrink: 0; }
+.community-comment-main { flex: 1; min-width: 0; }
+.community-comment-heading { display: flex; align-items: center; gap: 4px; min-height: 24px; }
+.community-comment-author { color: #64748b; font-size: 13px; }
+.community-comment-body { white-space: pre-wrap; font-size: 16px; line-height: 1.5; margin: 2px 0; }
+.community-comment-reference { margin: 8px 0; padding: 8px 12px; border-left: 3px solid #d1d5db; background: #f5f5f5; color: #4b5563; overflow-wrap: anywhere; }
+.community-comment-reference span { white-space: pre-wrap; }
+.community-comment-replies { margin-left: 56px; }
+.community-comment-replies .community-comment-body { font-size: 15px; }
+.community-comment-unavailable { padding: 12px 0; color: #6b7280; }
 .community-comment-highlight { outline: 2px solid var(--ant-color-primary, #6a5af9); outline-offset: -2px; background: #faf8ff; }
-.community-comment button { min-height: 44px; min-width: 44px; }
+.community-comment-actions { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.community-comment-meta { color: #767676; font-size: 12px; }
+.community-comment button, .community-comment-replies > .ant-space button { min-height: 44px; min-width: 44px; }
+.community-comment .ant-btn { box-shadow: none; border: 0; padding: 0 8px; color: #666; }
+.community-comment .community-comment-dislike { margin-left: auto; font-size: 19px; }
+.community-comment .community-comment-more { margin-left: auto; flex-shrink: 0; min-height: 44px; height: 44px; }
+.community-reply-target { border: 0; background: transparent; padding: 0 4px; color: #64748b; font: inherit; font-size: 13px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.community-content-hidden { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px 0; color: #767676; }
+@media (max-width: 360px) { .community-comment-replies { margin-left: 40px; } }
