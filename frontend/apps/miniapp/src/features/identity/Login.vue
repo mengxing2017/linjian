@@ -96,16 +96,16 @@ defineExpose({
       <text class="heading">{{ checking ? '正在检查登录状态' : '正在进入' }}</text>
       <text class="muted">{{ checking ? '请稍候…' : '正在进入校园社区…' }}</text>
       <text v-if="entryError || error" class="error">{{ entryError || error }}</text>
-      <button v-if="!checking" class="primary" @tap="goHome">重试进入</button>
+      <button v-if="!checking" class="primary lj-button--block" @tap="goHome">重试进入</button>
     </template>
     <template v-else>
       <SiteBrand />
       <text class="heading">欢迎来到校园社区</text>
       <text class="muted">使用微信身份登录，已入驻用户直接进入校园社区。</text>
       <text v-if="entryError || error || session.error" class="error">{{ entryError || error || session.error }}</text>
-      <button class="primary" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : '微信登录并进入' }}</button>
+      <button class="primary lj-button--block lj-button--multiline" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : '微信登录并进入' }}</button>
       <text class="muted">仅首次入驻需要在下一页选择学校并确认协议。</text>
-      <button open-type="contact">登录遇到问题？联系平台申诉</button>
+      <button class="lj-button--text" open-type="contact">登录遇到问题？联系平台申诉</button>
     </template>
   </view>
   </LoginShell>

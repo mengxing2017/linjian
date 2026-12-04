@@ -44,7 +44,7 @@ async function backToLogin() {
 defineExpose({ show, hide: () => { generation++; receipt.value = undefined; busy.value = false } })
 </script>
 <template>
-  <view class="page compact-page"><view class="card menu">
+  <view class="page compact-page"><view class="card menu lj-control-stack">
     <text class="heading">注销处理结果</text>
     <template v-if="receipt">
       <text>旧账号注销已生效，无法恢复。全部设备的登录资格已撤销。</text>

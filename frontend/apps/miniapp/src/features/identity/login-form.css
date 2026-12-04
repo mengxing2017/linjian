@@ -1,7 +1,7 @@
 .login {
   display: flex;
   flex-direction: column;
-  gap: 24rpx;
+  gap: 12px;
   color: #415559;
 }
 .login .brand {
@@ -23,18 +23,15 @@
   line-height: 1.6;
   text-align: center;
 }
-.login .primary {
-  color: #fff;
-  background: linear-gradient(135deg, #5b8ff9 0%, #48c5bd 100%);
-  border: 1rpx solid rgba(255, 255, 255, 0.32);
-  box-shadow: 0 18rpx 38rpx rgba(91, 143, 249, 0.22);
-  letter-spacing: 2rpx;
-}
+.login .primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .login .skip {
   color: #5c6f73;
   background: transparent;
 }
 .login .card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   margin: 0;
   background: rgba(244, 248, 248, 0.9);
   box-shadow: none;
@@ -42,3 +39,6 @@
 .login .row {
   flex-wrap: wrap;
 }
+
+.login .input { margin: 0; }
+.login .search-controls { width: 100%; padding: 0; margin: 0; }

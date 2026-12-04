@@ -90,16 +90,15 @@ onUnmounted(hide)
       <text v-else class="muted">当前微信版本可使用系统头像；升级后可在个人资料中更换头像。</text>
       <button v-if="avatarPath" :disabled="locked" @tap="form.useDefaultAvatar">使用系统头像</button>
       <text>昵称</text>
-      <input v-model="nickname" :type="nicknameInputType" @blur="updateNickname" :maxlength="-1" :disabled="locked" class="input" placeholder="填写你在校园社区展示的昵称" />
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="nickname" :type="nicknameInputType" @blur="updateNickname" :maxlength="-1" :disabled="locked" placeholder="填写你在校园社区展示的昵称" /></view>
       <text class="muted">{{ nicknameLength }}/100 个字符，昵称允许重名。</text>
     </view>
     <view v-if="progress && !bound" class="card">
       <text class="title">选择学校</text>
       <text class="muted">微信身份已验证，选择学校并完成入驻后才会绑定学校。</text>
       <SchoolRecommendations ref="recommendations" :request="recommend" :disabled="locked" @choose="chooseRecommendation" />
-      <input v-model="query" class="input" :disabled="locked" placeholder="搜索学校名称、简称或地区" />
-      <button :disabled="locked" @tap="find()">搜索学校</button>
-      <button v-for="school in schools" :key="school.id" :disabled="locked" :class="{ selected: selected === school.id }" @tap="choose(school.id)">{{ selected === school.id ? '✓ ' : '' }}{{ school.short_name || school.name }} · {{ school.province }} {{ school.city }}</button>
+      <view class="row search-controls"><view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="query" :disabled="locked" placeholder="搜索学校名称、简称或地区" /></view><button :disabled="locked" @tap="find()">搜索学校</button></view>
+      <button class="lj-choice" v-for="school in schools" :key="school.id" :disabled="locked" :class="{ selected: selected === school.id }" @tap="choose(school.id)">{{ selected === school.id ? '✓ ' : '' }}{{ school.short_name || school.name }} · {{ school.province }} {{ school.city }}</button>
       <text v-if="loaded && !schools.length" class="muted">暂无可选学校，请尝试其他搜索条件。</text>
       <button v-if="more" :disabled="locked" @tap="find(false)">更多学校</button>
       <text v-if="selected" class="muted">已选择：{{ schools.find(row => row.id === selected)?.name || recommendedName }}</text>
@@ -116,8 +115,8 @@ onUnmounted(hide)
     <text v-if="writeUncertain" class="muted">上次入驻结果尚未确认，暂时无法修改资料。请先核对状态后继续。</text>
     <text v-if="error" class="error">{{ error }}</text>
     <button v-if="error" :disabled="busy" @tap="show">重新读取并核对状态</button>
-    <button class="primary" :loading="busy" :disabled="busy" @tap="submit">{{ writeUncertain ? '核对并继续入驻' : bound ? '登录并进入' : '完成入驻并进入' }}</button>
-    <button :disabled="busy" @tap="cancel">暂不登录</button>
+    <button class="primary lj-button--block lj-button--multiline" :loading="busy" :disabled="busy" @tap="submit">{{ writeUncertain ? '核对并继续入驻' : bound ? '登录并进入' : '完成入驻并进入' }}</button>
+    <button class="lj-button--text" :disabled="busy" @tap="cancel">暂不登录</button>
     <text class="muted">{{ bound ? '登录后进入校园社区。' : '未完成协议确认与学校准入时不能进入功能页面。暂不登录会回到登录页。' }}</text>
   </view>
   </LoginShell>

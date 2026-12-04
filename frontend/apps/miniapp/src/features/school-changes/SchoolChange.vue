@@ -173,32 +173,31 @@ defineExpose({ show: load, refresh: load, hide })
     <text class="muted">只变更学校归属，不搬迁历史内容；核验的是您与目标学校的学生关系。</text>
     <button v-if="!session.user" :disabled="busy" @tap="signIn">微信登录并申请</button>
     <PageStatus :busy="busy" :error="error" @retry="load" />
-    <view v-if="submissionResult" class="card" role="status"><text>{{ submissionResult }}</text></view>
+    <view v-if="submissionResult" class="card lj-control-stack" role="status"><text>{{ submissionResult }}</text></view>
     <button v-if="uncertain" :disabled="busy" @tap="load">刷新申请状态</button>
-    <view v-if="request?.status === 'pending'" class="card">
+    <view v-if="request?.status === 'pending'" class="card lj-control-stack">
       <text class="heading">审核中</text>
       <text>{{ request.from_school_name }} → {{ request.to_school_name }}</text>
       <text class="muted">提交：{{ request.submitted_at }}</text>
       <text>审核截止：{{ request.review_due_at }}；逾期未完成审核将自动驳回。</text>
       <text>声明学生关系：{{ request.student_relationship === 'enrolled' ? '在读' : request.student_relationship === 'new_student' ? '新生' : '旧申请未声明' }}</text>
-      <button v-for="document in request.documents" :key="document.id" :disabled="busy || !document.available" @tap="preview(document.id)">
+      <button class="lj-button--multiline" v-for="document in request.documents" :key="document.id" :disabled="busy || !document.available" @tap="preview(document.id)">
         {{ document.available ? '查看本人证明材料' : '材料已不可用' }}
       </button>
       <button v-if="request.status === 'pending'" :disabled="busy" @tap="cancel">撤回申请</button>
     </view>
     <text v-if="session.user && !session.user.bound_school_id">尚未绑定学校，请先完成首次入驻。</text>
-    <view v-if="canApply && policy" class="card">
+    <view v-if="canApply && policy" class="card lj-control-stack">
       <text>当前归属：{{ currentSchoolName }}</text>
       <text>仅受理目标学校在读学生、新生；其他学生关系不予受理。审核期限 {{ policy.review_working_days }} 个工作日，提交次日起按北京时间计算，超期自动驳回。</text>
-      <button :disabled="busy" @tap="relationship = 'enrolled'">{{ relationship === 'enrolled' ? '✓ ' : '' }}在读</button>
-      <button :disabled="busy" @tap="relationship = 'new_student'">{{ relationship === 'new_student' ? '✓ ' : '' }}新生</button>
-      <input v-model="search" class="input" placeholder="搜索目标学校" />
-      <button :disabled="busy" @tap="findSchools()">查询正常学校目录</button>
+      <button class="lj-button--multiline" :disabled="busy" @tap="relationship = 'enrolled'">{{ relationship === 'enrolled' ? '✓ ' : '' }}在读</button>
+      <button class="lj-button--multiline" :disabled="busy" @tap="relationship = 'new_student'">{{ relationship === 'new_student' ? '✓ ' : '' }}新生</button>
+      <view class="row search-controls"><view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="search" placeholder="搜索目标学校" /></view><button :disabled="busy" @tap="findSchools()">查询正常学校目录</button></view>
       <text v-if="!schools.length">请搜索目标学校；若目录中没有该学校，请联系平台。</text>
-      <button v-for="school in schools" :key="school.id" :disabled="busy" @tap="target = school.id">{{ target === school.id ? '✓ ' : '' }}{{ school.name }}</button>
+      <button class="lj-choice" v-for="school in schools" :key="school.id" :disabled="busy" @tap="target = school.id">{{ target === school.id ? '✓ ' : '' }}{{ school.name }}</button>
       <button v-if="more" :disabled="busy" @tap="findSchools(false)">加载更多</button>
-      <input v-model="studentName" class="input" maxlength="100" placeholder="证明材料中的姓名" />
-      <input v-model="studentNumber" class="input" maxlength="100" :placeholder="policy.student_number_required ? '学生编号（必填）' : '学生编号（按材料需要填写）'" />
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="studentName" maxlength="100" placeholder="证明材料中的姓名" /></view>
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="studentNumber" maxlength="100" :placeholder="policy.student_number_required ? '学生编号（必填）' : '学生编号（按材料需要填写）'" /></view>
       <textarea v-model="reason" class="input" maxlength="500" placeholder="选错学校、转学、升学等原因；勿填写无关个人信息" />
       <text>材料仅用于本次审核，审核通过后自动删除。请提供能证明目标学校在读或新生关系的材料，具体要求见处理告知，可遮盖无关信息。格式 JPEG/PNG/WebP，单张 {{ Math.floor(policy.max_file_bytes / 1024) }} KiB，最多 {{ policy.max_documents }} 张。</text>
       <view v-for="document in documents" :key="document.id">
@@ -208,8 +207,8 @@ defineExpose({ show: load, refresh: load, hide })
       <button :disabled="busy || documents.length >= policy.max_documents" @tap="upload">上传证明</button>
       <text v-if="uploadResult">{{ uploadResult }}</text>
       <text>{{ policy.notice }}</text>
-      <button :disabled="busy" @tap="consent = !consent">{{ consent ? '✓ 已阅读并确认' : '阅读后点击确认处理告知' }}</button>
-      <button class="primary" :disabled="busy || !consent" @tap="submit">提交换校申请</button>
+      <button class="lj-button--multiline" :disabled="busy" @tap="consent = !consent">{{ consent ? '✓ 已阅读并确认' : '阅读后点击确认处理告知' }}</button>
+      <button class="primary lj-button--block" :disabled="busy || !consent" @tap="submit">提交换校申请</button>
     </view>
     <text v-if="request && request.status !== 'pending' && request.status !== 'cancelled'" class="muted">{{ processed }}</text>
     <button v-if="request?.status === 'pending'" :disabled="busy" @tap="load">刷新申请进度</button>

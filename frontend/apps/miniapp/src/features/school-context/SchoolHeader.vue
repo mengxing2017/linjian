@@ -120,10 +120,11 @@ const style = computed(() => {
   min-height: 44px;
   margin: 0;
   padding: 0 8px;
-  font-size: 26rpx;
+  font-size: 14px;
   color: inherit;
   background: transparent;
-  line-height: 1.4;
+  border: 0;
+  line-height: 20px;
 }
 .school-search::after {
   border: 0;

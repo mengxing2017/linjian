@@ -93,16 +93,16 @@ defineExpose({ show, hide })
 </script>
 <template>
   <view class="page compact-page">
-    <view class="card menu">
+    <view class="card menu lj-control-stack">
       <text class="heading">永久注销账号</text>
       <template v-if="!pendingResult">
       <text>当前账号：{{ session.user?.display_name }}<text v-if="schoolContext.school?.name"> · {{ schoolContext.school.name }}</text></text>
       <text>注销不可恢复。所有设备将退出，微信与学校绑定会在安全清理后解除。重新使用需重新注册、确认协议、绑定学校并重新授权手机号，不继承旧帖管理权。</text>
       <text>历史讨论结构不会无差别删除，作者显示“账号已注销”。涉及个人信息的正文和附件会限制展示并复核处理；依法留存和外部副本处理会单独记录。</text>
       <text>普通退出登录不等于永久注销。无法登录或被封禁的账号请联系平台人工受理，微信注册禁令不会因注销解除。</text>
-      <button :loading="busy" :disabled="busy" @tap="verify">{{ challenge ? '重新验证本人' : '验证当前微信身份' }}</button>
+      <button class="lj-button--multiline" :loading="busy" :disabled="busy" @tap="verify">{{ challenge ? '重新验证本人' : '验证当前微信身份' }}</button>
       <label @tap="!busy && (acknowledged = !acknowledged)"><checkbox :checked="acknowledged" :disabled="busy" />我已阅读并理解不可恢复的后果</label>
-      <input v-model="confirmation" placeholder="请输入：确认注销" :disabled="busy" />
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="confirmation" placeholder="请输入：确认注销" :disabled="busy" /></view>
       <button :disabled="!canSubmit" :loading="busy" @tap="submit">永久注销当前账号</button>
       </template>
       <button v-else :disabled="busy" @tap="result">查询已提交的注销结果</button>
