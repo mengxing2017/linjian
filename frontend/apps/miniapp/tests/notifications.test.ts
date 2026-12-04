@@ -16,6 +16,7 @@ function setup() {
     scope: () => scope,
     read: vi.fn().mockResolvedValue(result()),
     markRead: vi.fn().mockResolvedValue(null),
+    markAllRead: vi.fn().mockResolvedValue(null),
     refreshSummary: vi.fn().mockResolvedValue(undefined),
     invalidateSummary: vi.fn().mockResolvedValue(undefined),
     failure: vi.fn((error: unknown) => error instanceof Error ? error.message : '失败'),
@@ -23,6 +24,115 @@ function setup() {
   }
   return { board: createNotificationList(options), options, changeScope: (next: typeof scope) => { scope = next } }
 }
+
+it('bulk reads all categories once and reloads server state without clearing newly arrived unread messages', async () => {
+  const { board, options } = setup()
+  await board.show()
+  await board.select('comment')
+  const write = deferred<null>()
+  options.markAllRead.mockReturnValueOnce(write.promise)
+  const bulk = board.readAll()
+  expect(board.state.markingAll).toBe(true)
+  await board.readAll()
+  await board.read(item())
+  await board.loadMore()
+  expect(options.markAllRead).toHaveBeenCalledExactlyOnceWith('school')
+  expect(options.markRead).not.toHaveBeenCalled()
+  expect(board.current.value.items[0].read_at).toBeNull()
+  options.read.mockResolvedValueOnce(result([item('new-arrival')]))
+  write.resolve(null)
+  await bulk
+  expect(board.state.markingAll).toBe(false)
+  expect(board.current.value.items.map(row => row.id)).toEqual(['new-arrival'])
+  expect(board.current.value.items[0].read_at).toBeNull()
+  expect(options.invalidateSummary).toHaveBeenCalledOnce()
+  expect(board.state.categories.all.stale).toBe(true)
+  await board.select('all')
+  expect(options.read).toHaveBeenLastCalledWith('school', 1, {})
+})
+
+it('discards list responses started before bulk writes and loads the category selected during the write', async () => {
+  const { board, options } = setup()
+  const old = deferred<ReturnType<typeof result>>(), write = deferred<null>()
+  options.read.mockReturnValueOnce(old.promise)
+  const loading = board.show()
+  options.markAllRead.mockReturnValueOnce(write.promise)
+  const bulk = board.readAll()
+  await board.select('system')
+  expect(options.read).toHaveBeenCalledOnce()
+  write.resolve(null)
+  await bulk
+  old.resolve(result([item('old-response')]))
+  await loading
+  expect(board.state.categories.all.items).toEqual([])
+  expect(options.read).toHaveBeenLastCalledWith('school', 1, { category: 'system' })
+  expect(board.current.value.items[0].id).toBe('one')
+})
+
+it('does not overlap bulk writes with existing single-item writes', async () => {
+  const { board, options } = setup()
+  await board.show()
+  const write = deferred<null>()
+  options.markRead.mockReturnValueOnce(write.promise)
+  const single = board.read(item())
+  await board.readAll()
+  expect(options.markAllRead).not.toHaveBeenCalled()
+  write.resolve(null)
+  await single
+})
+
+it('separates confirmed writes from refresh failures and never retries ambiguous writes', async () => {
+  const { board, options } = setup()
+  await board.show()
+  options.invalidateSummary.mockRejectedValueOnce(new Error('summary offline'))
+  options.read.mockRejectedValueOnce(new Error('list offline'))
+  await board.readAll()
+  expect(board.state.markAllError).toBe('')
+  expect(board.state.markAllNotice).toContain('已标记，状态更新失败')
+  expect(board.current.value.items[0].read_at).toBeNull()
+  expect(board.state.markingAll).toBe(false)
+  options.markAllRead.mockRejectedValueOnce(new Error('timeout'))
+  await board.readAll()
+  expect(options.markAllRead).toHaveBeenCalledTimes(2)
+  expect(board.state.markAllError).toContain('操作结果暂未确认')
+  expect(board.state.markAllNotice).toBe('')
+  options.markAllRead.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { status: 403 }))
+  await board.readAll()
+  expect(board.state.markAllError).toBe('标记已读失败：forbidden')
+})
+
+it('does not refresh or report stale bulk results after identity changes', async () => {
+  const { board, options, changeScope } = setup()
+  await board.show()
+  const write = deferred<null>()
+  options.markAllRead.mockReturnValueOnce(write.promise)
+  const bulk = board.readAll()
+  changeScope({ key: 'another-account', school: '' })
+  board.reset()
+  write.resolve(null)
+  await bulk
+  expect(board.state.markingAll).toBe(false)
+  expect(board.state.markAllNotice).toBe('')
+  expect(options.invalidateSummary).not.toHaveBeenCalled()
+  expect(board.current.value.items).toEqual([])
+})
+
+it('keeps hidden bulk completion quiet and revalidates when shown again', async () => {
+  const { board, options } = setup()
+  await board.show()
+  const write = deferred<null>()
+  options.markAllRead.mockReturnValueOnce(write.promise)
+  const bulk = board.readAll()
+  board.hide()
+  write.resolve(null)
+  await bulk
+  expect(board.state.markAllNotice).toBe('')
+  expect(board.state.markingAll).toBe(false)
+  expect(board.current.value.stale).toBe(true)
+  expect(options.read).toHaveBeenCalledOnce()
+  await board.show()
+  expect(options.read).toHaveBeenCalledTimes(2)
+})
 
 it.each(['show', 'refresh'] as const)('finishes %s and keeps messages usable while the badge request is hung', async method => {
   const { board, options } = setup()

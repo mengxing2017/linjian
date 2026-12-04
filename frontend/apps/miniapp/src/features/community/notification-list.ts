@@ -26,6 +26,7 @@ export function createNotificationList(options: {
   scope: () => ListScope | undefined
   read: (school: string, page: number, filter: NotificationFilter) => Promise<{ items: Notification[]; page?: { has_more: boolean } }>
   markRead: (school: string, id: string) => Promise<unknown>
+  markAllRead: (school: string) => Promise<unknown>
   refreshSummary: (force: boolean) => Promise<void>
   invalidateSummary: () => Promise<void>
   failure: (error: unknown) => string
@@ -34,10 +35,12 @@ export function createNotificationList(options: {
   const state = shallowReactive({
     activeTab: 'all' as NotificationTab, categories: categories(),
     readingIds: [] as string[], readError: '', summaryError: '',
+    markingAll: false, markAllError: '', markAllNotice: '',
   })
   const current = computed(() => state.categories[state.activeTab])
   let scope: ListScope | undefined
   let epoch = 0, disposed = false, visible = true, summaryVersion = 0
+  let bulkWriting = false
   const acknowledgedReads = new Map<string, string>()
 
   function reset() {
@@ -49,6 +52,10 @@ export function createNotificationList(options: {
     state.readingIds = []
     state.readError = ''
     state.summaryError = ''
+    state.markingAll = false
+    state.markAllError = ''
+    state.markAllNotice = ''
+    bulkWriting = false
     acknowledgedReads.clear()
   }
   function sync() {
@@ -66,7 +73,7 @@ export function createNotificationList(options: {
     list.loadingMore = false
   }
   async function load(resetPage = true, targetPage?: number) {
-    if (disposed || !visible) return
+    if (disposed || !visible || bulkWriting) return
     const active = sync()
     if (!active) return
     const tab = state.activeTab, list = state.categories[tab]
@@ -129,7 +136,7 @@ export function createNotificationList(options: {
   }
   async function read(item: Notification) {
     const active = sync()
-    if (!active || disposed || item.read_at || acknowledgedReads.has(item.id) || state.readingIds.includes(item.id)) return
+    if (!active || disposed || state.markingAll || item.read_at || acknowledgedReads.has(item.id) || state.readingIds.includes(item.id)) return
     if (!current.value.items.some(row => row.id === item.id)) return
     const turn = epoch
     state.readingIds = [...state.readingIds, item.id]
@@ -163,12 +170,59 @@ export function createNotificationList(options: {
       }
     }
   }
-  function hide() {
-    visible = false
+  function staleAll() {
     for (const tab of notificationTabs) {
       invalidate(tab.id)
       state.categories[tab.id].stale = true
     }
+  }
+  async function readAll() {
+    const active = sync()
+    if (!active || disposed || !visible || state.markingAll || state.readingIds.length) return
+    const turn = epoch
+    state.markingAll = true
+    bulkWriting = true
+    state.markAllError = ''
+    state.markAllNotice = ''
+    state.readError = ''
+    staleAll()
+    let written = false
+    try {
+      await options.markAllRead(active.school)
+      written = true
+    } catch (error) {
+      if (!valid(turn, active.key)) return
+      const message = options.failure(error)
+      if (!valid(turn, active.key)) return
+      if (visible) state.markAllError = error && typeof error === 'object' && 'status' in error &&
+        typeof error.status === 'number' && error.status >= 400 && error.status < 500
+        ? `标记已读失败：${message}` : '操作结果暂未确认，请刷新查看。'
+    } finally {
+      if (valid(turn, active.key)) bulkWriting = false
+    }
+    if (!valid(turn, active.key)) return
+    acknowledgedReads.clear()
+    staleAll()
+    const version = ++summaryVersion
+    state.summaryError = ''
+    try {
+      await Promise.all([
+        load(),
+        options.invalidateSummary().catch(error => {
+          if (!valid(turn, active.key) || version !== summaryVersion) return
+          const message = options.failure(error)
+          if (valid(turn, active.key) && version === summaryVersion) state.summaryError = message
+        }),
+      ])
+      if (valid(turn, active.key) && visible && written) state.markAllNotice = state.summaryError || current.value.error
+        ? '已标记，状态更新失败，请刷新。' : '已标记全部可见消息为已读。'
+    } finally {
+      if (valid(turn, active.key)) state.markingAll = false
+    }
+  }
+  function hide() {
+    visible = false
+    staleAll()
   }
   async function show(force = false) {
     if (disposed) return
@@ -192,7 +246,7 @@ export function createNotificationList(options: {
     reset()
     disposed = true
   }
-  return { state, current, select, read, show, hide, refresh, reset, dispose, loadMore: () => load(false), loadPage: (page: number) => load(false, page), retry: () => load() }
+  return { state, current, select, read, readAll, show, hide, refresh, reset, dispose, loadMore: () => load(false), loadPage: (page: number) => load(false, page), retry: () => load() }
 }
 
 export function formatNotificationTime(value: string, now = new Date()) {

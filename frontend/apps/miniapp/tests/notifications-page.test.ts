@@ -1,6 +1,6 @@
 import { schoolChangeNotice } from '../src/features/community/school-change-notice'
 import { afterEach, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, reactive } from 'vue'
 import * as notificationList from '../src/features/community/notification-list'
 import { notificationTarget } from '../src/features/community/notification-target'
 import * as pageWindow from '../src/shared/page-window'
@@ -19,15 +19,18 @@ function setup(kind = 'comment') {
   const communityApi = {
     notifications: vi.fn().mockResolvedValue({ items: [{ id: 'notice', kind, object_id: 'comment-id', target_post_id: post, school_id: school, created_at: '2026-11-24T02:30:00Z', read_at: null }], page: { has_more: false } }),
     read: vi.fn().mockResolvedValue(null),
+    readAll: vi.fn().mockResolvedValue(null),
   }
-  const summary = { state: { error: '' }, refresh: vi.fn().mockResolvedValue(undefined), invalidate: vi.fn().mockResolvedValue(undefined) }
+  const summary = { state: reactive({ error: '', count: 1 as number | undefined }), refresh: vi.fn().mockResolvedValue(undefined), invalidate: vi.fn().mockResolvedValue(undefined) }
   const requireSchool = vi.fn().mockResolvedValue(true)
   const stop = vi.fn(), pageScrollTo = vi.fn(), showToast = vi.fn()
+  const showModal = vi.fn()
+  const credentials = { revision: 1 }
   const openPage = vi.fn().mockResolvedValue(undefined)
   const context = { id: school, school: { id: school, theme_primary: '#FFFFFF', theme_text_color: '#FFFFFF' } }
   const session = { user: { id: 'account', bound_school_id: school } }
   let scopeChanged = () => {}
-  vi.stubGlobal('uni', { pageScrollTo, showToast })
+  vi.stubGlobal('uni', { pageScrollTo, showToast, showModal })
   const screen = component(new URL('../src/features/community/Notifications.vue', import.meta.url), {
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
     './api': { accountNotificationsApi: communityApi },
@@ -37,6 +40,7 @@ function setup(kind = 'comment') {
     },
     '../identity/session': { session },
     '../../app/navigation': { openPage },
+    '../../app/credentials': { credentials },
     './notification-target': { notificationTarget },
     './school-change-notice': { schoolChangeNotice },
     '../school-context/branding': {
@@ -47,8 +51,64 @@ function setup(kind = 'comment') {
     './notification-state': { notificationSummary: summary },
     './notification-list': notificationList,
   })
-  return { mounted: mount(screen), communityApi, summary, requireSchool, stop, pageScrollTo, openPage, showToast, context, session, changeScope: () => scopeChanged() }
+  return { mounted: mount(screen), communityApi, summary, requireSchool, stop, pageScrollTo, openPage, showToast, showModal, credentials, context, session, changeScope: () => scopeChanged() }
 }
+
+it('confirms the all-category scope, supports cancellation and revalidates after one bulk request', async () => {
+  const { mounted, communityApi, summary, showModal } = setup()
+  await mounted.exposed.value.show()
+  await settle()
+  const button = () => findAll(mounted.root, target => target.props['aria-label'] === '标记全部已读')[0]
+  expect(text(mounted.root)).toContain('未读 1 条 · 包含所有分类')
+  tap(button())
+  await settle()
+  tap(button())
+  expect(showModal).toHaveBeenCalledOnce()
+  expect(showModal.mock.lastCall![0].content).toContain('包含未加载的消息')
+  showModal.mock.lastCall![0].success({ confirm: false })
+  await settle()
+  expect(communityApi.readAll).not.toHaveBeenCalled()
+  tap(button())
+  showModal.mock.lastCall![0].success({ confirm: true })
+  await settle(); await settle()
+  expect(communityApi.readAll).toHaveBeenCalledOnce()
+  expect(summary.invalidate).toHaveBeenCalledOnce()
+  expect(communityApi.notifications).toHaveBeenCalledTimes(2)
+  expect(text(mounted.root)).toContain('已标记全部可见消息为已读')
+  expect(summary.state.count).toBe(1)
+  mounted.unmount()
+})
+
+it('disables unknown or zero totals, but permits known unread items when the summary fails', async () => {
+  const { mounted, summary } = setup()
+  await mounted.exposed.value.show()
+  const button = () => findAll(mounted.root, target => target.props['aria-label'] === '标记全部已读')[0]
+  for (const count of [undefined, 0]) {
+    summary.state.count = count
+    await settle()
+    expect(button().props.disabled).toBe(true)
+  }
+  summary.state.error = 'offline'
+  await settle()
+  expect(button().props.disabled).toBe(false)
+  expect(text(mounted.root)).toContain('未读数量暂不可用')
+  mounted.unmount()
+})
+
+it.each(['scope', 'credentials', 'hide', 'unmount'])('discards a confirmation after %s changes', async change => {
+  const { mounted, communityApi, showModal, credentials, changeScope } = setup()
+  await mounted.exposed.value.show()
+  await settle()
+  tap(findAll(mounted.root, target => target.props['aria-label'] === '标记全部已读')[0])
+  if (change === 'scope') changeScope()
+  if (change === 'credentials') credentials.revision++
+  if (change === 'hide') mounted.exposed.value.hide()
+  if (change === 'unmount') mounted.unmount()
+  showModal.mock.lastCall![0].success({ confirm: true })
+  await settle()
+  expect(communityApi.readAll).not.toHaveBeenCalled()
+  if (change !== 'unmount') mounted.unmount()
+})
 
 it('renders five usable tabs, switches to the correct empty state and retains cached all messages', async () => {
   const { mounted, communityApi, pageScrollTo, stop } = setup()
