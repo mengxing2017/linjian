@@ -8,6 +8,7 @@
     "appid": "",
     "lazyCodeLoading": "requiredComponents",
     "setting": {
+      "compileHotReLoad": false,
       "urlCheck": true,
       "minified": true,
       "minifyWXSS": true,

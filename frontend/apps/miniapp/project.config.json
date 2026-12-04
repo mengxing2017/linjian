@@ -10,7 +10,7 @@
     "postcss": true,
     "minified": true,
     "enhance": true,
-    "compileHotReLoad": true,
+    "compileHotReLoad": false,
     "uploadWithSourceMap": true,
     "disableUseStrict": false,
     "checkInvalidKey": true,
