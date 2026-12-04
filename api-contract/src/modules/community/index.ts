@@ -33,3 +33,5 @@ export type { AccountNotification, AccountNotificationFilter, AccountNotificatio
 export type { SchoolChangeResult } from './types'
 export { createEmojiClient, isEmojiSegments, validEmojiFields } from './emoji'
 export type { EmojiSegment } from './emoji'
+
+export { isAuthorAvatarPath } from './author-avatar'

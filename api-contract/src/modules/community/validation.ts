@@ -1,6 +1,7 @@
 import { decodeResource, invalidDocument, object, type ResourceObject } from '../../http/protocol'
 import type { PostImage } from '../media/types'
 import type { CommunityPost, PostInteractionState, PostSummary, Notification } from './types'
+import { validAuthorAvatar } from './author-avatar'
 import { validEmojiFields } from './emoji'
 function count(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -21,7 +22,7 @@ function imageItems(value: unknown, school: string): value is PostImage[] {
 export function readPost(resource: ResourceObject, school: string, id?: string): CommunityPost {
   const value = decodeResource(resource)
   const images = value.image_items
-  if (!validEmojiFields(value)) return invalidDocument()
+  if (!validEmojiFields(value) || !validAuthorAvatar(value, school, 'posts')) return invalidDocument()
   if (
     resource.type !== 'posts' ||
     !imageItems(images, school) ||
@@ -42,7 +43,7 @@ export function readPost(resource: ResourceObject, school: string, id?: string):
 }
 export function readPostSummary(resource: ResourceObject, school: string): PostSummary {
   const value = decodeResource(resource)
-  if (!validEmojiFields(value)) return invalidDocument()
+  if (!validEmojiFields(value) || !validAuthorAvatar(value, school, 'posts')) return invalidDocument()
   if (
     resource.type !== 'post-summaries' || value.school_id !== school ||
     typeof value.excerpt !== 'string' || Array.from(value.excerpt).length > 241 ||

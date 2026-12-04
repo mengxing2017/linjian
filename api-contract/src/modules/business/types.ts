@@ -35,7 +35,9 @@ export interface School extends Row {
     revision: number;
     config: { [key: string]: Json } & { post_audit_mode?: AuditMode; comment_audit_mode?: AuditMode };
 }
-export interface Post extends Row {
+export type Post = Row & {
+    author_avatar_url?: string | null;
+    author_avatar_version?: string | null;
     display_published_at: string;
     published_at_text: string;
     school_id: string;

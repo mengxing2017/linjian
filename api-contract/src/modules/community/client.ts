@@ -22,12 +22,14 @@ import { normalizePostSearch } from './post-search'
 import { readNotificationSummary } from './notification-summary'
 import { readCommentContext, readCommentReply, readCommentThread } from './comment-threads'
 import { checkPersonallyHidden, createContentPreferencesClient } from './content-preferences'
+import { createAuthorAvatarClient, validAuthorAvatar } from './author-avatar'
 import { createEmojiClient } from './emoji'
 export function createCommunityClient(client: Client) {
   const scope = (s: string, p: string) => `${schoolPath(s)}/${p}`
   const part = encodeURIComponent
   return {
     emoji: createEmojiClient(client),
+    ...createAuthorAvatarClient(client),
     ...createContentPreferencesClient(client),
     async postSummaries(school: string, filter: FeedFilter = {}, signal?: Cancellation) {
       const query = `${pageQuery(filter.page, filter.pageSize ?? 10)}&search=${part(normalizePostSearch(filter.search))}&mine=${!!filter.mine}${filter.kind ? `&kind=${filter.kind}` : ''}&tag=${part(filter.tag ?? '')}`
@@ -97,10 +99,13 @@ export function createCommunityClient(client: Client) {
       client.requestResource<null>(scope(s, `posts/${part(post.id)}`), 'DELETE', undefined, undefined, {
         'If-Match': `"${post.revision}"`,
       }),
-    comments: (s: string, id: string, page = 1) =>
-      client.requestCollection<Comment>(
+    async comments(s: string, id: string, page = 1) {
+      const result = await client.requestCollection<Comment>(
         scope(s, `posts/${part(id)}/comments`) + `?${pageQuery(page)}`,
-      ),
+      )
+      if (result.items.some(item => !validAuthorAvatar(item, s, 'comments'))) return invalidDocument()
+      return result
+    },
     async commentThreads(school: string, post: string, page = 1, signal?: Cancellation) {
       const document = await client.requestDocument(`${scope(school, `posts/${part(post)}/comment-threads`)}?${pageQuery(page, 30)}`, 'GET', undefined, signal)
       if (!Array.isArray(document.data)) return invalidDocument()

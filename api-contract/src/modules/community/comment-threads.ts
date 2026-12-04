@@ -1,5 +1,6 @@
 import { decodeResource, invalidDocument, object, type ResourceObject } from '../../http/protocol'
 import type { Comment, CommentContext, CommentThread } from './types'
+import { validAuthorAvatar } from './author-avatar'
 import { validEmojiFields } from './emoji'
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
@@ -12,7 +13,7 @@ function comment(value: unknown, school: string, post: string, root: string): va
       !count(value.revision) || value.revision < 1 || value.deleted !== false || value.visibility !== 'visible' ||
       !['pending', 'approved', 'rejected'].includes(String(value.audit_status))) return false
   const context = value.reply_context
-  if (value.author_avatar_url !== undefined && value.author_avatar_url !== null && typeof value.author_avatar_url !== 'string') return false
+  if (!validAuthorAvatar(value, school, 'comments')) return false
   if (value.parent_id === null) return value.id === root && context === null
   if (!uuid(value.parent_id) || value.parent_id === value.id || value.id === root || !object(context)) return false
   if (context.state === 'unavailable') return Object.keys(context).length === 1

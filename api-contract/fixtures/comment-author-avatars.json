@@ -1,0 +1,64 @@
+{
+  "data": [
+    {
+      "type": "comment-threads",
+      "id": "40000000-0000-0000-0000-000000000006",
+      "attributes": {
+        "school_id": "40000000-0000-0000-0000-000000000001",
+        "post_id": "40000000-0000-0000-0000-000000000002",
+        "root": {
+          "id": "40000000-0000-0000-0000-000000000006",
+          "school_id": "40000000-0000-0000-0000-000000000001",
+          "post_id": "40000000-0000-0000-0000-000000000002",
+          "author_id": "40000000-0000-0000-0000-000000000003",
+          "author_name": "李同学",
+          "content": "图书馆周末几点关门？",
+          "audit_status": "approved",
+          "visibility": "visible",
+          "deleted": false,
+          "parent_id": null,
+          "root_id": "40000000-0000-0000-0000-000000000006",
+          "reply_context": null,
+          "revision": 1,
+          "created_at": "2026-11-21T00:00:00Z",
+          "author_avatar_version": "40000000-0000-0000-0000-000000000099",
+          "author_avatar_url": "/api/v1/schools/40000000-0000-0000-0000-000000000001/comments/40000000-0000-0000-0000-000000000006/author-avatar?v=40000000-0000-0000-0000-000000000099"
+        },
+        "reply_count": 1,
+        "replies": [
+          {
+            "id": "40000000-0000-0000-0000-000000000005",
+            "school_id": "40000000-0000-0000-0000-000000000001",
+            "post_id": "40000000-0000-0000-0000-000000000002",
+            "author_id": "40000000-0000-0000-0000-000000000003",
+            "author_name": "张同学",
+            "content": "我上周去的时候是晚上十点。",
+            "audit_status": "approved",
+            "visibility": "visible",
+            "deleted": false,
+            "parent_id": "40000000-0000-0000-0000-000000000006",
+            "root_id": "40000000-0000-0000-0000-000000000006",
+            "reply_context": {
+              "state": "available",
+              "id": "40000000-0000-0000-0000-000000000006",
+              "author_id": "40000000-0000-0000-0000-000000000003",
+              "author_name": "李同学",
+              "excerpt": "图书馆周末几点关门？"
+            },
+            "revision": 1,
+            "created_at": "2026-11-21T00:01:00Z",
+            "author_avatar_version": "student-v1-07",
+            "author_avatar_url": "/api/v1/miniapp/default-avatar-assets/student-v1-07"
+          }
+        ]
+      }
+    }
+  ],
+  "meta": {
+    "page": {
+      "number": 1,
+      "size": 30,
+      "has_more": false
+    }
+  }
+}
