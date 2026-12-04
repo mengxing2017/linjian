@@ -65,6 +65,27 @@ async function setup() {
 }
 beforeEach(clearPostInvalidations)
 
+it('filters nonpublic summaries before rendering but preserves server pagination and removes newly rejected posts', async () => {
+  const { search, api } = await setup()
+  const first = result(['pending', 'rejected', 'hidden'], 1, true)
+  first.items[0].audit_status = 'pending'
+  first.items[1].audit_status = 'rejected'
+  first.items[2].visibility = 'hidden'
+  api.postSummaries.mockResolvedValueOnce(first)
+  await search.submit()
+  expect(search.posts.value).toEqual([])
+  expect(search.hasMore.value).toBe(true)
+  api.postSummaries.mockResolvedValueOnce(result(['approved'], 2))
+  await search.loadMore()
+  expect(search.posts.value.map(item => item.id)).toEqual(['approved'])
+  await search.sync()
+  invalidatePost('scope:user', 'school', 'approved')
+  api.interactionState.mockResolvedValue({ ...post('approved'), audit_status: 'rejected', can_interact: false, can_share: false })
+  await search.sync()
+  expect(search.posts.value).toEqual([])
+  search.dispose()
+})
+
 it('commits multiple interaction updates once and preserves unrelated post identities', async () => {
   const { search, api } = await setup()
   api.postSummaries.mockResolvedValueOnce(result(['one', 'two', 'untouched']))

@@ -3,6 +3,7 @@ import { recordPerformance } from '../../shared/performance'
 import { createFileCancellation } from '../../shared/file-cache'
 import { mergePageWindow } from '../../shared/page-window'
 import PageWindow from '../../shared/PageWindow.vue'
+import { isListPostReadable } from './post-status'
 import { feedSummary } from './post-feed-card'
 import { mapConcurrent } from '../../shared/concurrency'
 import { recordPage } from '../statistics/activity'
@@ -57,6 +58,7 @@ const actions = createPostListActions({
   school: () => schoolContext.id, visible: () => pageVisible.value,
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
   onPreferenceChange: () => load(),
+  readable: post => isListPostReadable(post, mode.value === 'mine', session.user?.id),
   failure: cause => {
     if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
     return handlePageError(cause)
@@ -163,7 +165,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       if (refreshVersion !== postRefreshVersion()) { preferenceReload = true; return }
       if (reset) loadedRefreshVersion = refreshVersion
       loaded.value = true
-      posts.value = filterVisiblePosts(scope, id, mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(item => mergePostState(scope, feedSummary(item), stateVersion)), next))
+      posts.value = filterVisiblePosts(scope, id, mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, response.items.map(item => mergePostState(scope, feedSummary(item), stateVersion)), next).filter(item => isListPostReadable(item, ownPostsPage.value, user)))
       actions.loaded(response.items.map(item => item.id))
       page.value = next
       more.value = !!response.page?.has_more
@@ -207,7 +209,8 @@ async function syncInvalidated(current: () => boolean) {
     if (latest.get(item.id) !== item.version) continue
     if (state) {
       const resolved = mergePostState(scope, state, started)
-      const readable = mode.value === 'mine' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible')
+      const existing = posts.value.find(post => post.id === item.id)
+      const readable = !!existing && isListPostReadable({ ...existing, ...resolved }, ownPostsPage.value, session.user?.id)
       const matches = readable && (mode.value !== 'collect' || resolved.collected) && (mode.value !== 'following' || resolved.author_followed)
       changes.set(item.id, matches ? resolved : null)
     } else if (isContentHidden(cause) || (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404)) {

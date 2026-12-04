@@ -12,12 +12,12 @@ function deferred<Value>() {
 function state(id = 'one', liked = false): PostInteractionState {
   return { id, school_id: 'school', audit_status: 'approved', visibility: 'visible', like_count: liked ? 1 : 0, comment_count: 0, liked, collected: false, author_followed: false, can_interact: true, can_share: true }
 }
-function setup() {
+function setup(readable?: (post: CommunityPost) => boolean) {
   const posts = shallowRef([state('one'), state('two')] as CommunityPost[])
   let scope = 'session:user', visible = true
   const api = { setContentPreference: vi.fn().mockResolvedValue(undefined), contentPreference: vi.fn().mockResolvedValue({ disliked: true }), react: vi.fn().mockResolvedValue(undefined), interactionState: vi.fn(async (_school, id) => state(id, true)) }
   const beforePublicAction = vi.fn().mockResolvedValue(true)
-  const actions = createPostListActions({ api, posts, scope: () => scope, school: () => 'school', visible: () => visible, beforePublicAction, failure: () => '请求失败' })
+  const actions = createPostListActions({ readable, api, posts, scope: () => scope, school: () => 'school', visible: () => visible, beforePublicAction, failure: () => '请求失败' })
   return { posts, api, beforePublicAction, actions, setScope: (value: string) => { scope = value }, hide: () => { visible = false } }
 }
 beforeEach(clearPostInvalidations)
@@ -128,4 +128,19 @@ it('keeps content on a failed preference write and ignores old-account completio
   expect(posts.value).toHaveLength(2)
   expect(actions.lastDisliked.value).toBeUndefined()
   expect(isPostHidden('other:user', 'school', 'one')).toBe(false)
+})
+
+it.each(['like', 'retry'] as const)('removes a newly rejected post from public lists after %s synchronization', async action => {
+  const { posts, api, actions } = setup()
+  api.interactionState.mockResolvedValueOnce({ ...state('one'), audit_status: 'rejected', can_interact: false, can_share: false })
+  await actions[action](posts.value[0])
+  expect(posts.value.map(post => post.id)).toEqual(['two'])
+})
+
+it('retains a nonpublic post when the list explicitly permits the author own scope', async () => {
+  const { posts, api, actions } = setup(post => post.visibility !== 'deleted')
+  api.interactionState.mockResolvedValueOnce({ ...state('one'), audit_status: 'rejected', can_interact: false, can_share: false })
+  await actions.retry(posts.value[0])
+  expect(posts.value[0].audit_status).toBe('rejected')
+  expect(posts.value[0].can_interact).toBe(false)
 })

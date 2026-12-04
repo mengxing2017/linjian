@@ -3,3 +3,17 @@ import type { Post } from './api'
 export function postVisibilityLabel(visibility: Post['visibility']): string {
   return {visible: '正常', hidden: '隐藏', offline: '系统下架', deleted: '已删除'}[visibility]
 }
+
+export function postAuditLabel(status: Post['audit_status']): string {
+  return status === 'pending' ? '待审核' : status === 'rejected' ? '未通过审核' : ''
+}
+
+export function isPublicPost(post: Pick<Post, 'audit_status' | 'visibility'>): boolean {
+  return post.audit_status === 'approved' && post.visibility === 'visible'
+}
+
+export function isListPostReadable(post: Pick<Post, 'author_id' | 'audit_status' | 'visibility'>, mine = false, userId?: string): boolean {
+  return mine
+    ? !!userId && post.author_id === userId && post.visibility !== 'deleted'
+    : isPublicPost(post)
+}

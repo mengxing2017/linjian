@@ -1,6 +1,7 @@
 import { ref, shallowRef } from 'vue'
 import { isContentHidden } from './api/contract'
 import { mergePageWindow } from '../../shared/page-window'
+import { isPublicPost } from './post-status'
 import { feedSummary } from './post-feed-card'
 import { mapConcurrent } from '../../shared/concurrency'
 import {
@@ -135,7 +136,7 @@ export function createPostSearch(env: Environment) {
       if (refreshVersion !== postRefreshVersion()) { void start(keyword); return }
       if (!response.page || response.page.number !== next)
         throw new Error('搜索分页信息异常，请重试')
-      posts.value = filterVisiblePosts(scope.key, scope.school, mergePageWindow(posts.value, page.value, response.items.map(item => mergePostState(scope.key, feedSummary(item), started)), next))
+      posts.value = filterVisiblePosts(scope.key, scope.school, mergePageWindow(posts.value, page.value, response.items.map(item => mergePostState(scope.key, feedSummary(item), started)), next).filter(isPublicPost))
       env.onRead?.(response.items.map(item => item.id))
       if (next === 1) loadedRefreshVersion = refreshVersion
       page.value = next
@@ -256,7 +257,8 @@ export function createPostSearch(env: Environment) {
     }
     if (changes.size) posts.value = posts.value.flatMap(post => {
       const change = changes.get(post.id)
-      return change === null ? [] : [change ? { ...post, ...change } : post]
+      const resolved = change ? { ...post, ...change } : post
+      return change === null || !isPublicPost(resolved) ? [] : [resolved]
     })
     if (failures.length) {
       const message = env.failure(failures[0])

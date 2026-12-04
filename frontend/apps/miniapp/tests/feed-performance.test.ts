@@ -4,6 +4,7 @@ import { isContentHidden } from '../src/features/community/api/contract'
 import * as pageWindow from '../src/shared/page-window'
 import * as fileCache from '../src/shared/file-cache'
 import * as concurrency from '../src/shared/concurrency'
+import * as postStatus from '../src/features/community/post-status'
 import * as feedCopy from '../src/features/community/post-feed-card'
 import * as invalidations from '../src/features/community/post-invalidations'
 import * as actions from '../src/features/community/use-post-list-actions'
@@ -35,7 +36,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   const card = defineComponent({ props: ['post', 'mine'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine }, props.post.content) })
   const requireSchool = vi.fn().mockResolvedValue(true)
   const posts = vi.fn(async (_school: string, query: { page: number }) => ({
-    items: [{ id: `page-${query.page}`, title: '标题', excerpt: '长'.repeat(240) + '…', cover: null, image_previews: [], image_count: 0 }],
+    items: [{ id: `page-${query.page}`, author_id: 'user', audit_status: 'approved', visibility: 'visible', title: '标题', excerpt: '长'.repeat(240) + '…', cover: null, image_previews: [], image_count: 0 }],
     page: { has_more: true },
   }))
   const homeMenu = vi.fn().mockResolvedValue({ tags: [], settings: { latest_visible: true, latest_label: '最新' } })
@@ -46,6 +47,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     '../../shared/page-window': pageWindow,
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
     './post-feed-card': feedCopy,
+    './post-status': postStatus,
     '../../shared/concurrency': concurrency,
     '../../shared/file-cache': fileCache,
     '../../shared/performance': { recordPerformance: vi.fn() },
@@ -77,6 +79,35 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   const mounted = mount(screen, props)
   return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow, manual, announceQrcode, navigate }
 }
+
+it.each(['feed', 'following', 'collect', 'mine'] as const)('applies the %s reading scope on initial summaries, pagination and refreshed states', async initial => {
+  const { mounted, posts, interactionState } = setup(undefined, { initial, lockedMode: true })
+  const summary = (id: string, audit_status = 'approved', visibility = 'visible', author_id = 'user') => ({ id, author_id, audit_status, visibility, title: '', excerpt: id, cover: null, image_previews: [], image_count: 0 })
+  posts.mockResolvedValueOnce({ items: [summary('approved'), summary('pending', 'pending'), summary('rejected', 'rejected'), summary('hidden', 'approved', 'hidden'), summary('deleted', 'approved', 'deleted'), summary('foreign', 'pending', 'visible', 'other')], page: { has_more: true } })
+  await mounted.exposed.value.show(); await nextTick()
+  const cards = () => findAll(mounted.root, node => node.props.class === 'test-card').map(text)
+  expect(cards()).toEqual(initial === 'mine' ? ['approved', 'pending', 'rejected', 'hidden'] : ['approved'])
+  posts.mockResolvedValueOnce({ items: [summary('late-rejected', 'rejected'), summary('next-approved')], page: { has_more: false } })
+  await mounted.exposed.value.loadMore(); await nextTick()
+  expect(cards()).toContain('next-approved')
+  expect(cards().includes('late-rejected')).toBe(initial === 'mine')
+  invalidations.invalidatePost('scope:user', 'school', 'approved')
+  interactionState.mockResolvedValue({ audit_status: 'rejected', visibility: 'visible', collected: true, author_followed: true })
+  await mounted.exposed.value.show(); await nextTick()
+  expect(cards().includes('approved')).toBe(initial === 'mine')
+  mounted.unmount()
+})
+
+it('keeps pagination usable when every summary on the first page is nonpublic', async () => {
+  const { mounted, posts } = setup()
+  posts.mockResolvedValueOnce({ items: [{ id: 'pending', author_id: 'user', audit_status: 'pending', visibility: 'visible', title: '', excerpt: '', cover: null, image_previews: [], image_count: 0 }], page: { has_more: true } })
+  await mounted.exposed.value.show(); await nextTick()
+  expect(findAll(mounted.root, node => node.props.class === 'test-card')).toHaveLength(0)
+  expect(findAll(mounted.root, node => node.type === 'button' && text(node) === '加载更多')).toHaveLength(1)
+  await mounted.exposed.value.loadMore(); await nextTick()
+  expect(findAll(mounted.root, node => node.props.class === 'test-card')).toHaveLength(1)
+  mounted.unmount()
+})
 
 it('keeps the school group as an operation and removes mixed home entry points', async () => {
   const { mounted, announceQrcode, manual } = setup()
@@ -404,7 +435,7 @@ it('reloads server pin ordering on re-entry and replaces the old pagination wind
   await mounted.exposed.value.show()
   await mounted.exposed.value.loadMore()
   mounted.exposed.value.hide()
-  posts.mockResolvedValueOnce({ items: [{ id: 'pinned', title: '公告', excerpt: '置顶公告', cover: null, image_previews: [], image_count: 0 }], page: { has_more: false } })
+  posts.mockResolvedValueOnce({ items: [{ id: 'pinned', audit_status: 'approved', visibility: 'visible', title: '公告', excerpt: '置顶公告', cover: null, image_previews: [], image_count: 0 }], page: { has_more: false } })
   await Promise.all([mounted.exposed.value.show(), mounted.exposed.value.show()])
   await nextTick()
   expect(posts).toHaveBeenCalledTimes(3)

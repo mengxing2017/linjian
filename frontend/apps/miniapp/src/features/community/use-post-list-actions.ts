@@ -1,4 +1,5 @@
 import { shallowRef, type ShallowRef } from 'vue'
+import { isPublicPost } from './post-status'
 import type { CommunityPost, communityApi } from './api'
 import { setPreference, preferenceChanged } from './content-preferences'
 import { isContentHidden } from './api/contract'
@@ -13,6 +14,7 @@ interface Environment {
   visible: () => boolean
   beforePublicAction: () => Promise<boolean>
   failure: (cause: unknown) => string
+  readable?: (post: CommunityPost) => boolean
   onPreferenceChange?: () => void | Promise<void>
 }
 
@@ -23,6 +25,13 @@ export function createPostListActions(env: Environment) {
   const preferenceError = shallowRef('')
   let generation = 0
   function reset() { generation++; pending.value = []; errors.value = {}; lastDisliked.value = undefined; preferenceError.value = '' }
+  function applyState(id: string, state: Awaited<ReturnType<typeof env.api.interactionState>>) {
+    const readable = env.readable ?? isPublicPost
+    env.posts.value = env.posts.value.flatMap(item => {
+      const resolved = item.id === id ? { ...item, ...state } : item
+      return readable(resolved) ? [resolved] : []
+    })
+  }
   function loaded(ids: string[]) {
     const refreshed = new Set(ids)
     errors.value = Object.fromEntries(Object.entries(errors.value).filter(([id]) => !refreshed.has(id) || pending.value.includes(id)))
@@ -45,7 +54,7 @@ export function createPostListActions(env: Environment) {
       const state = mergePostState(scope, await env.api.interactionState(school, post.id), started)
       if (!current()) return
       publishPostState(scope, state)
-      env.posts.value = env.posts.value.map(item => item.id === post.id ? { ...item, ...state } : item)
+      applyState(post.id, state)
     } catch (cause) {
       if (!current()) return
       const message = env.failure(cause)
@@ -72,7 +81,7 @@ export function createPostListActions(env: Environment) {
       const state = mergePostState(scope, await env.api.interactionState(school, post.id), started)
       if (!current()) return
       publishPostState(scope, state)
-      env.posts.value = env.posts.value.map(item => item.id === post.id ? { ...item, ...state } : item)
+      applyState(post.id, state)
       errors.value = { ...errors.value, [post.id]: '' }
     } catch (cause) {
       if (current()) {
