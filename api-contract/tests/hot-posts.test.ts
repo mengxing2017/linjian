@@ -21,7 +21,7 @@ it('reads typed hot summaries and mandatory metadata, and forwards cancellation 
 })
 it('rejects malformed items rather than falling back to community post fields or zero counts', async () => {
   for (const patch of [
-    { school_id: 'other' }, { rank: 0 }, { rank: 2 }, { display_label: '' }, { display_label: ' '.repeat(5) },
+    { school_id: 'other' }, { rank: 0 }, { rank: 1.5 }, { display_label: '' }, { display_label: ' '.repeat(5) },
     { like_count: undefined }, { like_count: -1 }, { comment_count: 0.5 }, { like_count: Number.MAX_SAFE_INTEGER + 1 },
   ]) {
     const body = { ...fixture, data: [{ ...fixture.data[0], attributes: { ...fixture.data[0].attributes, ...patch } }] }
@@ -35,6 +35,14 @@ it('rejects malformed items rather than falling back to community post fields or
   const tooMany = { ...fixture, data: Array.from({ length: 11 }, () => fixture.data[0]) }
   await expect(setup(tooMany).api.hotPosts(school)).rejects.toMatchObject({ code: 'invalid_document' })
   await expect(setup({ data: [{ post_id: fixture.data[0].id, display_label: '旧结构' }] }).api.hotPosts(school)).rejects.toMatchObject({ code: 'invalid_document' })
+})
+it('preserves public ranks with gaps after personal filtering and rejects non-increasing ranks', async () => {
+  const first = { ...fixture.data[0], attributes: { ...fixture.data[0].attributes, rank: 2 } }
+  const second = { ...fixture.data[0], id: '22222222-2222-4222-8222-222222222222', attributes: { ...fixture.data[0].attributes, rank: 5 } }
+  expect((await setup({ ...fixture, data: [first, second] }).api.hotPosts(school)).items.map(item => item.rank)).toEqual([2, 5])
+  for (const rank of [1, 2]) {
+    await expect(setup({ ...fixture, data: [first, { ...second, attributes: { ...second.attributes, rank } }] }).api.hotPosts(school)).rejects.toMatchObject({ code: 'invalid_document' })
+  }
 })
 it('requires valid and consistent ranking metadata, not a cached time or client-clock comparison', async () => {
   for (const patch of [

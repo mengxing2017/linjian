@@ -37,6 +37,7 @@ export type { CreatePostInput, UpdatePostInput } from './post-content'
 export type CommentReplyContext =
   | { state: 'available'; id: string; author_id: string | null; author_name: string; excerpt: string; account_state?: 'cancelled' }
   | { state: 'unavailable' }
+  | { state: 'personally_hidden'; id: string }
 export type Comment = Row & {
   school_id: string
   post_id: string
@@ -46,6 +47,7 @@ export type Comment = Row & {
   audit_status: 'pending' | 'approved' | 'rejected'
   author_id: string | null
   author_name: string
+  author_avatar_url?: string | null
   content: string
   revision: number
   parent_id: string | null
@@ -57,6 +59,9 @@ export interface CommentThread {
   school_id: string
   post_id: string
   root: Comment | null
+  root_state?: 'available' | 'personally_hidden' | 'unavailable'
+  /** Includes the reader's own pending replies, unlike the public reply count. */
+  has_more_replies?: boolean
   reply_count: number
   replies: Comment[]
 }

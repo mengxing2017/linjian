@@ -11,9 +11,11 @@ function comment(value: unknown, school: string, post: string, root: string): va
       !count(value.revision) || value.revision < 1 || value.deleted !== false || value.visibility !== 'visible' ||
       !['pending', 'approved', 'rejected'].includes(String(value.audit_status))) return false
   const context = value.reply_context
+  if (value.author_avatar_url !== undefined && value.author_avatar_url !== null && typeof value.author_avatar_url !== 'string') return false
   if (value.parent_id === null) return value.id === root && context === null
   if (!uuid(value.parent_id) || value.parent_id === value.id || value.id === root || !object(context)) return false
   if (context.state === 'unavailable') return Object.keys(context).length === 1
+  if (context.state === 'personally_hidden') return context.id === value.parent_id && Object.keys(context).length === 2
   return context.state === 'available' && context.id === value.parent_id &&
     (context.author_id === null || uuid(context.author_id)) && typeof context.author_name === 'string' &&
     typeof context.excerpt === 'string' && Array.from(context.excerpt).length <= 80
@@ -21,6 +23,8 @@ function comment(value: unknown, school: string, post: string, root: string): va
 
 function thread(value: Record<string, unknown>, school: string, post: string, root: string, preview: boolean) {
   return uuid(root) && value.school_id === school && value.post_id === post && count(value.reply_count) &&
+    (value.has_more_replies === undefined || typeof value.has_more_replies === 'boolean') &&
+    (value.root_state === undefined || (value.root_state === 'available' ? value.root !== null : ['personally_hidden', 'unavailable'].includes(String(value.root_state)) && value.root === null)) &&
     (value.root === null || (comment(value.root, school, post, root) && value.root.id === root)) &&
     Array.isArray(value.replies) && value.replies.length <= (preview ? 2 : 100) &&
     value.replies.every(item => comment(item, school, post, root) && item.id !== root) &&

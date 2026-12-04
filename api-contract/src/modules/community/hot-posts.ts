@@ -50,9 +50,11 @@ export function readHotPosts(document: ResourceDocument, school: string, limit: 
   const end = instant(meta.window_end)
   if (end - instant(meta.window_start) !== windowMilliseconds || instant(meta.ranked_at) !== end || instant(meta.validated_at) !== end) return invalidDocument()
   const ids = new Set<string>()
-  const items = document.data.map((resource, index) => {
+  let previousRank = 0
+  const items = document.data.map((resource) => {
     const value = decodeResource(resource)
-    if (resource.type !== 'hot-posts' || !uuid.test(resource.id) || ids.has(resource.id.toLowerCase()) || value.school_id !== school || value.rank !== index + 1 || typeof value.display_label !== 'string' || !value.display_label.trim() || Array.from(value.display_label).length > 80 || !count(value.like_count) || !count(value.comment_count)) return invalidDocument()
+    if (resource.type !== 'hot-posts' || !uuid.test(resource.id) || ids.has(resource.id.toLowerCase()) || value.school_id !== school || !count(value.rank) || value.rank <= previousRank || typeof value.display_label !== 'string' || !value.display_label.trim() || Array.from(value.display_label).length > 80 || !count(value.like_count) || !count(value.comment_count)) return invalidDocument()
+    previousRank = value.rank
     ids.add(resource.id.toLowerCase())
     return value as unknown as HotPostSummary
   })

@@ -1,4 +1,6 @@
 export { createCommunityClient } from './client'
+export { ContentHiddenError, isContentHidden } from './content-preferences'
+export type { ContentTarget, ContentPreference, PersonallyHiddenContent, ContentRead } from './content-preferences'
 export type { NotificationSummary } from './notification-summary'
 export type { HotPostSummary, HotPostsMeta, HotPostsQuery, HotPostsResult } from './hot-posts'
 export { pageQuery } from './query'

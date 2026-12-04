@@ -21,10 +21,12 @@ import { normalizePostContent } from './post-content'
 import { normalizePostSearch } from './post-search'
 import { readNotificationSummary } from './notification-summary'
 import { readCommentContext, readCommentReply, readCommentThread } from './comment-threads'
+import { checkPersonallyHidden, createContentPreferencesClient } from './content-preferences'
 export function createCommunityClient(client: Client) {
   const scope = (s: string, p: string) => `${schoolPath(s)}/${p}`
   const part = encodeURIComponent
   return {
+    ...createContentPreferencesClient(client),
     async postSummaries(school: string, filter: FeedFilter = {}, signal?: Cancellation) {
       const query = `${pageQuery(filter.page, filter.pageSize ?? 10)}&search=${part(normalizePostSearch(filter.search))}&mine=${!!filter.mine}${filter.kind ? `&kind=${filter.kind}` : ''}&tag=${part(filter.tag ?? '')}`
       const doc = await client.requestDocument(`${scope(school, 'post-summaries')}?${query}`, 'GET', undefined, signal)
@@ -59,6 +61,7 @@ export function createCommunityClient(client: Client) {
         undefined,
         signal,
       )
+      checkPersonallyHidden(doc.data, s, 'post', id)
       if (!doc.data || Array.isArray(doc.data)) return invalidDocument()
       return readPost(doc.data, s, id)
     },
@@ -73,6 +76,7 @@ export function createCommunityClient(client: Client) {
         undefined,
         signal,
       )
+      checkPersonallyHidden(doc.data, s, 'post', id)
       return readInteractionState(doc.data, s, id)
     },
     create: (s: string, input: CreatePostInput) =>
@@ -111,6 +115,9 @@ export function createCommunityClient(client: Client) {
     },
     async commentContext(school: string, post: string, target: string, signal?: Cancellation) {
       const document = await client.requestDocument(scope(school, `posts/${part(post)}/comments/${part(target)}/context`), 'GET', undefined, signal)
+      checkPersonallyHidden(document.data, school, 'comment', target)
+      // A hidden containing post takes precedence over comment context.
+      checkPersonallyHidden(document.data, school, 'post', post)
       return readCommentContext(document.data, school, post, target)
     },
     comment: (s: string, id: string, content: string, parent_id?: string) =>
