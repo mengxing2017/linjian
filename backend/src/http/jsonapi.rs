@@ -177,3 +177,31 @@ impl<State: Send + Sync> axum::extract::FromRequestParts<State> for ExpectedRevi
             })
     }
 }
+
+#[cfg(test)]
+mod follows_search_tests {
+    #[tokio::test]
+    async fn follows_search_serialization_matches_shared_fixture() {
+        use axum::{body::to_bytes, response::IntoResponse};
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../api-contract/fixtures/follows-search.json"
+        ))
+        .unwrap();
+        let items: Vec<serde_json::Value> = fixture["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                let mut value = item["attributes"].clone();
+                value["id"] = item["id"].clone();
+                value
+            })
+            .collect();
+        let response = crate::http::jsonapi::resource("accounts", items).into_response();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            fixture
+        );
+    }
+}
