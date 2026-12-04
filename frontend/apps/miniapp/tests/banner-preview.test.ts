@@ -21,3 +21,24 @@ it('shows the complete image, allows zoom and pan, and restores its initial scal
   expect(closed).toBe(true)
   mounted.unmount()
 })
+
+it('restores a zoomed image on tap and closes on the next tap, ignoring gestures', async () => {
+  const preview = component(new URL('../src/features/operations/ImagePreview.vue', import.meta.url))
+  let closed = 0
+  const mounted = mount(preview, { source: '/first', title: '预览', onClose: () => { closed++ } })
+  const area = () => findAll(mounted.root, node => node.type === 'movable-view')[0]
+  const call = (name: string, event: unknown) => (area().props[name] as (event: unknown) => void)(event)
+  const point = (x: number) => ({ touches: [{ clientX: x, clientY: 0 }] })
+  call('onScale', { detail: { scale: 2 } }); await nextTick()
+  call('onTouchstart', point(0)); call('onTouchmove', point(20)); tap(area()); await nextTick()
+  expect(area().props['scale-value']).toBe(2)
+  call('onTouchstart', point(0)); tap(area()); await nextTick()
+  expect(area().props['scale-value']).toBe(1)
+  expect(closed).toBe(0)
+  call('onTouchstart', point(0)); tap(area())
+  expect(closed).toBe(1)
+  call('onScale', { detail: { scale: 2 } }); await nextTick()
+  mounted.props.source = '/second'; await nextTick()
+  expect(area().props['scale-value']).toBe(1)
+  mounted.unmount()
+})
