@@ -52,6 +52,7 @@ pub fn app_router(application: Application) -> Router {
         .layer(axum::middleware::from_fn_with_state(privacy_pool,super::privacy::project))
         .layer(axum::middleware::from_fn(error::normalize_errors))
         .layer(axum::middleware::from_fn_with_state(admission, super::admission::admit))
+        .layer(axum::middleware::from_fn(error::log_errors))
         .layer(PropagateRequestIdLayer::new(request_id.clone()))
         .layer(
             TraceLayer::new_for_http()

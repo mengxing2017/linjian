@@ -6,9 +6,44 @@ use axum::{
 };
 use cairnkit_jsonapi::api::{JSON_API_MEDIA_TYPE, error_document};
 
+#[derive(Clone)]
+struct ErrorCode(String);
+
+/// Observe final failures outside admission and response normalization, including
+/// early rejections. Log static routes only; never log credentials or payloads.
+pub async fn log_errors(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let method = request.method().clone();
+    let route = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|path| path.as_str().to_owned())
+        .unwrap_or_else(|| "unmatched".into());
+    let request_id = request
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("missing")
+        .to_owned();
+    let started = std::time::Instant::now();
+    let response = next.run(request).await;
+    let status = response.status().as_u16();
+    let code = response
+        .extensions()
+        .get::<ErrorCode>()
+        .map(|code| code.0.as_str())
+        .unwrap_or("http_error");
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    if response.status().is_server_error() {
+        tracing::error!(%method, route, request_id, status, code, elapsed_ms, "HTTP request failed");
+    } else if response.status().is_client_error() {
+        tracing::warn!(%method, route, request_id, status, code, elapsed_ms, "HTTP request rejected");
+    }
+    response
+}
+
 /// Map application policy to Cairnkit's shared JSON:API document model.
 pub fn response(status: StatusCode, code: &str, detail: &str) -> Response {
-    (
+    let mut response = (
         status,
         [(axum::http::header::CONTENT_TYPE, JSON_API_MEDIA_TYPE)],
         Json(error_document(
@@ -19,7 +54,9 @@ pub fn response(status: StatusCode, code: &str, detail: &str) -> Response {
             None,
         )),
     )
-        .into_response()
+        .into_response();
+    response.extensions_mut().insert(ErrorCode(code.to_owned()));
+    response
 }
 
 /// Normalize Axum's extractor, body-limit and method rejections through the same
@@ -58,6 +95,7 @@ pub async fn normalize_errors(
         axum::http::header::CONTENT_TYPE,
         axum::http::HeaderValue::from_static(JSON_API_MEDIA_TYPE),
     );
+    parts.extensions.insert(ErrorCode(code.to_owned()));
     Response::from_parts(parts, normalized.into_body())
 }
 impl IntoResponse for Error {
@@ -272,5 +310,122 @@ mod banner_tests {
         for key in ["status", "code", "detail"] {
             assert_eq!(actual["errors"][0][key], fixture["errors"][0][key]);
         }
+    }
+}
+
+#[cfg(test)]
+mod logging_tests {
+    use super::*;
+    use axum::{Router, body::Body, http::Request, middleware, routing::get};
+    use std::sync::{Arc, Mutex};
+    use tower::ServiceExt;
+    use tracing::instrument::WithSubscriber;
+
+    #[derive(Clone, Default)]
+    struct Logs(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Logs {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    async fn send(router: Router, method: &str) -> (Response, Vec<serde_json::Value>) {
+        let logs = Logs::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .without_time()
+            .with_max_level(tracing::Level::INFO)
+            .with_writer(move || writer.clone())
+            .finish();
+        let response = router
+            .layer(middleware::from_fn(normalize_errors))
+            .layer(middleware::from_fn(log_errors))
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri("/api/v1/test?private=secret-query")
+                    .header("x-request-id", "upload-test-request")
+                    .header("cookie", "linjian_session=secret-cookie")
+                    .header("x-csrf-token", "secret-csrf")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .with_subscriber(subscriber)
+            .await
+            .unwrap();
+        let output = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+        assert!(!output.contains("secret-"));
+        let events = output
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        (response, events)
+    }
+
+    #[tokio::test]
+    async fn failures_are_visible_at_info_filter_with_request_context() {
+        for (status, code, level) in [
+            (422, "validation", "WARN"),
+            (429, "rate_limited", "WARN"),
+            (503, "unavailable", "ERROR"),
+            (500, "internal", "ERROR"),
+        ] {
+            let router = Router::new().route(
+                "/api/v1/test",
+                get(move || async move {
+                    response(StatusCode::from_u16(status).unwrap(), code, "safe detail")
+                }),
+            );
+            let (response, events) = send(router, "GET").await;
+            assert_eq!(response.status().as_u16(), status);
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0]["level"], level);
+            let fields = &events[0]["fields"];
+            assert_eq!(fields["status"], status);
+            assert_eq!(fields["code"], code);
+            assert_eq!(fields["route"], "/api/v1/test");
+            assert_eq!(fields["method"], "GET");
+            assert_eq!(fields["request_id"], "upload-test-request");
+            assert!(fields["elapsed_ms"].is_u64());
+            let body = axum::body::to_bytes(response.into_body(), 8192)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["errors"][0]["code"], code);
+        }
+    }
+
+    #[tokio::test]
+    async fn normalized_framework_errors_are_logged_but_success_is_not() {
+        let router = Router::new().route("/api/v1/test", get(|| async { "ok" }));
+        let (response, events) = send(router.clone(), "GET").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(events.is_empty());
+        let (response, events) = send(router, "POST").await;
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(events[0]["level"], "WARN");
+        assert_eq!(events[0]["fields"]["code"], "method_not_allowed");
+    }
+
+    #[tokio::test]
+    async fn early_rejections_outside_normalization_are_logged() {
+        let router = Router::new()
+            .route("/api/v1/test", get(|| async { "unreachable" }))
+            .layer(middleware::from_fn(
+                |_: axum::extract::Request, _: axum::middleware::Next| async {
+                    Error::RateLimited.into_response()
+                },
+            ));
+        let (response, events) = send(router, "GET").await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(events[0]["level"], "WARN");
+        assert_eq!(events[0]["fields"]["code"], "rate_limited");
     }
 }
