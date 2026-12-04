@@ -59,6 +59,7 @@ async function setup(intent = '', comment = '') {
     './use-post-detail': postDetail,
     './sharing': sharing,
     './post-invalidations': invalidations,
+    '../media/files': { invalidateImage: vi.fn() },
     '../media/PostGallery.vue': { default: blank },
     '../../shared/PageStatus.vue': { default: status },
     '../miniapp-users/PhoneBindingPanel.vue': { default: phone },

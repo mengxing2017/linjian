@@ -78,7 +78,7 @@ it('keeps candidates off the form and submits only confirmed names with IDs', as
   tap(findAll(mounted.root, target => target.props['aria-label'] === '校园，未选中')[0]); await settle()
   tap(button('确定')); await settle()
   tap(button('发布')); await settle()
-  expect(communityApi.create).toHaveBeenCalledWith('school', { title: '', content: '正文', image_asset_ids: [], tags: ['校园'], candidate_tag_ids: ['campus'] })
+  expect(communityApi.create).toHaveBeenCalledWith('school', { audience: 'public', title: '', content: '正文', image_asset_ids: [], tags: ['校园'], candidate_tag_ids: ['campus'] })
   mounted.unmount()
 })
 
@@ -135,7 +135,7 @@ it('restores IDs for editable candidates and retains original historical names',
   const { mounted, button, communityApi } = setup({ edit: true })
   await mounted.exposed.value.show(); await settle()
   tap(button('发布')); await settle()
-  expect(communityApi.update).toHaveBeenCalledWith('school', 'post', { title: '', content: '原帖', image_asset_ids: [], tags: ['校园', '旧标签'], candidate_tag_ids: ['campus'], revision: 3 })
+  expect(communityApi.update).toHaveBeenCalledWith('school', 'post', { audience: 'public', title: '', content: '原帖', image_asset_ids: [], tags: ['校园', '旧标签'], candidate_tag_ids: ['campus'], revision: 3 })
   mounted.unmount()
 })
 
@@ -200,5 +200,24 @@ it('preserves oversized original tag drafts on failed restore and page hide', as
   await expect(mounted.exposed.value.show()).rejects.toThrow('原草稿已保留')
   mounted.exposed.value.hide()
   expect(storage.get(draftState.postDraftKey('account', 'school'))).toEqual(draft)
+  mounted.unmount()
+})
+
+
+it('restores author-only drafts and creates privately in the first request', async () => {
+  const { mounted, button, communityApi } = setup({ draft: { content: '私密草稿', audience: 'author_only', ...tagState.publishTagDraft(tagState.emptyPublishTags()) } })
+  await mounted.exposed.value.show(); await settle()
+  expect(button('仅自己可见')).toBeTruthy()
+  tap(button('发布')); await settle()
+  expect(communityApi.create).toHaveBeenCalledWith('school', expect.objectContaining({ audience: 'author_only', content: '私密草稿' }))
+  mounted.unmount()
+})
+it('retains the privacy choice in the account and school draft', async () => {
+  const { mounted, button, write, storage } = setup()
+  await mounted.exposed.value.show(); await settle()
+  write('仅自己可见的草稿')
+  tap(button('公开')); await settle()
+  mounted.exposed.value.hide(); await settle()
+  expect(storage.get(draftState.postDraftKey('account', 'school'))).toMatchObject({ audience: 'author_only' })
   mounted.unmount()
 })
