@@ -108,6 +108,30 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     ] {
         sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,parent_id,content,audit_status) VALUES($1,$2,$3,$4,$5,$6,'approved')").bind(id).bind(school).bind(post).bind(owner).bind(parent).bind(body).execute(&pool).await.unwrap();
     }
+    for (kind, target) in [
+        ("like", post),
+        ("comment", root),
+        ("comment", leaf),
+        ("follow", owner),
+    ] {
+        sqlx::query("INSERT INTO notifications(id,school_id,account_id,kind,object_id) VALUES($1,$2,$3,$4,$5)")
+            .bind(Uuid::new_v4()).bind(school).bind(reader).bind(kind).bind(target)
+            .execute(&pool).await.unwrap();
+    }
+    let unread_before = app
+        .community
+        .notification_summary(&viewer, school)
+        .await
+        .unwrap()
+        .unread_count;
+    let account_unread_before = sqlx::query_scalar::<_, i64>(include_str!(
+        "../../src/community/south/adapter/postgres/account_notification_summary.sql"
+    ))
+    .bind(school)
+    .bind(reader)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     let version: i64 = sqlx::query_scalar("SELECT revision FROM posts WHERE id=$1")
         .bind(post)
         .fetch_one(&pool)
@@ -140,6 +164,40 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .comment_threads(&viewer, school, post, Page::default())
         .await
         .unwrap();
+    let visible_notices = app
+        .community
+        .notifications(&viewer, school, Page::default())
+        .await
+        .unwrap();
+    assert!(
+        !visible_notices
+            .iter()
+            .any(|notice| notice["object_id"] == root.to_string())
+    );
+    assert!(
+        visible_notices
+            .iter()
+            .any(|notice| notice["object_id"] == leaf.to_string())
+    );
+    assert_eq!(
+        app.community
+            .notification_summary(&viewer, school)
+            .await
+            .unwrap()
+            .unread_count,
+        unread_before - 1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(include_str!(
+            "../../src/community/south/adapter/postgres/account_notification_summary.sql"
+        ))
+        .bind(school)
+        .bind(reader)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        account_unread_before - 1
+    );
     assert_eq!(threads.len(), 1);
     assert_eq!(threads[0]["root"]["state"], "personally_hidden");
     assert!(threads[0]["root"]["author_name"].is_string());
@@ -305,6 +363,39 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
             .unwrap();
     }
     assert!(app.media.get(&viewer, school, asset).await.is_err());
+    let visible_notices = app
+        .community
+        .notifications(&viewer, school, Page::default())
+        .await
+        .unwrap();
+    assert!(!visible_notices.iter().any(|notice| {
+        [post.to_string(), root.to_string(), leaf.to_string()]
+            .contains(&notice["object_id"].as_str().unwrap().to_owned())
+    }));
+    assert!(
+        visible_notices
+            .iter()
+            .any(|notice| notice["object_id"] == owner.to_string())
+    );
+    assert_eq!(
+        app.community
+            .notification_summary(&viewer, school)
+            .await
+            .unwrap()
+            .unread_count,
+        unread_before - 3
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(include_str!(
+            "../../src/community/south/adapter/postgres/account_notification_summary.sql"
+        ))
+        .bind(school)
+        .bind(reader)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        account_unread_before - 3
+    );
     assert!(
         app.media
             .feed_thumbnail(&viewer, school, asset)
@@ -470,6 +561,25 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     assert_eq!(
         app.community.detail(&viewer, school, post).await.unwrap()["content"],
         "帖子正文"
+    );
+    assert_eq!(
+        app.community
+            .notification_summary(&viewer, school)
+            .await
+            .unwrap()
+            .unread_count,
+        unread_before - 1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(include_str!(
+            "../../src/community/south/adapter/postgres/account_notification_summary.sql"
+        ))
+        .bind(school)
+        .bind(reader)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        account_unread_before - 1
     );
     sqlx::query("UPDATE comments SET deleted=true WHERE id=$1")
         .bind(reply)

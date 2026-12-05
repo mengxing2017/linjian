@@ -6,7 +6,7 @@ WITH school_access AS MATERIALIZED (
         WHERE s.id=$1 AND s.active AND m.account_id=$2 AND m.role<>'revoked'
     ) AS allowed
 ), visible AS (
-    SELECT n.kind
+    SELECT n.kind,n.object_id,n.school_id
     FROM notifications n
     WHERE n.account_id=$2 AND n.read_at IS NULL
       AND (
@@ -16,7 +16,7 @@ WITH school_access AS MATERIALIZED (
               AND (SELECT allowed FROM school_access))
       )
     UNION ALL
-    SELECT n.kind
+    SELECT n.kind,n.object_id,n.school_id
     FROM notifications n
     LEFT JOIN posts p ON p.id=n.object_id AND p.school_id=n.school_id
     LEFT JOIN comments c ON c.id=n.object_id AND c.school_id=n.school_id
@@ -37,4 +37,15 @@ SELECT count(*) AS total,
        count(*) FILTER(WHERE kind='like') AS likes,
        count(*) FILTER(WHERE kind='follow') AS follow,
        count(*) FILTER(WHERE kind IN ('moderation','school_change_result')) AS system
-FROM visible
+FROM visible n
+WHERE NOT EXISTS (
+    SELECT 1 FROM posts hidden_post
+    WHERE hidden_post.id=n.object_id AND hidden_post.school_id=n.school_id
+      AND linjian_post_disliked(hidden_post.school_id,hidden_post.id,$2)
+)
+AND NOT EXISTS (
+    SELECT 1 FROM comments hidden_comment
+    WHERE hidden_comment.id=n.object_id AND hidden_comment.school_id=n.school_id
+      AND (linjian_comment_disliked(hidden_comment.school_id,hidden_comment.id,$2)
+           OR linjian_post_disliked(hidden_comment.school_id,hidden_comment.post_id,$2))
+)
