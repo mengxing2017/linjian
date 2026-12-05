@@ -59,7 +59,7 @@ async function openMore() {
 .comment-item.highlighted { background: #fff8df; border-radius: 12rpx; }
 .comment-main { flex: 1; min-width: 0; }
 .comment-heading { display: flex; align-items: center; min-height: 44px; margin-top: -12px; gap: 8rpx; color: #737780; font-size: 24rpx; }
-.comment-name { min-width: 0; overflow-wrap: anywhere; }
+.comment-name { justify-content: flex-start; min-width: 0; overflow-wrap: anywhere; }
 .comment-heading .reply-target { display: inline-flex; align-items: center; gap: 8rpx; min-height: 44px; min-width: 44px; padding: 0 4rpx; margin: 0; background: transparent; border: 0; font-size: 14px; line-height: 20px; color: inherit; text-align: left; }
 .comment-heading .comment-more { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; flex-shrink: 0; margin: 0 0 0 auto; padding: 0; color: #8b8e97; font-size: 20px; border: 0; background: transparent; line-height: 1; }
 .comment-body { display: block; white-space: pre-wrap; font-size: 30rpx; line-height: 1.5; color: #24252a; }

@@ -54,8 +54,8 @@ async function openMore() {
   </view>
 </template>
 <style scoped>
-.author-avatar-button { min-width: 44px; min-height: 44px; padding: 0; margin: 0; background: transparent; border: 0; display: flex; align-items: center; justify-content: center; }
-.author-name-button { min-height: 44px; padding: 0; margin: 0; background: transparent; border: 0; text-align: left; line-height: 1.5; }
+.author-avatar-button { flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0; margin: 0; background: transparent; border: 0; display: flex; align-items: center; justify-content: center; }
+.author-name-button { justify-content: flex-start; min-height: 44px; padding: 0; margin: 0; background: transparent; border: 0; text-align: left; line-height: 1.5; }
 .author-avatar-button::after, .author-name-button::after { border: 0; }
 .feed-card {
   width: 100%;

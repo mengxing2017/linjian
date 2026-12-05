@@ -347,7 +347,8 @@ defineExpose({
 <style scoped>
 .author-home-button { min-width: 44px; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; display: flex; align-items: center; text-align: left; font-size: 28rpx; line-height: 1.5; }
 .post-author-row { display: flex; align-items: center; gap: 20rpx; margin-bottom: 16rpx; }
-.post-author-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-author-row > .author-home-button:first-child { flex-shrink: 0; }
+.post-author-name { justify-content: flex-start; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-date { flex-shrink: 0; white-space: nowrap; }
 .detail-page { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .post-actions { flex-wrap: wrap; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 8rpx; padding: 12rpx 16rpx calc(12rpx + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #e5e7eb; }

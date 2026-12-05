@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { defineComponent, h, nextTick } from 'vue'
 import type { CommunityPost } from '../src/features/community/api'
 import { isPersonallyHidden } from '../src/features/community/api'
@@ -29,6 +30,16 @@ const post: CommunityPost = {
   comment_count: 1,
 }
 const preview = vi.fn()
+
+it.each([
+  ['PostFeedCard.vue', 'author-name-button'],
+  ['Detail.vue', 'post-author-name'],
+  ['CommentItem.vue', 'comment-name'],
+])('left-aligns author names in %s instead of inheriting centered button content', (file, selector) => {
+  const source = readFileSync(new URL(`../src/features/community/${file}`, import.meta.url), 'utf8')
+  const rule = source.match(new RegExp(`\\.${selector}\\s*\\{([^}]+)\\}`))?.[1]
+  expect(rule).toMatch(/justify-content:\s*flex-start/)
+})
 
 it('normalizes real tags in server order and caps the visible set at two', () => {
   expect(copy.postFeedTags()).toEqual({ visible: [], remaining: 0 })
