@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import { uploadImage } from './files'
 import { mediaApi, uploadKey, type UploadPurpose } from './api'
@@ -10,7 +10,7 @@ import { onUnmounted } from 'vue'
 import { onHide } from '@dcloudio/uni-app'
 import { uploadBatch } from './upload-batch'
 import { createPostImagePreparation, type UploadImageItem } from './post-image'
-const props = defineProps<{ modelValue: string[]; assetIds?: boolean; purpose: UploadPurpose; disabled?: boolean; beforeUpload?: () => Promise<boolean> }>()
+const props = defineProps<{ modelValue: string[]; assetIds?: boolean; purpose: UploadPurpose; disabled?: boolean; beforeUpload?: () => Promise<boolean>; composer?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string[]]; busy: [value: boolean]; pending: [value: number] }>()
 const failed = ref<{ path: string; key: string; message: string }[]>([])
 watch(() => failed.value.length, value => emit('pending', value), { immediate: true, flush: 'sync' })
@@ -19,24 +19,31 @@ const stage = ref('')
 const preparation = createPostImagePreparation()
 let lifetime = 0
 let selecting = false
-let pendingItems: UploadImageItem[] = []
+const pendingItems = ref<UploadImageItem[]>([])
 const busy = ref(false), error = ref('')
+const processing = computed(() => pendingItems.value.filter(item => !failed.value.some(failure => failure.key === item.key)))
+const count = computed(() => props.modelValue.length + failed.value.length + processing.value.length)
+const canChoose = computed(() => !busy.value && !props.disabled && count.value < 9)
+const uploadOrder = new Map<string, number>()
+const assetOrder = new Map<string, number>()
+let nextOrder = 0
 watch(busy, value => emit('busy', value), { flush: 'sync' })
 onHide(() => {
   if (selecting) return
   lifetime++
   busy.value = false
   stage.value = ''
-  if (pendingItems.length) {
-    failed.value = [...failed.value.filter(item => !pendingItems.some(pending => pending.key === item.key)), ...pendingItems.map(item => ({ ...item, message: '上传已中断，请重试' }))]
+  if (pendingItems.value.length) {
+    failed.value = [...failed.value.filter(item => !pendingItems.value.some(pending => pending.key === item.key)), ...pendingItems.value.map(item => ({ ...item, message: '上传已中断，请重试' }))]
     result.value = '上传已中断，请重试未完成的图片'
   }
-  pendingItems = []
+  pendingItems.value = []
 })
 function reset() {
   lifetime++
   selecting = false
-  pendingItems = []
+  pendingItems.value = []
+  uploadOrder.clear(); assetOrder.clear(); nextOrder = 0
   busy.value = false
   error.value = ''; result.value = ''; stage.value = ''
   preparation.clear()
@@ -57,7 +64,7 @@ async function run(action: (current: () => boolean) => Promise<void>) {
       if (current()) error.value = message
     }
   } finally {
-    if (current()) { busy.value = false; stage.value = ''; pendingItems = [] }
+    if (current()) { busy.value = false; stage.value = ''; pendingItems.value = [] }
   }
 }
 function removeFailed(item: UploadImageItem) {
@@ -76,8 +83,13 @@ async function send(item: UploadImageItem, current: () => boolean, position: num
     const v = await uploadImage(school, path, props.purpose, item.key, active)
     if (scope !== scopeKey() || !current()) return false
     const value = props.assetIds ? v.id : v.url
-    if (!props.modelValue.includes(value)) emit('update:modelValue', [...props.modelValue, value])
-    pendingItems = pendingItems.filter(pending => pending.key !== item.key && pending.key !== previousKey)
+    if (!props.modelValue.includes(value)) {
+      assetOrder.set(value, uploadOrder.get(previousKey) ?? nextOrder++)
+      const values = [...props.modelValue, value]
+      if (props.composer) values.sort((left, right) => (assetOrder.get(left) ?? -1) - (assetOrder.get(right) ?? -1))
+      emit('update:modelValue', values)
+    }
+    pendingItems.value = pendingItems.value.filter(pending => pending.key !== item.key && pending.key !== previousKey)
     preparation.release(item.key)
     failed.value = failed.value.filter(v => v.key !== item.key && v.key !== previousKey)
     await nextTick()
@@ -91,7 +103,7 @@ async function send(item: UploadImageItem, current: () => boolean, position: num
 }
 async function batch(items: { path: string; key: string }[], current: () => boolean) {
   result.value = ''
-  pendingItems = items
+  pendingItems.value = items
   if (props.beforeUpload && !await props.beforeUpload()) {
     if (current()) failed.value = [...failed.value.filter(item => !items.some(next => next.key === item.key)), ...items.map(item => ({ ...item, message: '图片尚未上传；完成手机号验证后请重试此图片。' }))]
     return
@@ -122,7 +134,9 @@ function choose() {
       if (active()) selecting = false
       if (scope !== scopeKey() || !active()) return
       const paths = Array.isArray(chosen.tempFilePaths) ? chosen.tempFilePaths : [chosen.tempFilePaths]
-      await batch(paths.map(path => ({ path, key: uploadKey() })), active)
+      const items = paths.slice(0, count).map(path => ({ path, key: uploadKey() }))
+      items.forEach(item => uploadOrder.set(item.key, nextOrder++))
+      await batch(items, active)
     } catch (cause) {
       if (active()) selecting = false
       if (cause && typeof cause === 'object' && 'errMsg' in cause && String(cause.errMsg).includes('cancel')) return
@@ -130,9 +144,28 @@ function choose() {
     }
   })
 }
+function failedActions(item: UploadImageItem) {
+  if (busy.value || props.disabled) return
+  const scope = scopeKey(), turn = lifetime
+  void uni.showActionSheet({ itemList: ['重试图片', '移除图片'] }).then(choice => {
+    if (scope !== scopeKey() || turn !== lifetime || busy.value || props.disabled || !failed.value.some(value => value.key === item.key)) return
+    if (choice.tapIndex === 0) retry(item)
+    else if (choice.tapIndex === 1) removeFailed(item)
+  }).catch(() => {})
+}
+defineExpose({ choose, count, canChoose })
 </script>
 <template>
-  <view class="image-grid">
+  <view v-if="composer" class="composer-images">
+    <view v-for="(source, index) in modelValue" :key="source" class="composer-image">
+      <PrivateImage :school="schoolContext.id" :source="assetIds ? mediaApi.source(schoolContext.id, source) : source" thumbnail crop />
+      <button class="composer-image-remove" :disabled="busy || disabled" :aria-label="`移除图片 ${index + 1}`" @tap.stop="emit('update:modelValue', modelValue.filter(value => value !== source))"><text>×</text></button>
+    </view>
+    <view v-for="item in processing" :key="item.key" class="composer-image composer-image-pending"><image :src="item.path" mode="aspectFill" /><text>处理中…</text></view>
+    <button v-for="item in failed" :key="item.key" class="composer-image composer-image-failed" :disabled="busy || disabled" aria-label="处理上传失败的图片" @tap="failedActions(item)"><image :src="item.path" mode="aspectFill" /><text>上传失败，点击处理</text></button>
+  </view>
+  <text v-if="composer && error" class="error">{{ error }}</text>
+  <view v-if="!composer" class="image-grid">
     <view v-for="(src, i) in modelValue" :key="src">
       <PrivateImage :school="schoolContext.id" :source="assetIds ? mediaApi.source(schoolContext.id, src) : src" thumbnail />
       <button size="mini" :disabled="busy || disabled" @tap="result = ''; emit('update:modelValue', modelValue.filter((_, n) => n !== i))"><AppIcon name="close" :size="28" />移除</button>
@@ -144,11 +177,24 @@ function choose() {
       <button size="mini" :disabled="busy || disabled" @tap="result = ''; removeFailed(item)">移除失败项</button>
     </view>
   </view>
-  <button :disabled="busy || disabled || modelValue.length + failed.length >= 9" @tap="choose"><AppIcon name="camera" />选择图片（{{ modelValue.length }}/9）</button>
+  <template v-if="!composer">
+  <button :disabled="!canChoose" @tap="choose"><AppIcon name="camera" />选择图片（{{ modelValue.length }}/9）</button>
   <text v-if="busy">{{ stage || '图片处理中…' }}</text>
   <text v-if="result">{{ result }}</text>
   <text v-if="error">{{ error }}</text>
   <text v-if="purpose === 'post_image'" class="muted">图片将自动压缩为单张不超过 1 MiB 的静态 JPEG；上传最大 5 MiB，动图转为静态，透明背景转为白色。上传后提交表单生效。</text>
   <text v-else-if="purpose === 'feedback_evidence'" class="muted">支持 PNG/JPEG/GIF/WebP，单张上传最大 5 MiB；上传后自动压缩存储为不超过 1 MiB 的静态 JPEG，动图取首帧，透明背景转白色。上传后提交表单生效。</text>
   <text v-else class="muted">支持 PNG/JPEG/GIF/WebP，最大 5 MiB。上传后提交表单生效。</text>
+  </template>
 </template>
+<style scoped>
+.composer-images { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.composer-images:empty { display: none; }
+.composer-image { position: relative; min-width: 0; overflow: hidden; border-radius: 8px; }
+.composer-image-remove { position: absolute; top: 0; right: 0; z-index: 1; display: flex; justify-content: flex-end; align-items: flex-start; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 5px; border: 0; background: transparent; }
+.composer-image-remove::after, .composer-image-failed::after { border: 0; }
+.composer-image-remove text { display: flex; justify-content: center; align-items: center; width: 20px; height: 20px; border-radius: 50%; background: #242330b8; color: #fff; font-size: 18px; line-height: 20px; }
+.composer-image-pending, .composer-image-failed { width: 100%; height: 0; padding: 0 0 100%; margin: 0; border: 0; background: #f3f3f7; }
+.composer-image-pending image, .composer-image-failed image { position: absolute; inset: 0; width: 100%; height: 100%; }
+.composer-image-pending text, .composer-image-failed text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #24233099; color: #fff; font-size: 12px; line-height: 1.6; white-space: pre-line; }
+</style>

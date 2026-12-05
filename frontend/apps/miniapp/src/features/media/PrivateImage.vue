@@ -3,7 +3,7 @@ import { ref, watch, onMounted, onUnmounted, getCurrentInstance } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import { imagePath, releaseImages, invalidateImage } from './files'
 import { onScopeChange } from '../school-context/context'
-const props = withDefaults(defineProps<{ school: string; source: string; sources?: string[]; gallery?: boolean; thumbnail?: boolean; variant?: 'detail' | 'feed' }>(), { variant: 'detail' })
+const props = withDefaults(defineProps<{ school: string; source: string; sources?: string[]; gallery?: boolean; thumbnail?: boolean; crop?: boolean; variant?: 'detail' | 'feed' }>(), { variant: 'detail' })
 const local = ref(''),
   error = ref(false)
 let generation = 0
@@ -117,7 +117,7 @@ async function previewAll() {
 </script>
 <template>
   <view class="private-image-slot" :class="{ 'gallery-slot': gallery || thumbnail, 'upload-image-slot': thumbnail }">
-  <image v-if="local && !error" class="post-image" :class="{ 'feed-image': variant === 'feed' }" :src="local" aria-label="查看单张原图" :mode="thumbnail ? 'aspectFit' : variant === 'feed' || gallery ? 'aspectFill' : 'widthFix'" @error="failed" @tap.stop="preview" />
+  <image v-if="local && !error" class="post-image" :class="{ 'feed-image': variant === 'feed' }" :src="local" aria-label="查看单张原图" :mode="crop ? 'aspectFill' : thumbnail ? 'aspectFit' : variant === 'feed' || gallery ? 'aspectFill' : 'widthFix'" @error="failed" @tap.stop="preview" />
   <view v-else class="image-placeholder" :class="{ 'feed-placeholder': variant === 'feed' }" :role="error ? 'button' : undefined" :aria-label="error ? '图片加载失败，点击重试' : '图片加载中'" @tap.stop="error && load()">
     {{ error ? '图片加载失败，点击重试' : '图片加载中…' }}
   </view>

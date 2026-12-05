@@ -4,6 +4,17 @@ import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('crops only opt-in composer thumbnails without changing default thumbnail rendering', async () => {
+  const form = setup()
+  const view = mount(form.image, { school: 'school', source: '/asset', thumbnail: true })
+  await Promise.resolve(); await nextTick(); await Promise.resolve(); await nextTick()
+  const image = () => findAll(view.root, node => node.type === 'image')[0]
+  expect(image().props.mode).toBe('aspectFit')
+  view.props.crop = true; await nextTick()
+  expect(image().props.mode).toBe('aspectFill')
+  view.unmount()
+})
+
 function setup() {
   const callbacks = new Set<() => void>()
   const imagePath = vi.fn().mockResolvedValue('/private/image')

@@ -11,14 +11,15 @@ async function settle() {
   for (let index = 0; index < 20; index++) await Promise.resolve()
   await nextTick()
 }
-function setup(purpose = 'feedback_evidence') {
+function setup(purpose = 'feedback_evidence', composer = false) {
   let scope = 'first', sequence = 0
   const hidden: Array<() => void> = [], listeners = new Set<() => void>()
   const uploadImage = vi.fn().mockResolvedValue({ id: 'asset', url: '/media/asset' })
   const chooseImage = vi.fn().mockResolvedValue({ tempFilePaths: ['/source'] })
   const preparation = { prepare: vi.fn(async (item: { path: string }) => item.path), release: vi.fn(), clear: vi.fn() }
   const onBusy = vi.fn(), onPending = vi.fn()
-  vi.stubGlobal('uni', { chooseImage })
+  const showActionSheet = vi.fn().mockResolvedValue({ tapIndex: 0 })
+  vi.stubGlobal('uni', { chooseImage, showActionSheet })
   const screen = component(new URL('../src/features/media/ImageUploads.vue', import.meta.url), {
     '../../shared/AppIcon.vue': { default: blank }, './PrivateImage.vue': { default: blank },
     './files': { uploadImage }, './api': { mediaApi: { source: vi.fn() }, uploadKey: () => `key-${++sequence}` },
@@ -31,13 +32,13 @@ function setup(purpose = 'feedback_evidence') {
     },
   })
   const view = mount(screen, {
-    modelValue: [], purpose, onBusy, onPending,
+    modelValue: [], purpose, composer, onBusy, onPending,
     'onUpdate:modelValue': (value: string[]) => { view.props.modelValue = value },
   })
   mounted.push(view)
   const button = (label: string) => findAll(view.root, item => item.type === 'button' && text(item).includes(label))[0]
   return {
-    view, uploadImage, chooseImage, preparation, onBusy, onPending, button,
+    view, uploadImage, chooseImage, showActionSheet, preparation, onBusy, onPending, button,
     hide: () => hidden.forEach(callback => callback()),
     changeScope: () => { scope = 'second'; listeners.forEach(callback => callback()) },
   }
@@ -147,4 +148,66 @@ it('preserves post image preparation across a retry and prevents disabled upload
   tap(form.button('选择图片')); await settle()
   expect(form.preparation.prepare).toHaveBeenCalled()
   expect(form.uploadImage).toHaveBeenCalledWith('school', '/source', 'post_image', 'key-1', expect.any(Function))
+})
+
+it('provides a single external picker with corner deletion in composer mode', async () => {
+  const form = setup('post_image', true)
+  expect(form.button('选择图片')).toBeUndefined()
+  expect(text(form.view.root)).not.toContain('MiB')
+  expect(form.view.exposed.value.canChoose).toBe(true)
+  form.view.exposed.value.choose(); await settle()
+  expect(form.chooseImage).toHaveBeenCalledOnce()
+  expect(form.view.exposed.value.count).toBe(1)
+  expect(form.button('前移')).toBeUndefined()
+  expect(form.button('移除')).toBeUndefined()
+  expect(text(form.view.root)).not.toContain('本次已上传')
+  const remove = findAll(form.view.root, item => item.props['aria-label'] === '移除图片 1')[0]
+  tap(remove); await settle()
+  expect(form.view.props.modelValue).toEqual([])
+})
+
+it('keeps failed slots in the limit and preserves selected order when a failed upload is retried', async () => {
+  const form = setup('post_image', true)
+  form.chooseImage.mockResolvedValueOnce({ tempFilePaths: ['/first', '/second'] })
+  form.uploadImage.mockRejectedValueOnce(new Error('连接失败')).mockResolvedValueOnce({ id: 'second', url: '/media/second' }).mockResolvedValueOnce({ id: 'first', url: '/media/first' })
+  form.view.exposed.value.choose(); await settle()
+  expect(form.view.exposed.value.count).toBe(2)
+  expect(form.onPending).toHaveBeenLastCalledWith(1)
+  tap(findAll(form.view.root, item => item.props['aria-label'] === '处理上传失败的图片')[0]); await settle()
+  expect(form.showActionSheet).toHaveBeenCalledWith({ itemList: ['重试图片', '移除图片'] })
+  expect(form.uploadImage.mock.calls.map(call => call[3])).toEqual(['key-1', 'key-2', 'key-1'])
+  expect(form.view.props.modelValue).toEqual(['/media/first', '/media/second'])
+  expect(form.onPending).toHaveBeenLastCalledWith(0)
+})
+
+it('permits failed-slot removal and ignores stale action-sheet selections', async () => {
+  const form = setup('post_image', true)
+  form.uploadImage.mockRejectedValueOnce(new Error('上传失败'))
+  form.view.exposed.value.choose(); await settle()
+  form.showActionSheet.mockResolvedValueOnce({ tapIndex: 1 })
+  tap(findAll(form.view.root, item => item.props['aria-label'] === '处理上传失败的图片')[0]); await settle()
+  expect(form.view.exposed.value.count).toBe(0)
+  expect(form.onPending).toHaveBeenLastCalledWith(0)
+  form.uploadImage.mockRejectedValueOnce(new Error('上传失败'))
+  form.view.exposed.value.choose(); await settle()
+  let choose!: (value: { tapIndex: number }) => void
+  form.showActionSheet.mockImplementationOnce(() => new Promise(resolve => { choose = resolve }))
+  tap(findAll(form.view.root, item => item.props['aria-label'] === '处理上传失败的图片')[0]); await settle()
+  form.changeScope(); choose({ tapIndex: 0 }); await settle()
+  expect(form.uploadImage).toHaveBeenCalledTimes(2)
+})
+
+it('blocks a full nine-image composer and shows a pending tile during upload', async () => {
+  const form = setup('post_image', true)
+  let complete!: (value: { id: string; url: string }) => void
+  form.uploadImage.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  form.view.exposed.value.choose(); await settle()
+  expect(text(form.view.root)).toContain('处理中')
+  expect(form.view.exposed.value.count).toBe(1)
+  expect(form.view.exposed.value.canChoose).toBe(false)
+  complete({ id: 'asset', url: '/media/asset' }); await settle()
+  form.view.props.modelValue = Array.from({ length: 9 }, (_, index) => `/media/${index}`); await settle()
+  expect(form.view.exposed.value.canChoose).toBe(false)
+  form.view.exposed.value.choose(); await settle()
+  expect(form.chooseImage).toHaveBeenCalledOnce()
 })
