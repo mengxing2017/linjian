@@ -208,8 +208,8 @@ pub fn append(base: &str, advertisement: Option<&str>) -> Composition {
     let base_length = base.chars().count();
     let (content, result) = match advertisement {
         None => (base.to_owned(), "no_approved_advertisement"),
-        Some(value) if base_length + 1 + value.chars().count() <= 200 => {
-            (format!("{base}\n{value}"), "applied")
+        Some(value) if base_length + 2 + value.chars().count() <= 200 => {
+            (format!("{base}\n\n{value}"), "applied")
         }
         Some(_) => (base.to_owned(), "message_budget_exceeded"),
     };
@@ -242,14 +242,28 @@ mod tests {
         assert_eq!(append(base, None).content, base);
         assert_eq!(
             append(base, Some("广告😀")).content,
-            format!("{base}\n广告😀")
+            format!("{base}\n\n广告😀")
         );
-        assert_eq!(append(&"字".repeat(198), Some("😀")).final_length, 200);
-        assert_eq!(append(&"字".repeat(197), Some("😀")).final_length, 199);
-        let base = "字".repeat(199);
-        let result = append(&base, Some("😀"));
-        assert_eq!(result.content, base);
-        assert_eq!(result.result, "message_budget_exceeded");
+        assert_eq!(append(&"字".repeat(197), Some("😀")).final_length, 200);
+        assert_eq!(append(&"字".repeat(196), Some("😀")).final_length, 199);
+        for length in [198, 199] {
+            let base = "字".repeat(length);
+            let result = append(&base, Some("😀"));
+            assert_eq!(result.content, base);
+            assert_eq!(result.final_length, length);
+            assert_eq!(result.result, "message_budget_exceeded");
+        }
+    }
+
+    #[test]
+    fn append_separates_advertisement_without_changing_original_message() {
+        for base in ["原有消息正文", "原文\n#opaque-link", "原文\n", "原文\n\n"] {
+            let result = append(base, Some("【广告】打印服务😀"));
+            assert_eq!(result.content, format!("{base}\n\n【广告】打印服务😀"));
+            assert_eq!(result.result, "applied");
+            assert_eq!(result.base_length, base.chars().count());
+            assert_eq!(result.final_length, result.content.chars().count());
+        }
     }
 
     #[test]

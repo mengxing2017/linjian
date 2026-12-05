@@ -671,7 +671,7 @@ async fn message_advertisements_freeze_serializes_approval_and_deletion() {
             .fetch_one(&fixture.pool)
             .await
             .unwrap();
-    assert_eq!(content, "原有消息正文\n【广告】旧版本");
+    assert_eq!(content, "原有消息正文\n\n【广告】旧版本");
     assert_eq!(fixture.selected().await.as_deref(), Some("【广告】新版本"));
 
     let next = fixture.post().await;
@@ -713,7 +713,7 @@ async fn message_advertisements_freeze_serializes_approval_and_deletion() {
             .fetch_one(&fixture.pool)
             .await
             .unwrap();
-    assert_eq!(content, "原有消息正文\n【广告】新版本");
+    assert_eq!(content, "原有消息正文\n\n【广告】新版本");
     assert!(fixture.selected().await.is_none());
     fixture.close().await;
 }
@@ -749,7 +749,7 @@ async fn message_advertisements_freeze_atomic_snapshot_and_retry_bytes() {
     let document: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(
         document["data"]["attributes"]["content"],
-        "原有消息正文\n【广告】打印服务😀"
+        "原有消息正文\n\n【广告】打印服务😀"
     );
     assert_eq!(document["data"]["attributes"].as_object().unwrap().len(), 6);
     assert_eq!(
