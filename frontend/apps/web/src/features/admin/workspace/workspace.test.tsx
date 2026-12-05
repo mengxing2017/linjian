@@ -2,17 +2,25 @@ import { permissionCatalog, rolePermissions } from '../../../test/permissions'
 import {schoolDefaults} from '../../../test/school'
 import { selectOption } from '../../../test/select-option'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Workspace } from './index'
 import './workspace-shell'
-import { identity, workspace } from './api'
+import { identity, workspace, requestMultipart } from './api'
 import { ApiError } from '../../identity/api'
+import { readFileSync } from 'node:fs'
+import { URL as NodeURL } from 'node:url'
+import { messageAdvertisements, type MessageAdvertisement } from '../message-advertisements/api'
+vi.mock('../message-advertisements/api', async original => ({
+  ...await original<typeof import('../message-advertisements/api')>(),
+  messageAdvertisements: { current: vi.fn(), history: vi.fn(), create: vi.fn(), saveDraft: vi.fn(), submit: vi.fn(), withdraw: vi.fn(), remove: vi.fn() },
+}))
 vi.mock('../../school-context/api', async () => ({ schoolsApi: (await import('./api')).workspace }))
 vi.mock('../../identity/api', async importOriginal => ({ ...await importOriginal<typeof import('../../identity/api')>(), identity: { ...(await import('./api')).identity, adminLoginCaptcha: async () => ({ id: 'challenge', image_data_url: 'data:image/png;base64,cG5n', expires_at: new Date(Date.now() + 120000).toISOString() }) }, subscribeUnauthorized: () => () => {} }))
 const permissions = vi.hoisted(() => ({ mine: vi.fn(), catalog: vi.fn(), members: vi.fn(), candidates: vi.fn(), detail: vi.fn(), save: vi.fn(), action: vi.fn(), recommendation: vi.fn() }))
-vi.mock('./api', () => ({ browserClient: {}, createSchoolPermissionsClient: () => permissions, identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
+const blockedWords = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), remove: vi.fn(), order: vi.fn(), commitImport: vi.fn() }))
+vi.mock('./api', () => ({ browserClient: {}, createSchoolPermissionsClient: () => permissions, createBlockedWordsClient: () => blockedWords, requestMultipart: vi.fn(), identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
 class TestResizeObserver { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal('ResizeObserver', TestResizeObserver)
 configure({ asyncUtilTimeout: 5000 })
@@ -42,8 +50,8 @@ function LocationProbe() {
   return <><output data-testid="location">{location.search}</output><button onClick={() => navigate(-1)}>返回上一页</button></>
 }
 
-function showManagement(view: string, platformAdmin = true, role: 'member' | 'operator' | 'admin' = 'admin', schools = [{id:'school',name:'甲学校',...schoolDefaults,revision:1,config:{}}, {id:'other',name:'乙学校',...schoolDefaults,revision:1,config:{}}]) {
-  vi.mocked(identity.session).mockResolvedValue({csrf:'csrf',user:{id:'u',username:'root',display_name:'Root',platform_admin:platformAdmin,bound_school_id:null,grants:[{school_id:'school',role}]}})
+function showManagement(view: string, platformAdmin = true, role: 'member' | 'operator' | 'admin' | 'none' = 'admin', schools = [{id:'school',name:'甲学校',...schoolDefaults,revision:1,config:{}}, {id:'other',name:'乙学校',...schoolDefaults,revision:1,config:{}}]) {
+  vi.mocked(identity.session).mockResolvedValue({csrf:'csrf',user:{id:'u',username:'root',display_name:'Root',platform_admin:platformAdmin,bound_school_id:null,grants:role === 'none' ? [] : [{school_id:'school',role}]}})
   vi.mocked(workspace.schools).mockResolvedValue(schools)
   vi.mocked(workspace.list).mockResolvedValue({items:[]})
   vi.mocked(identity.accounts).mockResolvedValue([
@@ -200,4 +208,161 @@ it.each(['audit', 'source-bindings'])('rejects a school administrator opening %s
   showManagement(view, false, 'admin')
   expect(await screen.findByText('当前账号没有此功能的访问权限')).toBeTruthy()
   expect(workspace.list).not.toHaveBeenCalled()
+})
+
+function advertisementFixture(): MessageAdvertisement {
+  const document = JSON.parse(readFileSync(new NodeURL('../../../../../../../api-contract/fixtures/message-advertisement-current.json', import.meta.url), 'utf8'))
+  return { id: document.data.id, ...document.data.attributes, school_id: 'school' }
+}
+
+it.each([
+  { platform: true, role: 'none' },
+  { platform: true, role: 'operator' },
+  { platform: true, role: 'member' },
+  { platform: false, role: 'admin' },
+] as const)('assembles advertisement management for platform=$platform with $role school grant', async ({ platform, role }) => {
+  const config = advertisementFixture()
+  const content = '【广告】新增草稿'
+  const editedContent = '【广告】修改草稿'
+  const candidate = { ...config.current_revision!, id: 'candidate', content, status: 'draft' as const, decision: null }
+  const created = { ...config, current_revision: null, candidate }
+  const saved = { ...created, version: '4', candidate: { ...candidate, content: editedContent } }
+  const submitted = { ...saved, version: '5', candidate: { ...saved.candidate, status: 'pending' as const } }
+  const withdrawn = { ...submitted, version: '6', candidate: null }
+  vi.mocked(messageAdvertisements.current).mockResolvedValue(null)
+  vi.mocked(messageAdvertisements.history).mockResolvedValue({ items: [], page: { number: 1, size: 30, has_more: false } })
+  vi.mocked(messageAdvertisements.create).mockResolvedValue(created)
+  vi.mocked(messageAdvertisements.saveDraft).mockResolvedValue(saved)
+  vi.mocked(messageAdvertisements.submit).mockResolvedValue(submitted)
+  vi.mocked(messageAdvertisements.withdraw).mockResolvedValue(withdrawn)
+  vi.mocked(messageAdvertisements.remove).mockResolvedValue({ ...withdrawn, deleted_at: '2026-12-06T00:00:00Z' })
+  if (platform) permissions.mine.mockResolvedValue({ effective_permissions: [] })
+  showManagement('message-advertisements', platform, role)
+  await screen.findByText('暂无已通过广告，原消息正常推送')
+  const editor = screen.getByLabelText('广告文案')
+  expect(editor).toHaveProperty('disabled', false)
+  fireEvent.change(editor, { target: { value: content } })
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+  await waitFor(() => expect(messageAdvertisements.create).toHaveBeenCalledWith('school', content))
+  await screen.findByRole('button', { name: '提交平台审核' })
+  fireEvent.change(editor, { target: { value: editedContent } })
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+  await waitFor(() => expect(messageAdvertisements.saveDraft).toHaveBeenCalledWith('school', created, editedContent))
+  await waitFor(() => expect(screen.getByRole('button', { name: '提交平台审核' })).toHaveProperty('disabled', false))
+  fireEvent.click(screen.getByRole('button', { name: '提交平台审核' }))
+  await waitFor(() => expect(messageAdvertisements.submit).toHaveBeenCalledWith('school', saved, saved.candidate))
+  await screen.findByText('候选文案 · 待平台审核')
+  expect(editor).toHaveProperty('disabled', true)
+  expect(screen.queryByRole('button', { name: '保存草稿' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '撤回候选文案' }))
+  await waitFor(() => expect(messageAdvertisements.withdraw).toHaveBeenCalledWith('school', submitted, submitted.candidate))
+  await waitFor(() => expect(editor).toHaveProperty('disabled', false))
+  fireEvent.click(screen.getByRole('button', { name: '删除广告' }))
+  fireEvent.click(within(await screen.findByRole('tooltip')).getByRole('button', { name: 'OK' }))
+  await waitFor(() => expect(messageAdvertisements.remove).toHaveBeenCalledWith('school', withdrawn))
+  await waitFor(() => expect(screen.queryByRole('button', { name: '删除广告' })).toBeNull())
+}, 15000)
+
+it.each([
+  { role: 'admin', effective: ['school.message_advertisement.read'], denied: false },
+  { role: 'admin', effective: ['school.message_advertisement.manage'], denied: true },
+  { role: 'operator', effective: rolePermissions('admin'), denied: true },
+  { role: 'member', effective: rolePermissions('admin'), denied: true },
+] as const)('preserves ordinary $role advertisement restrictions with permissions $effective', async ({ role, effective, denied }) => {
+  permissions.mine.mockResolvedValue({ effective_permissions: effective })
+  vi.mocked(messageAdvertisements.current).mockResolvedValue(advertisementFixture())
+  vi.mocked(messageAdvertisements.history).mockResolvedValue({ items: [], page: { number: 1, size: 30, has_more: false } })
+  showManagement('message-advertisements', false, role)
+  if (denied) {
+    await screen.findByText('当前账号没有此功能的访问权限')
+    expect(messageAdvertisements.current).not.toHaveBeenCalled()
+  } else {
+    await screen.findByText('通过时间：2026-11-24T00:00:00Z')
+    expect(screen.getByLabelText('广告文案')).toHaveProperty('disabled', true)
+  }
+  for (const name of ['保存草稿', '提交平台审核', '撤回候选文案', '删除广告']) {
+    expect(screen.queryByRole('button', { name })).toBeNull()
+  }
+  for (const action of ['create', 'saveDraft', 'submit', 'withdraw', 'remove'] as const) {
+    expect(messageAdvertisements[action]).not.toHaveBeenCalled()
+  }
+})
+
+function prepareBlockedWords() {
+  const items = ['词条甲', '词条乙'].map((word, index) => ({ id: `word-${index}`, school_id: null, word, remark: '', active: true, revision: 2, sort_order: index }))
+  blockedWords.list.mockResolvedValue({ id: 'catalog', items, order_revision: 7, has_more: false })
+  return items
+}
+
+it('assembles platform blocked-word upload, preview and import without a school grant', async () => {
+  prepareBlockedWords()
+  const preview = { id: 'import', digest: 'digest', rows: [{ row: 2, word: '导入词条', remark: '', active: true }], errors: [], expires_at: '2026-12-07T00:00:00Z' }
+  vi.mocked(requestMultipart).mockResolvedValue(preview)
+  showManagement('platform-blocked-words', true, 'none')
+  await screen.findByText('词条甲')
+  const upload = screen.getByRole('button', { name: /^导\s*入$/ }).closest('.ant-upload')!.querySelector('input')!
+  expect(upload.disabled).toBe(false)
+  const file = new File(['屏蔽词,备注,状态\n导入词条,,启用'], 'words.csv', { type: 'text/csv' })
+  fireEvent.change(upload, { target: { files: [file] } })
+  await screen.findByText('有效词条 1 条；错误 0 条。全部通过后才能提交。')
+  expect(requestMultipart).toHaveBeenCalledWith('/api/v1/platform/blocked-word-imports', file)
+  fireEvent.click(screen.getByRole('button', { name: '确认导入' }))
+  await waitFor(() => expect(blockedWords.commitImport).toHaveBeenCalledWith(undefined, preview.id, preview.digest))
+})
+
+it('assembles platform blocked-word deletion without a school grant', async () => {
+  prepareBlockedWords()
+  showManagement('platform-blocked-words', true, 'none')
+  const remove = await screen.findByRole('button', { name: '删除 词条甲' })
+  expect(remove).toHaveProperty('disabled', false)
+  fireEvent.click(remove)
+  fireEvent.click(within(await screen.findByRole('tooltip')).getByRole('button', { name: 'OK' }))
+  await waitFor(() => expect(blockedWords.remove).toHaveBeenCalledWith(undefined, 'word-0', 2))
+})
+
+it('assembles platform blocked-word ordering by buttons and drag without a school grant', async () => {
+  prepareBlockedWords()
+  showManagement('platform-blocked-words', true, 'none')
+  const page = within((await screen.findByText('词条甲')).closest('section')!)
+  fireEvent.click(page.getByRole('button', { name: '排序模式' }))
+  await waitFor(() => expect(blockedWords.list).toHaveBeenLastCalledWith(undefined, false, '', 'all', 1, true))
+  await act(async () => { fireEvent.click(page.getByRole('button', { name: '下移 词条甲' })) })
+  await waitFor(() => expect(blockedWords.order).toHaveBeenCalledTimes(1))
+  expect(blockedWords.order).toHaveBeenLastCalledWith(undefined, ['word-1', 'word-0'], 7)
+  await act(async () => { fireEvent.click(page.getByRole('button', { name: '上移 词条乙' })) })
+  await waitFor(() => expect(blockedWords.order).toHaveBeenCalledTimes(2))
+  const first = page.getByText('词条甲').closest('tr')!
+  const second = page.getByText('词条乙').closest('tr')!
+  expect(first.draggable).toBe(true)
+  fireEvent.dragStart(first)
+  fireEvent.dragOver(second)
+  await act(async () => { fireEvent.drop(second) })
+  await waitFor(() => expect(blockedWords.order).toHaveBeenCalledTimes(3))
+  expect(blockedWords.order).toHaveBeenLastCalledWith(undefined, ['word-1', 'word-0'], 7)
+}, 15000)
+
+it.each([true, false])('keeps the school global blocked-word view read-only for platform=%s', async platform => {
+  prepareBlockedWords()
+  showManagement('blocked-words', platform, 'admin')
+  await screen.findByText('词条甲')
+  await selectOption(screen.getByLabelText('范围'), '平台词条（只读）')
+  await screen.findByText('平台屏蔽词（只读）')
+  expect(blockedWords.list).toHaveBeenLastCalledWith('school', true, '', 'all', 1, false)
+  for (const name of [/^导\s*入$/, '添加屏蔽词', '排序模式', '删除 词条甲', '编辑 词条甲']) {
+    expect(screen.queryByRole('button', { name })).toBeNull()
+  }
+  expect(screen.getByText('词条甲').closest('tr')).toHaveProperty('draggable', false)
+  for (const action of ['save', 'remove', 'order', 'commitImport'] as const) expect(blockedWords[action]).not.toHaveBeenCalled()
+  expect(requestMultipart).not.toHaveBeenCalled()
+})
+
+it('does not grant school blocked-word import, deletion or ordering with only read and write permissions', async () => {
+  prepareBlockedWords()
+  permissions.mine.mockResolvedValue({ effective_permissions: ['school.blocked_word.read', 'school.blocked_word.write'] })
+  showManagement('blocked-words', false, 'admin')
+  await screen.findByText('词条甲')
+  expect(screen.getByRole('button', { name: /^导\s*入$/ }).closest('.ant-upload')!.querySelector('input')).toHaveProperty('disabled', true)
+  expect(screen.getByRole('button', { name: '删除 词条甲' })).toHaveProperty('disabled', true)
+  expect(screen.queryByRole('button', { name: '排序模式' })).toBeNull()
+  expect(screen.getByText('词条甲').closest('tr')).toHaveProperty('draggable', false)
 })
