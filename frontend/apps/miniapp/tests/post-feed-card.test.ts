@@ -79,18 +79,17 @@ const card = component(new URL('../src/features/community/PostFeedCard.vue', imp
   }) },
 })
 
-it('keeps author identity but no body, media, counters or detail entry in folded cards', async () => {
+it('does not render disliked posts or restore prompts in aggregate cards', async () => {
   const open = vi.fn(), restore = vi.fn(), author = vi.fn()
   const folded = foldedPost(post)
   const mounted = mount(card, { post: folded, school: 'school', onOpen: open, onRestore: restore, onOpenAuthor: author })
-  expect(text(mounted.root)).toContain('作者')
-  expect(text(mounted.root)).toContain('该帖子已被你屏蔽')
+  expect(text(mounted.root)).not.toContain('作者')
+  expect(text(mounted.root)).not.toContain('该帖子已被你屏蔽')
   expect(text(mounted.root)).not.toContain('正文')
   expect(findAll(mounted.root, node => node.props.role === 'link')).toHaveLength(0)
   expect(findAll(mounted.root, node => node.props.class === 'feed-counts')).toHaveLength(0)
-  const button = findAll(mounted.root, node => node.type === 'button' && text(node) === '取消屏蔽')[0]
-  tap(button)
-  expect(restore).toHaveBeenCalledExactlyOnceWith(folded)
+  expect(findAll(mounted.root, node => node.type === 'button')).toHaveLength(0)
+  expect(restore).not.toHaveBeenCalled()
   expect(open).not.toHaveBeenCalled()
   mounted.unmount()
 })

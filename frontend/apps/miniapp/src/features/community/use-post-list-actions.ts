@@ -1,6 +1,6 @@
 import { shallowRef, type ShallowRef } from 'vue'
 import { isPublicPost } from './post-status'
-import { foldedPost, isPersonallyHidden, type PostListItem as CommunityPost, type communityApi } from './api'
+import { isPersonallyHidden, type PostListItem as CommunityPost, type communityApi } from './api'
 import { setPreference, preferenceChanged } from './content-preferences'
 import { isContentHidden } from './api/contract'
 import { invalidatePost, mergePostState, postStateVersion, publishPostState } from './post-invalidations'
@@ -70,7 +70,7 @@ export function createPostListActions(env: Environment) {
       const unknown = !!cause && typeof cause === 'object' && 'status' in cause && Number(cause.status) === 0
       if (isContentHidden(cause)) {
         preferenceChanged(scope, school, 'post', post.id, true)
-        env.posts.value = env.posts.value.map(item => item.id === post.id ? foldedPost(item) : item)
+        env.posts.value = env.posts.value.filter(item => item.id !== post.id)
         return
       }
       if (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404) {
@@ -104,7 +104,7 @@ export function createPostListActions(env: Environment) {
         if (!current()) return
         if (isContentHidden(cause)) {
           preferenceChanged(scope, school, 'post', post.id, true)
-          env.posts.value = env.posts.value.map(item => item.id === post.id ? foldedPost(item) : item)
+          env.posts.value = env.posts.value.filter(item => item.id !== post.id)
         } else if (cause && typeof cause === 'object' && 'status' in cause && cause.status === 404) {
           invalidatePost(scope, school, post.id)
           env.posts.value = env.posts.value.filter(item => item.id !== post.id)
@@ -127,7 +127,7 @@ export function createPostListActions(env: Environment) {
       unconfirmed.value = unconfirmed.value.filter(id => id !== post.id)
       if (disliked) {
         preferenceChanged(scope, school, 'post', post.id, true)
-        env.posts.value = env.posts.value.map(item => item.id === post.id ? foldedPost(item) : item)
+        env.posts.value = env.posts.value.filter(item => item.id !== post.id)
       } else {
         if (!env.api.post) throw new Error('请刷新列表核对内容')
         const refreshed = await env.api.post(school, post.id)
@@ -141,7 +141,7 @@ export function createPostListActions(env: Environment) {
       const unknown = !committed && !!cause && typeof cause === 'object' && 'status' in cause && Number(cause.status) === 0
       if (unknown) {
         preferenceChanged(scope, school, 'post', post.id, true)
-        env.posts.value = env.posts.value.map(item => item.id === post.id ? foldedPost(item) : item)
+        env.posts.value = env.posts.value.filter(item => item.id !== post.id)
         unconfirmed.value = [...unconfirmed.value.filter(id => id !== post.id), post.id]
       }
       if (cause && typeof cause === 'object' && 'status' in cause && [403, 404].includes(Number(cause.status))) {

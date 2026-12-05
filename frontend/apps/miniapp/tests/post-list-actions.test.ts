@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { shallowRef } from 'vue'
 import { createPostListActions } from '../src/features/community/use-post-list-actions'
-import { clearPostInvalidations, maskPostList, isPostHidden, mergePostState, postStateVersion, publishPostState } from '../src/features/community/post-invalidations'
+import { clearPostInvalidations, maskPostList, isPostHidden, markPostHidden, mergePostState, postStateVersion, publishPostState } from '../src/features/community/post-invalidations'
+import { foldedPost } from '../src/features/community/api'
 import type { CommunityPost, PostInteractionState } from '../src/features/community/api'
 
 function deferred<Value>() {
@@ -90,22 +91,20 @@ it('does not write when verification is cancelled or a page is hidden', async ()
   expect(actions.pending.value).toEqual([])
 })
 
-it('persists dislike without public verification and prevents stale list content returning until undo', async () => {
+it('silently removes disliked posts and filters stale or server-folded list responses', async () => {
   const { posts, api, actions, beforePublicAction } = setup()
   const original = posts.value[0]
   await actions.dislike(original)
   expect(api.setContentPreference).toHaveBeenCalledExactlyOnceWith('school', 'post', 'one', true)
   expect(beforePublicAction).not.toHaveBeenCalled()
-  expect(posts.value.map(item => item.id)).toEqual(['one', 'two'])
-  expect(posts.value[0]).toMatchObject({ state: 'personally_hidden' })
-  expect(posts.value[0]).not.toHaveProperty('like_count')
-  expect(maskPostList('session:user', 'school', [original])[0]).toMatchObject({ state: 'personally_hidden' })
+  expect(posts.value.map(item => item.id)).toEqual(['two'])
+  expect(maskPostList('session:user', 'school', [original])).toEqual([])
+  expect(maskPostList('other:user', 'school', [foldedPost(original)])).toEqual([])
   expect(maskPostList('other:user', 'school', [original])).toEqual([original])
-  await actions.restore(posts.value[0])
-  expect(api.setContentPreference).toHaveBeenLastCalledWith('school', 'post', 'one', false)
+  markPostHidden('session:user', 'school', 'one', false)
   expect(isPostHidden('session:user', 'school', 'one')).toBe(false)
-  expect(posts.value[0]).not.toHaveProperty('state')
-  expect(api.post).toHaveBeenCalledExactlyOnceWith('school', 'one')
+  expect(maskPostList('session:user', 'school', [original])).toEqual([original])
+  expect(api.post).not.toHaveBeenCalled()
 })
 it('reconciles an uncertain dislike result with a read rather than reversing the write', async () => {
   const { posts, api, actions } = setup()
@@ -113,8 +112,7 @@ it('reconciles an uncertain dislike result with a read rather than reversing the
   await actions.dislike(posts.value[0])
   expect(api.contentPreference).toHaveBeenCalledExactlyOnceWith('school', 'post', 'one')
   expect(api.setContentPreference).toHaveBeenCalledTimes(1)
-  expect(posts.value.map(item => item.id)).toEqual(['one', 'two'])
-  expect(posts.value[0]).toMatchObject({ state: 'personally_hidden' })
+  expect(posts.value.map(item => item.id)).toEqual(['two'])
 })
 it('keeps content on a failed preference write and ignores old-account completion', async () => {
   const { posts, api, actions, setScope } = setup()
@@ -136,35 +134,32 @@ it('keeps content on a failed preference write and ignores old-account completio
   expect(isPostHidden('other:user', 'school', 'one')).toBe(false)
 })
 
-it('keeps author-only metadata on an unresolved write and retries the same intent', async () => {
+it('does not retain author metadata or a review card after an unresolved dislike', async () => {
   const { posts, api, actions } = setup()
   Object.assign(posts.value[0], { author_id: 'author', author_name: '同学', content: '不能再次展示的正文', images: ['private.jpg'] })
+  const original = posts.value[0]
   api.setContentPreference.mockRejectedValueOnce({ status: 0 })
   api.contentPreference.mockRejectedValueOnce({ status: 503 })
   await actions.dislike(posts.value[0])
-  expect(posts.value[0]).toMatchObject({ id: 'one', author_name: '同学', state: 'personally_hidden' })
-  expect(posts.value[0]).not.toHaveProperty('content')
-  expect(posts.value[0]).not.toHaveProperty('images')
+  expect(posts.value.map(item => item.id)).toEqual(['two'])
+  expect(maskPostList('session:user', 'school', [original])).toEqual([])
   expect(actions.unconfirmed.value).toEqual(['one'])
   actions.reset()
   actions.loaded(['one'])
   expect(actions.unconfirmed.value).toEqual(['one'])
   expect(actions.errors.value.one).toContain('待确认')
-  await actions.retry(posts.value[0])
-  expect(api.setContentPreference).toHaveBeenLastCalledWith('school', 'post', 'one', true)
-  expect(actions.unconfirmed.value).toEqual([])
+  await actions.retry(original)
+  expect(api.setContentPreference).toHaveBeenCalledOnce()
 })
 
-it('keeps the folded item when restoring succeeds but the fresh content read fails', async () => {
+it('does not restore a removed post through a stale aggregate-list action', async () => {
   const { posts, api, actions } = setup()
-  await actions.dislike(posts.value[0])
-  api.post.mockRejectedValueOnce({ status: 503 })
-  await actions.restore(posts.value[0])
-  expect(posts.value[0]).toMatchObject({ state: 'personally_hidden' })
-  expect(actions.errors.value.one).toContain('刷新失败')
-  await actions.retry(posts.value[0])
-  expect(api.setContentPreference).toHaveBeenLastCalledWith('school', 'post', 'one', false)
-  expect(posts.value[0]).not.toHaveProperty('state')
+  const original = posts.value[0]
+  await actions.dislike(original)
+  await actions.restore(original)
+  expect(api.setContentPreference).toHaveBeenCalledExactlyOnceWith('school', 'post', 'one', true)
+  expect(api.post).not.toHaveBeenCalled()
+  expect(posts.value.map(item => item.id)).toEqual(['two'])
 })
 
 it.each(['like', 'retry'] as const)('removes a newly rejected post from public lists after %s synchronization', async action => {

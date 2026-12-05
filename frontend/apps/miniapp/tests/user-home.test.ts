@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { createUserHome } from '../src/features/community/use-user-home'
 import type { PostSummary, UserProfile } from '../src/features/community/api'
+import { invalidatePreference, markPostHidden } from '../src/features/community/post-invalidations'
 
 vi.mock('../src/features/community/user-home-navigation', () => ({ validCommunityUserId: (value: string) => /^[0-9a-f-]{36}$/.test(value) }))
 const school = '11111111-1111-4111-8111-111111111111'
@@ -23,6 +24,39 @@ function setup() {
   const home = createUserHome({ api, scope: () => state.scope, school: () => state.school, routeSchool: () => state.routeSchool, user: () => state.user, prepare: vi.fn().mockResolvedValue(true), failure: cause => cause instanceof Error ? cause.message : '加载失败' })
   return { api, state, home }
 }
+
+it('omits disliked posts, likes and comments instead of offering a review list', async () => {
+  const { api, state, home } = setup()
+  const hidden = { ...post('hidden'), state: 'personally_hidden' } as unknown as PostSummary
+  markPostHidden(state.scope, school, 'cached-hidden', true)
+  api.userPosts.mockResolvedValueOnce({ items: [hidden, post('cached-hidden'), post('visible')], page: { has_more: true } })
+  await home.show()
+  expect(home.lists.posts.posts.map(item => item.id)).toEqual(['visible'])
+  api.userLikedPosts.mockResolvedValueOnce({ items: [hidden, post('visible-like')], page: { has_more: false } })
+  await home.select('likes')
+  expect(home.lists.likes.posts.map(item => item.id)).toEqual(['visible-like'])
+  api.userComments.mockResolvedValueOnce({ items: [{ id: 'hidden-comment', state: 'personally_hidden' }, { id: 'visible-comment' }] as never[], page: { has_more: false } })
+  await home.select('comments')
+  expect(home.lists.comments.comments.map(item => item.id)).toEqual(['visible-comment'])
+  markPostHidden(state.scope, school, 'cached-hidden', false)
+  home.hide()
+})
+
+it('does not briefly restore cached comments after returning from a dislike, even if refresh fails', async () => {
+  const { api, home } = setup()
+  api.userComments.mockResolvedValueOnce({ items: [{ id: 'previously-visible', post_id: 'post' }] as never[], page: { has_more: false } })
+  await home.show()
+  await home.select('comments')
+  expect(home.lists.comments.comments).toHaveLength(1)
+  home.hide()
+  invalidatePreference()
+  api.userComments.mockRejectedValueOnce(new Error('离线'))
+  const showing = home.show()
+  expect(home.lists.comments.comments).toEqual([])
+  await showing
+  expect(home.lists.comments.comments).toEqual([])
+  home.hide()
+})
 it('loads only the active list and preserves independent paged lists without duplicate IDs', async () => {
   const { api, home } = setup()
   await home.show()

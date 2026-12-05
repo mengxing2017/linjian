@@ -6,6 +6,7 @@ import * as postDetail from '../src/features/community/use-post-detail'
 import * as sharing from '../src/features/community/sharing'
 import * as invalidations from '../src/features/community/post-invalidations'
 import { isPersonallyHidden } from '../src/features/community/api'
+import { ContentHiddenError } from '../src/features/community/api/contract'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -36,6 +37,8 @@ async function setup(intent = '', comment = '') {
     report: vi.fn().mockResolvedValue(undefined),
     comment: vi.fn().mockResolvedValue({ audit_status: 'approved' }),
     react: vi.fn().mockResolvedValue(undefined),
+    setContentPreference: vi.fn().mockResolvedValue(undefined),
+    contentPreference: vi.fn().mockResolvedValue({ disliked: false }),
   }
   const uni = { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 3 }), pageScrollTo: vi.fn((options: { success?: () => void }) => options.success?.()), showToast: vi.fn() }
   vi.stubGlobal('uni', uni)
@@ -81,6 +84,22 @@ async function setup(intent = '', comment = '') {
   }
   return { mounted, api, uni, button, openReport, reason, ensure }
 }
+
+it('offers recovery only in a hidden posts original detail without showing its content', async () => {
+  const { mounted, api } = await setup()
+  api.post.mockRejectedValueOnce(new ContentHiddenError('school', 'post', 'post'))
+  await mounted.exposed.value.refresh()
+  await nextTick()
+  expect(text(mounted.root)).toContain('该帖子已被你屏蔽')
+  expect(text(mounted.root)).not.toContain('正文')
+  const restore = findAll(mounted.root, node => node.type === 'button' && text(node) === '取消不喜欢')[0]
+  expect(restore).toBeTruthy()
+  await tap(restore)
+  for (let turn = 0; turn < 8; turn++) await nextTick()
+  expect(api.setContentPreference).toHaveBeenCalledExactlyOnceWith('school', 'post', 'post', false)
+  expect(text(mounted.root)).toContain('正文')
+  mounted.unmount()
+})
 
 it('hides approved status and only displays nonpublic audit labels for the author', async () => {
   const { mounted, api } = await setup()

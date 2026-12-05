@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import type { Cancellation, NotificationSummary } from './api'
 import { createCancellation } from '../../shared/cancellation'
+import { contentPreferenceVersion } from './post-invalidations'
 
 interface SummaryScope { key: string; school: string }
 export function notificationBadge(count: number | undefined) {
@@ -16,13 +17,15 @@ export function createNotificationSummary(options: {
   const state = reactive({ count: undefined as number | undefined, busy: false, error: '' })
   const now = options.now ?? Date.now
   let scope: SummaryScope | undefined
+  let preferenceRevision = contentPreferenceVersion()
   let generation = 0, mutation = 0, validatedAt: number | undefined, pending = false
   let flight: Promise<void> | undefined
   let cancel: (() => void) | undefined
   let retryAt = 0, paused = false
   function sync() {
     const next = options.scope()
-    if (next?.key !== scope?.key) {
+    if (next?.key !== scope?.key || preferenceRevision !== contentPreferenceVersion()) {
+      preferenceRevision = contentPreferenceVersion()
       generation++
       cancel?.()
       cancel = undefined

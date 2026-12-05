@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { ContentHiddenError } from '../src/features/community/api/contract'
 import { createPostDetail } from '../src/features/community/use-post-detail'
 import type { CommunityPost, Comment, PostInteractionState } from '../src/features/community/api'
+import { invalidatePreference, markPostHidden } from '../src/features/community/post-invalidations'
 
 const school = '40000000-0000-0000-0000-000000000001'
 const id = '40000000-0000-0000-0000-000000000002'
@@ -332,6 +333,41 @@ it('replaces a hidden post with a recoverable state and reloads after cancellati
   expect(detail.personallyHidden.value).toBe(false)
   expect(detail.post.value?.content).toBe('正文')
 })
+it('clears a cached original detail before any reads after disliking it on another page', async () => {
+  const { detail } = setup()
+  await detail.load()
+  detail.content.value = '未发送草稿'
+  detail.hide()
+  markPostHidden('account:school:post', school, id, true)
+  invalidatePreference()
+  detail.show()
+  expect(detail.personallyHidden.value).toBe(true)
+  expect(detail.post.value).toBeUndefined()
+  expect(detail.threads.value).toEqual([])
+  expect(detail.content.value).toBe('未发送草稿')
+  markPostHidden('account:school:post', school, id, false)
+})
+
+it('does not accept an older in-flight detail when returning after a dislike', async () => {
+  const { api, detail } = setup()
+  const pending = deferred<CommunityPost>()
+  api.post.mockReturnValueOnce(pending.promise)
+  const loading = detail.load()
+  detail.hide()
+  markPostHidden('account:school:post', school, id, true)
+  invalidatePreference()
+  detail.show()
+  pending.resolve(post)
+  await loading
+  expect(detail.personallyHidden.value).toBe(true)
+  expect(detail.post.value).toBeUndefined()
+  expect(detail.loading.value).toBe(false)
+  api.post.mockRejectedValueOnce(new ContentHiddenError(school, 'post', id))
+  await detail.load()
+  expect(detail.post.value).toBeUndefined()
+  markPostHidden('account:school:post', school, id, false)
+})
+
 it('recognizes hidden direct reads and never keeps the old post text', async () => {
   const { detail, api } = setup()
   await detail.load()

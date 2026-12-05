@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { createNotificationSummary, notificationBadge } from '../src/features/community/notification-summary'
+import { invalidatePreference } from '../src/features/community/post-invalidations'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -45,6 +46,33 @@ it('coalesces root page reads and revalidates only when stale', async () => {
   advance()
   await store.refresh()
   expect(read).toHaveBeenCalledTimes(2)
+})
+
+it('clears the cached badge and bypasses its TTL after a dislike', async () => {
+  const { store, read } = setup()
+  await store.refresh()
+  expect(store.state.count).toBe(4)
+  invalidatePreference()
+  const pending = deferred<ReturnType<typeof summary>>()
+  read.mockReturnValueOnce(pending.promise)
+  const refreshing = store.refresh()
+  expect(store.state.count).toBeUndefined()
+  pending.resolve(summary(1))
+  await refreshing
+  expect(read).toHaveBeenCalledTimes(2)
+  expect(store.state.count).toBe(1)
+})
+
+it('never publishes an unread snapshot started before a preference change', async () => {
+  const { store, read } = setup()
+  const pending = deferred<ReturnType<typeof summary>>()
+  read.mockReturnValueOnce(pending.promise)
+  const refreshing = store.refresh()
+  await Promise.resolve()
+  invalidatePreference()
+  pending.resolve(summary(4))
+  await refreshing
+  expect(store.state.count).toBeUndefined()
 })
 it('discards a pre-read snapshot and queues a fresh read after a mutation', async () => {
   const { store, read } = setup()

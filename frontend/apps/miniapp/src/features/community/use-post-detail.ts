@@ -4,7 +4,7 @@ import { commentExcerpt } from './comment-excerpt'
 import { computed, ref, shallowRef } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
 import { createCommentThreads } from './comment-threads'
-import { mergePostState, postStateVersion, publishPostState } from './post-invalidations'
+import { contentPreferenceVersion, isPostHidden, mergePostState, postStateVersion, publishPostState } from './post-invalidations'
 import type { communityApi, CommunityPost, Comment, CommentListItem, PostInteractionState } from './api'
 
 type DetailApi = Pick<typeof communityApi, 'post' | 'interactionState' | 'commentThreads' | 'commentReplies' | 'commentContext' | 'react' | 'follow' | 'comment' | 'deleteComment'> & Partial<Pick<typeof communityApi, 'setContentPreference' | 'contentPreference'>>
@@ -45,6 +45,7 @@ export function createPostDetail(env: Environment) {
   let writeSequence = 0
   let disposed = false
   let fullLoad: Promise<void> | undefined
+  let preferenceRevision = contentPreferenceVersion()
   const busy = computed(() => loading.value || !!operation.value)
   const canInteract = computed(() => visible.value && validated.value && !!interaction.value?.can_interact)
   const canShare = computed(() => visible.value && validated.value && !!interaction.value?.can_share)
@@ -322,7 +323,16 @@ export function createPostDetail(env: Environment) {
     threads: board.threads, targetComment: board.target, locating: board.locating, locateError: board.locateError,
     loadReplies: board.loadReplies, collapseThread: board.collapse, locateComment: (id: string) => { hiddenComment.value = ''; return board.locate(id) },
     cancelReply: () => { if (!busy.value) { parent.value = undefined; replyValid.value = true } },
-    show: () => { visible.value = true; validated.value = false },
+    show: () => {
+      visible.value = true; validated.value = false
+      if (preferenceRevision !== contentPreferenceVersion() || isPostHidden(env.scope?.() ?? env.key(), env.school(), env.id())) {
+        preferenceRevision = contentPreferenceVersion()
+        generation++; stateGeneration++; commentGeneration++; fullLoad = undefined
+        loading.value = false; loadingMore.value = false; operation.value = ''; preferencePending.value = []
+        personallyHidden.value = isPostHidden(env.scope?.() ?? env.key(), env.school(), env.id())
+        post.value = undefined; interaction.value = undefined; clearComments(); parent.value = undefined
+      }
+    },
     hide: () => { visible.value = false; validated.value = false; board.suspend() },
     dispose: () => { reset(); disposed = true; visible.value = false },
   }

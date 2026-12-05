@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { createNotificationList, formatNotificationTime, notificationForeground, notificationTabs } from '../src/features/community/notification-list'
 import type { Notification } from '../src/features/community/api'
+import { invalidatePreference } from '../src/features/community/post-invalidations'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -24,6 +25,37 @@ function setup() {
   }
   return { board: createNotificationList(options), options, changeScope: (next: typeof scope) => { scope = next } }
 }
+
+it('discards cached notifications before returning after a content preference change, even offline', async () => {
+  const { board, options } = setup()
+  await board.show()
+  await board.select('comment')
+  expect(board.current.value.items).toHaveLength(1)
+  board.hide()
+  invalidatePreference()
+  const pending = deferred<ReturnType<typeof result>>()
+  options.read.mockReturnValueOnce(pending.promise)
+  const showing = board.show()
+  expect(board.state.activeTab).toBe('comment')
+  expect(board.current.value.items).toEqual([])
+  expect(board.state.categories.all.items).toEqual([])
+  pending.reject(new Error('离线'))
+  await showing
+  expect(board.current.value.items).toEqual([])
+  board.dispose()
+})
+
+it('rejects a late notification response captured before a dislike', async () => {
+  const { board, options } = setup()
+  const pending = deferred<ReturnType<typeof result>>()
+  options.read.mockReturnValueOnce(pending.promise)
+  const showing = board.show()
+  invalidatePreference()
+  pending.resolve(result([item('previously-visible')]))
+  await showing
+  expect(board.current.value.items).toEqual([])
+  board.dispose()
+})
 
 it('bulk reads all categories once and reloads server state without clearing newly arrived unread messages', async () => {
   const { board, options } = setup()

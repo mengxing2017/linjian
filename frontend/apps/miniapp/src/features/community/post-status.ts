@@ -9,12 +9,12 @@ export function postAuditLabel(status: Post['audit_status']): string {
 }
 
 export function isPublicPost(post: Pick<Post, 'audience' | 'audit_status' | 'visibility'> | PersonallyHiddenPost): boolean {
-  if (isPersonallyHidden(post)) return true
+  if (isPersonallyHidden(post)) return false
   return post.audience !== 'author_only' && post.audit_status === 'approved' && post.visibility === 'visible'
 }
 
 export function isListPostReadable(post: Pick<Post, 'author_id' | 'audience' | 'audit_status' | 'visibility'> | PersonallyHiddenPost, mine = false, userId?: string): boolean {
-  if (isPersonallyHidden(post)) return !mine
+  if (isPersonallyHidden(post)) return false
   return mine
     ? !!userId && post.author_id === userId && post.visibility !== 'deleted'
     : isPublicPost(post)

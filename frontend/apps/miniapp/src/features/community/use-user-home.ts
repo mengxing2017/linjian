@@ -1,7 +1,7 @@
 import { shallowReactive, ref, shallowRef } from 'vue'
-import type { communityApi, PostListItem as CommunityPost, UserProfile, UserProfileComment } from './api'
+import { isPersonallyHidden, type communityApi, type PostListItem as CommunityPost, type UserProfile, type UserProfileComment } from './api'
 import { feedSummary } from './post-feed-card'
-import { maskPostList } from './post-invalidations'
+import { contentPreferenceVersion, isPostHidden, maskPostList } from './post-invalidations'
 import { validCommunityUserId } from './user-home-navigation'
 import { mergePageWindow, windowStart } from '../../shared/page-window'
 
@@ -23,6 +23,16 @@ export function createUserHome(env: Environment) {
   const loading = ref(false), error = ref(''), unavailable = ref(false)
   const lists = { posts: shallowReactive(listState()), comments: shallowReactive(listState()), likes: shallowReactive(listState()) }
   let generation = 0, headerTurn = 0, visible = false
+  let preferenceRevision = contentPreferenceVersion()
+  function syncPreferences() {
+    const changed = preferenceRevision !== contentPreferenceVersion()
+    preferenceRevision = contentPreferenceVersion()
+    for (const state of Object.values(lists)) {
+      state.posts = maskPostList(env.scope(), env.school(), state.posts)
+      state.comments = changed ? [] : state.comments.filter(item => !isPersonallyHidden(item) && !isPostHidden(env.scope(), env.school(), item.post_id))
+      if (changed) state.loaded = false
+    }
+  }
   const key = () => `${env.scope()}:${env.routeSchool()}:${env.user()}`
   const capture = () => { const turn = generation, scope = key(); return () => visible && turn === generation && scope === key() }
   function clearLists() { for (const kind of ['posts', 'comments', 'likes'] as const) Object.assign(lists[kind], listState()) }
@@ -62,7 +72,7 @@ export function createUserHome(env: Environment) {
       if (!current() || turn !== state.turn) return
       if (kind === 'comments') {
         const rows = result.items as UserProfileComment[]
-        state.comments = mergePageWindow(state.comments, state.page, rows, next)
+        state.comments = mergePageWindow(state.comments, state.page, rows, next).filter(item => !isPersonallyHidden(item) && !isPostHidden(env.scope(), env.school(), item.post_id))
       } else {
         const rows = maskPostList(env.scope(), env.school(), (result.items as Awaited<ReturnType<typeof env.api.userPosts>>['items']).map(feedSummary))
         state.posts = mergePageWindow(state.posts, state.page, rows, next)
@@ -78,6 +88,7 @@ export function createUserHome(env: Environment) {
   }
   async function show() {
     visible = true; generation++; unavailable.value = false
+    syncPreferences()
     const current = capture()
     if (!validCommunityUserId(env.user()) || !validCommunityUserId(env.routeSchool()) || env.routeSchool() !== env.school()) {
       profile.value = undefined; clearLists(); unavailable.value = true; error.value = '该用户主页暂不可访问'; return
@@ -102,7 +113,7 @@ export function createUserHome(env: Environment) {
     await load(kind, false, windowStart(last))
     while (current() && kind === tab.value && lists[kind].page < last && lists[kind].more && !lists[kind].busy && !lists[kind].error) await load(kind, true)
   }
-  async function select(kind: UserHomeTab) { lists[kind].posts = maskPostList(env.scope(), env.school(), lists[kind].posts); tab.value = kind; if (!lists[kind].loaded) await loadWindow(kind) }
+  async function select(kind: UserHomeTab) { syncPreferences(); tab.value = kind; if (!lists[kind].loaded) await loadWindow(kind) }
   function refresh() { lists[tab.value].page = 0; lists[tab.value].scroll = 0; return show() }
   return { profile, tab, lists, loading, error, unavailable, show, hide, reset, header, accept, capture, select, load, retry: (kind = tab.value) => load(kind, false, lists[kind].retryPage), loadMore: () => load(tab.value, true), refresh, isVisible: () => visible }
 }

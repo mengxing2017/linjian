@@ -268,6 +268,7 @@ defineExpose({
     <PageStatus :busy="busy" :error="error" @retry="load(true)" />
     <view v-if="personallyHidden" class="card hidden-content">
       <text class="muted">该帖子已被你屏蔽，无法查看详情</text>
+      <button class="text-action lj-button--plain" :disabled="preferencePending.includes(`post:${props.id}`)" @tap="detail.restorePreference('post', props.id)">{{ preferenceUnconfirmed.includes(`post:${props.id}`) ? '重试核对' : '取消不喜欢' }}</button>
       <button class="text-action lj-button--plain" @tap="navigate('/pages/index/index')">返回列表</button>
     </view>
     <template v-if="post && !personallyHidden">

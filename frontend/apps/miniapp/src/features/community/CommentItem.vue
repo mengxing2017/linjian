@@ -3,6 +3,7 @@ import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { computed, ref } from 'vue'
 import { isPersonallyHidden, type Comment, type CommentListItem } from './api'
 import AuthorAvatar from './AuthorAvatar.vue'
+import AppIcon from '../../shared/AppIcon.vue'
 import { openUserHome } from './user-home-navigation'
 import { formatContentDate } from '../../shared/content-date'
 const props = defineProps<{ item: CommentListItem; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean; uncertain?: boolean }>()
@@ -25,8 +26,7 @@ async function openMore() {
 </script>
 <template>
   <view v-if="isPersonallyHidden(item)" :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted, 'comment-reply': !!item.parent_id }">
-    <button class="author-home-button lj-button--plain" :aria-label="`进入${item.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(item.author_id)"><AuthorAvatar :source="item.author_avatar_url" :author="item.author_id" :version="item.author_avatar_version" :size="item.parent_id ? 48 : 72" /></button>
-    <view class="comment-main"><view class="comment-heading"><button class="comment-name author-home-button lj-button--plain" @tap.stop="openUserHome(item.author_id)">{{ item.author_name || '校园成员' }}</button></view><view class="folded-comment"><text role="status">{{ uncertain ? '屏蔽状态待确认' : '该评论已被你屏蔽' }}</text><button class="text-action lj-button--plain" :disabled="preferenceBusy" @tap.stop="emit('restore', item.id)">{{ uncertain ? '重试核对' : preferenceBusy ? '正在取消…' : '取消屏蔽' }}</button></view></view>
+    <view class="comment-main"><view class="folded-comment"><text role="status">{{ uncertain ? '屏蔽状态待确认' : '该评论已被你屏蔽' }}</text><button class="text-action lj-button--plain" :disabled="preferenceBusy" @tap.stop="emit('restore', item.id)">{{ uncertain ? '重试核对' : preferenceBusy ? '正在取消…' : '取消屏蔽' }}</button></view></view>
   </view>
   <view v-else :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted, 'comment-reply': !!item.parent_id }">
     <button class="author-home-button lj-button--plain" :disabled="!item.author_id || item.account_state === 'cancelled'" :aria-label="`进入${item.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(item.author_id)"><AuthorAvatar :source="item.account_state === 'cancelled' ? null : item.author_avatar_url" :author="item.author_id" :version="item.author_avatar_version" :size="item.parent_id ? 48 : 72" /></button>
@@ -47,6 +47,7 @@ async function openMore() {
       <view class="comment-actions">
         <text class="comment-date">{{ formatContentDate(item.created_at) }}</text>
         <button class="text-action" v-if="canReply" :disabled="busy || !canInteract" @tap="emit('reply', item)">回复</button>
+        <button v-if="item.author_id !== userId && item.audit_status === 'approved'" class="dislike-action" aria-label="不喜欢此评论" :disabled="busy || preferenceBusy" @tap.stop="emit('dislike', item)"><view class="dislike-icon"><AppIcon name="dislike" :size="36" /></view></button>
       </view>
     </view>
   </view>
@@ -68,7 +69,7 @@ async function openMore() {
 .comment-date { flex-shrink: 0; }
 .comment-item .text-action, .comment-item .dislike-action { min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; display: inline-flex; align-items: center; justify-content: center; color: #737780; background: transparent; border: 0; border-radius: 0; font-size: 14px; line-height: 20px; }
 .comment-item .dislike-action { margin-left: auto; }
-.dislike-icon { transform: rotate(180deg); display: flex; }
+.dislike-icon { display: flex; }
 .dislike-icon :deep(.app-icon) { margin-right: 0; }
 .comment-item button::after { border: 0; }
 .restore-reference { text-align: left; }

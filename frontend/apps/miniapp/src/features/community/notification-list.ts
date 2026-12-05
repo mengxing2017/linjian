@@ -1,6 +1,7 @@
 import { computed, shallowReactive } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
 import type { Notification, NotificationFilter, NotificationKind } from './api'
+import { contentPreferenceVersion } from './post-invalidations'
 
 export type NotificationTab = 'all' | Exclude<NotificationKind, 'moderation'> | 'system'
 export const notificationTabs: ReadonlyArray<{ id: NotificationTab; label: string; empty: string }> = [
@@ -39,11 +40,13 @@ export function createNotificationList(options: {
   })
   const current = computed(() => state.categories[state.activeTab])
   let scope: ListScope | undefined
+  let preferenceRevision = contentPreferenceVersion()
   let epoch = 0, disposed = false, visible = true, summaryVersion = 0
   let bulkWriting = false
   const acknowledgedReads = new Map<string, string>()
 
   function reset() {
+    preferenceRevision = contentPreferenceVersion()
     epoch++
     summaryVersion++
     scope = options.scope()
@@ -60,6 +63,11 @@ export function createNotificationList(options: {
   }
   function sync() {
     if (scope?.key !== options.scope()?.key) reset()
+    else if (preferenceRevision !== contentPreferenceVersion()) {
+      const selected = state.activeTab
+      reset()
+      state.activeTab = selected
+    }
     return scope
   }
   function valid(turn: number, key: string) {

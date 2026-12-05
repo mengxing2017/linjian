@@ -1,5 +1,5 @@
 import { recordPerformance } from '../../shared/performance'
-import { foldedPost, isPersonallyHidden, type PostListItem, type PostInteractionState } from './api'
+import { isPersonallyHidden, type PostListItem, type PostInteractionState } from './api'
 
 type Interaction = Pick<PostInteractionState, 'audience' | 'id' | 'school_id' | 'audit_status' | 'visibility' | 'liked' | 'like_count' | 'comment_count' | 'can_interact' | 'can_share' | 'phone_verification_required'>
 const snapshots = new Map<string, { version: number; state: Interaction }>()
@@ -31,8 +31,9 @@ export function onPostInvalidated(listener: (event: { scope: string; school: str
   return () => { listeners.delete(listener) }
 }
 export const MAX_INVALIDATION_SCOPES = 16, MAX_PENDING_INVALIDATIONS = 100
-let sequence = 0, refreshVersion = 0
+let sequence = 0, refreshVersion = 0, preferenceRevision = 0
 export const postRefreshVersion = () => refreshVersion
+export const contentPreferenceVersion = () => preferenceRevision
 function boundScopes<Value>(entries: Map<string, Value>) {
   if (entries.size > MAX_INVALIDATION_SCOPES) {
     entries.delete(entries.keys().next().value!)
@@ -100,7 +101,7 @@ export function markPostHidden(scope: string, school: string, id: string, hidden
 export function isPostHidden(scope: string, school: string, id: string) { return hiddenPosts.get(preferenceKey(scope, school, id)) === true }
 export function filterVisiblePosts<T extends { id: string }>(scope: string, school: string, posts: T[]) { return posts.filter(post => !isPostHidden(scope, school, post.id)) }
 export function maskPostList(scope: string, school: string, posts: PostListItem[]): PostListItem[] {
-  return posts.map(post => isPostHidden(scope, school, post.id) && !isPersonallyHidden(post) ? foldedPost(post) : post)
+  return posts.filter(post => !isPersonallyHidden(post) && !isPostHidden(scope, school, post.id))
 }
 export function invalidatePostLists() { refreshVersion = ++sequence }
-export function invalidatePreference() { invalidatePostLists() }
+export function invalidatePreference() { preferenceRevision++; invalidatePostLists() }
