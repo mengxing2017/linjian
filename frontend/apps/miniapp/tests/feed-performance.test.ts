@@ -202,7 +202,7 @@ it('keeps pagination usable when every summary on the first page is nonpublic', 
 
 it('delegates contact entry rendering to home operations without duplicate feed buttons', async () => {
   const { mounted, announceQrcode } = setup()
-  const entry = () => findAll(mounted.root, target => target.props['aria-label'] === '查看校内万人互助群二维码')
+  const entry = () => findAll(mounted.root, target => target.props['aria-label'] === '查看校内互助群二维码')
   expect(entry()).toHaveLength(0)
   announceQrcode(true); await nextTick()
   expect(entry()).toHaveLength(0)

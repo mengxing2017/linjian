@@ -32,8 +32,8 @@ defineExpose({
     <template #default="{ state }">
       <view v-if="groupAvailable || ['preparing', 'loading', 'ready', 'error'].includes(state)" class="home-contact-region">
         <view class="home-contacts" :class="{ 'home-contacts--narrow': narrow, 'home-contacts--pair': !groupAvailable, 'home-contacts--single': !['preparing', 'loading', 'ready'].includes(state) }">
-          <button v-if="groupAvailable" class="home-contact home-contact--group lj-button--plain" aria-label="查看校内万人互助群二维码" hover-class="home-contact--pressed" @tap.stop="emit('group')">
-            <view class="home-contact-pill"><AppIcon name="join" :size="28" /><text>校内万人互助群</text></view>
+          <button v-if="groupAvailable" class="home-contact home-contact--group lj-button--plain" aria-label="查看校内互助群二维码" hover-class="home-contact--pressed" @tap.stop="emit('group')">
+            <view class="home-contact-pill"><AppIcon name="join" :size="28" /><text>校内互助群</text></view>
           </button>
           <button v-for="entry in state === 'ready' || state === 'preparing' || state === 'loading' ? entries : []" :key="entry.kind" class="home-contact lj-button--plain" :aria-label="`查看${entry.title}二维码`" :disabled="state !== 'ready'" :aria-busy="state !== 'ready'" hover-class="home-contact--pressed" @tap.stop="session?.open(entry.kind)">
             <view class="home-contact-pill"><AppIcon :name="entry.kind" :size="28" /><text>{{ entry.title }}</text></view>
@@ -47,7 +47,7 @@ defineExpose({
 </template>
 <style scoped>
 .home-contact-region{padding-bottom:6px}
-.home-contacts{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr);gap:6px}
+.home-contacts{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:6px}
 .home-contacts--pair{grid-template-columns:repeat(2,minmax(0,1fr))}
 .home-contacts--single{grid-template-columns:minmax(0,1fr)}
 .home-contacts--narrow:not(.home-contacts--single){grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -56,8 +56,6 @@ button.home-contact{display:flex;align-items:stretch;justify-content:center;min-
 .home-contact::after,.home-contact-retry::after{border:0}
 .home-contact-pill{display:flex;align-items:center;justify-content:center;gap:4px;flex:1;min-width:0;min-height:32px;padding:6px;border:1px solid #d6e3eb;border-radius:999px;background:#fff;box-sizing:border-box}
 .home-contact-pill text{white-space:normal;overflow-wrap:anywhere}
-.home-contact--group .home-contact-pill{position:relative;isolation:isolate;color:var(--primary);border-color:var(--primary);font-weight:600}
-.home-contact--group .home-contact-pill::before{content:'';position:absolute;inset:0;z-index:-1;background:var(--primary);opacity:.06;border-radius:inherit}
 .home-contact--pressed .home-contact-pill{background:#edf4f8;border-color:#8db6cc}
 .home-contact[disabled]{opacity:.5}
 .home-contact-status{display:block;font-size:12px;line-height:18px;color:#687386}

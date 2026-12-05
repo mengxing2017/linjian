@@ -66,9 +66,9 @@ function setup(options: { width?: number; font?: number; group?: boolean } = {})
 it('orders all three compact buttons and delegates only the school group without downloading contact images', async () => {
   const env = setup()
   await env.show()
-  expect(env.find('home-contact').map(text)).toEqual(['校内万人互助群', '平台客服', '商务合作'])
+  expect(env.find('home-contact').map(text)).toEqual(['校内互助群', '平台客服', '商务合作'])
   expect(env.find('home-contacts')[0].props.class).not.toContain('home-contacts--narrow')
-  tap(env.entry('校内万人互助群'))
+  tap(env.entry('校内互助群'))
   expect(env.group).toHaveBeenCalledOnce()
   expect(env.load).not.toHaveBeenCalled()
   expect(env.imagePath).not.toHaveBeenCalled()
@@ -80,14 +80,14 @@ it.each([320, 375, 430])('adapts the layout at width %s and responds to window r
   expect(env.find('home-contacts')[0].props.class.includes('home-contacts--narrow')).toBe(width < 360)
   await env.resize(width < 360 ? 430 : 320)
   expect(env.find('home-contacts')[0].props.class.includes('home-contacts--narrow')).toBe(width >= 360)
-  expect(env.find('home-contact').map(text)).toContain('校内万人互助群')
+  expect(env.find('home-contact').map(text)).toContain('校内互助群')
 })
 
 it('uses the narrow layout for enlarged system fonts without truncating entry titles', async () => {
   const env = setup({ font: 20 })
   await env.show()
   expect(env.find('home-contacts')[0].props.class).toContain('home-contacts--narrow')
-  expect(text(env.entry('校内万人互助群'))).toBe('校内万人互助群')
+  expect(text(env.entry('校内互助群'))).toBe('校内互助群')
 })
 
 it('keeps a 32px visible pill inside a 44px target without shadows or empty status spacing', () => {
@@ -99,6 +99,13 @@ it('keeps a 32px visible pill inside a 44px target without shadows or empty stat
   expect(source).not.toContain('box-shadow')
 })
 
+it('uses the same neutral pill styling for the school group and platform contacts', () => {
+  const source = readFileSync(new URL('../src/features/operations/HomeContactActions.vue', import.meta.url), 'utf8')
+  expect(source).not.toMatch(/\.home-contact--group\s+\.home-contact-pill/)
+  expect(source).not.toContain('校内万人互助群')
+  expect(source).toContain('hover-class="home-contact--pressed"')
+})
+
 it('reflows absent groups and disabled platform contacts and collapses the unavailable region', async () => {
   const env = setup({ group: false })
   await env.show()
@@ -106,7 +113,7 @@ it('reflows absent groups and disabled platform contacts and collapses the unava
   expect(env.find('home-contacts')[0].props.class).toContain('home-contacts--pair')
   env.mounted.props.groupAvailable = true
   await env.show(display({ enabled: false }))
-  expect(env.find('home-contact').map(text)).toEqual(['校内万人互助群'])
+  expect(env.find('home-contact').map(text)).toEqual(['校内互助群'])
   expect(env.find('home-contacts')[0].props.class).toContain('home-contacts--single')
   env.mounted.props.groupAvailable = false
   await settle()
@@ -117,9 +124,9 @@ it('disables initial contact placeholders without blocking the known group and s
   const env = setup()
   env.mounted.exposed.value.prepare(); await settle()
   expect(env.entry('平台客服').props.disabled).toBe(true)
-  expect(env.entry('校内万人互助群').props.disabled).toBeUndefined()
+  expect(env.entry('校内互助群').props.disabled).toBeUndefined()
   await env.mounted.exposed.value.show({ state: 'error', cause: new Error('offline') }); await settle()
-  expect(env.find('home-contact').map(text)).toEqual(['校内万人互助群'])
+  expect(env.find('home-contact').map(text)).toEqual(['校内互助群'])
   tap(env.find('home-contact-retry')[0]); await settle()
   expect(env.load).toHaveBeenCalledOnce()
   expect(env.find('home-contact')).toHaveLength(3)
