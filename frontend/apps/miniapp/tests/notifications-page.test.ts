@@ -63,11 +63,14 @@ it('confirms the all-category scope, supports cancellation and revalidates after
   const button = () => findAll(mounted.root, target => target.props['aria-label'] === '标记全部已读')[0]
   expect(findAll(mounted.root, target => target.props.class === 'notification-heading')).toHaveLength(0)
   expect(button()).toBeTruthy()
-  expect(text(mounted.root)).toContain('未读 1 条 · 包含所有分类')
+  expect(text(mounted.root)).toContain('所有分类未读 1 条')
+  expect(text(button())).toBe('全部标为已读')
   tap(button())
   await settle()
   tap(button())
   expect(showModal).toHaveBeenCalledOnce()
+  expect(showModal.mock.lastCall![0].title).toBe('将所有分类消息标为已读？')
+  expect(showModal.mock.lastCall![0].confirmText).toBe('标为已读')
   expect(showModal.mock.lastCall![0].content).toContain('包含未加载的消息')
   showModal.mock.lastCall![0].success({ confirm: false })
   await settle()
@@ -144,8 +147,9 @@ it('keeps global bulk management after an empty category and hides it once the g
   const empty = findAll(mounted.root, target => target.props.class === 'notification-empty')[0]
   const management = findAll(mounted.root, target => target.props.class === 'notification-management')[0]
   expect(nodes.indexOf(empty)).toBeLessThan(nodes.indexOf(management))
-  expect(text(management)).toContain('未读 1 条 · 包含所有分类')
+  expect(text(management)).toContain('所有分类未读 1 条')
   tap(findAll(management, target => target.type === 'button')[0])
+  expect(showModal.mock.lastCall![0].title).toBe('将所有分类消息标为已读？')
   expect(showModal.mock.lastCall![0].content).toContain('包含未加载的消息')
   showModal.mock.lastCall![0].success({ confirm: false })
   await settle()
@@ -466,7 +470,7 @@ it('keeps bulk changes pending until server revalidation and does not zero the s
   expect(findAll(mounted.root, target => target.props.class === 'notification-read')).toHaveLength(0)
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
   expect(summary.state.count).toBe(1)
-  expect(text(mounted.root)).toContain('未读 1 条 · 包含所有分类')
+  expect(text(mounted.root)).toContain('所有分类未读 1 条')
   mounted.unmount()
 })
 

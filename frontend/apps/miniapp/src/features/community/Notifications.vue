@@ -48,7 +48,7 @@ const summaryLabel = computed(() => {
   const summary = notificationSummary.state
   if (summary.error) return '未读数量暂不可用'
   if (summary.count === undefined) return '未读数量加载中…'
-  return summary.count ? `未读 ${summary.count} 条 · 包含所有分类` : '暂无未读消息'
+  return summary.count ? `所有分类未读 ${summary.count} 条` : '暂无未读消息'
 })
 async function markAll() {
   if (!visible || disposed || !canMarkAll.value) return
@@ -57,9 +57,9 @@ async function markAll() {
   confirming.value = true
   try {
     const confirmed = await new Promise<boolean>(resolve => uni.showModal({
-      title: '标记全部已读？',
+      title: '将所有分类消息标为已读？',
       content: '将当前账号可见的所有分类消息标记为已读，包含未加载的消息。消息不会删除。处理范围以服务端执行时为准。',
-      cancelText: '取消', confirmText: '标记已读',
+      cancelText: '取消', confirmText: '标为已读',
       success: result => resolve(result.confirm),
       fail: () => resolve(false),
     }))
@@ -176,7 +176,7 @@ defineExpose({
     <view class="notification-management">
       <view class="notification-summary" role="status">{{ summaryLabel }}</view>
       <button v-if="showMarkAll" class="notification-read-all" hover-class="notification-action-pressed" aria-label="标记全部已读" :disabled="!canMarkAll" @tap="markAll">
-        <text>{{ state.markingAll ? '处理中…' : '全部已读' }}</text>
+        <text>{{ state.markingAll ? '处理中…' : '全部标为已读' }}</text>
       </button>
     </view>
     <view v-if="state.markAllError" class="notification-error" role="alert">{{ state.markAllError }}</view>
