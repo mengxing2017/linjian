@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { emptyReport } from './test-fixtures'
 import { categoryModel, schoolModel, trendModel } from './chart-model'
 import { chartOption, init } from './echarts-runtime'
@@ -92,9 +92,6 @@ it('preserves missing category labels and distinguishes page rankings from globa
 })
 
 it('renders real SVG charts for zero counts, missing categories and 400 buckets', () => {
-  // SVG SSR can use ECharts' approximate text measurements. Real browser layout
-  // is verified separately; JSDOM intentionally has no canvas implementation.
-  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => null)
   const report = emptyReport()
   report.buckets = Array.from({ length: 400 }, (_, i) => ({
     ...report.buckets[0],
@@ -132,7 +129,6 @@ it('renders real SVG charts for zero counts, missing categories and 400 buckets'
     )
   } finally {
     chart.dispose()
-    canvas.mockRestore()
   }
 })
 
