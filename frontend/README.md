@@ -17,7 +17,9 @@ pnpm --dir frontend dev:miniapp
 
 `make check-web` 包含 contract 的浏览器及无 DOM 类型检查、契约测试、双客户端类型检查/lint/测试/生产构建与导入边界检查。单独校验小程序使用 `make check-miniapp`。
 
-Web 测试按文件类型分为 `unit` 与 `ui` 项目：`*.test.ts` 在 Node 中验证逻辑、契约装配与权限规则，不启动 JSDOM；`*.test.tsx` 使用 JSDOM 31，并通过测试专用 ConfigProvider 设置 `motion: false`，保留真实 Ant Design 组件与样式可见性检查。测试文件保持隔离，worker 数限制为可用并行度与 2 的较小值，单项超时 5 秒，不自动重试；资源紧张时可用 `--maxWorkers=1 --no-file-parallelism` 串行复验。工作区导航测试预加载页面模块，不把首次模块转换开销混入交互等待；数据 mock 在渲染前配置。测试优先覆盖权限、学校边界、关键读写和失败恢复，不为纯样式、第三方组件固定参数或 chunk 加载时机单独增加重型界面用例。命令行可单独运行并显示每项耗时：
+前端工作区的 `test` 按包依次运行小程序与 Web；包内仍使用各自的 Vitest worker 配置。避免两个测试池同时争抢 CPU、内存，使单端通过的交互测试在完整检查时误报超时。权限大表单中的控件优先按关联标签查询，并把查询限制到当前对话框；不通过延长超时、关闭可见性判断或自动重试掩盖失败。
+
+Web 测试按文件类型分为 `unit` 与 `ui` 项目：`*.test.ts` 在 Node 中验证逻辑、契约装配与权限规则，不启动 JSDOM；`*.test.tsx` 使用 JSDOM 31，并通过测试专用 ConfigProvider 设置 `motion: false`，保留真实 Ant Design 组件与样式可见性检查。测试文件保持隔离，默认使用单个 worker，单项超时 5 秒，不自动重试；资源充足的独占环境可显式使用 `--maxWorkers=2`，不能仅凭少量定向测试的提速就提高完整检查的默认并发。工作区导航测试预加载页面模块，不把首次模块转换开销混入交互等待；数据 mock 在渲染前配置。测试优先覆盖权限、学校边界、关键读写和失败恢复，不为纯样式、第三方组件固定参数或 chunk 加载时机单独增加重型界面用例。命令行可单独运行并显示每项耗时：
 
 ```bash
 devbox run -- pnpm --dir frontend/apps/web exec vitest run --reporter=verbose
