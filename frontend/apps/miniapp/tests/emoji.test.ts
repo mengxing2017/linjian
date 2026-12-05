@@ -3,6 +3,31 @@ import { nextTick } from 'vue'
 import * as data from '@linjian/emoji-data'
 import { component, mount, findAll, tap, text } from './support/vue-component'
 
+it('uses an expanding post canvas without emoji controls and preserves native submission', async () => {
+  let keyboard!: (event: { height: number }) => void
+  vi.stubGlobal('uni', { onKeyboardHeightChange: (callback: typeof keyboard) => { keyboard = callback }, offKeyboardHeightChange: vi.fn() })
+  const submit = vi.fn()
+  const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
+  const view = mount(screen, { modelValue: '旧正文', school: 'school', limit: 20000, mode: 'post', postCanvas: true, submitLabel: '保存', onSubmit: submit })
+  const textarea = findAll(view.root, node => node.type === 'textarea')[0]
+  expect(textarea.props['auto-height']).toBe(true)
+  expect(textarea.props['adjust-position']).toBe(true)
+  expect(findAll(view.root, node => node.props['aria-label'] === '选择表情')).toHaveLength(0)
+  expect(findAll(view.root, node => node.props['form-type'] === 'submit')).toHaveLength(1)
+  keyboard({ height: 300 }); await nextTick()
+  const controls = findAll(view.root, node => String(node.props.class).includes('composer-controls-fixed'))[0]
+  expect(controls.props.style).toMatchObject({ bottom: '300px', paddingBottom: '0px' })
+  expect(textarea.props.style).toMatchObject({ maxHeight: undefined })
+  const form = findAll(view.root, node => node.type === 'form')[0]
+  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '最后输入的正文' } } })
+  expect(submit).toHaveBeenCalledExactlyOnceWith('最后输入的正文')
+  view.props.submitting = true; await nextTick()
+  expect(text(view.root)).toContain('保存中')
+  keyboard({ height: 0 }); await nextTick()
+  expect(controls.props.style).toMatchObject({ bottom: '0px', paddingBottom: 'env(safe-area-inset-bottom)' })
+  view.unmount(); vi.unstubAllGlobals()
+})
+
 it('uses platform assets and replaces a failed image with its shortcode', async () => {
   const screen = component(new URL('../src/shared/emoji/EmojiText.vue', import.meta.url))
   const view = mount(screen, { text: '😀' })

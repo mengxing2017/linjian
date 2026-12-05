@@ -5,7 +5,7 @@ import EmojiText from './EmojiText.vue'
 const props = withDefaults(defineProps<{
   modelValue: string; school: string; limit: number; disabled?: boolean; focus?: boolean;
   placeholder?: string; active?: boolean; mode?: 'plain' | 'post' | 'comment';
-  submitLabel?: string; submitDisabled?: boolean; submitting?: boolean;
+  submitLabel?: string; submitDisabled?: boolean; submitting?: boolean; postCanvas?: boolean;
 }>(), { active: true, mode: 'plain', submitLabel: '发送' })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; blur: []; submit: [value: string]; 'keyboard-height': [height: number]; 'panel-change': [open: boolean] }>()
 const open = ref(false), focused = ref(!!props.focus), keyboardHeight = ref(0)
@@ -107,15 +107,18 @@ defineExpose({ close })
 onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
 </script>
 <template>
-  <form class="platform-emoji-editor" :class="`composer-${mode}`" :style="mode === 'comment' ? { paddingBottom: keyboardHeight && !open ? bottom : 'env(safe-area-inset-bottom)' } : undefined" @submit="submit">
-    <textarea name="content" :value="draft" :disabled="disabled || !active" :focus="focused" :cursor="cursor" :selection-start="selectionStart" :selection-end="selectionEnd" :adjust-position="false" :fixed="mode === 'comment'" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" class="input emoji-input" :style="{ height: mode === 'comment' ? `${lines * 1.6 + 1.5}em` : undefined, maxHeight: keyboardHeight ? `calc(100vh - ${keyboardHeight}px - 240rpx)` : undefined }" :placeholder="placeholder" @linechange="lineChange" @input="input" @focus="focusInput" @blur="blur" />
+  <form class="platform-emoji-editor" :class="[`composer-${mode}`, { 'composer-canvas': postCanvas }]" :style="mode === 'comment' ? { paddingBottom: keyboardHeight && !open ? bottom : 'env(safe-area-inset-bottom)' } : undefined" @submit="submit">
+    <slot name="before-input" />
+    <textarea name="content" :value="draft" :disabled="disabled || !active" :focus="focused" :cursor="cursor" :selection-start="selectionStart" :selection-end="selectionEnd" :auto-height="postCanvas" :adjust-position="postCanvas" :cursor-spacing="postCanvas ? 80 : 0" :fixed="mode === 'comment'" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" class="input emoji-input" :style="{ height: mode === 'comment' ? `${lines * 1.6 + 1.5}em` : undefined, maxHeight: !postCanvas && keyboardHeight ? `calc(100vh - ${keyboardHeight}px - 240rpx)` : undefined }" :placeholder="placeholder" @linechange="lineChange" @input="input" @focus="focusInput" @blur="blur" />
+    <slot name="after-input" />
     <view class="composer-controls" :class="{ 'composer-controls-fixed': mode === 'post' }" :style="mode === 'post' ? { bottom, display: active ? undefined : 'none', paddingBottom: keyboardHeight && !open ? '0px' : 'env(safe-area-inset-bottom)' } : undefined">
       <view class="emoji-toolbar">
-        <button size="mini" :disabled="disabled" :aria-label="open ? '返回键盘' : '选择表情'" @touchstart="captureSelection" @tap="toggle">{{ open ? '键盘' : '表情' }}</button>
+        <button v-if="!postCanvas" size="mini" :disabled="disabled" :aria-label="open ? '返回键盘' : '选择表情'" @touchstart="captureSelection" @tap="toggle">{{ open ? '键盘' : '表情' }}</button>
         <slot name="tools" />
-        <text v-if="count > limit * .9" class="composer-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
-        <button v-if="mode !== 'plain'" class="primary composer-submit" form-type="submit" :disabled="disabled || submitDisabled || submitting || !draft.trim() || over" :loading="submitting">{{ submitting ? '发送中…' : submitLabel }}</button>
+        <text v-if="!postCanvas && count > limit * .9" class="composer-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
+        <button v-if="mode !== 'plain'" class="primary composer-submit" form-type="submit" :disabled="disabled || submitDisabled || submitting || !draft.trim() || over" :loading="submitting">{{ submitting ? (postCanvas ? `${submitLabel}中` : '发送中…') : submitLabel }}</button>
       </view>
+      <text v-if="postCanvas && count > limit * .9" class="composer-canvas-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
       <text v-if="over || error" class="error">{{ over ? `最多 ${limit} 字，请删减后提交` : error }}</text>
       <scroll-view v-if="open" scroll-y class="emoji-panel">
         <view class="emoji-grid"><button v-for="item in platformEmoji" :key="item.id" :aria-label="item.label" :disabled="disabled" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
@@ -129,6 +132,11 @@ onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
 .platform-emoji-editor { min-width: 0; }
 .emoji-input { width: 100%; height: 180rpx; box-sizing: border-box; margin: 12rpx 0; line-height: 1.6; }
 .composer-post .emoji-input { height: 420rpx; }
+.composer-canvas .emoji-input { height: auto; min-height: 224px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 16px; line-height: 1.8; }
+.composer-canvas .emoji-toolbar { min-height: 56px; gap: 4px; }
+.composer-canvas .emoji-toolbar button { min-height: 44px; }
+.composer-canvas .composer-submit { min-height: 44px; min-width: 76px; font-size: 14px; }
+.composer-canvas-count { display: block; text-align: right; padding-bottom: 6px; font-size: 12px; }
 .composer-comment .emoji-input { height: 160rpx; border: 0; border-radius: 24rpx; background: #f5f6f8; padding: 20rpx; }
 .composer-controls { background: #fff; }
 .composer-controls-fixed { position: fixed; left: 0; right: 0; z-index: 50; padding: 0 24rpx; box-shadow: 0 -1px 0 #eef0f3; }
