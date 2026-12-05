@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import SelectionTabs from '../../shared/SelectionTabs.vue'
 import PageWindow from '../../shared/PageWindow.vue'
+import AppIcon from '../../shared/AppIcon.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import { accountNotificationsApi } from './api'
 import type { Notification } from './api'
@@ -84,6 +85,9 @@ function select(tab: NotificationTab) {
 const labels: Record<string, string> = {
   like: '收到点赞', comment: '收到评论', follow: '有人关注了你', moderation: '审核结果',
 }
+const categoryIcons: Record<string, string> = {
+  like: 'like', comment: 'comment', follow: 'person', moderation: 'messages', school_change_result: 'school-change',
+}
 let preparation = 0, disposed = false
 let visible = false
 const preparing = ref(false)
@@ -135,7 +139,10 @@ defineExpose({
   <view class="page compact-page notifications-page" :style="selectedStyle">
     <view class="notification-toolbar">
       <text class="notification-heading">消息</text>
-      <button class="notification-read-all lj-button--text" aria-label="标记全部已读" :disabled="!canMarkAll" @tap="markAll">{{ state.markingAll ? '处理中…' : '全部已读' }}</button>
+      <button class="notification-read-all" hover-class="notification-action-pressed" aria-label="标记全部已读" :disabled="!canMarkAll" @tap="markAll">
+        <view class="notification-check" aria-hidden="true" />
+        <text>{{ state.markingAll ? '处理中…' : '全部已读' }}</text>
+      </button>
     </view>
     <view class="notification-summary">{{ summaryLabel }}</view>
     <view v-if="state.markAllError" class="notification-error" role="alert">{{ state.markAllError }}</view>
@@ -146,22 +153,26 @@ defineExpose({
     <view v-if="current.loading || preparing" class="notification-hint">正在加载{{ activeLabel.label }}消息…</view>
     <PageWindow :page="current.page" :busy="state.markingAll || current.loading || current.loadingMore" @previous="board.loadPage" />
     <view v-for="item in current.items" :key="item.id" class="notification-row" :class="{ unread: !item.read_at }" @tap="open(item)">
+      <view class="notification-category" :class="`notification-category--${item.kind}`" aria-hidden="true">
+        <AppIcon :name="categoryIcons[item.kind] || 'messages'" :size="36" />
+      </view>
       <view class="notification-copy">
         <view class="notification-title-line">
-          <view v-if="!item.read_at" class="notification-unread-dot" />
-          <text class="notification-title">{{ schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息' }}</text>
-          <text class="notification-read-state">{{ item.read_at ? '已读' : '未读' }}</text>
+          <view class="notification-state-slot" aria-hidden="true"><view v-if="!item.read_at" class="notification-unread-dot" /></view>
+          <text class="notification-title" :aria-label="`${item.read_at ? '已读' : '未读'}，${schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息'}`">{{ schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息' }}</text>
         </view>
         <text v-if="schoolChangeNotice(item)" class="notification-result">{{ schoolChangeNotice(item)?.body }}</text>
         <text class="notification-time">{{ formatNotificationTime(item.created_at) }}</text>
-        <button v-if="item.kind === 'like' || item.kind === 'comment'" class="notification-open" :disabled="opening || state.markingAll" @tap.stop="open(item)">
-          {{ item.kind === 'comment' ? '查看评论 ›' : '查看帖子 ›' }}
-        </button>
         <text v-if="(item.kind === 'like' || item.kind === 'comment') && !notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-target-hint">该消息暂无法打开对应帖子</text>
+        <view v-if="!item.read_at || notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-footer">
+          <button v-if="notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-open" hover-class="notification-action-pressed" :disabled="opening || state.markingAll" @tap.stop="open(item)">
+            {{ item.kind === 'comment' ? '查看评论 ›' : '查看帖子 ›' }}
+          </button>
+          <button v-if="!item.read_at" class="notification-read" hover-class="notification-action-pressed" aria-label="将此条消息标记为已读" :disabled="state.markingAll || state.readingIds.includes(item.id)" @tap.stop="board.read(item)">
+            {{ state.readingIds.includes(item.id) ? '处理中…' : '标记已读' }}
+          </button>
+        </view>
       </view>
-      <button class="notification-read lj-button--multiline" size="mini" :disabled="state.markingAll || state.readingIds.includes(item.id) || !!item.read_at" @tap.stop="board.read(item)">
-        {{ item.read_at ? '已读' : state.readingIds.includes(item.id) ? '处理中…' : '标记已读' }}
-      </button>
     </view>
     <view v-if="current.error" class="notification-error">
       <text>{{ current.error }}</text>
@@ -183,23 +194,30 @@ defineExpose({
 </template>
 <style scoped>
 .notification-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.notification-heading { font-size: var(--linjian-font-body); font-weight: 600; }
-.notification-read-all { min-width: 44px; min-height: 44px; margin: 0; padding: 0 12px; display: flex; align-items: center; justify-content: center; background: transparent; color: var(--notification-action-text); font-size: 14px; line-height: 1.5; }
-.notification-read-all::after { border: 0; }
-.notification-read-all[disabled] { color: #6b7280; background: transparent; }
+.notification-heading { font-size: var(--linjian-font-heading); font-weight: 600; }
+.notifications-page button.notification-read-all, .notifications-page button.notification-read, .notifications-page button.notification-open { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; max-width: 100%; margin: 0; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: #667085; font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.notifications-page button.notification-read-all, .notifications-page button.notification-open { color: var(--notification-action-text); }
+.notifications-page button.notification-read-all { gap: 8px; }
+.notifications-page button.notification-read { margin-left: auto; }
+.notifications-page button.notification-read-all::before, .notifications-page button.notification-read-all::after, .notifications-page button.notification-read::before, .notifications-page button.notification-read::after, .notifications-page button.notification-open::before, .notifications-page button.notification-open::after { border: 0; box-shadow: none; }
+.notifications-page button.notification-action-pressed { background: #edf2fa; }
+.notifications-page button.notification-read-all[disabled], .notifications-page button.notification-read[disabled], .notifications-page button.notification-open[disabled] { color: #6b7280; background: transparent; }
+.notification-check { width: 12px; height: 7px; margin-top: -4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); flex-shrink: 0; }
 .notification-summary { padding-bottom: 16rpx; color: #6b7280; font-size: var(--linjian-font-caption); }
-.notification-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 16rpx; padding: 16rpx 20rpx; margin-bottom: var(--linjian-space-list); border-radius: var(--linjian-radius-card); background: #fff; }
-.notification-copy { flex: 1; min-width: 180rpx; overflow-wrap: anywhere; }
-.notification-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx; }
-.notification-title { font-size: var(--linjian-font-body); line-height: 1.5; }
-.notification-time, .notification-read-state { font-size: var(--linjian-font-caption); line-height: 1.5; color: #6b7280; }
-.notification-result { display: block; margin-top: 12rpx; font-size: var(--linjian-font-body); line-height: 1.6; white-space: pre-wrap; }
-.notification-time { display: block; margin-top: 4rpx; }
-.notification-open { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0; background: transparent; color: var(--primary); font-size: 14px; line-height: 20px; text-align: left; border: 0; border-radius: 0; box-shadow: none; }
-.notification-open::after { border: 0; }
-.notification-target-hint { display: block; color: #6b7280; font-size: var(--linjian-font-caption); }
-.notification-unread-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: var(--primary); flex-shrink: 0; }
-.notification-read { min-height: var(--linjian-button-height); min-width: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; line-height: 1.4; margin: 0; }
+.notification-row { display: flex; align-items: flex-start; gap: 20rpx; padding: 28rpx 24rpx 12rpx; margin-bottom: 20rpx; border-radius: var(--linjian-radius-card); background: #fff; }
+.notification-category { display: flex; align-items: center; justify-content: center; width: 72rpx; height: 72rpx; flex-shrink: 0; border-radius: 22rpx; background: #f1effb; }
+.notification-category--comment { background: #eef3ff; }
+.notification-category--like { background: #fdf0ef; }
+.notification-category--follow { background: #eef5f1; }
+.notification-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notification-title-line { display: flex; align-items: flex-start; }
+.notification-state-slot { display: flex; align-items: center; width: 24rpx; height: 45rpx; flex-shrink: 0; }
+.notification-title { min-width: 0; font-size: var(--linjian-font-title); line-height: 1.5; font-weight: 400; }
+.notification-time { display: block; margin: 8rpx 0 0 24rpx; font-size: var(--linjian-font-meta); line-height: 1.5; color: #667085; }
+.notification-result { display: block; margin: 12rpx 0 0 24rpx; font-size: var(--linjian-font-body); line-height: 1.6; white-space: pre-wrap; }
+.notification-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8rpx; margin-left: 8rpx; }
+.notification-target-hint { display: block; margin: 8rpx 0 0 24rpx; color: #667085; font-size: var(--linjian-font-caption); }
+.notification-unread-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: var(--notification-action-text); flex-shrink: 0; }
 .unread .notification-title { font-weight: 600; }
 .notification-error { padding: 20rpx; color: #b91c1c; font-size: var(--linjian-font-caption); }
 .notification-hint, .notification-empty { display: block; padding: 24rpx 0; text-align: center; color: #6b7280; font-size: var(--linjian-font-caption); }
