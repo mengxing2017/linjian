@@ -170,6 +170,7 @@ it('uses the full unified phone rules name on the existing authorization link', 
   }
   const screen = component(new URL('../src/features/miniapp-users/PhoneBindingPanel.vue', import.meta.url), {
     './api': { miniappUserApi: {} }, './phone-binding': { createPhoneBinding: () => phone },
+    '../../shared/AppIcon.vue': { default: blank },
     '../school-context/context': { scopeKey: () => 'school', onScopeChange: () => vi.fn() },
     '../operations/policy': { uuid: vi.fn() }, '../../shared/use-page': { confirm: vi.fn(), handlePageError: vi.fn() },
   })
