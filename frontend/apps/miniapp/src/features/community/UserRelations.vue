@@ -73,7 +73,7 @@ defineExpose({ show, hide, refresh: show, loadMore: () => load(true) })
     <PageWindow :page="page" :busy="busy" @previous="target => load(false, target)" />
     <view v-for="item in rows" :key="item.id" class="card relation-row">
       <button class="member-button lj-button--plain" :aria-label="`进入${item.nickname}的个人主页`" @tap="openUserHome(item.id)"><CommunityUserAvatar :source="item.avatar_url" :size="80" /><text class="nickname">{{ item.nickname }}</text></button>
-      <button v-if="item.id !== session.user?.id" class="follow-button lj-button--plain" :disabled="busy || pending.includes(item.id) || !item.can_follow" @tap="follow(item)">{{ item.following ? (item.followed_by ? '互相关注' : '已关注') : '关注' }}</button>
+      <button v-if="item.id !== session.user?.id" class="follow-button lj-button--plain" :class="{ followed: item.following }" :disabled="busy || pending.includes(item.id) || !item.can_follow" @tap="follow(item)">{{ item.following ? (item.followed_by ? '互相关注' : '已关注') : '关注' }}</button>
       <text v-else class="muted">我自己</text>
     </view>
     <PageStatus :busy="busy" :error="error" @retry="load(false, retryPage)" />
@@ -84,9 +84,10 @@ defineExpose({ show, hide, refresh: show, loadMore: () => load(true) })
 <style scoped>
 .relation-row { display: flex; align-items: center; gap: 20rpx; }
 .relations-scope-note { margin-bottom: 16rpx; }
-.member-button { display: flex; align-items: center; gap: 20rpx; flex: 1; min-width: 0; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; text-align: left; font-size: 28rpx; }
+.member-button { display: flex; align-items: center; justify-content: flex-start; gap: 20rpx; flex: 1; min-width: 0; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; text-align: left; font-size: 28rpx; }
 .nickname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.follow-button { min-width: 80px; min-height: 44px; padding: 0 16rpx; margin: 0; background: #eef5ef; color: var(--primary, #177d69); font-size: 24rpx; border: 0; }
+button.follow-button { flex-shrink: 0; min-height: 44px; min-width: 80px; padding: 0 16rpx; margin: 0; font-size: 24rpx; background: var(--primary, #177d69); color: #fff; border: 0; }
+button.follow-button.followed { background: #eef5ef; color: #177d69; }
 .load-more { min-height: 44px; background: transparent; border: 0; font-size: 28rpx; }
 button::after { border: 0; }
 </style>

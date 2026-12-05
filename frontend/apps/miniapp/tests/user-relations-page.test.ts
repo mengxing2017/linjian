@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { defineComponent, h, nextTick } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 import { mergePageWindow } from '../src/shared/page-window'
@@ -34,6 +35,30 @@ it('loads a scoped relationship tab and opens a member homepage', async () => {
   expect(openUserHome).toHaveBeenCalledWith(target)
   tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '粉丝')[0]); await flush()
   expect(api.userRelations).toHaveBeenLastCalledWith(school, user, 'followers', 1, '')
+  mounted.unmount()
+})
+it('left-aligns the member identity and matches the homepage follow button appearance', () => {
+  const source = readFileSync(new URL('../src/features/community/UserRelations.vue', import.meta.url), 'utf8')
+  const home = readFileSync(new URL('../src/features/community/UserHome.vue', import.meta.url), 'utf8')
+  expect(source.match(/\.member-button\s*\{([^}]+)\}/)?.[1]).toContain('justify-content: flex-start')
+  const buttonRule = source.match(/button\.follow-button\s*\{([^}]+)\}/)?.[1] ?? ''
+  const homeRule = home.match(/\.relationship-button\s*\{([^}]+)\}/)?.[1] ?? ''
+  expect(buttonRule).toContain('flex-shrink: 0')
+  expect(buttonRule.replace('flex-shrink: 0;', '').trim()).toBe(homeRule.trim())
+  expect(source.match(/button\.follow-button\.followed\s*\{([^}]+)\}/)?.[1]).toBe(home.match(/\.relationship-button\.followed\s*\{([^}]+)\}/)?.[1])
+})
+
+it.each([
+  [false, false, '关注'],
+  [true, false, '已关注'],
+  [true, true, '互相关注'],
+])('renders the matching follow state for following=%s and followed_by=%s', async (following, followedBy, label) => {
+  const { mounted, api, item } = setup()
+  api.userRelations.mockResolvedValue({ items: [{ ...item, following, followed_by: followedBy }], page: { has_more: false } })
+  await mounted.exposed.value.show(); await flush()
+  const follow = findAll(mounted.root, node => node.type === 'button' && String(node.props.class).split(' ').includes('follow-button'))[0]
+  expect(text(follow)).toBe(label)
+  expect(String(follow.props.class).split(' ').includes('followed')).toBe(following)
   mounted.unmount()
 })
 it('confirms unfollow once and reloads the owners following list', async () => {
