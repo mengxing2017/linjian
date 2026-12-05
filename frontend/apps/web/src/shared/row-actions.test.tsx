@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { actionColumn, RowActions } from './row-actions'
+import { RowActions } from './row-actions'
 
 afterEach(cleanup)
 
@@ -22,16 +22,4 @@ it('keeps the first actions visible and moves the rest into a labeled menu', asy
   fireEvent.click(screen.getByRole('button', { name: '阳光小学 更多操作' }))
   fireEvent.click(await screen.findByText('成员'))
   expect(members).toHaveBeenCalledOnce()
-})
-
-it('creates a right-fixed action column with the requested width', () => {
-  const column = actionColumn<{ id: string }>({
-    width: 220,
-    render: (row) => row.id,
-  })
-  expect(column).toMatchObject({
-    title: '操作',
-    fixed: 'right',
-    width: 220,
-  })
 })

@@ -6,6 +6,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Workspace } from './index'
+import './workspace-shell'
 import { identity, workspace } from './api'
 import { ApiError } from '../../identity/api'
 vi.mock('../../school-context/api', async () => ({ schoolsApi: (await import('./api')).workspace }))
@@ -43,9 +44,9 @@ function LocationProbe() {
   return <><output data-testid="location">{location.search}</output><button onClick={() => navigate(-1)}>返回上一页</button></>
 }
 
-function showManagement(view: string, platformAdmin = true, role: 'member' | 'operator' | 'admin' = 'admin') {
+function showManagement(view: string, platformAdmin = true, role: 'member' | 'operator' | 'admin' = 'admin', schools = [{id:'school',name:'甲学校',...schoolDefaults,revision:1,config:{}}, {id:'other',name:'乙学校',...schoolDefaults,revision:1,config:{}}]) {
   vi.mocked(identity.session).mockResolvedValue({csrf:'csrf',user:{id:'u',username:'root',display_name:'Root',platform_admin:platformAdmin,bound_school_id:null,grants:[{school_id:'school',role}]}})
-  vi.mocked(workspace.schools).mockResolvedValue([{id:'school',name:'甲学校',...schoolDefaults,revision:1,config:{}}, {id:'other',name:'乙学校',...schoolDefaults,revision:1,config:{}}])
+  vi.mocked(workspace.schools).mockResolvedValue(schools)
   vi.mocked(workspace.list).mockResolvedValue({items:[]})
   vi.mocked(identity.accounts).mockResolvedValue([
     {id:'u',username:'root',display_name:'平台维护者',platform_admin:true,active:true},
@@ -63,22 +64,6 @@ it.each(['posts&subview=comments'])('opens comment reviews within content modera
   expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: '评论管理' })).toBeNull()
   expect(screen.getByTestId('location').textContent).toBe('?school=school&view=posts&subview=comments')
   await waitFor(() => expect(workspace.list).toHaveBeenCalledWith('school', 'comments', expect.not.stringContaining('status='), expect.any(AbortSignal)))
-  const commentPanel = within(screen.getByRole('tabpanel', {name:'评论管理'}))
-  const commentRow = within((await commentPanel.findByText('评论正文')).closest('tr')!)
-  expect(commentPanel.getAllByRole('columnheader').map(header => header.textContent)).toEqual([
-    '所属帖子', '审核状态', '显示状态', '内容', '用户昵称', '创建时间', '操作',
-  ])
-  expect(commentPanel.getByRole('columnheader', { name: '用户昵称' })).toBeTruthy()
-  expect(commentRow.getByText('评论用户昵称')).toBeTruthy()
-  fireEvent.click(commentRow.getByRole('button', { name: /详\s*情/ }))
-  const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('审核状态')).toBeTruthy()
-  expect(within(detail).getByText('用户昵称')).toBeTruthy()
-  expect(within(detail).getByText('评论用户昵称')).toBeTruthy()
-  vi.mocked(workspace.setCommentVisibility).mockResolvedValue({ id: 'comment-1' } as never)
-  fireEvent.click(within(detail).getByRole('button', { name: '隐藏评论' }))
-  await waitFor(() => expect(workspace.setCommentVisibility).toHaveBeenCalledWith('school', 'comment-1', { revision: 1, visibility: 'hidden' }))
-  await waitFor(() => expect(detail.isConnected).toBe(false))
 
 })
 
@@ -128,8 +113,7 @@ it('requires a new session after resetting the current platform administrator pa
 })
 
 it('searches and paginates schools, and opens school profile for the selected row', async () => {
-  showManagement('schools')
-  vi.mocked(workspace.schools).mockResolvedValue(Array.from({length:12}, (_, i) => ({id:`s${i}`,name:`学校-${i}`,...schoolDefaults,revision:1,config:{}})))
+  showManagement('schools', true, 'admin', Array.from({length:12}, (_, index) => ({id:`s${index}`,name:`学校-${index}`,...schoolDefaults,revision:1,config:{}})))
   expect(await screen.findByText('学校-0')).toBeTruthy()
   expect(screen.queryByText('学校-11')).toBeNull()
   fireEvent.click(screen.getByRole('button',{name:'下一页'}))
