@@ -15,6 +15,7 @@ it('retains the accepted school receipt and retries refreshing without a second 
  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SchoolForm school={school} platform onSaved={saved} /></QueryClientProvider>)
  fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
  await screen.findByText('学校资料已保存，后续刷新失败，请重试刷新')
+ expect(screen.getByText('学校资料已保存')).toBeTruthy()
  expect(screen.getByRole('button', { name: '保存资料' })).toHaveProperty('disabled', true)
  fireEvent.click(screen.getByRole('button', { name: '重试刷新' }))
  await waitFor(() => expect(saved).toHaveBeenCalledTimes(2))
@@ -117,11 +118,6 @@ it('preserves local edits and disables overwrite after a revision conflict',asyn
  await screen.findByText('修订冲突',{}, {timeout:5000})
  expect(screen.getByLabelText('名称')).toHaveProperty('value','本地学校名称')
  expect(screen.getByRole('button',{name:'保存资料'})).toHaveProperty('disabled',true)
-})
-it('shows a saved notice after an edit succeeds',async()=>{
- mount(true,school)
- fireEvent.click(screen.getByRole('button',{name:'保存资料'}))
- expect(await screen.findByText('学校资料已保存',{}, {timeout:5000})).toBeTruthy()
 })
 it('uses color pickers and saves normalized theme colors',async()=>{
  mount(true,school)

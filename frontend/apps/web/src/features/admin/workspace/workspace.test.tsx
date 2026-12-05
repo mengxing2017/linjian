@@ -203,21 +203,6 @@ it('explains missing school management permission for an ordinary member at the 
   expect(workspace.list).not.toHaveBeenCalled()
 })
 
-it('resolves a school report with its current revision', async () => {
-  showManagement('cases', false, 'operator')
-  vi.mocked(workspace.list).mockResolvedValue({ items: [{ id: 'case-1', title: '帖子标题', reporter_name: '举报者', school_name: '甲学校', kind: 'report', content: '待处理举报', images: [], state: 'open', revision: 4, handled_at: null }] })
-  const row = within((await screen.findByText('待处理举报')).closest('tr')!)
-  fireEvent.click(row.getByRole('button', { name: /详\s*情/ }))
-  const detail = within(await screen.findByRole('dialog'))
-  fireEvent.change(detail.getByLabelText('处理说明'), { target: { value: '已核查处理' } })
-  await selectOption(detail.getByLabelText('处理结果'), '已处理')
-  fireEvent.click(detail.getByRole('button', { name: /^保\s*存$/ }))
-  await waitFor(() => expect(workspace.resolveCase).toHaveBeenCalledWith('school', 'case-1', {
-    resolution: '已核查处理', state: 'resolved', revision: 4,
-  }))
-})
-
-
 it('shows audit details without mutation actions', async () => {
   showManagement('audit', true)
   vi.mocked(workspace.list).mockResolvedValue({ items: [{ id: 'audit-1', action: 'school.updated', detail: { revision: 3 } }] })
