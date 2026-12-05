@@ -1,6 +1,6 @@
 # 学校成员与业务权限
 
-消息尾部广告新增 `school.message_advertisement.read` 和 `school.message_advertisement.manage`，仅适用于学校管理员，默认允许，平台可单独禁止；管理依赖查看。运营不能通过覆盖授予，平台审核/下架不属于学校可授予权限。详见[学校消息尾部广告](message-advertisements.md)。权限目录版本为 `2026-11-23.1`，离线快照格式为 `7`，不接受旧快照。
+消息尾部广告新增 `school.message_advertisement.read` 和 `school.message_advertisement.manage`，学校角色中仅适用于学校管理员，默认允许，平台可单独禁止学校账号的权限；管理依赖查看。运营不能通过覆盖授予。平台管理员作为超级管理员，可直接维护所选学校广告，无须逐校授权，也不受学校权限覆盖限制；平台审核/下架不属于学校可授予权限。详见[学校消息尾部广告](message-advertisements.md)。权限目录版本为 `2026-11-23.1`，离线快照格式为 `7`，不接受旧快照。
 
 学校角色与业务权限分离：`admin`、`operator` 是后台职责及默认权限来源，`member` 只保留基础社区关系，`revoked` 表示撤销学校关系。后台成员不等于小程序用户；小程序用户和社区归属仍在用户管理维护。
 
