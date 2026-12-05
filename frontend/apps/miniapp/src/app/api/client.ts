@@ -4,6 +4,7 @@ import { createUniTransport } from '../transport'
 import { createSessionCoordinator } from '../session-renewal'
 import { wechatLoginCode } from '../wechat-login'
 import { createLegalDocumentsClient } from '../../features/legal-documents/api/contract'
+import { createDirectMessagesClient } from '../../features/direct-messages/api/contract'
 const base = import.meta.env.VITE_LINJIAN_API_BASE_URL ?? ''
 const transport = createUniTransport(base)
 const coordinator = createSessionCoordinator({
@@ -15,3 +16,4 @@ const coordinator = createSessionCoordinator({
 })
 export const client = createClient(coordinator.transport(transport))
 export const legalDocuments = createLegalDocumentsClient(client)
+export const directMessagesApi = createDirectMessagesClient(client)
