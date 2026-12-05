@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import EmojiEditor from '../../shared/emoji/EmojiEditor.vue'
+import AppIcon from '../../shared/AppIcon.vue'
 import { DRAFT_CONTENT_LIMIT, draftWithinLimits } from './draft-limits'
 import { invalidatePost } from './post-invalidations'
 import { postDraftKey } from './post-draft'
@@ -21,10 +22,12 @@ import PublishTagPicker from './PublishTagPicker.vue'
 import { emptyPublishTags, matchPublishTags, restorePublishTags, publishTagNames, publishTagInput, publishTagDraft, type PublishTags } from './publish-tags'
 const props = defineProps<{ id?: string; school?: string }>()
 const emojiEditor = ref<InstanceType<typeof EmojiEditor>>()
+const imageUploads = ref<InstanceType<typeof ImageUploads>>()
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const ensurePhone = () => phone.value?.ensure() ?? Promise.resolve(false)
 const titleExpanded = ref(false)
-const optionsOpen = ref(false)
+const titleFocus = ref(false)
+const keyboardHeight = ref(0)
 const title = ref(''),
   content = ref(''),
   tags = ref(emptyPublishTags()),
@@ -39,12 +42,10 @@ const pickerOpen = ref(false)
 const tagConfirmationRequired = ref(false)
 let pickerScope = ''
 const tagNames = computed(() => publishTagNames(tags.value))
-const tagSummary = computed(() => tagNames.value.slice(0, 3).join(' · '))
 const uploading = ref(false)
 const pendingImages = ref(0)
 const submissionUnconfirmed = ref(false)
 const editorActive = ref(false)
-const emojiOpen = ref(false)
 let displayEpoch = 0
 let submissionTurn = 0
 let draftVersion = 0
@@ -59,7 +60,8 @@ const { busy, error, run } = usePage(() => {
   audience.value = 'public'
   title.value = ''
   titleExpanded.value = false
-  optionsOpen.value = false
+  titleFocus.value = false
+  keyboardHeight.value = 0
   content.value = ''
   tags.value = emptyPublishTags()
   originalTags.value = []
@@ -79,10 +81,8 @@ function renewDraftImages() {
   if (!draftScope || !images.value.length) return
   const scope = scopeKey(), version = draftVersion
   const current = () => scope === scopeKey() && version === draftVersion
-  void keepDraftImages(draftScope.school, draftId.value, images.value).then(value => {
-    if (current()) leaseMessage.value = `草稿图片保留 ${value.lease_days} 天；恢复时重新核验。`
-  }).catch(() => {
-    if (current()) leaseMessage.value = '草稿已保存本机，图片保留未确认，恢复时可能需要重新上传。'
+  void keepDraftImages(draftScope.school, draftId.value, images.value).catch(() => {
+    if (current()) leaseMessage.value = '图片保存失败，请稍后重试。'
   })
 }
 function saveDraft(renewImages = false) {
@@ -184,8 +184,11 @@ function loadData() {
       if (key !== scopeKey()) return false
       const v = draft as Record<string, unknown>
       submissionUnconfirmed.value = v.submission_unconfirmed === true
-      if (v.audience !== undefined && v.audience !== 'public' && v.audience !== 'author_only') throw new Error('草稿可见范围无效，请重新选择')
-      audience.value = v.audience === 'author_only' ? 'author_only' : v.audience === 'public' ? 'public' : post?.audience ?? 'public'
+      if (v.audience !== undefined && v.audience !== 'public' && v.audience !== 'author_only') {
+        draftScope = undefined
+        throw new Error('草稿无法恢复，原草稿已保留')
+      }
+      audience.value = post ? post.audience ?? 'public' : v.audience === 'author_only' ? 'author_only' : 'public'
       let restoredTags: PublishTags
       try { restoredTags = restorePublishTags(v, candidates.value, originalTags.value) }
       catch (cause) { draftScope = undefined; throw cause }
@@ -236,6 +239,8 @@ function load() {
 
 function openTags() {
   if (busy.value || submitting.value || uploading.value) return
+  titleFocus.value = false
+  emojiEditor.value?.close()
   uni.hideKeyboard()
   pickerScope = scopeKey()
   pickerOpen.value = true
@@ -248,7 +253,17 @@ function confirmTags(value: PublishTags) {
 }
 function cancel() {
   if (pickerOpen.value) pickerOpen.value = false
-  else void exit.cancel()
+  else if (!busy.value && !uploading.value && !submitting.value && exit.saveOnHide()) {
+    void (props.id ? uni.navigateBack({ delta: 1 }) : leavePublish())
+  }
+}
+async function openTitle() {
+  if (busy.value || submitting.value || pickerOpen.value) return
+  emojiEditor.value?.close()
+  titleExpanded.value = true
+  titleFocus.value = false
+  await nextTick()
+  if (visible && !busy.value && !submitting.value && !pickerOpen.value) titleFocus.value = true
 }
 function inputTitle(event: unknown) {
   const value = (event as { detail: { value: string } }).detail.value
@@ -301,7 +316,7 @@ async function submit(value: string) {
     if (epoch !== displayEpoch || submittedVersion !== draftVersion) return
     uni.removeStorageSync(draft)
     submissionUnconfirmed.value = false
-    message.value = result.audit_status === 'approved' ? '发布成功' : '已提交，等待审核'
+    message.value = result.audit_status === 'approved' ? (targetId ? '保存成功' : '发布成功') : '已提交，等待审核'
     audience.value = 'public'
     title.value = ''
     titleExpanded.value = false
@@ -316,13 +331,12 @@ async function submit(value: string) {
     try {
       if (targetId) await uni.redirectTo({ url: `/pages/index/detail?school=${s}&id=${result.id}` })
       else await finishPublish(s, result.id)
-    } catch { if (current()) uni.showToast({ title: '提交已成功，可在我的发布中查看', icon: 'none' }) }
+    } catch { if (current()) uni.showToast({ title: '提交成功，页面暂时无法打开', icon: 'none' }) }
   } catch (e) {
     if (!current() || epoch !== displayEpoch) return
     if (committed) {
       submissionUnconfirmed.value = true
-      error.value = '提交已成功，本地状态处理失败；请查看“我的发布”，勿重复提交。'
-      uni.showToast({ title: '提交已成功，请查看我的发布', icon: 'none' })
+      uni.showToast({ title: '提交成功', icon: 'none' })
       return
     }
     const status = e && typeof e === 'object' && 'status' in e ? Number(e.status) : undefined
@@ -330,89 +344,64 @@ async function submit(value: string) {
     submissionUnconfirmed.value = uncertain
     if (requested) saveDraft()
     if (visible && e && typeof e === 'object' && 'code' in e && e.code === 'phone_verification_required') void phone.value?.open()
-    error.value = uncertain ? '提交结果待核对，草稿已保留；请先查看“我的发布”（包括待审核），不要重复发布。' : handlePageError(e)
-    uni.showToast({ title: error.value.slice(0, 30), icon: 'none' })
-    if (e && typeof e === 'object' && 'code' in e && e.code === 'validation' && error.value.includes('标签')) {
+    const failureMessage = uncertain ? '网络连接异常，请稍后再试' : handlePageError(e)
+    if (e && typeof e === 'object' && 'code' in e && e.code === 'validation' && failureMessage.includes('标签')) {
       try {
         const menu = await homeMenuApi.public(schoolContext.id)
         if (submissionScope !== scopeKey()) return
         candidates.value = menu.tags
         tags.value = restorePublishTags(publishTagDraft(tags.value), menu.tags, originalTags.value)
         tagConfirmationRequired.value = true
-        error.value += '；候选已刷新，请重新确认标签后提交'
       } catch {
-        if (submissionScope === scopeKey()) error.value += '；候选刷新失败，请稍后重试'
+        if (!current()) return
       }
     }
+    if (current() && epoch === displayEpoch && visible) uni.showToast({ title: failureMessage.slice(0, 30), icon: 'none' })
   } finally {
     if (turn === submissionTurn) submitting.value = false
   }
-}
-function discard() {
-  void run(async (current) => {
-    if (await confirm('确认丢弃当前草稿？') && current()) {
-      clearDraft()
-      exit.checkpoint()
-    }
-  })
-}
-async function openOptions() {
-  emojiEditor.value?.close()
-  uni.hideKeyboard?.()
-  optionsOpen.value = !optionsOpen.value
-  await nextTick()
-  if (!optionsOpen.value || !visible) return
-  uni.pageScrollTo({ selector: '#publish-options', duration: 200 })
 }
 // Scope changes clear in-memory fields; drafts are explicitly saved under account + school.
 defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); editorActive.value = false; displayEpoch++; visible = false; pickerOpen.value = false; exit.saveOnHide(); phone.value?.close() }, cancel })
 </script>
 <template>
-  <view class="page publish-page" :style="{ paddingBottom: emojiOpen ? 'calc(580rpx + env(safe-area-inset-bottom))' : 'calc(140rpx + env(safe-area-inset-bottom))' }">
-    <view class="row edit-toolbar">
-      <button size="mini" :disabled="busy || uploading || submitting" @tap="cancel">取消</button>
-    </view>
-    <view class="row spread publish-summary"><text class="muted">{{ schoolContext.school?.name }}</text><button size="mini" :disabled="busy || submitting" aria-label="谁可以看" @tap="audience = audience === 'public' ? 'author_only' : 'public'">{{ audience === 'author_only' ? '仅自己可见' : '公开' }}</button></view>
-    <text v-if="audience === 'author_only'" class="muted">其他用户不可见，平台仍可按权限审核。</text>
+  <view class="publish-page" :style="{ paddingBottom: `calc(${keyboardHeight + 100}px + env(safe-area-inset-bottom))` }">
+    <text class="publish-school">{{ schoolContext.school?.name }}</text>
+    <text v-if="audience === 'author_only'" class="publish-private-note">本次编辑保留原私密状态</text>
     <PageStatus :busy="busy" :error="error" @retry="load" />
-    <view class="card lj-control-stack">
-      <EmojiEditor ref="emojiEditor" :key="`${scopeKey()}:${session.user?.id}:${schoolContext.id}:${props.id ?? 'new'}`" v-model="content" mode="post" submit-label="发布" :active="editorActive" :school="schoolContext.id" :limit="DRAFT_CONTENT_LIMIT" :disabled="busy || submitting || pickerOpen" :submitting="submitting" :submit-disabled="uploading || pendingImages > 0 || submissionUnconfirmed" placeholder="分享此刻的想法，或说说你想问的事……" @panel-change="emojiOpen = $event" @submit="submit"><template #tools><button size="mini" :disabled="busy || submitting || pickerOpen" @tap="openOptions">图片 / 设置</button></template></EmojiEditor>
-      <text v-if="title || tagNames.length || images.length" class="muted">{{ title ? `标题：${title} · ` : '' }}{{ tagSummary ? `标签：${tagSummary} · ` : '' }}{{ images.length ? `${images.length} 张图片` : '' }}</text>
-      <view id="publish-options" :style="{ display: optionsOpen ? undefined : 'none' }" class="lj-control-stack">
-      <view v-if="titleExpanded" class="lj-control-stack">
-        <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" :value="title" :disabled="busy || submitting || pickerOpen" :maxlength="-1" placeholder="标题（选填，最多 200 字）" @input="inputTitle" /></view>
-        <button size="mini" :disabled="busy || submitting" @tap="titleExpanded = false">收起标题</button>
-        <button size="mini" :disabled="busy || submitting" @tap="title = ''; titleExpanded = false">移除标题</button>
-      </view>
-      <button class="lj-button--multiline" v-if="!titleExpanded" size="mini" :disabled="busy || submitting" @tap="titleExpanded = true">{{ title ? '展开标题' : '添加标题（选填）' }}</button>
-      <button class="publish-tag-summary" :disabled="busy || submitting || uploading || (!candidates.length && !tagNames.length && !tags.unresolved.length && !tagConfirmationRequired)" aria-label="选择标签" @tap="openTags">
-        <text>标签（选填）</text>
-        <text class="publish-tag-copy">{{ tagSummary || (tags.unresolved.length ? '有待处理的旧草稿标签' : candidates.length ? '选择标签' : '暂无可选标签') }}</text>
-        <text v-if="tagNames.length" class="publish-tag-count">已选 {{ tagNames.length }}</text><text>›</text>
-      </button>
-      <ImageUploads v-model="images" purpose="post_image" asset-ids :before-upload="ensurePhone" :disabled="busy || submitting" @busy="uploading = $event" @pending="pendingImages = $event" />
-      <text v-if="leaseMessage" class="muted">{{ leaseMessage }}</text>
-      </view>
-      <text v-if="tags.unresolved.length" class="error">有 {{ tags.unresolved.length }} 个旧草稿标签待处理，请打开标签面板确认移除。</text>
-      <text v-if="tagConfirmationRequired" class="error">标签配置已变化，请打开标签面板重新确认。</text>
-      <view class="row">
-        <button size="mini" :disabled="busy || uploading || submitting" @tap="saveDraft(true)">保存本地草稿</button>
-        <button size="mini" :disabled="busy || uploading || submitting" @tap="discard">丢弃草稿</button>
-      </view>
-      <text v-if="error" class="error">{{ error }}</text>
-      <text v-if="uploading || pendingImages" class="muted">图片尚未上传完成，请等待或重试 / 移除失败图片后发布。</text>
-      <view v-if="submissionUnconfirmed && !submitting" class="lj-control-stack"><text class="error">提交结果待核对，暂不能再次发布。空列表不代表提交失败，内容可能待审核。</text><navigator url="/pages/index/search?view=mine">查看我的发布</navigator></view>
-      <text class="muted">网络中断时请先在“我的发布”核对结果，再决定是否重新提交。</text>
-      <text class="muted">首次发布需通过微信验证手机号；暂不验证仍可浏览和保存正文草稿。</text>
-      <text class="muted">点击“取消”可选择保存或放弃；使用系统返回时自动保存本地草稿，草稿图片恢复时会重新核验。</text>
-    </view>
+    <EmojiEditor ref="emojiEditor" :key="`${scopeKey()}:${session.user?.id}:${schoolContext.id}:${props.id ?? 'new'}`" v-model="content" mode="post" post-canvas :submit-label="props.id ? '保存' : '发布'" :active="editorActive" :school="schoolContext.id" :limit="DRAFT_CONTENT_LIMIT" :disabled="busy || submitting || pickerOpen || !loaded || !!error" :submitting="submitting" :submit-disabled="uploading || pendingImages > 0 || submissionUnconfirmed" placeholder="分享此刻的想法，或说说你想问的事……" @keyboard-height="keyboardHeight = $event" @submit="submit">
+      <template #before-input>
+        <input v-if="titleExpanded" class="publish-title" placeholder-class="lj-placeholder" :value="title" :focus="titleFocus" :disabled="busy || submitting || pickerOpen" :maxlength="-1" :cursor-spacing="80" placeholder="标题（选填，最多 200 字）" aria-label="动态标题" @input="inputTitle" @blur="titleFocus = false" />
+      </template>
+      <template #after-input>
+        <ImageUploads ref="imageUploads" v-model="images" purpose="post_image" asset-ids composer :before-upload="ensurePhone" :disabled="busy || submitting || pickerOpen || !loaded || !!error" @busy="uploading = $event" @pending="pendingImages = $event" />
+        <view v-if="tagNames.length" class="publish-tags"><text v-for="name in tagNames.slice(0, 2)" :key="name" class="publish-tag"># {{ name }}</text><text v-if="tagNames.length > 2" class="publish-tag">+{{ tagNames.length - 2 }}</text></view>
+        <text v-if="tags.unresolved.length || tagConfirmationRequired" class="publish-inline-error">请打开标签重新确认</text>
+        <text v-if="leaseMessage" class="publish-inline-error">{{ leaseMessage }}</text>
+      </template>
+      <template #tools>
+        <view class="publish-tools">
+        <button class="publish-tool" :disabled="busy || submitting || pickerOpen || !imageUploads?.canChoose" aria-label="添加图片" @tap="imageUploads?.choose()"><AppIcon name="camera" :size="40" /><text>图片{{ imageUploads?.count ? ` ${imageUploads.count}/9` : '' }}</text></button>
+        <button class="publish-tool" :disabled="busy || submitting || uploading || pickerOpen || !loaded || !!error || (!candidates.length && !tagNames.length && !tags.unresolved.length && !tagConfirmationRequired)" aria-label="选择标签" @tap="openTags"><text class="publish-tool-symbol" aria-hidden="true">#</text><text>标签</text></button>
+        <button class="publish-tool" :disabled="busy || submitting || pickerOpen || !loaded || !!error" aria-label="添加标题" @tap="openTitle"><text class="publish-tool-symbol" aria-hidden="true">T</text><text>标题</text></button>
+        </view>
+      </template>
+    </EmojiEditor>
     <PhoneBindingPanel ref="phone" />
     <PublishTagPicker :open="pickerOpen" :candidates="candidates" :selection="tags" :disabled="busy || submitting" @close="pickerOpen = false" @confirm="confirmTags" />
   </view>
 </template>
 <style scoped>
-.edit-toolbar { justify-content: flex-end; }
-.publish-tag-summary { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--linjian-button-height); margin: 0; font-size: 14px; line-height: 20px; text-align: left; }
-.publish-tag-copy { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.publish-tag-count { flex-shrink: 0; font-size: 14px; }
+.publish-page { box-sizing: border-box; min-height: 100vh; padding: 20px 16px 100px; background: #fff; }
+.publish-school { display: block; margin-bottom: 22px; color: #777b8c; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.publish-private-note { display: block; margin-bottom: 12px; color: #777b8c; font-size: 12px; }
+.publish-title { box-sizing: border-box; width: 100%; height: 48px; margin-bottom: 14px; padding: 0 0 12px; border: 0; border-bottom: 1px solid #eeeef3; border-radius: 0; background: transparent; font-size: 18px; font-weight: 500; }
+.publish-tools { display: flex; align-items: center; gap: 4px; }
+.publish-tool { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; min-width: 50px; min-height: 48px; margin: 0; padding: 3px 6px; border: 0; border-radius: 8px; background: transparent; color: #696a7d; font-size: 11px; line-height: 16px; }
+.publish-tool::after { border: 0; }
+.publish-tool-symbol { display: block; height: 20px; font-size: 21px; line-height: 20px; }
+.publish-tool[disabled] { background: transparent; opacity: .45; }
+.publish-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.publish-tag { max-width: 100%; padding: 6px 9px; border-radius: 6px; background: #f4f1fa; color: #73688e; font-size: 12px; overflow-wrap: anywhere; }
+.publish-inline-error { display: block; margin-top: 12px; color: #b54a4a; font-size: 13px; line-height: 1.6; }
 </style>

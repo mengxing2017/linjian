@@ -32,7 +32,8 @@ function setup(options: { draft?: Record<string, unknown>; edit?: boolean; ensur
   const ensure = vi.fn(options.ensure ?? (() => Promise.resolve(true)))
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ ensure, close: vi.fn() }); return () => h('view') } })
   let imageEvents!: (event: 'busy' | 'pending', value: boolean | number) => void
-  const imageUploads = defineComponent({ emits: ['busy', 'pending'], setup: (_, { emit }) => { imageEvents = emit; return () => h('view') } })
+  const chooseImages = vi.fn()
+  const imageUploads = defineComponent({ emits: ['busy', 'pending'], setup: (_, { emit, expose }) => { imageEvents = emit; expose({ choose: chooseImages, count: ref(0), canChoose: ref(true) }); return () => h('view') } })
   const onScopeChange = (callback: () => void) => { listeners.push(callback); return vi.fn() }
   vi.stubGlobal('uni', {
     getStorageSync: (key: string) => storage.get(key),
@@ -70,17 +71,21 @@ function setup(options: { draft?: Record<string, unknown>; edit?: boolean; ensur
   const button = (label: string) => findAll(mounted.root, target => target.type === 'button' && text(target) === label)[0]
   const openTags = () => tap(findAll(mounted.root, target => target.props['aria-label'] === '选择标签')[0])
   const write = (value: string) => (findAll(mounted.root, target => target.type === 'textarea')[0].props.onInput as (event: unknown) => void)({ detail: { value } })
-  return { mounted, button, openTags, write, communityApi, menu, storage, leave, redirect, ensure, imageEvents, changeScope: () => { scope = 'next'; listeners.forEach(callback => callback()) } }
+  return { mounted, button, openTags, write, communityApi, menu, storage, leave, redirect, ensure, imageEvents, chooseImages, changeScope: () => { scope = 'next'; listeners.forEach(callback => callback()) } }
 }
 
-it.each([false, true])('removes repeated headings and preserves cancellation with edit=%s', async edit => {
+it.each([false, true])('shows only lightweight tools and a single native submit with edit=%s', async edit => {
   const { mounted, button } = setup({ edit })
   await mounted.exposed.value.show(); await settle()
   const headings = findAll(mounted.root, target => target.props.class === 'heading')
   expect(headings).toHaveLength(0)
-  expect(button('取消')).toBeTruthy()
-  expect(button('保存本地草稿')).toBeTruthy()
-  expect(button('发布')).toBeTruthy()
+  for (const label of ['取消', '保存本地草稿', '丢弃草稿', '公开', '仅自己可见', '图片 / 设置', '表情', '更多']) expect(button(label)).toBeUndefined()
+  expect(button(edit ? '保存' : '发布')).toBeTruthy()
+  expect(findAll(mounted.root, target => target.props['form-type'] === 'submit')).toHaveLength(1)
+  expect(findAll(findAll(mounted.root, target => target.props.class === 'publish-tools')[0], target => target.type === 'button')).toHaveLength(3)
+  expect(findAll(mounted.root, target => target.type === 'navigator')).toHaveLength(0)
+  expect(text(mounted.root)).not.toContain('网络中断')
+  expect(text(mounted.root)).not.toContain('首次发布需')
   mounted.unmount()
 })
 
@@ -149,7 +154,7 @@ it('preserves pending draft names across hides and blocks submission until confi
 it('restores IDs for editable candidates and retains original historical names', async () => {
   const { mounted, button, communityApi } = setup({ edit: true })
   await mounted.exposed.value.show(); await settle()
-  tap(button('发布')); await settle()
+  tap(button('保存')); await settle()
   expect(communityApi.update).toHaveBeenCalledWith('school', 'post', { audience: 'public', title: '', content: '原帖', image_asset_ids: [], tags: ['校园', '旧标签'], candidate_tag_ids: ['campus'], revision: 3 })
   mounted.unmount()
 })
@@ -176,7 +181,7 @@ it('refreshes stale candidates without retrying or discarding the draft', async 
   menu.public.mockResolvedValueOnce({ tags: [] })
   tap(button('发布')); await settle()
   expect(communityApi.create).toHaveBeenCalledOnce()
-  expect(text(mounted.root)).toContain('候选已刷新')
+  expect(text(mounted.root)).toContain('请打开标签重新确认')
   expect((findAll(mounted.root, target => target.type === 'textarea')[0].props.value)).toBe('保留正文')
   mounted.exposed.value.hide()
   expect(storage.get(draftState.postDraftKey('account', 'school'))).toMatchObject({ tag_selection: { unresolved: ['校园'] } })
@@ -198,11 +203,11 @@ it('requires reconfirming refreshed historical selections before an edit can be 
   await mounted.exposed.value.show(); await settle()
   communityApi.update.mockRejectedValueOnce(Object.assign(new Error('候选标签已失效，请重新选择'), { code: 'validation' }))
   menu.public.mockResolvedValueOnce({ tags: [] })
-  tap(button('发布')); await settle()
-  tap(button('发布')); await settle()
+  tap(button('保存')); await settle()
+  tap(button('保存')); await settle()
   expect(communityApi.update).toHaveBeenCalledOnce()
   openTags(); await settle(); tap(button('确定')); await settle()
-  tap(button('发布')); await settle()
+  tap(button('保存')); await settle()
   expect(communityApi.update).toHaveBeenCalledTimes(2)
   expect(communityApi.update).toHaveBeenLastCalledWith('school', 'post', expect.objectContaining({ tags: ['校园', '旧标签'], candidate_tag_ids: [] }))
   mounted.unmount()
@@ -222,16 +227,16 @@ it('preserves oversized original tag drafts on failed restore and page hide', as
 it('restores author-only drafts and creates privately in the first request', async () => {
   const { mounted, button, communityApi } = setup({ draft: { content: '私密草稿', audience: 'author_only', ...tagState.publishTagDraft(tagState.emptyPublishTags()) } })
   await mounted.exposed.value.show(); await settle()
-  expect(button('仅自己可见')).toBeTruthy()
+  expect(button('仅自己可见')).toBeUndefined()
   tap(button('发布')); await settle()
   expect(communityApi.create).toHaveBeenCalledWith('school', expect.objectContaining({ audience: 'author_only', content: '私密草稿' }))
   mounted.unmount()
 })
-it('retains the privacy choice in the account and school draft', async () => {
-  const { mounted, button, write, storage } = setup()
+it('retains restored privacy without exposing an audience control', async () => {
+  const { mounted, button, write, storage } = setup({ draft: { content: '私密草稿', audience: 'author_only', ...tagState.publishTagDraft(tagState.emptyPublishTags()) } })
   await mounted.exposed.value.show(); await settle()
   write('仅自己可见的草稿')
-  tap(button('公开')); await settle()
+  expect(button('公开')).toBeUndefined()
   mounted.exposed.value.hide(); await settle()
   expect(storage.get(draftState.postDraftKey('account', 'school'))).toMatchObject({ audience: 'author_only' })
   mounted.unmount()
@@ -261,7 +266,7 @@ it('does not convert navigation failure into another publishing attempt', async 
   leave.mockRejectedValueOnce(new Error('导航失败'))
   write('只发一次'); await nextTick(); tap(button('发布')); await settle()
   expect(communityApi.create).toHaveBeenCalledOnce()
-  expect(uni.showToast).toHaveBeenCalledWith({ title: '提交已成功，可在我的发布中查看', icon: 'none' })
+  expect(uni.showToast).toHaveBeenCalledWith({ title: '提交成功，页面暂时无法打开', icon: 'none' })
   expect(button('发布').props.disabled).toBe(true)
   expect(uni.showModal).not.toHaveBeenCalled()
   mounted.unmount()
@@ -272,7 +277,9 @@ it.each([0, 503])('retains a durable unknown marker and blocks blind retries aft
   await mounted.exposed.value.show(); await settle()
   communityApi.create.mockRejectedValueOnce(Object.assign(new Error('连接中断'), { status }))
   write('结果需要核对'); await nextTick(); tap(button('发布')); await settle()
-  expect(text(mounted.root)).toContain('提交结果待核对')
+  expect(text(mounted.root)).not.toContain('提交结果待核对')
+  expect(text(mounted.root)).not.toContain('我的发布')
+  expect(uni.showToast).toHaveBeenCalledWith({ title: '网络连接异常，请稍后再试', icon: 'none' })
   expect(button('发布').props.disabled).toBe(true)
   const key = draftState.postDraftKey('account', 'school')
   expect(storage.get(key)).toMatchObject({ content: '结果需要核对', submission_unconfirmed: true })
@@ -284,7 +291,7 @@ it.each([0, 503])('retains a durable unknown marker and blocks blind retries aft
   const restored = setup({ draft })
   await restored.mounted.exposed.value.show(); await settle()
   expect(restored.button('发布').props.disabled).toBe(true)
-  expect(text(restored.mounted.root)).toContain('暂不能再次发布')
+  expect(text(restored.mounted.root)).not.toContain('暂不能再次发布')
   restored.mounted.unmount()
 })
 
@@ -348,18 +355,50 @@ it.each(['hide', 'unmount', 'scope'])('does not clear another page round or navi
   if (action !== 'unmount') mounted.unmount()
 })
 
-it('keeps secondary settings collapsed without destroying upload state', async () => {
-  const { mounted, button } = setup()
+it('opens the image picker directly and adds a stable inline title without settings', async () => {
+  const { mounted, chooseImages } = setup()
   await mounted.exposed.value.show(); await settle()
-  const options = () => findAll(mounted.root, target => target.props.id === 'publish-options')[0]
-  const original = options()
-  expect(original.props.style).toMatchObject({ display: 'none' })
-  vi.stubGlobal('uni', { ...uni, pageScrollTo: vi.fn() })
-  tap(button('图片 / 设置')); await settle()
-  expect(options()).toBe(original)
-  expect(options().props.style).toMatchObject({ display: undefined })
-  tap(button('图片 / 设置')); await settle()
-  expect(options()).toBe(original)
-  expect(options().props.style).toMatchObject({ display: 'none' })
+  tap(findAll(mounted.root, target => target.props['aria-label'] === '添加图片')[0]); await settle()
+  expect(chooseImages).toHaveBeenCalledOnce()
+  expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(0)
+  const titleTool = findAll(mounted.root, target => target.props['aria-label'] === '添加标题')[0]
+  tap(titleTool); await settle()
+  const title = findAll(mounted.root, target => target.type === 'input')[0]
+  ;(title.props.onInput as (event: unknown) => void)({ detail: { value: '可选标题' } }); await settle()
+  ;(title.props.onInput as (event: unknown) => void)({ detail: { value: '' } }); await settle()
+  tap(titleTool); await settle()
+  expect(findAll(mounted.root, target => target.type === 'input')[0]).toBe(title)
+  expect(findAll(mounted.root, target => target.props.id === 'publish-options')).toHaveLength(0)
+  mounted.unmount()
+})
+
+it('leaves directly without an exit selection while preserving scoped draft recovery', async () => {
+  const { mounted, write, storage, leave } = setup()
+  await mounted.exposed.value.show(); await settle()
+  write('退出时保留正文'); await settle()
+  mounted.exposed.value.cancel(); await settle()
+  expect(leave).toHaveBeenCalledOnce()
+  expect(uni.showModal).not.toHaveBeenCalled()
+  expect(storage.get(draftState.postDraftKey('account', 'school'))).toMatchObject({ content: '退出时保留正文' })
+  mounted.unmount()
+})
+
+it('preserves author-only visibility and the existing title when editing', async () => {
+  const { mounted, button, communityApi } = setup({ edit: true })
+  communityApi.post.mockResolvedValueOnce({ author_id: 'account', title: '旧标题', content: '私密正文', audience: 'author_only', tags: [], images: [], image_asset_ids: [], revision: 3 })
+  await mounted.exposed.value.show(); await settle()
+  expect(findAll(mounted.root, target => target.type === 'input')[0].props.value).toBe('旧标题')
+  expect(button('仅自己可见')).toBeUndefined()
+  tap(button('保存')); await settle()
+  expect(communityApi.update).toHaveBeenCalledWith('school', 'post', expect.objectContaining({ audience: 'author_only', title: '旧标题', revision: 3 }))
+  mounted.unmount()
+})
+
+it('does not let an old public edit draft publish a currently private post', async () => {
+  const { mounted, button, communityApi } = setup({ edit: true, draft: { content: '恢复正文', audience: 'public', revision: 3, ...tagState.publishTagDraft(tagState.emptyPublishTags()) } })
+  communityApi.post.mockResolvedValueOnce({ author_id: 'account', title: '', content: '私密正文', audience: 'author_only', tags: [], images: [], image_asset_ids: [], revision: 3 })
+  await mounted.exposed.value.show(); await settle()
+  tap(button('保存')); await settle()
+  expect(communityApi.update).toHaveBeenCalledWith('school', 'post', expect.objectContaining({ audience: 'author_only', content: '恢复正文' }))
   mounted.unmount()
 })

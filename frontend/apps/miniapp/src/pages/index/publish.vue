@@ -13,6 +13,7 @@ const id = ref(''),
 onLoad((query) => {
   id.value = String(query?.id ?? '')
   school.value = String(query?.school ?? '')
+  uni.setNavigationBarTitle({ title: id.value ? '编辑动态' : '发布动态' })
   if (!id.value && readReturnTarget()?.kind !== 'publish') savePublishTarget('home', session.user?.id)
 })
 </script>
