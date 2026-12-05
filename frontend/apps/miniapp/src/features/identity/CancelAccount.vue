@@ -94,7 +94,6 @@ defineExpose({ show, hide })
 <template>
   <view class="page compact-page">
     <view class="card menu lj-control-stack">
-      <text class="heading">永久注销账号</text>
       <template v-if="!pendingResult">
       <text>当前账号：{{ session.user?.display_name }}<text v-if="schoolContext.school?.name"> · {{ schoolContext.school.name }}</text></text>
       <text>注销不可恢复。所有设备将退出，微信与学校绑定会在安全清理后解除。重新使用需重新注册、确认协议、绑定学校并重新授权手机号，不继承旧帖管理权。</text>

@@ -147,6 +147,7 @@ it('places personal content before account security without a duplicate settings
     ['我的收藏', '/pages/index/search?view=collect'],
     ['关注的人', '/pages/user/attentions'],
     ['账号与安全', '/pages/user/accountSecurity'],
+    ['意见反馈', '/pages/user/feedback'],
   ]) {
     const entries = findAll(mounted.root, target => target.type === 'button' && text(target) === title)
     expect(entries).toHaveLength(1)

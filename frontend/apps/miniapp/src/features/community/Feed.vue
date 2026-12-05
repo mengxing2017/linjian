@@ -341,7 +341,6 @@ defineExpose({
     </text>
     <HotPosts v-if="homePage" ref="hotPosts" :active="hotPostsActive" />
     <view v-if="menuError" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
-    <text v-if="lockedMode" class="heading">{{ personalPostsPage ? (ownPostsPage ? '我的发布' : '我的收藏') : '关注动态' }}</text>
     <button v-if="followingPage" class="manage-following" size="mini" @tap="navigate('/pages/user/attentions')">管理关注</button>
     <text v-if="personalPostsPage" class="muted">{{ ownPostsPage ? '仅展示本人在本校的发布' : '仅展示本人在本校收藏的帖子' }}</text>
     <view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" :class="{ 'home-filter-dock': homePage }" :style="homePage ? { top: `${stickyTop ?? 0}px` } : undefined">

@@ -80,7 +80,7 @@ onUnmounted(hide)
   <LoginShell>
   <view class="login">
     <SiteBrand />
-    <text class="heading">{{ bound ? '登录校园社区' : '完善入驻信息' }}</text>
+    <text v-if="bound" class="heading">登录校园社区</text>
     <text class="muted">{{ bound ? '使用微信身份继续登录。' : '选择你的学校，确认协议后完成入驻。' }}</text>
     <view v-if="progress?.first_login && !bound" class="card">
       <text class="title">头像与昵称</text>

@@ -10,7 +10,7 @@
     },
     {
       "path": "pages/user/phonePrivacy",
-      "style": { "navigationBarTitleText": "手机号隐私规则" }
+      "style": { "navigationBarTitleText": "手机号实名认证与隐私规则" }
     },
     { "path": "pages/user/policy", "style": { "navigationBarTitleText": "协议与政策" } },
     { "path": "pages/user/home", "style": { "navigationBarTitleText": "个人主页", "enablePullDownRefresh": true } },

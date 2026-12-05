@@ -13,7 +13,7 @@ it.each([false, true])('loads campus tags with empty=%s', async empty => {
   const mounted = mount(screen)
   await mounted.exposed.value.show()
   await nextTick()
-  expect(text(mounted.root)).toContain('校园标签')
+  expect(findAll(mounted.root, target => target.props.class === 'heading')).toHaveLength(0)
   expect(load).toHaveBeenCalledWith('school')
   if (!empty) expect(text(mounted.root)).toContain('学习交流')
   expect(findAll(mounted.root, target => target.props['data-empty'] === empty)).toHaveLength(1)

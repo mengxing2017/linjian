@@ -83,7 +83,7 @@ defineExpose({
       <MenuItem title="个人信息" icon="person" @activate="navigate('/pages/user/userInfo')" />
       <MenuItem title="账号与安全" icon="privacy" @activate="navigate('/pages/user/accountSecurity')" />
       <MenuItem title="我的学校" icon="school" @activate="navigate('/pages/plugin/index')" />
-      <MenuItem title="投诉反馈" icon="posts" @activate="navigate('/pages/user/feedback')" />
+      <MenuItem title="意见反馈" icon="posts" @activate="navigate('/pages/user/feedback')" />
       <LegalLinks ref="policies" inline />
       <MenuItem title="退出登录" :arrow="false" danger centered :disabled="signingOut" @activate="signout" />
     </view>

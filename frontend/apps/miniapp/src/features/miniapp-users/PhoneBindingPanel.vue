@@ -29,7 +29,7 @@ defineExpose({ ensure: phone.ensure, open: phone.open, close: phone.close, visib
       <button v-if="binding?.status === 'verified'" :disabled="busy" @tap="phone.revoke">撤回绑定并删除当前号码</button>
       <button v-if="!binding" :disabled="busy" @tap="phone.open">重新读取状态</button>
       <button @tap="phone.close">暂不验证 / 关闭</button>
-      <navigator class="phone-privacy-link" url="/pages/user/phonePrivacy">查看手机号隐私规则</navigator>
+      <navigator class="phone-privacy-link" url="/pages/user/phonePrivacy">查看手机号实名认证与隐私规则</navigator>
       <text class="muted">如微信版本或账号不支持验证，请更新微信或稍后重试。验证后不会自动提交内容，请返回确认。</text>
     </view>
   </view>

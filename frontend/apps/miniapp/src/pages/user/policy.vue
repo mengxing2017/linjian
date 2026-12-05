@@ -52,7 +52,6 @@ function back() { uni.navigateBack() }
 </script>
 <template>
   <view class="page">
-    <text class="heading">{{ kind ? legalTitles[kind] : '协议与政策' }}</text>
     <text v-if="busy" class="muted">正在加载…</text>
     <view v-if="error" class="card"><text class="error">该内容暂未提供或读取失败：{{ error }}</text><button v-if="kind" @tap="page.refresh">重试</button></view>
     <view v-if="document" class="card"><text class="muted">版本 {{ document.revision }} · {{ new Date(document.updated_at).toLocaleString() }}</text><text class="body" selectable>{{ document.content }}</text></view>

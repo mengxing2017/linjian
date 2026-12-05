@@ -35,7 +35,6 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
 </script>
 <template>
   <view class="page">
-    <text class="heading">个人信息</text>
     <PageStatus v-if="!profile" :busy="busy" :error="error" @retry="info.show" />
     <view v-if="profile" class="card lj-control-stack">
       <Avatar :source="avatar" />

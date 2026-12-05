@@ -332,12 +332,25 @@ it('does not show school unavailability before the initial school response or wh
   mounted.unmount()
 })
 
+it('keeps following management and scoped search without a duplicate page heading', async () => {
+  const { mounted, navigate, posts } = setup(undefined, { initial: 'following', lockedMode: true })
+  await mounted.exposed.value.show(); await nextTick()
+  expect(findAll(mounted.root, target => target.props.class === 'heading')).toHaveLength(0)
+  const manage = findAll(mounted.root, target => target.type === 'button' && text(target) === '管理关注')
+  expect(manage).toHaveLength(1)
+  tap(manage[0])
+  expect(navigate).toHaveBeenCalledWith('/pages/user/attentions')
+  expect(findAll(mounted.root, target => target.props.placeholder === '搜索关注内容')).toHaveLength(1)
+  expect(posts.mock.calls[0][1]).toMatchObject({ kind: 'following' })
+  mounted.unmount()
+})
+
 it.each(personalViews)('keeps $title scoped without unrelated entry points or home-menu requests', async ({ initial, title, mine, kind }) => {
   const { mounted, posts, homeMenu } = setup(undefined, { initial, searchPage: true, lockedMode: true })
   homeMenu.mockRejectedValue(new Error('首页配置不可用'))
   await mounted.exposed.value.show()
   await nextTick()
-  expect(text(mounted.root)).toContain(title)
+  expect(findAll(mounted.root, target => target.props.class === 'heading' && text(target) === title)).toHaveLength(0)
   for (const entry of ['发现', '关注', '最新', '校园社区']) {
     expect(text(mounted.root)).not.toContain(entry)
   }
@@ -362,7 +375,7 @@ it.each(personalViews)('keeps search available on an empty $title page without d
   posts.mockResolvedValue({ items: [], page: { has_more: false } })
   await mounted.exposed.value.show()
   await nextTick()
-  expect(text(mounted.root)).toContain(title)
+  expect(findAll(mounted.root, target => target.props.class === 'heading' && text(target) === title)).toHaveLength(0)
   expect(text(mounted.root)).toContain('仅展示本人在本校')
   expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(1)
   expect(findAll(mounted.root, target => target.type === 'button')).toHaveLength(1)

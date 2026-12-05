@@ -49,7 +49,7 @@ it('loads only personal information and preserves profile refresh and phone mana
   await mounted.exposed.value.show()
   await nextTick()
   expect(profile).toHaveBeenCalledOnce()
-  expect(text(mounted.root)).toContain('个人信息')
+  expect(findAll(mounted.root, target => target.props.class === 'heading')).toHaveLength(0)
   expect(text(mounted.root)).toContain('保存头像昵称')
   expect(text(mounted.root)).toContain('手机号管理')
   expect(text(mounted.root)).toContain('我的学校')

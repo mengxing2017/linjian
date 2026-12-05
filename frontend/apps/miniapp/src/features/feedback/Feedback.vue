@@ -98,7 +98,6 @@ defineExpose({ show: load, hide })
 </script>
 <template>
   <view class="page">
-    <text class="heading">投诉反馈</text>
     <PageStatus :busy="busy" :error="error" @retry="load" />
     <view class="card lj-control-stack">
       <picker :range="typeLabels" :disabled="busy || submitting" @change="feedbackType=typeValues[Number($event.detail.value)]"><view class="input lj-picker-field">{{ feedbackType ? typeLabels[typeValues.indexOf(feedbackType)] : '请选择反馈类型' }}</view></picker>

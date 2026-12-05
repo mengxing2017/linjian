@@ -61,6 +61,8 @@ it('confirms the all-category scope, supports cancellation and revalidates after
   await mounted.exposed.value.show()
   await settle()
   const button = () => findAll(mounted.root, target => target.props['aria-label'] === '标记全部已读')[0]
+  expect(findAll(mounted.root, target => target.props.class === 'notification-heading')).toHaveLength(0)
+  expect(button()).toBeTruthy()
   expect(text(mounted.root)).toContain('未读 1 条 · 包含所有分类')
   tap(button())
   await settle()

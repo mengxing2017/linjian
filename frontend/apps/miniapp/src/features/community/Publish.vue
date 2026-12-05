@@ -331,8 +331,8 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); visible = f
 </script>
 <template>
   <view class="page">
-    <view class="row spread">
-      <text class="heading">{{ props.id ? '编辑动态' : '分享校园生活' }}</text>
+    <view class="row spread" :class="{ 'edit-toolbar': props.id }">
+      <text v-if="!props.id" class="heading">分享校园生活</text>
       <button size="mini" :disabled="busy || uploading || submitting" @tap="cancel">取消</button>
     </view>
     <text class="muted">
@@ -373,6 +373,7 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); visible = f
   </view>
 </template>
 <style scoped>
+.edit-toolbar { justify-content: flex-end; }
 .publish-tag-summary { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--linjian-button-height); margin: 0; font-size: 14px; line-height: 20px; text-align: left; }
 .publish-tag-copy { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .publish-tag-count { flex-shrink: 0; font-size: 14px; }

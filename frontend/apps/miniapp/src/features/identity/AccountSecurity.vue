@@ -8,7 +8,6 @@ defineExpose({ show: () => policies.value?.show(), hide: () => policies.value?.h
 <template>
   <view class="page compact-page">
     <view class="card menu lj-control-stack">
-      <text class="heading">账号与安全</text>
       <text>退出登录保留账号；永久注销不可恢复。</text>
       <LegalLinks ref="policies" inline />
       <button open-type="contact">联系平台：申诉与个人信息申请</button>

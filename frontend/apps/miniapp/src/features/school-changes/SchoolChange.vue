@@ -170,7 +170,6 @@ defineExpose({ show: load, refresh: load, hide })
 </script>
 <template>
   <view class="page">
-    <text class="heading">申请更换学校</text>
     <text class="muted">只变更学校归属，不搬迁历史内容；核验的是您与目标学校的学生关系。</text>
     <button v-if="!session.user" :disabled="busy" @tap="signIn">微信登录并申请</button>
     <PageStatus :busy="busy" :error="error" @retry="load" />

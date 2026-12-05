@@ -7,7 +7,6 @@ const { allowed, checking, error, retry } = useProtectedScreen()
   <view class="page">
     <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
     <template v-if="allowed">
-    <text class="heading">手机号实名认证与隐私规则</text>
     <view class="card">
       <text class="body">规则版本：linjian-phone-v1
 

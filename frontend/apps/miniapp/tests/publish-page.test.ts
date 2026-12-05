@@ -69,6 +69,17 @@ function setup(options: { draft?: Record<string, unknown>; edit?: boolean } = {}
   return { mounted, button, openTags, write, communityApi, menu, storage, leave, changeScope: () => { scope = 'next'; listeners.forEach(callback => callback()) } }
 }
 
+it.each([false, true])('keeps only the publishing introduction and preserves cancellation with edit=%s', async edit => {
+  const { mounted, button } = setup({ edit })
+  await mounted.exposed.value.show(); await settle()
+  const headings = findAll(mounted.root, target => target.props.class === 'heading')
+  expect(headings.map(text)).toEqual(edit ? [] : ['分享校园生活'])
+  expect(button('取消')).toBeTruthy()
+  expect(button('保存本地草稿')).toBeTruthy()
+  expect(button('发布')).toBeTruthy()
+  mounted.unmount()
+})
+
 it('keeps candidates off the form and submits only confirmed names with IDs', async () => {
   const { mounted, openTags, button, write, communityApi } = setup()
   await mounted.exposed.value.show(); await settle()

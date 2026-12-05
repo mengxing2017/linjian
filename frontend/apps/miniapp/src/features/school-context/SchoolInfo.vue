@@ -10,7 +10,6 @@ defineExpose({ show: load, refresh: load })
 </script>
 <template>
   <view class="page">
-    <text class="heading">我的学校</text>
     <PageStatus :busy="busy" :error="error" @retry="load" />
     <view v-if="schoolContext.school">
       <SchoolHeader :school="schoolContext.school" />

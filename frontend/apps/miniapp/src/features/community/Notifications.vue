@@ -138,7 +138,6 @@ defineExpose({
 <template>
   <view class="page compact-page notifications-page" :style="selectedStyle">
     <view class="notification-toolbar">
-      <text class="notification-heading">消息</text>
       <button class="notification-read-all" hover-class="notification-action-pressed" aria-label="标记全部已读" :disabled="!canMarkAll" @tap="markAll">
         <view class="notification-check" aria-hidden="true" />
         <text>{{ state.markingAll ? '处理中…' : '全部已读' }}</text>
@@ -193,8 +192,7 @@ defineExpose({
   </view>
 </template>
 <style scoped>
-.notification-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.notification-heading { font-size: var(--linjian-font-heading); font-weight: 600; }
+.notification-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 16rpx; }
 .notifications-page button.notification-read-all, .notifications-page button.notification-read, .notifications-page button.notification-open { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; max-width: 100%; margin: 0; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: #667085; font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .notifications-page button.notification-read-all, .notifications-page button.notification-open { color: var(--notification-action-text); }
 .notifications-page button.notification-read-all { gap: 8px; }

@@ -18,7 +18,6 @@ defineExpose({ show: load })
 </script>
 <template>
   <view class="page">
-    <text class="heading">校园标签</text>
     <view v-for="tag in tags" :key="tag.id" class="card"><text class="title">{{ tag.name }}</text></view>
     <PageStatus :busy="busy" :error="error" :empty="!tags.length" @retry="load" />
   </view>
