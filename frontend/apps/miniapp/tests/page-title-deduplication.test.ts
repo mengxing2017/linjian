@@ -14,6 +14,7 @@ const pages = JSON.parse(source('pages.json')).pages as { path: string; style: {
 
 it.each([
   ['features/community/Feed.vue', ['关注动态', '我的发布', '我的收藏']],
+  ['features/community/UserRelations.vue', ['关注的人', '关注管理']],
   ['features/community/Tags.vue', ['校园标签']],
   ['features/community/UserInfo.vue', ['个人信息']],
   ['features/school-context/SchoolInfo.vue', ['我的学校']],
@@ -33,6 +34,7 @@ it.each([
 
 it.each([
   ['pages/index/hot', '关注动态'],
+  ['pages/user/attentions', '关注的人'],
   ['pages/user/tag', '校园标签'],
   ['pages/user/userInfo', '个人信息'],
   ['pages/plugin/index', '我的学校'],

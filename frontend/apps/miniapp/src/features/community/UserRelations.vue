@@ -67,9 +67,9 @@ defineExpose({ show, hide, refresh: show, loadMore: () => load(true) })
 </script>
 <template>
   <view class="page compact-page user-relations">
-    <SelectionTabs :items="tabs" :model-value="kind" label="本校关注与粉丝" id-prefix="user-relations" @select="select" />
-    <text class="muted">仅展示本校有效成员</text>
-    <SearchControls v-model="search" placeholder="搜索昵称" :maxlength="100" :disabled="busy || pending.length > 0" :show-clear="!!(search || appliedSearch)" @submit="searchNow" @clear="search = ''; searchNow()" />
+    <SelectionTabs :items="tabs" :model-value="kind" appearance="underline" label="本校关注与粉丝" id-prefix="user-relations" @select="select" />
+    <SearchControls v-model="search" appearance="inline" placeholder="搜索昵称" :maxlength="100" :disabled="busy || pending.length > 0" :show-clear="!!(search || appliedSearch)" @submit="searchNow" @clear="search = ''; searchNow()" />
+    <text class="muted relations-scope-note">仅展示本校有效成员</text>
     <PageWindow :page="page" :busy="busy" @previous="target => load(false, target)" />
     <view v-for="item in rows" :key="item.id" class="card relation-row">
       <button class="member-button lj-button--plain" :aria-label="`进入${item.nickname}的个人主页`" @tap="openUserHome(item.id)"><CommunityUserAvatar :source="item.avatar_url" :size="80" /><text class="nickname">{{ item.nickname }}</text></button>
@@ -83,7 +83,7 @@ defineExpose({ show, hide, refresh: show, loadMore: () => load(true) })
 </template>
 <style scoped>
 .relation-row { display: flex; align-items: center; gap: 20rpx; }
-.user-relations :deep(.selection-tab) { min-height: 44px; }
+.relations-scope-note { margin-bottom: 16rpx; }
 .member-button { display: flex; align-items: center; gap: 20rpx; flex: 1; min-width: 0; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; text-align: left; font-size: 28rpx; }
 .nickname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .follow-button { min-width: 80px; min-height: 44px; padding: 0 16rpx; margin: 0; background: #eef5ef; color: var(--primary, #177d69); font-size: 24rpx; border: 0; }

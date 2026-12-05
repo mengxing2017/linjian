@@ -9,7 +9,7 @@ const user = '22222222-2222-4222-8222-222222222222'
 const target = '33333333-3333-4333-8333-333333333333'
 const blank = defineComponent({ setup: () => () => h('view') })
 async function flush() { for (let turn = 0; turn < 8; turn++) await nextTick() }
-function setup() {
+function setup(props: { school?: string; user?: string; initial?: string } = {}) {
   const item = { id: target, school_id: school, nickname: '林同学', avatar_url: null, avatar_version: null, following: true, followed_by: true, can_follow: true }
   const api = { userRelations: vi.fn().mockResolvedValue({ items: [item], page: { has_more: false } }) }
   const confirm = vi.fn().mockResolvedValue(true), openUserHome = vi.fn()
@@ -24,7 +24,7 @@ function setup() {
     './CommunityUserAvatar.vue': { default: blank }, '../../shared/PageStatus.vue': { default: blank },
     '../../shared/PageWindow.vue': { default: blank }, '../../shared/page-window': { mergePageWindow },
   })
-  return { mounted: mount(screen, { school, user }), api, confirm, openUserHome, setUserFollow, scope }
+  return { mounted: mount(screen, { school, user, ...props }), api, confirm, openUserHome, setUserFollow, scope, item }
 }
 it('loads a scoped relationship tab and opens a member homepage', async () => {
   const { mounted, api, openUserHome } = setup()
@@ -55,5 +55,65 @@ it('discards a confirmed action after the viewer scope changes', async () => {
   tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '互相关注')[0])
   scope.value = 'other-viewer'; finish(true); await flush()
   expect(setUserFollow).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('uses underline tabs and keeps submitted nickname search across pagination and tabs until clear', async () => {
+  const { mounted, api, item } = setup()
+  api.userRelations.mockResolvedValue({ items: [item], page: { has_more: true } })
+  await mounted.exposed.value.show(); await flush()
+  expect(findAll(mounted.root, node => String(node.props.class).includes('selection-tabs-underline'))).toHaveLength(1)
+  const input = findAll(mounted.root, node => node.type === 'input')[0]
+  const write = (value: string) => (input.props.onInput as (event: unknown) => void)({ detail: { value } })
+  write('  林  '); await flush()
+  expect(api.userRelations).toHaveBeenCalledOnce()
+  tap(findAll(mounted.root, node => node.props['aria-label'] === '搜索')[0]); await flush()
+  expect(api.userRelations).toHaveBeenLastCalledWith(school, user, 'following', 1, '林')
+  write('未提交'); await flush()
+  await mounted.exposed.value.loadMore(); await flush()
+  expect(api.userRelations).toHaveBeenLastCalledWith(school, user, 'following', 2, '林')
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '粉丝')[0]); await flush()
+  expect(api.userRelations).toHaveBeenLastCalledWith(school, user, 'followers', 1, '林')
+  tap(findAll(mounted.root, node => node.props['aria-label'] === '清除搜索')[0]); await flush()
+  expect(api.userRelations).toHaveBeenLastCalledWith(school, user, 'followers', 1, '')
+  expect(input.props.value).toBe('')
+  expect(findAll(mounted.root, node => node.props['aria-label'] === '清除搜索')).toHaveLength(0)
+  mounted.unmount()
+})
+
+it('preserves the target user and initial followers tab without reloading someone elses list on unfollow', async () => {
+  const { mounted, api, setUserFollow } = setup({ user: target, initial: 'followers' })
+  await mounted.exposed.value.show(); await flush()
+  expect(api.userRelations).toHaveBeenLastCalledWith(school, target, 'followers', 1, '')
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '互相关注')[0]); await flush()
+  expect(setUserFollow).toHaveBeenCalledExactlyOnceWith(school, target, false)
+  expect(api.userRelations).toHaveBeenCalledOnce()
+  expect(findAll(mounted.root, node => node.type === 'button' && text(node) === '关注')).toHaveLength(2)
+  mounted.unmount()
+})
+
+it('disables inline search during confirmation and discards an old response after tab switching', async () => {
+  const { mounted, api, confirm, item } = setup()
+  await mounted.exposed.value.show(); await flush()
+  let finishConfirm!: (value: boolean) => void
+  confirm.mockReturnValueOnce(new Promise(resolve => { finishConfirm = resolve }))
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '互相关注')[0]); await flush()
+  const input = findAll(mounted.root, node => node.type === 'input')[0]
+  expect(input.props.disabled).toBe(true)
+  ;(input.props.onConfirm as () => void)()
+  expect(api.userRelations).toHaveBeenCalledOnce()
+  finishConfirm(false); await flush()
+  expect(input.props.disabled).toBe(false)
+  let finishSearch!: (value: unknown) => void
+  api.userRelations.mockReturnValueOnce(new Promise(resolve => { finishSearch = resolve }))
+  ;(input.props.onInput as (event: unknown) => void)({ detail: { value: '林' } }); await flush()
+  ;(input.props.onConfirm as () => void)(); await flush()
+  expect(input.props.disabled).toBe(true)
+  api.userRelations.mockResolvedValueOnce({ items: [], page: { has_more: false } })
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '粉丝')[0]); await flush()
+  finishSearch({ items: [item], page: { has_more: false } }); await flush()
+  expect(api.userRelations).toHaveBeenLastCalledWith(school, user, 'followers', 1, '林')
+  expect(findAll(mounted.root, node => node.props['aria-label'] === '进入林同学的个人主页')).toHaveLength(0)
+  expect(input.props.disabled).toBe(false)
   mounted.unmount()
 })

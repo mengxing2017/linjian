@@ -226,6 +226,11 @@ function submitSearch() {
   submittedSearch.value = search.value.trim()
   return load()
 }
+function clearFollowingSearch() {
+  if (!followingPage.value || busy.value) return
+  search.value = ''
+  return submitSearch()
+}
 async function syncInvalidated(current: () => boolean) {
   const started = postStateVersion()
   const school = schoolContext.id
@@ -341,7 +346,6 @@ defineExpose({
     </text>
     <HotPosts v-if="homePage" ref="hotPosts" :active="hotPostsActive" />
     <view v-if="menuError" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
-    <button v-if="followingPage" class="manage-following" size="mini" @tap="navigate('/pages/user/attentions')">管理关注</button>
     <text v-if="personalPostsPage" class="muted">{{ ownPostsPage ? '仅展示本人在本校的发布' : '仅展示本人在本校收藏的帖子' }}</text>
     <view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" :class="{ 'home-filter-dock': homePage }" :style="homePage ? { top: `${stickyTop ?? 0}px` } : undefined">
     <scroll-view scroll-x class="feed-filters" :show-scrollbar="false">
@@ -351,10 +355,11 @@ defineExpose({
       </view>
     </scroll-view>
     </view>
-    <SearchControls v-if="!homePage" v-model="search" :disabled="busy"
+    <SearchControls v-if="!homePage" v-model="search" :disabled="busy" :appearance="followingPage ? 'inline' : 'default'"
       :placeholder="personalPostsPage ? (ownPostsPage ? '搜索我的帖子' : '搜索我的收藏') : (followingPage ? '搜索关注内容' : '搜索校园内容')"
-      @submit="submitSearch">
+      :show-clear="followingPage && !!(search || submittedSearch)" @submit="submitSearch" @clear="clearFollowingSearch">
       <template #search-icon><AppIcon name="search" :size="28" /></template>
+      <template #suffix><button v-if="followingPage" class="following-people-link" aria-label="查看关注的人" hover-class="following-people-pressed" @tap="navigate('/pages/user/attentions')"><text>关注的人</text><AppIcon name="next" :size="24" /></button></template>
     </SearchControls>
     <view class="feed-list">
       <PageWindow :page="page" :busy="busy" :custom-position="homePage" @position="positionFeed" @previous="target => load(false, true, target)" />
@@ -362,8 +367,14 @@ defineExpose({
     </view>
     <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
     <view v-if="loaded && followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">
-      <text>暂无关注内容，可去首页发现感兴趣的人</text>
-      <button size="mini" @tap="navigate('/pages/index/index')">去首页看看</button>
+      <template v-if="submittedSearch">
+        <text>没有匹配的关注内容</text>
+        <button class="following-empty-action" @tap="clearFollowingSearch">清除搜索</button>
+      </template>
+      <template v-else>
+        <text>暂无关注内容，可去首页发现感兴趣的人</text>
+        <button class="following-empty-action" @tap="navigate('/pages/index/index')">去首页看看</button>
+      </template>
     </view>
     <button class="lj-button--multiline" v-if="more" :disabled="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
     <button v-if="homePage && pageVisible && showBackTop && !obscured" class="home-back-top lj-button--plain" aria-label="回到顶部" :disabled="returningTop" @tap.stop="backTop"><view class="home-back-top-arrow" aria-hidden="true" /></button>
@@ -371,7 +382,11 @@ defineExpose({
 </template>
 <style scoped>
 .home-actions { display: flex; justify-content: flex-end; margin-bottom: 12rpx; }
-.manage-following { margin: 0 0 12rpx auto; }
+button.following-people-link { display: flex; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 4rpx; min-height: 44px; min-width: 44px; max-width: 100%; margin: 0; padding: 0 4rpx; border: 0; border-radius: 0; background: transparent; color: var(--primary); font-size: 14px; line-height: 1.5; white-space: nowrap; }
+.following-people-link::after { border: 0; }
+.following-people-pressed { opacity: .6; }
+button.following-empty-action { min-height: 44px; margin: 0; border: 0; background: transparent; color: var(--primary); font-size: 14px; }
+.following-empty-action::after { border: 0; }
 .following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx 0; color: var(--linjian-color-muted, #6b7280); }
 .school-group { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; margin: 0; padding: 0 8rpx; font-size: 14px; font-weight: 400; line-height: 1.4; color: inherit; background: transparent; border: 0; border-radius: 12rpx; white-space: nowrap; }
 .school-group::after { border: 0; }
