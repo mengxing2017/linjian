@@ -83,19 +83,98 @@ it('confirms the all-category scope, supports cancellation and revalidates after
   mounted.unmount()
 })
 
-it('disables unknown or zero totals, but permits known unread items when the summary fails', async () => {
+it.each([false, true])('places bulk management after loaded messages and before pagination with hasMore=%s', async hasMore => {
+  const { mounted, communityApi } = setup()
+  communityApi.notifications.mockResolvedValueOnce({ items: [
+    { id: 'first', kind: 'comment', school_id: school, created_at: '', read_at: null },
+    { id: 'last', kind: 'follow', school_id: school, created_at: '', read_at: null },
+  ], page: { has_more: hasMore } })
+  await mounted.exposed.value.show()
+  await settle()
+  const nodes = findAll(mounted.root, () => true)
+  const tabs = findAll(mounted.root, target => target.props.id === 'notification-tab-all')[0]
+  const rows = findAll(mounted.root, target => String(target.props.class).includes('notification-row'))
+  const management = findAll(mounted.root, target => target.props.class === 'notification-management')
+  const summary = findAll(mounted.root, target => target.props.class === 'notification-summary')[0]
+  const button = findAll(mounted.root, target => target.props['aria-label'] === '标记全部已读')
+  const pagination = findAll(mounted.root, target => target.type === (hasMore ? 'button' : 'view') && text(target) === (hasMore ? '更多消息' : '没有更多消息了'))[0]
+  expect(findAll(mounted.root, target => target.props.class === 'notification-toolbar')).toHaveLength(0)
+  expect(management).toHaveLength(1)
+  expect(button).toHaveLength(1)
+  expect(summary.parent).toBe(management[0])
+  expect(button[0].parent).toBe(management[0])
+  expect(nodes.indexOf(tabs)).toBeLessThan(nodes.indexOf(rows[0]))
+  expect(nodes.indexOf(rows.at(-1)!)).toBeLessThan(nodes.indexOf(management[0]))
+  expect(pagination).toBeTruthy()
+  expect(nodes.indexOf(management[0])).toBeLessThan(nodes.indexOf(pagination))
+  mounted.unmount()
+})
+
+it('disables unknown totals, hides known zero totals and permits unread items when the summary fails', async () => {
   const { mounted, summary } = setup()
   await mounted.exposed.value.show()
   const button = () => findAll(mounted.root, target => target.props['aria-label'] === '标记全部已读')[0]
-  for (const count of [undefined, 0]) {
-    summary.state.count = count
-    await settle()
-    expect(button().props.disabled).toBe(true)
-  }
+  summary.state.count = undefined
+  await settle()
+  expect(button().props.disabled).toBe(true)
+  expect(text(mounted.root)).toContain('未读数量加载中…')
+  expect(text(mounted.root)).not.toContain('暂无未读消息')
+  summary.state.count = 0
+  await settle()
+  expect(button()).toBeUndefined()
+  expect(text(mounted.root)).toContain('暂无未读消息')
   summary.state.error = 'offline'
   await settle()
   expect(button().props.disabled).toBe(false)
   expect(text(mounted.root)).toContain('未读数量暂不可用')
+  expect(text(mounted.root)).not.toContain('暂无未读消息')
+  tap(findAll(mounted.root, target => target.props.class === 'notification-read')[0])
+  await settle()
+  expect(button().props.disabled).toBe(true)
+  mounted.unmount()
+})
+
+it('keeps global bulk management after an empty category and hides it once the global total is zero', async () => {
+  const { mounted, communityApi, summary, showModal } = setup()
+  await mounted.exposed.value.show()
+  communityApi.notifications.mockResolvedValueOnce({ items: [], page: { has_more: false } })
+  tap(findAll(mounted.root, target => target.props.id === 'notification-tab-system')[0])
+  await settle()
+  const nodes = findAll(mounted.root, () => true)
+  const empty = findAll(mounted.root, target => target.props.class === 'notification-empty')[0]
+  const management = findAll(mounted.root, target => target.props.class === 'notification-management')[0]
+  expect(nodes.indexOf(empty)).toBeLessThan(nodes.indexOf(management))
+  expect(text(management)).toContain('未读 1 条 · 包含所有分类')
+  tap(findAll(management, target => target.type === 'button')[0])
+  expect(showModal.mock.lastCall![0].content).toContain('包含未加载的消息')
+  showModal.mock.lastCall![0].success({ confirm: false })
+  await settle()
+  summary.state.count = 0
+  await settle()
+  expect(findAll(management, target => target.type === 'button')).toHaveLength(0)
+  expect(text(management)).toContain('暂无未读消息')
+  mounted.unmount()
+})
+
+it.each(['write', 'uncertain', 'list', 'summary'])('keeps %s bulk feedback below management without claiming complete success', async failure => {
+  const { mounted, communityApi, summary, showModal } = setup()
+  await mounted.exposed.value.show()
+  if (failure === 'write') communityApi.readAll.mockRejectedValueOnce(Object.assign(new Error('无权操作'), { status: 403 }))
+  if (failure === 'uncertain') communityApi.readAll.mockRejectedValueOnce(new Error('offline'))
+  if (failure === 'list') communityApi.notifications.mockRejectedValueOnce(new Error('offline'))
+  if (failure === 'summary') summary.invalidate.mockImplementationOnce(async () => { summary.state.error = 'offline' })
+  tap(findAll(mounted.root, target => target.props['aria-label'] === '标记全部已读')[0])
+  showModal.mock.lastCall![0].success({ confirm: true })
+  await settle(); await settle()
+  const expected = failure === 'write' ? '标记已读失败：无权操作' : failure === 'uncertain' ? '操作结果暂未确认，请刷新查看。' : '已标记，状态更新失败，请刷新。'
+  const feedback = findAll(mounted.root, target => target.props.role === (failure === 'write' || failure === 'uncertain' ? 'alert' : 'status') && text(target) === expected)[0]
+  const management = findAll(mounted.root, target => target.props.class === 'notification-management')[0]
+  const nodes = findAll(mounted.root, () => true)
+  expect(management).toBeTruthy()
+  expect(feedback).toBeTruthy()
+  expect(nodes.indexOf(management)).toBeLessThan(nodes.indexOf(feedback))
+  expect(text(mounted.root)).not.toContain('已标记全部可见消息为已读。')
+  expect(communityApi.readAll).toHaveBeenCalledOnce()
   mounted.unmount()
 })
 

@@ -37,6 +37,7 @@ const { state, current } = board
 const opening = ref(false)
 const confirming = ref(false)
 let confirmationEpoch = 0
+const showMarkAll = computed(() => confirming.value || state.markingAll || !!notificationSummary.state.error || notificationSummary.state.count !== 0)
 const canMarkAll = computed(() => {
   if (confirming.value || state.markingAll || state.readingIds.length) return false
   const summary = notificationSummary.state
@@ -137,15 +138,6 @@ defineExpose({
 </script>
 <template>
   <view class="page compact-page notifications-page" :style="selectedStyle">
-    <view class="notification-toolbar">
-      <button class="notification-read-all" hover-class="notification-action-pressed" aria-label="标记全部已读" :disabled="!canMarkAll" @tap="markAll">
-        <view class="notification-check" aria-hidden="true" />
-        <text>{{ state.markingAll ? '处理中…' : '全部已读' }}</text>
-      </button>
-    </view>
-    <view class="notification-summary">{{ summaryLabel }}</view>
-    <view v-if="state.markAllError" class="notification-error" role="alert">{{ state.markAllError }}</view>
-    <view v-if="state.markAllNotice" class="notification-hint" role="status">{{ state.markAllNotice }}</view>
     <SelectionTabs :items="notificationTabs" :model-value="state.activeTab" label="消息分类" id-prefix="notification-tab" @select="select" />
     <view v-if="state.readError" class="notification-error">标记已读失败：{{ state.readError }}，请重试对应消息。</view>
     <view v-if="state.summaryError" class="notification-hint">未读数量暂未更新，请下拉刷新重试。</view>
@@ -181,6 +173,14 @@ defineExpose({
       <text>{{ activeLabel.empty }}</text>
       <text v-if="state.activeTab === 'all'" class="notification-hint">点赞、评论、关注和系统消息会显示在这里。</text>
     </view>
+    <view class="notification-management">
+      <view class="notification-summary" role="status">{{ summaryLabel }}</view>
+      <button v-if="showMarkAll" class="notification-read-all" hover-class="notification-action-pressed" aria-label="标记全部已读" :disabled="!canMarkAll" @tap="markAll">
+        <text>{{ state.markingAll ? '处理中…' : '全部已读' }}</text>
+      </button>
+    </view>
+    <view v-if="state.markAllError" class="notification-error" role="alert">{{ state.markAllError }}</view>
+    <view v-if="state.markAllNotice" class="notification-hint" role="status">{{ state.markAllNotice }}</view>
     <view v-if="current.appendError" class="notification-error">
       <text>加载失败：{{ current.appendError }}</text>
       <button size="mini" @tap="board.loadMore()">重试</button>
@@ -192,16 +192,14 @@ defineExpose({
   </view>
 </template>
 <style scoped>
-.notification-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 16rpx; }
+.notification-management { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; min-height: 44px; padding: 0 8px; }
 .notifications-page button.notification-read-all, .notifications-page button.notification-read, .notifications-page button.notification-open { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; max-width: 100%; margin: 0; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: #667085; font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .notifications-page button.notification-read-all, .notifications-page button.notification-open { color: var(--notification-action-text); }
-.notifications-page button.notification-read-all { gap: 8px; }
 .notifications-page button.notification-read { margin-left: auto; }
 .notifications-page button.notification-read-all::before, .notifications-page button.notification-read-all::after, .notifications-page button.notification-read::before, .notifications-page button.notification-read::after, .notifications-page button.notification-open::before, .notifications-page button.notification-open::after { border: 0; box-shadow: none; }
 .notifications-page button.notification-action-pressed { background: #edf2fa; }
 .notifications-page button.notification-read-all[disabled], .notifications-page button.notification-read[disabled], .notifications-page button.notification-open[disabled] { color: #6b7280; background: transparent; }
-.notification-check { width: 12px; height: 7px; margin-top: -4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); flex-shrink: 0; }
-.notification-summary { padding-bottom: 16rpx; color: #6b7280; font-size: var(--linjian-font-caption); }
+.notification-summary { min-width: 0; overflow-wrap: anywhere; color: #6b7280; font-size: var(--linjian-font-caption); }
 .notification-row { display: flex; align-items: flex-start; gap: 20rpx; padding: 28rpx 24rpx 12rpx; margin-bottom: 20rpx; border-radius: var(--linjian-radius-card); background: #fff; }
 .notification-category { display: flex; align-items: center; justify-content: center; width: 72rpx; height: 72rpx; flex-shrink: 0; border-radius: 22rpx; background: #f1effb; }
 .notification-category--comment { background: #eef3ff; }
