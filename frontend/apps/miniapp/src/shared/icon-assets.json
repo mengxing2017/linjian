@@ -19,7 +19,7 @@
   "privacy": ["shield-neutral.png", "shield-neutral.png"],
   "next": ["right-neutral.png", "right-neutral.png"],
   "search": ["search-neutral.png", "search-neutral.png"],
-  "dislike": ["appreciate-neutral.png", "appreciate-danger.png"],
+  "dislike": ["heart-broken-neutral.png", "heart-broken-neutral.png"],
   "like": ["appreciate-neutral.png", "appreciate-danger.png"],
   "comment": ["comment-neutral.png", "comment-neutral.png"],
   "camera": ["cameraadd-neutral.png", "cameraadd-neutral.png"],

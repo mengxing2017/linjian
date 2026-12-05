@@ -34,12 +34,12 @@ node frontend/tools/check-miniapp-icons.mjs
 ## 验证与验收
 
 ```sh
-node --test frontend/tools/check-miniapp-icons.test.mjs
+node frontend/tools/check-miniapp-icons.mjs
 devbox run -- cargo test --locked --manifest-path backend/Cargo.toml --example compress_miniapp_icons
 make check-miniapp
 ```
 
-小程序 lint、构建前与构建后校验资源摘要、PNG 完整性、逐图体积、映射和产物。检查不接入业务启动链路，也不请求外部目录或服务。根 `make check-web` 包含新增 Node 工具测试和完整前端回归。
+图标迁移已完成，资源摘要、PNG 完整性、逐图体积、映射和产物核验不再接入日常 lint、构建前后或默认测试。上面的迁移检查与压缩工具测试仅在重新迁移、替换资源时按需手动执行；构建产物还可用 `node frontend/tools/check-miniapp-icons.mjs frontend/apps/miniapp/dist/build/mp-weixin` 手动核验。日常测试保留语义映射、未知名称回退、原生底栏加载失败处理及当前图标生成器回归，不请求外部目录或服务。
 
 本次已检查像素一致性及暂存成对栅格图；微信开发者工具、iOS / Android 真机截图仍需人工验收，不能以压缩或构建成功代替。白色加号和发送图标需放在有色背景上。
 
