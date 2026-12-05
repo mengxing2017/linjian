@@ -18,6 +18,7 @@ export default defineConfig({
           { text: '来源连接配置', link: '/runbooks/wekeeper-configuration' },
           { text: '数据迁移', link: '/runbooks/migration' },
           { text: '账号注销与注册禁令', link: '/runbooks/account-lifecycle' },
+          { text: '私信运行与清理', link: '/runbooks/direct-messages' },
         ],
       },
       {
@@ -30,6 +31,7 @@ export default defineConfig({
           { text: '协议管理与首次入驻', link: '/guide/legal-documents-onboarding' },
           { text: '换校与学生证明审核', link: '/guide/miniapp-school-changes' },
           { text: '小程序账号级系统消息', link: '/guide/account-notifications' },
+          { text: '互关与纯文字私信', link: '/guide/direct-messages' },
           { text: '内容全文审核', link: '/guide/content-review' },
           { text: '帖子评论与回复', link: '/guide/comment-replies' },
           { text: '学校消息尾部广告', link: '/guide/message-advertisements' },
