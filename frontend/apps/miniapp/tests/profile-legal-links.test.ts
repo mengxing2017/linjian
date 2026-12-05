@@ -19,6 +19,7 @@ function setup() {
   const menu = defineComponent({ props: ['title'], emits: ['activate'], setup: (props, { emit }) => () => h('button', { onTap: () => emit('activate') }, props.title) })
   const links = component(new URL('../src/features/legal-documents/LegalLinks.vue', import.meta.url), {
     '../../shared/MenuItem.vue': { default: menu },
+    '../../shared/AppIcon.vue': { default: blank },
     '../../shared/icons': { documentIcon: () => 'application' },
     './api': { legalDocuments: { list }, legalTitles: { user_agreement: '用户协议', privacy_policy: '隐私政策' } },
   })
@@ -168,5 +169,155 @@ it('keeps school changes off the profile and preserves personal information navi
   expect(entries).toHaveLength(1)
   tap(entries[0])
   expect(navigate).toHaveBeenCalledExactlyOnceWith('/pages/user/userInfo')
+  mounted.unmount()
+})
+
+function setupRows(props: Record<string, unknown> = { inline: true, layout: 'rows' }) {
+  const list = vi.fn().mockResolvedValue(summaries)
+  const navigateTo = vi.fn()
+  vi.stubGlobal('uni', { navigateTo })
+  const blank = defineComponent({ setup: () => () => h('view') })
+  const menu = defineComponent({ props: ['title'], setup: props => () => h('button', { class: 'default-menu' }, props.title) })
+  const links = component(new URL('../src/features/legal-documents/LegalLinks.vue', import.meta.url), {
+    '../../shared/MenuItem.vue': { default: menu },
+    '../../shared/AppIcon.vue': { default: blank },
+    '../../shared/icons': { documentIcon: () => 'application' },
+    './api': { legalDocuments: { list }, legalTitles: { user_agreement: '用户协议', privacy_policy: '隐私政策' } },
+  })
+  return { mounted: mount(links, props), list, navigateTo }
+}
+
+function deferredPolicies() {
+  let resolve!: (value: typeof summaries) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<typeof summaries>((finish, fail) => { resolve = finish; reject = fail })
+  return { promise, resolve, reject }
+}
+
+it('shows a loading status without inventing policy rows and deduplicates concurrent loads', async () => {
+  const { mounted, list, navigateTo } = setupRows()
+  const request = deferredPolicies()
+  list.mockReturnValueOnce(request.promise)
+  const pending = mounted.exposed.value.show()
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(list).toHaveBeenCalledOnce()
+  expect(text(mounted.root)).toContain('正在读取协议目录')
+  expect(text(mounted.root)).not.toContain('用户协议')
+  expect(findAll(mounted.root, node => node.props['aria-busy'] === true)).toHaveLength(1)
+  request.resolve([summaries[1]])
+  await pending
+  await nextTick()
+  const entries = findAll(mounted.root, node => node.type === 'button')
+  expect(entries).toHaveLength(1)
+  expect(entries[0].props.class).toBe('legal-action')
+  expect(text(entries[0])).toBe('隐私政策')
+  tap(entries[0])
+  expect(navigateTo).toHaveBeenCalledExactlyOnceWith({ url: '/pages/user/policy?kind=privacy_policy' })
+  mounted.unmount()
+})
+
+it('uses a full-width recovery after initial failure and prevents duplicate retries', async () => {
+  const { mounted, list } = setupRows()
+  list.mockRejectedValueOnce(new Error('network'))
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(text(mounted.root)).toContain('协议与政策加载失败')
+  const recovery = findAll(mounted.root, node => node.type === 'button')[0]
+  expect(recovery.props.class).toBe('legal-recovery')
+  expect(recovery.props.size).toBeUndefined()
+  const request = deferredPolicies()
+  list.mockReturnValueOnce(request.promise)
+  tap(recovery)
+  tap(recovery)
+  await nextTick()
+  expect(list).toHaveBeenCalledTimes(2)
+  expect(text(mounted.root)).toContain('正在读取协议目录')
+  request.resolve(summaries)
+  await nextTick()
+  await nextTick()
+  expect(text(mounted.root)).toContain('用户协议')
+  expect(text(mounted.root)).not.toContain('加载失败')
+  mounted.unmount()
+})
+
+it('offers an explicit empty state and keeps recovery disabled while reloading an empty directory', async () => {
+  const { mounted, list } = setupRows()
+  list.mockResolvedValueOnce([])
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(text(mounted.root)).toContain('暂无可展示的协议与政策')
+  expect(text(mounted.root)).not.toContain('用户协议')
+  const request = deferredPolicies()
+  list.mockReturnValueOnce(request.promise)
+  tap(findAll(mounted.root, node => node.type === 'button')[0])
+  await nextTick()
+  const recovery = findAll(mounted.root, node => node.type === 'button')[0]
+  expect(recovery.props.disabled).toBe(true)
+  expect(text(recovery)).toBe('正在重新加载…')
+  tap(recovery)
+  expect(list).toHaveBeenCalledTimes(2)
+  request.resolve(summaries)
+  await nextTick()
+  await nextTick()
+  expect(text(mounted.root)).not.toContain('暂无可展示')
+  mounted.unmount()
+})
+
+it('retains cached policy rows with a stale warning when refresh fails and clears it after recovery', async () => {
+  const { mounted, list, navigateTo } = setupRows()
+  await mounted.exposed.value.show()
+  list.mockRejectedValueOnce(new Error('offline'))
+  await mounted.exposed.value.show()
+  await nextTick()
+  expect(text(mounted.root)).toContain('目录更新失败，当前显示上次读取的内容')
+  expect(text(mounted.root)).toContain('隐私政策')
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '用户协议')[0])
+  expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/user/policy?kind=user_agreement' })
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '重新加载协议与政策')[0])
+  await nextTick()
+  await nextTick()
+  expect(text(mounted.root)).not.toContain('目录更新失败')
+  mounted.unmount()
+})
+
+it.each(['resolve', 'reject'] as const)('ignores an old %s after hide and permits a fresh load immediately', async outcome => {
+  const { mounted, list } = setupRows()
+  const old = deferredPolicies()
+  const fresh = deferredPolicies()
+  list.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+  const pending = mounted.exposed.value.show()
+  mounted.exposed.value.hide()
+  const next = mounted.exposed.value.show()
+  if (outcome === 'resolve') old.resolve(summaries)
+  else old.reject(new Error('old failure'))
+  await pending
+  await nextTick()
+  expect(text(mounted.root)).toContain('正在读取协议目录')
+  expect(text(mounted.root)).not.toContain('用户协议')
+  expect(text(mounted.root)).not.toContain('加载失败')
+  await mounted.exposed.value.show()
+  expect(list).toHaveBeenCalledTimes(2)
+  fresh.resolve([summaries[1]])
+  await next
+  await nextTick()
+  expect(text(mounted.root)).toContain('隐私政策')
+  expect(text(mounted.root)).not.toContain('用户协议')
+  mounted.unmount()
+})
+
+it.each([{}, { inline: true }])('keeps the default legal menu and retry presentation for props %j', async props => {
+  const { mounted, list } = setupRows(props)
+  list.mockRejectedValueOnce(new Error('network'))
+  await mounted.exposed.value.show()
+  await nextTick()
+  const retry = findAll(mounted.root, node => node.type === 'button')[0]
+  expect(text(retry)).toBe('重试')
+  expect(retry.props.size).toBe(props.inline ? 'mini' : undefined)
+  tap(retry)
+  await nextTick()
+  await nextTick()
+  expect(findAll(mounted.root, node => node.props.class === 'default-menu')).toHaveLength(2)
+  expect(text(mounted.root)).not.toContain('暂无可展示')
   mounted.unmount()
 })
