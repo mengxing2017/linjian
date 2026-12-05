@@ -104,7 +104,7 @@ function close() {
 }
 function manual() {
   if (live() && resource.value && current(resource.value)) request()
-  else uni.showToast({ title: '本校群二维码暂未配置', icon: 'none' })
+  else uni.showToast({ title: '校内万人互助群二维码暂未配置', icon: 'none' })
 }
 function enlarge() { if (resource.value && path.value && !rendering.value && !error.value) props.overlay.previewQr(resource.value.id) }
 watch([() => props.qrcode, () => props.snapshotReady, () => props.active, () => props.entry, () => props.offset], reconcile, { immediate: true, flush: 'sync' })

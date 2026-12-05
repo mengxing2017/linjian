@@ -83,7 +83,6 @@ const search = ref(''),
   menu = shallowRef<HomeMenu>(),
   selectedTag = ref('')
 const menuError = ref('')
-const qrcodeAvailable = ref(false)
 const actions = createPostListActions({
   api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
   school: () => schoolContext.id, visible: () => pageVisible.value,
@@ -336,10 +335,7 @@ defineExpose({
 <template>
   <PhoneBindingPanel ref="phone" />
   <view class="page compact-page feed-page">
-    <HomeOperations v-if="homePage && !searchPage" ref="operations" @qrcode-available="qrcodeAvailable = $event" />
-    <view v-if="homePage && !searchPage && qrcodeAvailable" class="home-actions">
-      <button class="school-group" aria-label="查看本校群二维码" hover-class="school-group-pressed" @tap.stop="operations?.manual()">本校群</button>
-    </view>
+    <HomeOperations v-if="homePage && !searchPage" ref="operations" />
     <HomeShortcuts v-if="homePage && !searchPage" ref="shortcuts" />
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
       学校暂不可用，请联系管理员
@@ -381,16 +377,12 @@ defineExpose({
   </view>
 </template>
 <style scoped>
-.home-actions { display: flex; justify-content: flex-end; margin-bottom: 12rpx; }
 button.following-people-link { display: flex; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 4rpx; min-height: 44px; min-width: 44px; max-width: 100%; margin: 0; padding: 0 4rpx; border: 0; border-radius: 0; background: transparent; color: var(--primary); font-size: 14px; line-height: 1.5; white-space: nowrap; }
 .following-people-link::after { border: 0; }
 .following-people-pressed { opacity: .6; }
 button.following-empty-action { min-height: 44px; margin: 0; border: 0; background: transparent; color: var(--primary); font-size: 14px; }
 .following-empty-action::after { border: 0; }
 .following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx 0; color: var(--linjian-color-muted, #6b7280); }
-.school-group { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; margin: 0; padding: 0 8rpx; font-size: 14px; font-weight: 400; line-height: 1.4; color: inherit; background: transparent; border: 0; border-radius: 12rpx; white-space: nowrap; }
-.school-group::after { border: 0; }
-.school-group-pressed { opacity: .65; }
 .feed-list { display: flex; flex-direction: column; gap: var(--linjian-space-list); margin-top: 12rpx; }
 .feed-filters { width: 100%; }
 .home-filter-dock { position: sticky; z-index: 15; margin: 0 calc(0px - var(--linjian-space-page)); padding: 0 var(--linjian-space-page); background: #fff; border-bottom: 1px solid #e5ebf3; box-shadow: 0 3px 6px rgba(36, 60, 92, .04); }

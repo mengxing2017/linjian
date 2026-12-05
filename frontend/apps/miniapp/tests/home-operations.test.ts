@@ -3,6 +3,8 @@ import * as concurrency from '../src/shared/concurrency'
 import { useHomeDisplay } from '../src/features/operations/use-home-display'
 import { useHomeOverlay } from '../src/features/operations/use-home-overlay'
 import * as policy from '../src/features/operations/policy'
+import * as contactState from '../src/features/operations/use-customer-contacts'
+import * as dialogLayout from '../src/features/operations/contact-dialog-layout'
 import { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION } from '../src/features/operations/api'
 import { component, findAll, mount, tap, text, type TestNode } from './support/vue-component'
 
@@ -17,7 +19,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-30T04:00:00Z'))
   const available = vi.fn(), display = vi.fn().mockResolvedValue({
-    server_time: new Date().toISOString(), banners,
+    server_time: new Date().toISOString(), banners, customer: { enabled: true, service: '/service', business: '/business' },
     qrcode: qrcode && { id: 'qr', title: '本校交流群', content: '扫码查看', active: true, image_url: '/qr-image', starts_at: null, ends_at: null, popup_strategy: 'daily', popup_interval_days: 1, ...qrcode },
   })
   const imagePath = vi.fn().mockResolvedValue('/local-qr')
@@ -25,15 +27,24 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const getStorageSync = vi.fn().mockReturnValue(Date.now())
   const event = vi.fn().mockResolvedValue(undefined), executeBannerAction = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('uni', { getStorageSync, setStorageSync, showToast, previewImage })
-  let scope = 'scope', changeScope = () => {}
+  let scope = 'scope'
+  const scopeListeners = new Set<() => void>()
   const session = { user: { id: 'user' } }
-  const context = { schoolContext: { id: 'school' }, scopeKey: () => scope, onScopeChange: (callback: () => void) => { changeScope = callback; return vi.fn() } }
+  const context = { schoolContext: { id: 'school' }, scopeKey: () => scope, onScopeChange: (callback: () => void) => { scopeListeners.add(callback); return () => scopeListeners.delete(callback) } }
   const api = { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, operationsApi: { display, event } }
   const media = { imagePath, releaseImages, invalidateImage: vi.fn() }
   const imagePreview = component(new URL('../src/features/operations/ImagePreview.vue', import.meta.url))
   const bannerPreview = component(new URL('../src/features/operations/BannerPreview.vue', import.meta.url), { './ImagePreview.vue': { default: imagePreview } })
   const groupPreview = component(new URL('../src/features/operations/GroupQrPreview.vue', import.meta.url), { './ImagePreview.vue': { default: imagePreview } })
   const common = { './api': api, './policy': policy, '../media/files': media, '../school-context/context': context, '../identity/session': { session } }
+  const contactSession = component(new URL('../src/features/operations/CustomerContactSession.vue', import.meta.url), {
+    ...common, './use-customer-contacts': contactState, './contact-dialog-layout': dialogLayout,
+    '../../shared/use-page': { handlePageError: String },
+  })
+  const contactActions = component(new URL('../src/features/operations/HomeContactActions.vue', import.meta.url), {
+    ...common, './CustomerContactSession.vue': { default: contactSession }, './use-customer-contacts': contactState,
+    '../../shared/AppIcon.vue': { default: { template: '<view />' } },
+  })
   const bannersComponent = component(new URL('../src/features/operations/HomeBannerCarousel.vue', import.meta.url), {
     ...common, '../../shared/concurrency': concurrency, './banner-actions': { executeBannerAction }, './BannerPreview.vue': { default: bannerPreview },
   })
@@ -43,10 +54,11 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const operations = component(new URL('../src/features/operations/HomeOperations.vue', import.meta.url), {
     ...common, './use-home-display': { useHomeDisplay }, './use-home-overlay': { useHomeOverlay },
     './HomeBannerCarousel.vue': { default: bannersComponent }, './SchoolGroupQr.vue': { default: qrComponent },
+    './HomeContactActions.vue': { default: contactActions },
   })
   const mounted = mount(operations, { onQrcodeAvailable: available })
   cleanup.push(mounted.unmount)
-  const change = () => { scope += ':next'; session.user = { id: 'next-user' }; changeScope() }
+  const change = () => { scope += ':next'; session.user = { id: 'next-user' }; scopeListeners.forEach(callback => callback()) }
   return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, executeBannerAction }
 }
 
@@ -62,13 +74,13 @@ function imageEvent(image: TestNode, type: 'onLoad' | 'onError') {
 }
 function qrImage(root: TestNode) { return findAll(root, target => target.type === 'image' && target.props['data-resource'] === 'qr')[0] }
 
-it('announces availability without rendering a standalone button and opens the existing dialog manually', async () => {
+it('renders compact contact entries and opens the existing group dialog manually without a second configuration request', async () => {
   const env = setup()
   expect(env.available).toHaveBeenLastCalledWith(false)
   await env.mounted.exposed.value.show(); await settle()
   expect(env.available).toHaveBeenLastCalledWith(true)
-  expect(findAll(env.mounted.root, target => target.type === 'button')).toHaveLength(0)
-  env.mounted.exposed.value.manual(); await settle()
+  expect(findAll(env.mounted.root, target => target.type === 'button').map(text)).toEqual(['校内万人互助群', '平台客服', '商务合作'])
+  tap(findAll(env.mounted.root, target => target.props['aria-label'] === '查看校内万人互助群二维码')[0]); await settle()
   expect(text(env.mounted.root)).toContain('本校交流群')
   expect(text(env.mounted.root)).toContain('二维码加载中')
   const image = qrImage(env.mounted.root)

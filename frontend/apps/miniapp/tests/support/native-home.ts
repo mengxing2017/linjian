@@ -43,6 +43,7 @@ export function nativeHome(load: () => Promise<unknown>) {
     '../school-context/context': context, '../identity/session': session,
     './banner-actions': { executeBannerAction: async () => {} },
     './BannerPreview.vue': { default: {} }, './SchoolGroupQr.vue': { default: {} },
+    './HomeContactActions.vue': { default: {} },
     '../../shared/concurrency': { mapConcurrent: async (items: unknown[], read: (item: unknown) => unknown) => Promise.all(items.map(read)) },
   }
   function module(name: string): any {

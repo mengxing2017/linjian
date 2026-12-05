@@ -200,19 +200,15 @@ it('keeps pagination usable when every summary on the first page is nonpublic', 
   mounted.unmount()
 })
 
-it('keeps the school group as an operation and removes mixed home entry points', async () => {
-  const { mounted, announceQrcode, manual } = setup()
-  const entry = () => findAll(mounted.root, target => target.props['aria-label'] === '查看本校群二维码')
+it('delegates contact entry rendering to home operations without duplicate feed buttons', async () => {
+  const { mounted, announceQrcode } = setup()
+  const entry = () => findAll(mounted.root, target => target.props['aria-label'] === '查看校内万人互助群二维码')
   expect(entry()).toHaveLength(0)
   announceQrcode(true); await nextTick()
-  expect(entry()).toHaveLength(1)
-  expect(entry()[0].parent?.props.class).toBe('home-actions')
+  expect(entry()).toHaveLength(0)
   for (const label of ['发现', '关注', '收藏', '我的发布']) {
     expect(findAll(mounted.root, target => target.type === 'button' && text(target) === label)).toHaveLength(0)
   }
-  expect(text(entry()[0])).toBe('本校群')
-  tap(entry()[0])
-  expect(manual).toHaveBeenCalledOnce()
   mounted.exposed.value.hide(); await nextTick()
   expect(entry()).toHaveLength(0)
   mounted.unmount()
