@@ -5,6 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "exports": {
+    "./direct-messages": "./src/modules/direct-messages/index.ts",
     "./site-settings": "./src/modules/site-settings/index.ts",
     "./legal-documents": "./src/modules/legal-documents/index.ts",
     "./message-advertisements": "./src/modules/message-advertisements/index.ts",

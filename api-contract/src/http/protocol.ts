@@ -103,6 +103,16 @@ export function decodeResource(value: unknown): Record<string, unknown> {
 }
 /** Explicit aliases for action routes whose target resource differs from the URL leaf. */
 export function resourceType(path: string): string {
+  const directPath = path.split('?')[0]
+  if (/^\/api\/v1\/(miniapp|platform)\/(official-)?direct-message-conversations/.test(directPath)) {
+    if (directPath.endsWith('/messages')) return 'direct-messages'
+    if (directPath.endsWith('/read')) return 'direct-message-read-cursors'
+    if (directPath.endsWith('/preferences')) return 'direct-message-preferences'
+    return directPath.includes('/platform/') ? 'official-direct-message-contacts' : 'direct-message-conversations'
+  }
+  if (/^\/api\/v1\/platform\/official-direct-message-agents\//.test(directPath)) return 'official-direct-message-agents'
+  if (/^\/api\/v1\/miniapp\/direct-message-reports$/.test(directPath)) return 'direct-message-reports'
+  if (/^\/api\/v1\/platform\/direct-message-reports\//.test(directPath)) return 'direct-message-report-resolutions'
   if (/^\/api\/v1\/platform\/resource-artwork\/[^/]+\/contact-qr-validation$/.test(path.split('?')[0])) return 'resource-artwork'
   if (path === '/api/v1/auth/admin-login-captchas') return 'admin-login-captchas'
   if (path === '/api/v1/auth/miniapp/cancellation-challenges') return 'cancellation-challenges'

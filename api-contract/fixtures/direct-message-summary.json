@@ -1,0 +1,11 @@
+{
+  "data": {
+    "type": "direct-message-summaries",
+    "id": "019b0000-0000-7000-8000-000000000001",
+    "attributes": {
+      "unread_count": 2,
+      "reminder_count": 1,
+      "version": "a98c3af2269321440ab6c4152c4e2ad1b1f03cd51fc1b97815ce5197365230aa"
+    }
+  }
+}

@@ -1,0 +1,401 @@
+openapi: 3.1.0
+info:
+  title: Linjian mutual follows and plain-text direct messages
+  version: 1.0.0
+  description: >-
+    All responses are private, no-store JSON:API. Ordinary peers must remain mutually
+    following in the same active school and binding epochs to send; unfollowing leaves
+    same-epoch history readable. Official identity is server-owned. Platform endpoints
+    require an admin-browser session, matching Origin on reads and writes, CSRF on writes,
+    with a strict same-origin Fetch Metadata, Referer-origin and CSRF fallback for browser GETs without Origin,
+    and separate contact or evidence-review authorization. Unknown body/query fields and
+    duplicate query parameters are rejected. Request bodies are limited to 16 KiB.
+security:
+  - miniappBearer: []
+paths:
+  /api/v1/schools/{school}/relationships:
+    parameters: &schoolParameters
+      - { name: school, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listDirectMessageRelationships
+      parameters:
+        - { name: 'filter[kind]', in: query, schema: { type: string, enum: [following, followers, mutual], default: following } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { $ref: '#/components/parameters/After' }
+      responses: &pageResponses
+        '200': { $ref: '#/components/responses/Page' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/schools/{school}/relationships/{target}:
+    parameters: &targetParameters
+      - { name: school, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: target, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getDirectMessageRelationship
+      responses: &resourceResponses
+        '200': { $ref: '#/components/responses/Resource' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/v1/schools/{school}/direct-message-blocks/{target}:
+    parameters: *targetParameters
+    put:
+      operationId: blockDirectMessages
+      description: Bodyless; blocks sending both ways without changing follows. Official identities cannot be blocked.
+      responses: *resourceResponses
+    delete:
+      operationId: unblockDirectMessages
+      responses: *resourceResponses
+  /api/v1/miniapp/direct-message-conversations:
+    get:
+      operationId: listDirectMessageConversations
+      parameters: [{ $ref: '#/components/parameters/After' }]
+      responses: *pageResponses
+    post:
+      operationId: createPeerDirectMessageConversation
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: direct-message-conversations }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [target_account_id]
+                      properties: { target_account_id: { type: string, format: uuid } }
+      responses: *resourceResponses
+  /api/v1/miniapp/direct-message-conversations/{id}/messages:
+    parameters: &idParameters
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listDirectMessages
+      description: 30 messages per page, ascending seq in response. Before and after are mutually exclusive. Contains a fresh conversation capability projection.
+      parameters: &messageParameters
+        - { name: 'page[before_seq]', in: query, schema: { type: integer, minimum: 1 } }
+        - { name: 'page[after_seq]', in: query, schema: { type: integer, minimum: 0 } }
+      responses: *resourceResponses
+    post:
+      operationId: sendDirectMessage
+      requestBody: { $ref: '#/components/requestBodies/SendText' }
+      responses: *resourceResponses
+  /api/v1/miniapp/direct-message-conversations/{id}/read:
+    parameters: *idParameters
+    post:
+      operationId: markDirectMessagesRead
+      requestBody: { $ref: '#/components/requestBodies/ReadCursor' }
+      responses: *resourceResponses
+  /api/v1/miniapp/direct-message-conversations/{id}/preferences:
+    parameters: *idParameters
+    put:
+      operationId: setDirectMessagePreferences
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: direct-message-preferences }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [muted]
+                      properties: { muted: { type: boolean } }
+      responses: *resourceResponses
+  /api/v1/miniapp/direct-message-summary:
+    get:
+      operationId: getDirectMessageSummary
+      description: unread_count includes muted conversations; reminder_count excludes muted. Counts only other senders and non-expired, currently visible messages. version is an opaque SHA-256 string of the visible summary state, not a timestamp or a global counter.
+      responses: *resourceResponses
+  /api/v1/miniapp/direct-message-reports:
+    post:
+      operationId: reportDirectMessage
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: direct-message-reports }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [message_id, reason]
+                      properties:
+                        message_id: { type: string, format: uuid }
+                        reason: { type: string, minLength: 1, maxLength: 500 }
+      responses: *resourceResponses
+  /api/v1/platform/official-direct-message-conversations:
+    parameters: [{ $ref: '#/components/parameters/Origin' }]
+    get:
+      operationId: listOfficialDirectMessageConversations
+      security: [{ adminCookie: [] }]
+      description: Contact-authorized admins only. No message preview or internal basis in list; no peer conversations.
+      parameters:
+        - { $ref: '#/components/parameters/After' }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: unanswered, in: query, schema: { type: boolean, default: false } }
+      responses: *pageResponses
+    post:
+      operationId: startOfficialDirectMessageConversation
+      security: [{ adminCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: official-direct-message-contacts }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [target_account_id, contact_reason, internal_basis, text, client_message_id]
+                      properties:
+                        target_account_id: { type: string, format: uuid }
+                        contact_reason: { type: string, enum: [complaint, content, account] }
+                        internal_basis: { type: string, minLength: 1, maxLength: 1000 }
+                        text: { $ref: '#/components/schemas/Text' }
+                        client_message_id: { type: string, format: uuid }
+      responses: *resourceResponses
+  /api/v1/platform/official-direct-message-conversations/{id}/messages:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Origin' }
+    get:
+      operationId: listOfficialDirectMessages
+      security: [{ adminCookie: [] }]
+      description: Each detail read is audited. May expose the real operator to authorized admins only.
+      parameters: *messageParameters
+      responses: *resourceResponses
+    post:
+      operationId: sendOfficialDirectMessage
+      security: [{ adminCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { $ref: '#/components/requestBodies/SendText' }
+      responses: *resourceResponses
+  /api/v1/platform/official-direct-message-conversations/{id}/read:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Origin' }
+    post:
+      operationId: markOfficialDirectMessagesRead
+      security: [{ adminCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { $ref: '#/components/requestBodies/ReadCursor' }
+      responses: *resourceResponses
+  /api/v1/platform/official-direct-message-agents/{admin}:
+    parameters:
+      - { name: admin, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Origin' }
+    get:
+      operationId: getOfficialDirectMessageAgent
+      security: [{ adminCookie: [] }]
+      responses: *resourceResponses
+    put:
+      operationId: setOfficialDirectMessageAgent
+      security: [{ adminCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: official-direct-message-agents }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [can_contact, can_review]
+                      properties:
+                        can_contact: { type: boolean }
+                        can_review: { type: boolean }
+      responses: *resourceResponses
+  /api/v1/platform/direct-message-reports:
+    parameters: [{ $ref: '#/components/parameters/Origin' }]
+    get:
+      operationId: listDirectMessageReports
+      security: [{ adminCookie: [] }]
+      description: Latest 100 report headers; separately review-authorized admins only, excluding own reports and cases involving the same official operator. No automatic whole-conversation access.
+      responses: *resourceResponses
+  /api/v1/platform/direct-message-reports/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Origin' }
+    get:
+      operationId: getDirectMessageReportEvidence
+      security: [{ adminCookie: [] }]
+      responses: *resourceResponses
+    put:
+      operationId: resolveDirectMessageReport
+      security: [{ adminCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: direct-message-report-resolutions }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [resolution]
+                      properties: { resolution: { type: string, minLength: 1, maxLength: 1000 } }
+      responses: *resourceResponses
+components:
+  securitySchemes:
+    miniappBearer: { type: http, scheme: bearer }
+    adminCookie: { type: apiKey, in: cookie, name: linjian_session }
+  parameters:
+    After: { name: 'page[after]', in: query, schema: { type: string, maxLength: 2047 }, description: Actor-, school-epoch- and filter-bound opaque keyset cursor. }
+    Origin: { name: Origin, in: header, schema: { type: string }, description: Must match the browser session login origin. Required for writes; originless browser reads require same-origin Fetch Metadata plus matching Referer origin and CSRF. }
+    Csrf: { name: X-CSRF-Token, in: header, required: true, schema: { type: string } }
+  requestBodies:
+    SendText:
+      required: true
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [type, attributes]
+                properties:
+                  type: { const: direct-messages }
+                  attributes:
+                    type: object
+                    additionalProperties: false
+                    required: [text, client_message_id]
+                    properties:
+                      text: { $ref: '#/components/schemas/Text' }
+                      client_message_id: { type: string, format: uuid }
+    ReadCursor:
+      required: true
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [type, attributes]
+                properties:
+                  type: { const: direct-message-read-cursors }
+                  attributes:
+                    type: object
+                    additionalProperties: false
+                    required: [through_seq]
+                    properties: { through_seq: { type: integer, minimum: 1, description: Must exist in this conversation. The cursor never regresses. } }
+  schemas:
+    Text:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      description: CRLF normalized to LF, Unicode whitespace trimmed; no NUL or controls except TAB/LF. At most 8192 UTF-8 bytes. Never rendered as HTML or fetched as media.
+    Resource:
+      type: object
+      required: [type, id, attributes]
+      properties:
+        type: { type: string }
+        id: { type: string, format: uuid }
+        attributes: { type: object }
+    Message:
+      type: object
+      required: [id, conversation_id, seq, sender_principal_id, text, client_message_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        seq: { type: integer, minimum: 1 }
+        sender_principal_id: { type: string, format: uuid }
+        text: { type: [string, 'null'], maxLength: 1000 }
+        client_message_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        replayed: { type: boolean }
+        operator_account_id: { type: [string, 'null'], format: uuid, description: Authorized platform detail/evidence only; omitted from miniapp responses. }
+  responses:
+    Resource:
+      description: JSON:API resource; message timeline attributes contain conversation, items and has_more. Reports list is a JSON:API collection. No private operator or internal basis in miniapp responses.
+      headers: { Cache-Control: { schema: { const: 'private, no-store' } } }
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                oneOf:
+                  - { $ref: '#/components/schemas/Resource' }
+                  - { type: array, items: { $ref: '#/components/schemas/Resource' } }
+    Page:
+      description: Up to 20 items ordered by normalized nickname and ID (relationships), or last-message timestamp and ID (conversations). Refresh may reorder conversations.
+      headers: { Cache-Control: { schema: { const: 'private, no-store' } } }
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { type: array, items: { $ref: '#/components/schemas/Resource' } }
+              meta:
+                type: object
+                required: [next_cursor]
+                properties: { next_cursor: { type: [string, 'null'] } }
+    Error:
+      description: JSON:API errors. Codes include mutual_follow_required, messaging_unavailable, idempotency_conflict, message_expired, invalid_text and message_rate_limited. A 429 response carries Retry-After 60. Missing and unauthorized conversations both return 404.
+      headers: { Retry-After: { schema: { type: integer, minimum: 1 } } }
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [errors]
+            properties:
+              errors:
+                type: array
+                items: { type: object, required: [status, code, detail], properties: { status: { type: string }, code: { type: string }, detail: { type: string } } }
