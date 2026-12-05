@@ -12,13 +12,14 @@ export interface TestNode {
   props: Record<string, unknown>
   children: TestNode[]
   parent: TestNode | null
+  style: Record<string, string>
   addEventListener: (type: string, listener: EventListener) => void
   removeEventListener: (type: string, listener: EventListener) => void
 }
 
 function node(type: string, text = ''): TestNode {
   return {
-    type, text, props: {}, children: [], parent: null,
+    type, text, props: {}, children: [], parent: null, style: {},
     addEventListener(event, listener) { this.props[`on${event[0].toUpperCase()}${event.slice(1)}`] = listener },
     removeEventListener(event, listener) {
       const key = `on${event[0].toUpperCase()}${event.slice(1)}`
@@ -30,7 +31,7 @@ function node(type: string, text = ''): TestNode {
 export function component(url: URL, dependencies: Record<string, unknown> = {}) {
   const filename = fileURLToPath(url)
   const isCustomElement = (tag: string) =>
-    ['view', 'text', 'image', 'form', 'button', 'input', 'textarea', 'picker', 'checkbox', 'checkbox-group', 'label', 'navigator', 'scroll-view', 'swiper', 'swiper-item', 'page-container', 'movable-area', 'movable-view'].includes(
+    ['view', 'text', 'image', 'form', 'button', 'input', 'textarea', 'picker', 'radio', 'radio-group', 'checkbox', 'checkbox-group', 'label', 'navigator', 'scroll-view', 'swiper', 'swiper-item', 'page-container', 'movable-area', 'movable-view'].includes(
       tag,
     )
   const { descriptor } = parse(readFileSync(filename, 'utf8'), {
@@ -149,5 +150,8 @@ export function tap(target: TestNode) {
   while (form && form.type !== 'form') form = form.parent
   if (!form) return
   const value = Object.fromEntries(findAll(form, field => (field.type === 'textarea' || field.type === 'input') && typeof field.props.name === 'string').map(field => [field.props.name, field.props.value]))
+  for (const group of findAll(form, field => field.type === 'radio-group' && typeof field.props.name === 'string')) {
+    value[String(group.props.name)] = findAll(group, field => field.type === 'radio' && !!field.props.checked)[0]?.props.value ?? ''
+  }
   ;(form.props.onSubmit as ((event: unknown) => void) | undefined)?.({ detail: { value } })
 }

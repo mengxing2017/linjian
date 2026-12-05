@@ -30,7 +30,10 @@ function button(root: TestNode, label: string) {
 }
 function write(root: TestNode, placeholder: string, value: string) {
   const target = findAll(root, item => item.props.placeholder === placeholder)[0]
-  ;(target.props['onUpdate:modelValue'] as (value: string) => void)(value)
+  if (!target.props['onUpdate:modelValue']) {
+    target.props.value = value
+    ;(target.props.onInput as (event: unknown) => void)({ detail: { value } })
+  } else (target.props['onUpdate:modelValue'] as (value: string) => void)(value)
 }
 const pending = {
   id: 'request', status: 'pending', from_school_name: '原学校', to_school_name: '目标学校',
@@ -135,16 +138,17 @@ it.each(['hide', 'scope', 'unmount'])('suppresses a late school submission after
   expect(text(view.root)).not.toContain('申请已提交，审核结果将在消息－系统中通知')
 })
 
-function feedbackForm() {
+function feedbackForm(props: Record<string, unknown> = {}) {
   let key = 0
   const receipt = { id: '01900000-0000-7000-8000-000000000001', submitted: true }
   const api = { submit: vi.fn().mockResolvedValue(receipt) }
   const notify = vi.fn(), requireSchool = vi.fn().mockResolvedValue(true)
-  vi.stubGlobal('uni', { showToast: notify })
+  vi.stubGlobal('uni', { showToast: notify, pageScrollTo: vi.fn(), hideKeyboard: vi.fn() })
   let imageEvents!: (event: string, value: unknown) => void
+  const imageMount = vi.fn()
   const images = defineComponent({
     emits: ['update:modelValue', 'busy', 'pending'],
-    setup: (_, { emit }) => { imageEvents = emit; return () => h('view') },
+    setup: (_, { emit }) => { imageMount(); imageEvents = emit; return () => h('view') },
   })
   const screen = component(new URL('../src/features/feedback/Feedback.vue', import.meta.url), {
     './api': { feedbackApi: api }, '../operations/policy': { uuid: () => `submission-${++key}` },
@@ -154,15 +158,16 @@ function feedbackForm() {
     },
     '../media/ImageUploads.vue': { default: images }, '../../shared/PageStatus.vue': { default: status }, '../../shared/use-page': page,
   })
-  const view = mount(screen)
+  const view = mount(screen, props)
   mounted.push(view)
   function fill(value: string) {
-    const picker = findAll(view.root, item => typeof item.props.onChange === 'function')[0]
-    ;(picker.props.onChange as (event: unknown) => void)({ detail: { value: 0 } })
+    const picker = findAll(view.root, item => item.type === 'radio-group')[0]
+    ;(picker.props.onChange as (event: unknown) => void)({ detail: { value: 'product_suggestion' } })
+    findAll(picker, item => item.type === 'radio').forEach(item => { item.props.checked = item.props.value === 'product_suggestion' })
     write(view.root, '请描述你的意见或遇到的问题', value)
-    write(view.root, '联系方式（必填）', '联系信息')
+    write(view.root, '邮箱 / 微信号 / 手机号，任选一种', '联系信息')
   }
-  return { view, api, fill, notify, receipt, requireSchool, imageEvents }
+  return { view, api, fill, notify, receipt, requireSchool, imageEvents, imageMount }
 }
 
 it('keeps the feedback success through reset watchers but clears it when the next draft starts', async () => {
@@ -172,7 +177,7 @@ it('keeps the feedback success through reset watchers but clears it when the nex
   expect(text(view.root)).toContain('提交成功，感谢你的反馈。')
   fill('反馈 B'); await settle()
   expect(text(view.root)).not.toContain('提交成功，感谢你的反馈。')
-  api.submit.mockRejectedValue(new Error('提交失败'))
+  api.submit.mockRejectedValue(Object.assign(new Error('提交失败'), { status: 422 }))
   tap(button(view.root, '提交反馈')); await settle()
   expect(text(view.root)).toContain('提交失败')
   expect(text(view.root)).not.toContain('提交成功，感谢你的反馈。')
@@ -193,7 +198,8 @@ it('does not leave a feedback receipt after the page has been hidden', async () 
 it('validates immediately and blocks submitting unfinished feedback attachments', async () => {
   const { view, api, fill, notify, imageEvents } = feedbackForm()
   tap(button(view.root, '提交反馈')); await settle()
-  expect(notify).toHaveBeenLastCalledWith({ title: '请选择反馈类型', icon: 'none' })
+  expect(text(view.root)).toContain('请选择反馈类型')
+  expect(notify).not.toHaveBeenCalled()
   fill('图片反馈')
   imageEvents('busy', true); await settle()
   tap(button(view.root, '图片上传中…')); await settle()
@@ -201,7 +207,7 @@ it('validates immediately and blocks submitting unfinished feedback attachments'
   imageEvents('busy', false)
   imageEvents('pending', 1); await settle()
   expect(text(view.root)).toContain('还有 1 张图片未上传')
-  tap(button(view.root, '重新提交')); await settle()
+  tap(button(view.root, '请处理未完成截图')); await settle()
   expect(api.submit).not.toHaveBeenCalled()
   imageEvents('pending', 0)
   imageEvents('update:modelValue', ['/api/v1/schools/school/media/image'])
@@ -218,9 +224,9 @@ it('retains feedback and the submission key after a lost response and retries su
   tap(button(view.root, '提交反馈')); await settle()
   expect(text(view.root)).toContain('提交结果暂未确认')
   const original = api.submit.mock.calls[0][1]
-  expect((findAll(view.root, item => item.type === 'textarea')[0] as TestNode & { value: string }).value).toBe('保留正文')
+  expect(findAll(view.root, item => item.type === 'textarea')[0].props.value).toBe('保留正文')
   api.submit.mockResolvedValueOnce(receipt)
-  tap(button(view.root, '重新提交')); await settle()
+  tap(button(view.root, '确认提交结果')); await settle()
   expect(api.submit.mock.calls[1][1]).toEqual(original)
   expect(requireSchool).toHaveBeenCalledTimes(2)
 })
@@ -238,26 +244,26 @@ it('locks feedback fields, ignores duplicate clicks and rejects an invalid succe
   complete({ submitted: false }); await settle()
   expect(text(view.root)).toContain('提交结果暂未确认')
   expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ icon: 'success' }))
-  expect((findAll(view.root, item => item.type === 'textarea')[0] as TestNode & { value: string }).value).toBe('请求正文')
+  expect(findAll(view.root, item => item.type === 'textarea')[0].props.value).toBe('请求正文')
 })
 
 it('explains initialization in progress and allows a real submission once loading finishes', async () => {
   const { view, api, fill, requireSchool } = feedbackForm()
   let ready!: (value: boolean) => void
   requireSchool.mockImplementationOnce(() => new Promise(resolve => { ready = resolve }))
-  const loading = view.exposed.value.show()
   fill('初始化期间输入')
+  const loading = view.exposed.value.show()
   tap(button(view.root, '提交反馈')); await settle()
   expect(text(view.root)).toContain('页面正在加载，请稍后提交')
   expect(api.submit).not.toHaveBeenCalled()
   ready(true); await loading; await settle()
-  tap(button(view.root, '重新提交')); await settle()
+  tap(button(view.root, '提交反馈')); await settle()
   expect(api.submit).toHaveBeenCalledTimes(1)
 })
 
 it('uses a new submission key when the user edits and immediately resubmits feedback', async () => {
   const { view, api, fill } = feedbackForm()
-  api.submit.mockRejectedValueOnce(new Error('稍后重试'))
+  api.submit.mockRejectedValueOnce(Object.assign(new Error('稍后重试'), { status: 422 }))
   fill('旧正文')
   tap(button(view.root, '提交反馈')); await settle()
   const previous = api.submit.mock.calls[0][1].submission_key
@@ -278,6 +284,201 @@ it.each(['scope', 'unmount'])('never announces a late feedback result after %s',
   else view.unmount()
   complete(receipt); await settle()
   expect(notify).not.toHaveBeenCalled()
+})
+
+function feedbackField(root: TestNode, name: string) {
+  return findAll(root, target => target.props.name === name)[0]
+}
+function nativeFeedback(root: TestNode, values: Record<string, unknown>) {
+  const form = findAll(root, target => target.type === 'form')[0]
+  return (form.props.onSubmit as (event: unknown) => Promise<void>)({ detail: { value: values } })
+}
+const feedbackValues = { feedback_type: 'bug_report', contact: 'wechat-account', content: '输入的反馈' }
+
+it('keeps required labels visible, puts contact first and uses only native form submission', async () => {
+  const { view, fill } = feedbackForm()
+  fill('标签不会消失'); await settle()
+  for (const label of ['反馈类型（必填）', '联系方式（必填）', '反馈内容（必填）']) expect(text(view.root)).toContain(label)
+  expect(text(view.root)).toContain('为必填项')
+  expect(text(view.root)).toContain('选填')
+  expect(findAll(view.root, target => target.type === 'picker')).toHaveLength(0)
+  expect(findAll(view.root, target => target.type === 'radio')).toHaveLength(3)
+  expect(findAll(view.root, target => ['input', 'textarea'].includes(target.type)).map(target => target.props.name)).toEqual(['contact', 'content'])
+  expect(findAll(view.root, target => target.props['form-type'] === 'submit')).toHaveLength(1)
+  expect(button(view.root, '提交反馈').props.onTap).toBeUndefined()
+})
+
+it('switches fields without submitting and invalidates queued focus and keyboard height on hide', async () => {
+  const { view, fill, api } = feedbackForm()
+  fill('保留输入'); await settle()
+  const contactField = feedbackField(view.root, 'contact'), contentField = feedbackField(view.root, 'content')
+  ;(contentField.props.onFocus as () => void)()
+  await settle()
+  tap(button(view.root, '填写联系方式')); await settle()
+  expect(contactField.props.focus).toBe(true)
+  ;(contactField.props.onConfirm as () => void)()
+  await settle()
+  expect(contentField.props.focus).toBe(true)
+  expect(contentField.props.value).toBe('保留输入')
+  expect(contentField.props.onConfirm).toBeUndefined()
+  expect(contentField.props['adjust-position']).toBe(false)
+  const keyboard = contentField.props.onKeyboardheightchange as (event: unknown) => void
+  keyboard({ detail: { height: 320 } }); await settle()
+  const dock = () => findAll(view.root, target => String(target.props.class).includes('feedback-dock'))[0]
+  expect(dock().props.style).toEqual({ bottom: '320px' })
+  tap(button(view.root, '填写联系方式'))
+  view.exposed.value.hide()
+  keyboard({ detail: { height: 300 } }); await settle()
+  expect(dock().props.style).toEqual({ bottom: '0px' })
+  expect(contactField.props.focus).toBe(false)
+  expect(contentField.props.focus).toBe(false)
+  expect(api.submit).not.toHaveBeenCalled()
+})
+
+it('submits the last native form snapshot without blur and locks duplicate native events synchronously', async () => {
+  const { view, api, fill, receipt } = feedbackForm()
+  fill('旧的响应式内容'); await settle()
+  let finish!: (result: unknown) => void
+  api.submit.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const first = nativeFeedback(view.root, { ...feedbackValues, contact: '  微信 abc  ', content: '  最后输入🙂\n第二行  ' })
+  const second = nativeFeedback(view.root, feedbackValues)
+  await settle()
+  expect(api.submit).toHaveBeenCalledTimes(1)
+  expect(api.submit.mock.calls[0][1]).toMatchObject({ contact: '微信 abc', content: '最后输入🙂\n第二行', feedback_type: 'bug_report' })
+  expect(feedbackField(view.root, 'content').props.disabled).toBe(true)
+  finish(receipt); await Promise.all([first, second]); await settle()
+  expect(text(view.root)).toContain('提交成功，感谢你的反馈。')
+  tap(button(view.root, '再提一条')); await settle()
+  expect(text(view.root)).not.toContain('提交成功，感谢你的反馈。')
+  expect(feedbackField(view.root, 'contact').props.value).toBe('')
+})
+
+it('measures field scrolling in the component scope and ignores late geometry after hiding', async () => {
+  const { view } = feedbackForm()
+  const callbacks: Array<(results: unknown[]) => void> = []
+  const query = {
+    in: vi.fn(() => query), select: vi.fn(() => query), selectViewport: vi.fn(() => query),
+    boundingClientRect: vi.fn(() => query), scrollOffset: vi.fn(() => query),
+    exec: (callback: (results: unknown[]) => void) => callbacks.push(callback),
+  }
+  Object.assign(uni, { createSelectorQuery: () => query })
+  await nativeFeedback(view.root, { ...feedbackValues, contact: '' }); await settle()
+  expect(query.in).toHaveBeenCalledWith(expect.anything())
+  expect(query.select).toHaveBeenCalledWith('#feedback-contact-field')
+  callbacks[0]([{ top: 180 }, { scrollTop: 30 }])
+  expect(uni.pageScrollTo).toHaveBeenLastCalledWith({ scrollTop: 186, duration: 150 })
+  await nativeFeedback(view.root, { ...feedbackValues, content: '' }); await settle()
+  view.exposed.value.hide()
+  callbacks[1]([{ top: 350 }, { scrollTop: 80 }])
+  expect(uni.pageScrollTo).toHaveBeenCalledTimes(1)
+})
+
+it('validates trimmed Unicode limits without truncation and focuses the first text error', async () => {
+  const { view, api } = feedbackForm()
+  await nativeFeedback(view.root, { feedback_type: 'other', contact: '   ', content: '🙂'.repeat(501) }); await settle()
+  expect(text(view.root)).toContain('请填写一种联系方式')
+  expect(text(view.root)).toContain('反馈内容最多 500 字')
+  expect(feedbackField(view.root, 'content').props.value).toBe('🙂'.repeat(501))
+  expect(feedbackField(view.root, 'contact').props.focus).toBe(true)
+  expect(feedbackField(view.root, 'content').props.maxlength).toBe(-1)
+  expect(api.submit).not.toHaveBeenCalled()
+  await nativeFeedback(view.root, { ...feedbackValues, contact: '字'.repeat(121) }); await settle()
+  expect(text(view.root)).toContain('联系方式最多 120 字')
+  await nativeFeedback(view.root, { ...feedbackValues, content: ` ${'🙂'.repeat(500)} ` }); await settle()
+  expect(api.submit).toHaveBeenCalledTimes(1)
+  expect(api.submit.mock.calls[0][1].content).toBe('🙂'.repeat(500))
+})
+
+it.each([
+  { code: 'timeout', status: 0 }, { code: 'network_error', status: 0 },
+  { code: 'invalid_document', status: 422 }, { code: 'server_error', status: 500 },
+  { code: 'request_timeout', status: 408 },
+])('freezes the original attempt after uncertain result %j and confirms the same payload explicitly', async failure => {
+  const { view, api, imageEvents, receipt } = feedbackForm()
+  imageEvents('update:modelValue', ['original-image'])
+  api.submit.mockRejectedValueOnce(Object.assign(new Error('未知结果'), failure))
+  await nativeFeedback(view.root, feedbackValues); await settle()
+  const original = api.submit.mock.calls[0][1]
+  expect(feedbackField(view.root, 'content').props.disabled).toBe(true)
+  expect(text(view.root)).toContain('若此前未提交，本次会完成提交')
+  await settle()
+  expect(api.submit).toHaveBeenCalledTimes(1)
+  api.submit.mockResolvedValueOnce(receipt)
+  await nativeFeedback(view.root, { ...feedbackValues, content: '不能替换原载荷' }); await settle()
+  expect(api.submit.mock.calls[1][1]).toEqual(original)
+  expect(text(view.root)).toContain('提交成功，感谢你的反馈。')
+})
+
+it('retains uncertain attempts when confirmation authorization or a known rejection fails', async () => {
+  const { view, api, requireSchool } = feedbackForm()
+  api.submit.mockRejectedValueOnce(Object.assign(new Error('超时'), { code: 'timeout' }))
+  await nativeFeedback(view.root, feedbackValues); await settle()
+  const original = api.submit.mock.calls[0][1]
+  requireSchool.mockResolvedValueOnce(false)
+  await nativeFeedback(view.root, {}); await settle()
+  expect(button(view.root, '确认提交结果')).toBeTruthy()
+  expect(feedbackField(view.root, 'contact').props.disabled).toBe(true)
+  api.submit.mockRejectedValueOnce(Object.assign(new Error('请稍后重试'), { status: 429 }))
+  await nativeFeedback(view.root, {}); await settle()
+  expect(button(view.root, '确认提交结果')).toBeTruthy()
+  await nativeFeedback(view.root, {}); await settle()
+  expect(api.submit.mock.calls[2][1]).toEqual(original)
+})
+
+it('reuses the same key for a canonically unchanged known-failure retry', async () => {
+  const { view, api } = feedbackForm()
+  api.submit.mockRejectedValueOnce(Object.assign(new Error('稍后重试'), { status: 429 }))
+  await nativeFeedback(view.root, feedbackValues); await settle()
+  expect(feedbackField(view.root, 'contact').props.disabled).toBe(false)
+  await nativeFeedback(view.root, { ...feedbackValues, contact: ` ${feedbackValues.contact} ` }); await settle()
+  expect(api.submit.mock.calls[1][1]).toEqual(api.submit.mock.calls[0][1])
+})
+
+it('stores a hidden late receipt internally without clearing the draft until explicit confirmation', async () => {
+  const { view, api, notify, receipt } = feedbackForm()
+  let finish!: (result: unknown) => void
+  api.submit.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const sending = nativeFeedback(view.root, feedbackValues)
+  await settle()
+  view.exposed.value.hide()
+  finish(receipt); await sending; await settle()
+  expect(notify).not.toHaveBeenCalled()
+  expect(feedbackField(view.root, 'content').props.value).toBe(feedbackValues.content)
+  await view.exposed.value.show(); await settle()
+  expect(api.submit).toHaveBeenCalledTimes(1)
+  tap(button(view.root, '确认提交结果')); await settle()
+  expect(api.submit).toHaveBeenCalledTimes(1)
+  expect(text(view.root)).toContain('提交成功，感谢你的反馈。')
+})
+
+it('cancels preflight submission on hide before any request is sent', async () => {
+  const { view, api, requireSchool } = feedbackForm()
+  let ready!: (value: boolean) => void
+  requireSchool.mockImplementationOnce(() => new Promise(resolve => { ready = resolve }))
+  const sending = nativeFeedback(view.root, feedbackValues)
+  view.exposed.value.hide(); ready(true); await sending
+  await view.exposed.value.show(); await settle()
+  expect(api.submit).not.toHaveBeenCalled()
+  expect(feedbackField(view.root, 'content').props.disabled).toBe(false)
+})
+
+it('keeps screenshot uploader mounted through collapse and preserves service context without duplication', async () => {
+  const serviceId = '01900000-0000-7000-8000-000000000099'
+  const { view, imageMount, imageEvents } = feedbackForm({ serviceId, serviceTitle: '校园服务' })
+  await view.exposed.value.show(); await settle()
+  const original = feedbackField(view.root, 'content').props.value
+  expect(original).toContain(serviceId)
+  view.exposed.value.hide(); await view.exposed.value.show(); await settle()
+  expect(feedbackField(view.root, 'content').props.value).toBe(original)
+  tap(button(view.root, '添加截图（选填）0 / 9')); await settle()
+  imageEvents('busy', true)
+  tap(button(view.root, '收起截图（选填）0 / 9')); await settle()
+  expect(imageMount).toHaveBeenCalledTimes(1)
+  expect(button(view.root, '图片上传中…').props.disabled).toBe(true)
+  imageEvents('busy', false); imageEvents('pending', 1); await settle()
+  expect(text(view.root)).toContain('请展开截图')
+  imageEvents('pending', 0); await settle()
+  expect(button(view.root, '提交反馈').props.disabled).toBe(false)
 })
 
 it('moves final results to system messages and retains only pending evidence controls', async () => {
