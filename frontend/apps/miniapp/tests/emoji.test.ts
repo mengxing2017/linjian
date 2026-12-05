@@ -52,3 +52,101 @@ it('replaces the native highlighted range and ignores the subsequent blur cursor
   expect(view.props.modelValue).toBe('前❤️后')
   view.unmount(); vi.unstubAllGlobals()
 })
+
+it('keeps the same textarea and emoji panel for continuous insertion and sends without preview', async () => {
+  vi.stubGlobal('uni', { hideKeyboard: vi.fn() })
+  const submit = vi.fn()
+  const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
+  const view = mount(screen, { modelValue: '正文', school: 'school', limit: 2000, mode: 'comment', onSubmit: submit, 'onUpdate:modelValue': (value: string) => { view.props.modelValue = value } })
+  const textarea = findAll(view.root, node => node.type === 'textarea')[0]
+  tap(findAll(view.root, node => node.props['aria-label'] === '选择表情')[0]); await nextTick()
+  tap(findAll(view.root, node => node.props['aria-label'] === '露齿笑')[0])
+  tap(findAll(view.root, node => node.props['aria-label'] === '爱心')[0]); await nextTick()
+  expect(view.props.modelValue).toBe('正文😀❤️')
+  expect(findAll(view.root, node => node.type === 'textarea')[0]).toBe(textarea)
+  expect(textarea.props.focus).toBe(false)
+  expect(findAll(view.root, node => node.props['aria-label'] === '返回键盘')).toHaveLength(1)
+  expect(text(view.root)).not.toContain('预览')
+  const form = findAll(view.root, node => node.type === 'form')[0]
+  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '滞后的原生值' } } })
+  expect(submit).toHaveBeenCalledExactlyOnceWith('正文😀❤️')
+  expect(textarea.props['hold-keyboard']).toBe(true)
+  expect(textarea.props['show-confirm-bar']).toBe(false)
+  expect(textarea.props.fixed).toBe(true)
+  view.unmount(); vi.unstubAllGlobals()
+})
+
+it('submits the latest native form snapshot after blur without using Enter as send', async () => {
+  vi.stubGlobal('uni', { hideKeyboard: vi.fn() })
+  const submit = vi.fn()
+  const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
+  const view = mount(screen, { modelValue: '旧值', school: 'school', limit: 2000, mode: 'comment', onSubmit: submit })
+  const textarea = findAll(view.root, node => node.type === 'textarea')[0]
+  ;(textarea.props.onBlur as (event: unknown) => void)({ detail: { cursor: 4 } })
+  const form = findAll(view.root, node => node.type === 'form')[0]
+  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '最新\n正文' } } })
+  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '重复点击不得覆盖' } } })
+  expect(submit).toHaveBeenCalledExactlyOnceWith('最新\n正文')
+  expect(textarea.props.onConfirm).toBeUndefined()
+  expect(findAll(view.root, node => node.props['form-type'] === 'submit')).toHaveLength(1)
+  view.unmount(); vi.unstubAllGlobals()
+})
+
+it.each(['   ', '字'.repeat(2001)])('rejects an invalid native snapshot without trimming input', async value => {
+  vi.stubGlobal('uni', {})
+  const submit = vi.fn()
+  const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
+  const view = mount(screen, { modelValue: '旧值', school: 'school', limit: 2000, mode: 'comment', onSubmit: submit })
+  const form = findAll(view.root, node => node.type === 'form')[0]
+  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: value } } })
+  await nextTick()
+  expect(submit).not.toHaveBeenCalled()
+  expect(findAll(view.root, node => node.type === 'textarea')[0].props.value).toBe(value)
+  view.unmount(); vi.unstubAllGlobals()
+})
+
+it('uses one keyboard offset and ignores late height and selection callbacks while inactive', async () => {
+  let keyboard!: (event: { height: number }) => void
+  let selection!: (range: { start: number; end: number }) => void
+  const off = vi.fn()
+  vi.stubGlobal('uni', {
+    hideKeyboard: vi.fn(), onKeyboardHeightChange: (callback: typeof keyboard) => { keyboard = callback }, offKeyboardHeightChange: off,
+    getSelectedTextRange: (options: { success: typeof selection }) => { selection = options.success },
+  })
+  const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
+  const view = mount(screen, { modelValue: '前后', school: 'school', limit: 2000, mode: 'comment', active: true, 'onUpdate:modelValue': (value: string) => { view.props.modelValue = value } })
+  const form = findAll(view.root, node => node.type === 'form')[0]
+  keyboard({ height: 300 }); await nextTick()
+  expect(form.props.style).toMatchObject({ paddingBottom: '300px' })
+  tap(findAll(view.root, node => node.props['aria-label'] === '选择表情')[0]); await nextTick()
+  keyboard({ height: 300 }); await nextTick()
+  expect(form.props.style).toMatchObject({ paddingBottom: 'env(safe-area-inset-bottom)' })
+  view.props.active = false; await nextTick()
+  keyboard({ height: 280 }); selection({ start: 0, end: 2 }); await nextTick()
+  expect(form.props.style).toMatchObject({ paddingBottom: 'env(safe-area-inset-bottom)' })
+  expect(findAll(view.root, node => node.props['aria-label'] === '露齿笑')).toHaveLength(0)
+  view.props.active = true; await nextTick()
+  tap(findAll(view.root, node => node.props['aria-label'] === '选择表情')[0]); await nextTick()
+  tap(findAll(view.root, node => node.props['aria-label'] === '露齿笑')[0]); await nextTick()
+  expect(view.props.modelValue).toBe('前后😀')
+  tap(findAll(view.root, node => node.props['aria-label'] === '返回键盘')[0]); await nextTick(); await nextTick()
+  expect(findAll(view.root, node => node.type === 'textarea')[0].props.focus).toBe(true)
+  view.unmount()
+  expect(off).toHaveBeenCalledExactlyOnceWith(keyboard)
+  vi.unstubAllGlobals()
+})
+
+it('grows comment input from two to five lines without growing the toolbar', async () => {
+  vi.stubGlobal('uni', {})
+  const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
+  const view = mount(screen, { modelValue: '', school: 'school', limit: 2000, mode: 'comment' })
+  const textarea = findAll(view.root, node => node.type === 'textarea')[0]
+  const change = textarea.props.onLinechange as (event: unknown) => void
+  expect(textarea.props.style).toMatchObject({ height: '4.7em' })
+  change({ detail: { lineCount: 12 } }); await nextTick()
+  expect(textarea.props.style).toMatchObject({ height: '9.5em' })
+  change({ detail: { lineCount: 1 } }); await nextTick()
+  expect(textarea.props.style).toMatchObject({ height: '4.7em' })
+  expect(findAll(view.root, node => node.props['form-type'] === 'submit')).toHaveLength(1)
+  view.unmount(); vi.unstubAllGlobals()
+})
