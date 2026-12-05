@@ -81,7 +81,26 @@ impl Repository {
     }
     pub async fn follow(&self, a: &Actor, s: Uuid, id: Uuid, add: bool) -> Result<()> {
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        let mut accounts = vec![a.id, id];
+        accounts.sort();
+        accounts.dedup();
+        for account in accounts {
+            sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+                .bind(account)
+                .execute(&mut *tx)
+                .await?;
+        }
         crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
+        if a.id != id {
+            let (low, high) = if a.id < id { (a.id, id) } else { (id, a.id) };
+            sqlx::query("INSERT INTO dm_peer_guards VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
+                .bind(s)
+                .bind(low)
+                .bind(high)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("SELECT 1 FROM dm_peer_guards WHERE school_id=$1 AND low_account_id=$2 AND high_account_id=$3 FOR UPDATE").bind(s).bind(low).bind(high).execute(&mut *tx).await?;
+        }
         let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM school_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.school_id=$1 AND a.id=$2 AND a.active AND m.role<>'revoked')").bind(s).bind(id).fetch_one(&mut *tx).await?;
         if !exists {
             return Err(Error::NotFound);
