@@ -26,12 +26,16 @@ function setup(options: { note?: string; business?: string | null; measure?: boo
   vi.stubGlobal('uni', { showToast, previewImage, getWindowInfo: () => windowInfo, onWindowResize, offWindowResize, ...(options.measure ? { createSelectorQuery: () => query } : {}) })
   let scope = 'scope', scopeChanged = () => {}
   const MenuItem = component(new URL('../src/shared/MenuItem.vue', import.meta.url), { './AppIcon.vue': { default: { template: '<view />' } } })
-  const screen = component(new URL('../src/features/operations/CustomerContacts.vue', import.meta.url), {
-    '../../shared/MenuItem.vue': { default: MenuItem },
+  const session = component(new URL('../src/features/operations/CustomerContactSession.vue', import.meta.url), {
     './api': { operationsApi: { display } }, './use-customer-contacts': contactState, './contact-dialog-layout': dialogLayout,
     '../media/files': { imagePath, releaseImages, invalidateImage },
     '../school-context/context': { scopeKey: () => scope, onScopeChange: (callback: () => void) => { scopeChanged = callback; return vi.fn() } },
     '../../shared/use-page': { handlePageError: String, navigate: vi.fn() },
+  })
+  const screen = component(new URL('../src/features/operations/CustomerContacts.vue', import.meta.url), {
+    '../../shared/MenuItem.vue': { default: MenuItem },
+    './CustomerContactSession.vue': { default: session }, './use-customer-contacts': contactState,
+    '../../shared/use-page': { navigate: vi.fn() },
   })
   const mounted = mount(screen)
   cleanup.push(mounted.unmount)

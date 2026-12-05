@@ -73,7 +73,7 @@ export function createCustomerContacts(env: Environment) {
     return visible && !disposed && generation === turn && scope === env.key()
   }
 
-  async function show(context: ContactContext) {
+  async function show(context: ContactContext, snapshot?: Display) {
     if (disposed) return
     visible = true
     clear()
@@ -99,7 +99,7 @@ export function createCustomerContacts(env: Environment) {
     state.value = 'loading'
     failureStage.value = 'config'
     try {
-      const result = await env.display(school)
+      const result = snapshot ?? await env.display(school)
       if (!current(turn, scope)) return
       if (!result.customer || typeof result.customer.enabled !== 'boolean') throw new Error('平台服务配置格式错误')
       if ((result.customer.note !== undefined && typeof result.customer.note !== 'string') || contactEntries.some(entry => {

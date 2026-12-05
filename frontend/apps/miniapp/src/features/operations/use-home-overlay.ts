@@ -1,6 +1,6 @@
 import { computed, nextTick, shallowRef } from 'vue'
 
-type Overlay = { kind: 'none' } | { kind: 'bannerPreview' | 'groupQr' | 'groupQrPreview'; id: string }
+type Overlay = { kind: 'none' } | { kind: 'bannerPreview' | 'groupQr' | 'groupQrPreview' | 'contact' | 'contactPreview'; id: string }
 interface QrRequest { id: string; valid: () => boolean; opened: () => void }
 
 export function useHomeOverlay() {
@@ -36,6 +36,21 @@ export function useHomeOverlay() {
       drain()
     },
     closeBanner: (id: string) => close('bannerPreview', id),
+    openContact() {
+      if (state.value.kind !== 'none') return false
+      state.value = { kind: 'contact', id: 'customer' }
+      return true
+    },
+    closeContact() {
+      close('contact', 'customer')
+      close('contactPreview', 'customer')
+    },
+    previewContact() {
+      if (state.value.kind === 'contact') state.value = { kind: 'contactPreview', id: 'customer' }
+    },
+    returnContact() {
+      if (state.value.kind === 'contactPreview') state.value = { kind: 'contact', id: 'customer' }
+    },
     closeQr: (id: string) => close('groupQr', id),
     previewQr(id: string) {
       if (state.value.kind === 'groupQr' && state.value.id === id) state.value = { kind: 'groupQrPreview', id }
