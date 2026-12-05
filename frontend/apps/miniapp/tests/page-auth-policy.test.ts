@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
+import { messageTopbarLayout } from '../src/features/direct-messages/topbar-layout'
 
 const hooks = vi.hoisted(() => ({ onLoad: vi.fn(), onReady: vi.fn(), onShow: vi.fn(), onHide: vi.fn(), onUnload: vi.fn(), onPullDownRefresh: vi.fn(), onReachBottom: vi.fn(), onShareAppMessage: vi.fn(), onPageScroll: vi.fn() }))
 const state = vi.hoisted(() => ({ token: '', user: null as null | { id?: string; bound_school_id: string }, restore: vi.fn(), listeners: new Set<() => void>() }))
@@ -50,6 +51,7 @@ function pageFor(path: string) {
     '../../features/school-context/context': { schoolContext: {} },
     '../../features/site/state': { siteState: { settings: { value: undefined } } },
     '../../shared/home-topbar-layout': { homeTopbarLayout: () => ({ totalHeight: 0 }) },
+    '../../features/direct-messages/topbar-layout': { messageTopbarLayout },
     '../../shared/use-page': { navigate: vi.fn() },
     '../../features/community/search-route': { postSearchRoute: () => ({ view: 'search', title: '搜索帖子' }) },
     '../../features/identity/return-target': { readReturnTarget: vi.fn(), savePublishTarget: vi.fn() },

@@ -228,9 +228,9 @@ it('uses safe defaults when device APIs fail', async () => {
   state.mounted.unmount()
 })
 
-it('limits custom top navigation to the home page and preserves native navigation elsewhere', () => {
+it('limits custom top navigation to home and messages and preserves native navigation elsewhere', () => {
   const config = JSON.parse(readFileSync(new URL('../src/pages.json', import.meta.url), 'utf8'))
-  expect(config.pages.filter((page: { style: { navigationStyle?: string } }) => page.style.navigationStyle === 'custom').map((page: { path: string }) => page.path)).toEqual(['pages/index/index'])
+  expect(config.pages.filter((page: { style: { navigationStyle?: string } }) => page.style.navigationStyle === 'custom').map((page: { path: string }) => page.path)).toEqual(['pages/index/index', 'pages/user/message'])
   expect(config.globalStyle.navigationStyle).toBeUndefined()
   expect(config.pages[0].style.enablePullDownRefresh).toBe(true)
 })

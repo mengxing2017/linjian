@@ -232,9 +232,13 @@ export function createNotificationList(options: {
     visible = false
     staleAll()
   }
-  async function show(force = false) {
+  async function show(force = false, tab?: NotificationTab) {
     if (disposed) return
     sync()
+    if (tab && tab !== state.activeTab) {
+      invalidate(state.activeTab)
+      state.activeTab = tab
+    }
     visible = true
     if (force) for (const tab of notificationTabs) state.categories[tab.id].stale = true
     const loading = load()

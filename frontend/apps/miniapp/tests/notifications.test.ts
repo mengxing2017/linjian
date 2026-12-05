@@ -26,6 +26,18 @@ function setup() {
   return { board: createNotificationList(options), options, changeScope: (next: typeof scope) => { scope = next } }
 }
 
+it('applies a restored category before issuing the first request on show', async () => {
+  const { board, options } = setup()
+  await board.show(false, 'system')
+  expect(board.state.activeTab).toBe('system')
+  expect(options.read).toHaveBeenCalledExactlyOnceWith('school', 1, { category: 'system' })
+  board.hide()
+  await board.show(false, 'comment')
+  expect(options.read).toHaveBeenCalledTimes(2)
+  expect(options.read).toHaveBeenLastCalledWith('school', 1, { kind: 'comment' })
+  board.dispose()
+})
+
 it('discards cached notifications before returning after a content preference change, even offline', async () => {
   const { board, options } = setup()
   await board.show()

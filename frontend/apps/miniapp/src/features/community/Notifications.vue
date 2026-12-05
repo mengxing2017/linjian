@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import SelectionTabs from '../../shared/SelectionTabs.vue'
 import PageWindow from '../../shared/PageWindow.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import { computed, onUnmounted, ref } from 'vue'
@@ -75,13 +74,13 @@ const activeLabel = computed(() => notificationTabs.find(tab => tab.id === state
 const selectedStyle = computed(() => {
   const school = schoolContext.school
   const primary = themeColor(school?.theme_primary, defaultTheme.theme_primary)
-  const foreground = notificationForeground(primary, themeColor(school?.theme_text_color, defaultTheme.theme_text_color))
-  return `--notification-tab-text:${foreground};--notification-action-text:${notificationForeground('#FFFFFF', primary)}`
+  return `--notification-action-text:${notificationForeground('#FFFFFF', primary)}`
 })
-function select(tab: NotificationTab) {
-  if (tab === state.activeTab) return
-  void board.select(tab)
+async function select(tab: NotificationTab) {
+  if (!visible || disposed || tab === state.activeTab) return
+  const loading = board.select(tab)
   uni.pageScrollTo({ scrollTop: 0, duration: 0 })
+  await loading
 }
 const labels: Record<string, string> = {
   like: '收到点赞', comment: '收到评论', follow: '有人关注了你', moderation: '审核结果',
@@ -113,7 +112,7 @@ async function open(item: Notification) {
     if (valid()) opening.value = false
   }
 }
-async function show(force = false) {
+async function show(force = false, category?: NotificationTab) {
   visible = true
   const turn = ++preparation
   preparing.value = true
@@ -121,7 +120,7 @@ async function show(force = false) {
     const ready = !!session.user
     if (disposed || turn !== preparation) return
     preparing.value = false
-    if (ready) await board.show(force)
+    if (ready) await board.show(force, category)
   } catch (error) {
     if (!disposed && turn === preparation) state.categories[state.activeTab].error = handlePageError(error)
   } finally {
@@ -134,11 +133,11 @@ defineExpose({
   hide: () => { visible = false; confirmationEpoch++; confirming.value = false; preparation++; preparing.value = false; board.hide() },
   refresh: () => show(true),
   loadMore: () => board.loadMore(),
+  selectCategory: select,
 })
 </script>
 <template>
   <view class="page compact-page notifications-page" :style="selectedStyle">
-    <SelectionTabs :items="notificationTabs" :model-value="state.activeTab" label="消息分类" id-prefix="notification-tab" @select="select" />
     <view v-if="state.readError" class="notification-error">标记已读失败：{{ state.readError }}，请重试对应消息。</view>
     <view v-if="state.summaryError" class="notification-hint">未读数量暂未更新，请下拉刷新重试。</view>
     <view v-if="current.loading || preparing" class="notification-hint">正在加载{{ activeLabel.label }}消息…</view>

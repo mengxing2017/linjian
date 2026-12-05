@@ -48,7 +48,7 @@ it.each([
   ['pages/user/policy', '协议与政策'],
   ['pages/user/feedback', '意见反馈'],
   ['pages/user/phonePrivacy', '手机号实名认证与隐私规则'],
-])('retains the native identity of %s as %s', (path, title) => {
+])('retains the configured identity of %s as %s', (path, title) => {
   expect(pages.find(page => page.path === path)?.style.navigationBarTitleText).toBe(title)
 })
 
