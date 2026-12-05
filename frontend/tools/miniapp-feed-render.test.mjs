@@ -14,3 +14,11 @@ test('rejects a stale template displaying an internal props ID as a button label
 test('rejects a stale template that no longer renders the post list', () => {
   assert.throws(() => validateFeedRender(script, template.replace('{{cards}}', '{{oldCards}}')), /列表\/属性绑定/)
 })
+test('accepts nested icon property bindings without treating attributes as button text', () => {
+  const withIcon = template.replace('{{label}}', '<text>{{label}}</text><app-icon wx:if="{{props}}" u-p="{{props}}"/>')
+  assert.doesNotThrow(() => validateFeedRender(script, withIcon))
+})
+test('still rejects a component property ID rendered inside nested button text', () => {
+  const withIcon = template.replace('{{label}}', '<text>{{props}}</text><app-icon u-p="{{props}}"/>')
+  assert.throws(() => validateFeedRender(script, withIcon), /组件属性索引/)
+})

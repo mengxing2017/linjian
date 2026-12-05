@@ -28,7 +28,8 @@ export function validateFeedRender(script, template) {
   }
   let labels = 0
   for (const [, body] of template.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)) {
-    for (const [, key] of body.matchAll(/\{\{(\w+)\}\}/g)) {
+    const content = body.replace(/<[^>]*>/g, '')
+    for (const [, key] of content.matchAll(/\{\{(\w+)\}\}/g)) {
       if (!bindings.get(key)?.has('t') || bindings.get(key)?.has('p')) {
         throw new Error(`按钮文字 ${key} 未绑定文本，可能泄漏组件属性索引`)
       }
