@@ -104,6 +104,8 @@ it('uses the same neutral pill styling for the school group and platform contact
   expect(source).not.toMatch(/\.home-contact--group\s+\.home-contact-pill/)
   expect(source).not.toContain('校内万人互助群')
   expect(source).toContain('hover-class="home-contact--pressed"')
+  expect(source).toContain('<AppIcon name="school-group" :size="28" />')
+  expect(source).not.toContain('<AppIcon name="join"')
 })
 
 it('reflows absent groups and disabled platform contacts and collapses the unavailable region', async () => {

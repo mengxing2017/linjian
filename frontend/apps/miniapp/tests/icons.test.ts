@@ -20,6 +20,13 @@ it('unknown names and prototype keys resolve to a local document icon', () => {
   for (const name of iconNames) expect(iconPath(name)).toMatch(/^\/static\/icons\/[a-z-]+\.png$/)
 })
 
+it('gives school groups a dedicated icon without changing the franchise entry', () => {
+  expect(iconPath('school-group')).toBe('/static/icons/school-group-neutral.png')
+  expect(iconPath('school-group', true)).toBe(iconPath('school-group'))
+  expect(iconPath('join')).toBe('/static/icons/group-neutral.png')
+  expect(iconPath('school-group')).not.toBe(iconPath('join'))
+})
+
 it('legal types get static icons without creating extra legal entries', () => {
   expect(documentIcon('privacy_policy')).toBe('privacy')
   expect(documentIcon('user_agreement')).toBe('application')

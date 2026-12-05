@@ -29,5 +29,6 @@
   "hot-first": ["hotfill-first.png", "hotfill-first.png"],
   "hot-second": ["hotfill-second.png", "hotfill-second.png"],
   "hot-third": ["hotfill-third.png", "hotfill-third.png"],
-  "school-change": ["school-change-neutral.png", "school-change-neutral.png"]
+  "school-change": ["school-change-neutral.png", "school-change-neutral.png"],
+  "school-group": ["school-group-neutral.png", "school-group-neutral.png"],
 }

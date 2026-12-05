@@ -3,8 +3,8 @@
   "source": "wxrobot/uniapp/static/iconpark",
   "tool": "compress_miniapp_icons v1 / image 0.25.10 (backend/Cargo.lock)",
   "parameters": "PNG Best; smallest of Adaptive/NoFilter/Sub/Up/Avg/Paeth; RGBA8; no resize or quantization",
-  "original_bytes": 245723,
-  "compressed_bytes": 34663,
+  "original_bytes": 282751,
+  "compressed_bytes": 35699,
   "assets": [
     {
       "file": "home-neutral.png",
@@ -443,6 +443,23 @@
         "tool": "generate-dislike-icon.mjs",
         "source": "Linjian original upright broken-heart outline",
         "color": "#737780",
+        "antialias": "4x4 coverage"
+      }
+    },
+    {
+      "file": "school-group-neutral.png",
+      "source_sha256": "6161c11375041f1125cab1cffc851e51d2533457fc763877f9f208c195a3f4d3",
+      "sha256": "0faebacc77f47e71c991f6fa0d2ee15ff5284b70b99c7a3e6c15416e66903e6a",
+      "original_bytes": 37028,
+      "compressed_bytes": 1036,
+      "width": 96,
+      "height": 96,
+      "rgba_identical": true,
+      "filter": "NoFilter",
+      "derivation": {
+        "tool": "generate-school-group-icon.mjs",
+        "source": "Linjian original three-person group outline",
+        "color": "#9ca3af",
         "antialias": "4x4 coverage"
       }
     }

@@ -33,7 +33,7 @@ defineExpose({
       <view v-if="groupAvailable || ['preparing', 'loading', 'ready', 'error'].includes(state)" class="home-contact-region">
         <view class="home-contacts" :class="{ 'home-contacts--narrow': narrow, 'home-contacts--pair': !groupAvailable, 'home-contacts--single': !['preparing', 'loading', 'ready'].includes(state) }">
           <button v-if="groupAvailable" class="home-contact home-contact--group lj-button--plain" aria-label="查看校内互助群二维码" hover-class="home-contact--pressed" @tap.stop="emit('group')">
-            <view class="home-contact-pill"><AppIcon name="join" :size="28" /><text>校内互助群</text></view>
+            <view class="home-contact-pill"><AppIcon name="school-group" :size="28" /><text>校内互助群</text></view>
           </button>
           <button v-for="entry in state === 'ready' || state === 'preparing' || state === 'loading' ? entries : []" :key="entry.kind" class="home-contact lj-button--plain" :aria-label="`查看${entry.title}二维码`" :disabled="state !== 'ready'" :aria-busy="state !== 'ready'" hover-class="home-contact--pressed" @tap.stop="session?.open(entry.kind)">
             <view class="home-contact-pill"><AppIcon :name="entry.kind" :size="28" /><text>{{ entry.title }}</text></view>
