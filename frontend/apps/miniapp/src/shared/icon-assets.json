@@ -5,7 +5,7 @@
   "profile": ["my-neutral.png", "my-primary.png"],
   "publish": ["add-white.png", "add-white.png"],
   "person": ["people-neutral.png", "people-neutral.png"],
-  "school": ["locationfill-neutral.png", "locationfill-neutral.png"],
+  "school": ["school-neutral.png", "school-neutral.png"],
   "application": ["form-neutral.png", "form-neutral.png"],
   "posts": ["edit-neutral.png", "edit-neutral.png"],
   "collection": ["favorfill-primary.png", "favorfill-primary.png"],
@@ -31,4 +31,5 @@
   "hot-third": ["hotfill-third.png", "hotfill-third.png"],
   "school-change": ["school-change-neutral.png", "school-change-neutral.png"],
   "school-group": ["school-group-neutral.png", "school-group-neutral.png"],
+  "location": ["locationfill-neutral.png", "locationfill-neutral.png"]
 }

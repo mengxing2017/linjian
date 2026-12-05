@@ -32,3 +32,10 @@ it('legal types get static icons without creating extra legal entries', () => {
   expect(documentIcon('user_agreement')).toBe('application')
   expect(documentIcon('unknown')).toBe('application')
 })
+
+it('uses a school building rather than a location pin for my school', () => {
+  expect(iconPath('school')).toBe('/static/icons/school-neutral.png')
+  expect(iconPath('school', true)).toBe(iconPath('school'))
+  expect(iconPath('location')).toBe('/static/icons/locationfill-neutral.png')
+  expect(iconPath('school')).not.toBe(iconPath('location'))
+})
