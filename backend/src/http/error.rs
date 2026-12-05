@@ -103,6 +103,7 @@ impl IntoResponse for Error {
         let retry_after = match &self {
             Self::CaptchaRateLimited(seconds) => Some(*seconds),
             Self::RateLimited => Some(1),
+            Self::DirectMessage("message_rate_limited") => Some(60),
             _ => None,
         };
         let (status, code, message) = match self {
@@ -187,6 +188,25 @@ impl IntoResponse for Error {
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",
                 "请求过于频繁，请稍后重试".into(),
+            ),
+            Self::DirectMessage(code) => (
+                match code {
+                    "invalid_text" => StatusCode::UNPROCESSABLE_ENTITY,
+                    "idempotency_conflict" => StatusCode::CONFLICT,
+                    "message_expired" => StatusCode::GONE,
+                    "message_rate_limited" => StatusCode::TOO_MANY_REQUESTS,
+                    _ => StatusCode::FORBIDDEN,
+                },
+                code,
+                match code {
+                    "mutual_follow_required" => "互相关注后才可发送私信",
+                    "invalid_text" => "私信须为 1–1000 个 Unicode 码点的纯文字",
+                    "idempotency_conflict" => "发送标识已用于不同正文，请核对发送结果",
+                    "message_expired" => "该消息正文已按保留规则清理",
+                    "message_rate_limited" => "发送过于频繁，请稍后重试",
+                    _ => "当前无法发送私信",
+                }
+                .into(),
             ),
             Self::Conflict => (
                 StatusCode::CONFLICT,

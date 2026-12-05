@@ -53,7 +53,13 @@ fn production_module_entries_only_declare_and_reexport() {
 
 #[test]
 fn governed_domains_do_not_depend_on_transport_or_adapters() {
-    for context in ["community", "identity", "statistics", "operations"] {
+    for context in [
+        "community",
+        "identity",
+        "statistics",
+        "operations",
+        "direct_messages",
+    ] {
         for path in rust_sources(&source_root().join(context).join("domain")) {
             let source = fs::read_to_string(&path).unwrap();
             for forbidden in [
@@ -75,7 +81,14 @@ fn governed_domains_do_not_depend_on_transport_or_adapters() {
 
 #[test]
 fn governed_north_layers_use_ports_instead_of_concrete_repositories() {
-    for context in ["audit", "identity", "community", "operations", "statistics"] {
+    for context in [
+        "audit",
+        "identity",
+        "community",
+        "operations",
+        "statistics",
+        "direct_messages",
+    ] {
         for layer in ["local", "remote"] {
             let base = source_root().join(context).join("north");
             for path in [base.join(format!("{layer}.rs")), base.join(layer)] {

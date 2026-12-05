@@ -4,6 +4,7 @@ pub mod business;
 pub mod community;
 pub mod config;
 pub mod database;
+pub mod direct_messages;
 pub mod http;
 pub mod identity;
 pub mod integrations;

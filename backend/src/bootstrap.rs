@@ -58,6 +58,9 @@ impl Options {
 }
 #[derive(Clone)]
 pub struct Application {
+    pub direct_messages: crate::direct_messages::north::local::Service<
+        crate::direct_messages::south::adapter::postgres::Repository,
+    >,
     pub lifecycle: crate::identity::north::local::lifecycle::Service<
         crate::identity::south::adapter::postgres::Repository,
     >,
@@ -102,6 +105,9 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
     let files = options.files.clone();
     let admin_captcha = options.admin_captcha.clone();
     Application {
+        direct_messages: crate::direct_messages::north::local::Service(
+            crate::direct_messages::south::adapter::postgres::Repository(pool.clone()),
+        ),
         operations: crate::operations::north::local::Service(
             crate::operations::south::adapter::postgres::Repository(pool.clone(), files.clone()),
         ),

@@ -34,6 +34,7 @@ pub fn app_router(application: Application) -> Router {
 .merge(crate::schools::north::blocked_words_remote::router())
 .merge(crate::schools::north::artwork_remote::router())
 .merge(crate::community::north::remote::router())
+.merge(crate::direct_messages::north::remote::router())
 .merge(crate::community::north::remote::emoji::router())
 .merge(crate::community::north::remote::post_seed::router())
 .merge(crate::onboarding::north::remote::router())

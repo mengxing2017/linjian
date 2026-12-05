@@ -147,6 +147,7 @@ async fn serve_inner(
         crate::community::south::adapter::postgres::Repository(application.pool.clone());
     let media_cleanup = application.media.0.clone();
     let onboarding_cleanup = application.onboarding.0.clone();
+    let direct_message_cleanup = application.direct_messages.clone();
     let session_cleanup = application.identity.0.clone();
     let lifecycle_cleanup = application.identity.0.clone();
     let lifecycle_task = tokio::spawn(async move {
@@ -189,6 +190,12 @@ async fn serve_inner(
                 .is_err()
             {
                 tracing::warn!("onboarding cleanup failed");
+            }
+            if crate::resources::background(direct_message_cleanup.cleanup())
+                .await
+                .is_err()
+            {
+                tracing::warn!("direct message retention cleanup failed; retrying later");
             }
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
