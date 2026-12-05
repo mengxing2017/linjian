@@ -23,7 +23,7 @@ export function SchoolWorkspacePage({ view, school, platformAdmin, schoolAdmin, 
 }) {
   const can = useSchoolPermission()
   switch (view) {
-    case 'message-advertisements': return <SchoolMessageAdvertisement school={school.id} canManage={schoolAdmin && can('school.message_advertisement.manage')} />
+    case 'message-advertisements': return <SchoolMessageAdvertisement school={school.id} canManage={platformAdmin || (schoolAdmin && can('school.message_advertisement.manage'))} />
     case 'posts': return <ContentModeration publisherId={publisherId} publisher={publisher} platformAdmin={platformAdmin} school={school} canEditModes={can('school.review_settings.update')} refresh={refresh} />
     case 'home-menu': return <HomeMenu key={school.id} school={school.id} canEdit={can('school.home_menu.write')} />
     case 'cases': return <Cases school={school.id} refresh={refresh} />

@@ -130,7 +130,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
         case 'schools':
           return <Schools schools={q.data ?? []} loading={q.isPending} refresh={refresh} enter={enterSchool} />
         case 'platform-blocked-words':
-          return <BlockedWords canEdit />
+          return <BlockedWords canEdit platformAdmin={user.platform_admin} />
         case 'site-settings':
           return <SiteSettings key={tab} />
         case 'legal-documents':
