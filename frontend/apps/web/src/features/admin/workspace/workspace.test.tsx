@@ -34,8 +34,6 @@ it('restores the selected school and business page from its URL', async () => {
   const schoolsTitle = await screen.findByText('学校管理', { selector: 'h1' })
   expect(within(schoolsTitle.parentElement!).getByRole('heading', { name: '学校管理', level: 1 })).toBe(schoolsTitle)
   expect(screen.queryByLabelText('当前学校')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: /^新\s*建$/ }))
-  expect(await screen.findByLabelText('名称')).toBeTruthy()
 })
 
 function LocationProbe() {

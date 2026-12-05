@@ -82,21 +82,24 @@ const preview: SeedBatch = {
   },
 }
 const committed: SeedBatch = { ...preview, state: 'committed', revision: 2, post_count: 1 }
-beforeEach(() => {
-  const page = { items: [], page: { number: 1, size: 20, has_more: false } }
-  vi.mocked(postSeed.list).mockResolvedValue(page)
-  vi.mocked(postSeed.authors).mockResolvedValue(page)
-  vi.mocked(postSeed.items).mockResolvedValue(page)
-  vi.mocked(postSeed.avatar).mockResolvedValue(new ArrayBuffer(0))
-  vi.mocked(postSeed.avatars).mockResolvedValue({
-    items: Array.from({ length: 30 }, (_, slot) => ({
+function avatarCatalog(count = 3) {
+  return {
+    items: Array.from({ length: count }, (_, slot) => ({
       id: String(slot),
       slot,
       version: 'linjian-student-avatars-v1',
       url: `/api/v1/schools/school/post-seed-avatars/${slot}`,
     })),
     page: { number: 1, size: 30, has_more: false },
-  })
+  }
+}
+beforeEach(() => {
+  const page = { items: [], page: { number: 1, size: 20, has_more: false } }
+  vi.mocked(postSeed.list).mockResolvedValue(page)
+  vi.mocked(postSeed.authors).mockResolvedValue(page)
+  vi.mocked(postSeed.items).mockResolvedValue(page)
+  vi.mocked(postSeed.avatar).mockResolvedValue(new ArrayBuffer(0))
+  vi.mocked(postSeed.avatars).mockResolvedValue(avatarCatalog())
   vi.mocked(postSeed.preview).mockResolvedValue(preview)
   vi.mocked(postSeed.detail).mockResolvedValue(committed)
   vi.mocked(postSeed.commit).mockResolvedValue(committed)
@@ -174,6 +177,7 @@ it('does not load management data without an effective permission', () => {
 })
 
 it('loads migrated avatar choices from the catalog and submits the selected slot', async () => {
+  vi.mocked(postSeed.avatars).mockResolvedValue(avatarCatalog(30))
   show()
   fireEvent.click(await screen.findByRole('button', { name: '帖子 1 选择头像 30' }))
   expect(screen.queryByRole('button', { name: '帖子 1 选择头像 31' })).toBeNull()
