@@ -7,10 +7,10 @@ use linjian_api::{
     content_publication::{
         domain::{Failure, Link, Preparation},
         north::local::Worker,
-        south::port::MiniappLinkProvider,
+        south::port::{MiniappLinkProvider, PreparationStore},
     },
     message_advertisements::{
-        domain::{Command, Filters},
+        domain::{COMPOSITION_VERSION, Command, Composition, Filters, append},
         south::adapter::postgres::candidate,
     },
 };
@@ -41,6 +41,9 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::with_migrator(&database::MIGRATOR).await
+    }
+    async fn with_migrator(migrator: &sqlx::migrate::Migrator) -> Self {
         let admin = PgPool::connect(
             &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated URL required"),
         )
@@ -48,7 +51,7 @@ impl Fixture {
         .unwrap();
         let schema = format!("message_advertisements_{}", Uuid::new_v4().simple());
         let pool = isolated(&admin, &schema).await;
-        database::migrate(&pool).await.unwrap();
+        migrator.run(&pool).await.unwrap();
         let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
         let root_id = app
             .identity
@@ -274,6 +277,167 @@ impl Fixture {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn message_advertisements_platform_manages_without_school_admin_role() {
+    let fixture = Fixture::new().await;
+    for role in [None, Some("operator"), Some("member"), Some("revoked")] {
+        if let Some(role) = role {
+            sqlx::query("INSERT INTO school_memberships(school_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT(school_id,account_id) DO UPDATE SET role=EXCLUDED.role")
+                .bind(fixture.school).bind(fixture.root.id).bind(role).execute(&fixture.pool).await.unwrap();
+        }
+        let router = linjian_api::http::app_router(fixture.app.clone());
+        let response = router.oneshot(Request::builder().method("POST")
+            .uri(format!("/api/v1/schools/{}/message-advertisements", fixture.school))
+            .header("Cookie", format!("linjian_session={}", fixture.root_token))
+            .header("Origin", "http://localhost:5173")
+            .header("X-CSRF-Token", &fixture.root.csrf)
+            .header("Content-Type", "application/vnd.api+json")
+            .body(Body::from(json!({"data":{"type":"school-message-advertisements","attributes":{"content":"平台新增广告"}}}).to_string()))
+            .unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "school role: {role:?}");
+        let document: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+        let mut created = document["data"]["attributes"].clone();
+        created["id"] = document["data"]["id"].clone();
+        assert_eq!(created["candidate"]["status"], "draft");
+        assert!(fixture.selected().await.is_none());
+        let edited = fixture.app.message_advertisements.write(
+            &fixture.root, Some(fixture.school), Some(id(&created)), None,
+            Command::Draft(input(json!({"content":"平台编辑广告","expected_config_version":created["version"],"expected_revision_version":created["candidate"]["version"]}))),
+        ).await.unwrap();
+        assert_eq!(edited["candidate"]["content"], "平台编辑广告");
+        assert!(matches!(fixture.app.message_advertisements.write(
+            &fixture.root, Some(fixture.school), Some(id(&edited)), None,
+            Command::Draft(input(json!({"content":"过期版本","expected_config_version":created["version"],"expected_revision_version":created["candidate"]["version"]}))),
+        ).await, Err(Error::Conflict)));
+        assert!(matches!(
+            fixture
+                .app
+                .message_advertisements
+                .write(
+                    &fixture.root,
+                    Some(fixture.other),
+                    Some(id(&edited)),
+                    None,
+                    Command::Delete(input(json!({"expected_config_version":edited["version"]}))),
+                )
+                .await,
+            Err(Error::NotFound)
+        ));
+        let pending = fixture
+            .app
+            .message_advertisements
+            .write(
+                &fixture.root,
+                Some(fixture.school),
+                Some(id(&edited)),
+                Some(id(&edited["candidate"])),
+                Command::Submit(input(revision_action(&edited))),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pending["candidate"]["status"], "pending");
+        assert!(fixture.selected().await.is_none());
+        assert!(matches!(fixture.app.message_advertisements.write(
+            &fixture.root, Some(fixture.school), Some(id(&pending)), None,
+            Command::Draft(input(json!({"content":"修改待审广告","expected_config_version":pending["version"],"expected_revision_version":pending["candidate"]["version"]}))),
+        ).await, Err(Error::Conflict)));
+        let withdrawn = fixture
+            .app
+            .message_advertisements
+            .write(
+                &fixture.root,
+                Some(fixture.school),
+                Some(id(&pending)),
+                Some(id(&pending["candidate"])),
+                Command::Withdraw(input(revision_action(&pending))),
+            )
+            .await
+            .unwrap();
+        assert!(withdrawn["candidate"].is_null());
+        let deleted = fixture
+            .app
+            .message_advertisements
+            .write(
+                &fixture.root,
+                Some(fixture.school),
+                Some(id(&withdrawn)),
+                None,
+                Command::Delete(input(
+                    json!({"expected_config_version":withdrawn["version"]}),
+                )),
+            )
+            .await
+            .unwrap();
+        assert!(deleted["deleted_at"].is_string());
+        assert!(
+            fixture
+                .app
+                .message_advertisements
+                .current(&fixture.root, fixture.school)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let actions: Vec<String> = sqlx::query_scalar(
+            "SELECT action FROM audit_events WHERE object_id=$1 ORDER BY created_at,id",
+        )
+        .bind(id(&created))
+        .fetch_all(&fixture.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            actions,
+            [
+                "message_advertisement.create",
+                "message_advertisement.draft.update",
+                "message_advertisement.submit",
+                "message_advertisement.withdraw",
+                "message_advertisement.delete"
+            ]
+        );
+    }
+    let mut miniapp = fixture.root.clone();
+    miniapp.session_kind = SessionKind::Miniapp;
+    for actor in [&fixture.operator, &miniapp] {
+        assert!(matches!(
+            fixture
+                .app
+                .message_advertisements
+                .write(
+                    actor,
+                    Some(fixture.school),
+                    None,
+                    None,
+                    Command::Create(input(json!({"content":"非管理身份不能写入"}))),
+                )
+                .await,
+            Err(Error::Forbidden)
+        ));
+    }
+    sqlx::query("UPDATE accounts SET platform_admin=false WHERE id=$1")
+        .bind(fixture.root.id)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        fixture
+            .app
+            .message_advertisements
+            .write(
+                &fixture.root,
+                Some(fixture.school),
+                None,
+                None,
+                Command::Create(input(json!({"content":"已撤销平台身份"}))),
+            )
+            .await,
+        Err(Error::Forbidden)
+    ));
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn message_advertisements_workflow_scope_permissions_and_evidence() {
     let fixture = Fixture::new().await;
     assert!(
@@ -304,7 +468,7 @@ async fn message_advertisements_workflow_scope_permissions_and_evidence() {
     let draft = fixture.create("  【广告】打印服务😀  ").await;
     assert_eq!(draft["candidate"]["content"], "【广告】打印服务😀");
     assert!(fixture.selected().await.is_none());
-    assert!(
+    assert!(matches!(
         fixture
             .app
             .message_advertisements
@@ -313,11 +477,11 @@ async fn message_advertisements_workflow_scope_permissions_and_evidence() {
                 Some(fixture.school),
                 None,
                 None,
-                Command::Create(input(json!({"content":"平台代写"})))
+                Command::Create(input(json!({"content":"重复配置"})))
             )
-            .await
-            .is_err()
-    );
+            .await,
+        Err(Error::Conflict)
+    ));
     assert!(
         fixture
             .app
@@ -725,6 +889,215 @@ impl MiniappLinkProvider for NoLink {
     }
 }
 
+async fn freeze_snapshot(
+    fixture: &Fixture,
+    preparation: &Preparation,
+    approved: &Value,
+    composition: &Composition,
+    version: &str,
+) -> Result<(), sqlx::Error> {
+    let body = json!({"data":{"type":"source-events","id":preparation.id,"attributes":{
+        "event_id":preparation.id,"schema_version":2,"route_id":preparation.route_id,
+        "event_type":"content.upsert","occurred_at":preparation.occurred_at,
+        "content":composition.content
+    }}})
+    .to_string();
+    let mut transaction = fixture.pool.begin().await?;
+    let frozen: bool =
+        sqlx::query_scalar("SELECT forum_finalize_prepared_source($1,$2,NULL,$3,$4)")
+            .bind(preparation.id)
+            .bind(preparation.token)
+            .bind(body)
+            .bind(version)
+            .fetch_one(&mut *transaction)
+            .await?;
+    assert!(frozen);
+    sqlx::query("INSERT INTO forum_message_advertisement_snapshots(event_id,school_id,advertisement_id,revision_id,content,result,base_length,final_length,composition_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+        .bind(preparation.id).bind(fixture.school).bind(id(approved))
+        .bind(id(&approved["current_revision"])).bind(approved["current_revision"]["content"].as_str().unwrap())
+        .bind(composition.result).bind(composition.base_length as i32)
+        .bind(composition.final_length as i32).bind(version)
+        .execute(&mut *transaction).await?;
+    transaction.commit().await
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn message_advertisements_snapshot_separator_budget_and_evidence() {
+    let fixture = Fixture::new().await;
+    fixture.prepare_route().await;
+    let approved = fixture
+        .approve(&fixture.submit(&fixture.create("😀").await).await)
+        .await;
+    let repository = linjian_api::content_publication::south::adapter::postgres::Repository(
+        fixture.pool.clone(),
+    );
+    for base_length in [197, 198, 199] {
+        let event = fixture.post().await;
+        let preparation = repository.claim().await.unwrap().unwrap();
+        assert_eq!(preparation.id, event);
+        let composition = append(&"文".repeat(base_length), Some("😀"));
+        freeze_snapshot(
+            &fixture,
+            &preparation,
+            &approved,
+            &composition,
+            COMPOSITION_VERSION,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            composition.result,
+            if base_length == 197 {
+                "applied"
+            } else {
+                "message_budget_exceeded"
+            }
+        );
+        assert_eq!(
+            composition.final_length,
+            if base_length == 197 { 200 } else { base_length }
+        );
+    }
+    let event = fixture.post().await;
+    let preparation = repository.claim().await.unwrap().unwrap();
+    assert_eq!(preparation.id, event);
+    for composition in [
+        Composition {
+            content: "文\n😀".into(),
+            result: "applied",
+            base_length: 1,
+            final_length: 3,
+        },
+        Composition {
+            content: "文\nx😀".into(),
+            result: "applied",
+            base_length: 1,
+            final_length: 4,
+        },
+        Composition {
+            content: "文".repeat(197),
+            result: "message_budget_exceeded",
+            base_length: 197,
+            final_length: 197,
+        },
+    ] {
+        let error = freeze_snapshot(
+            &fixture,
+            &preparation,
+            &approved,
+            &composition,
+            COMPOSITION_VERSION,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("23514")
+        );
+        let unfrozen: bool =
+            sqlx::query_scalar("SELECT request_body IS NULL FROM forum_outbox WHERE id=$1")
+                .bind(event)
+                .fetch_one(&fixture.pool)
+                .await
+                .unwrap();
+        assert!(unfrozen);
+    }
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn message_advertisements_separator_migration_preserves_legacy_bytes() {
+    let previous = sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(
+            database::MIGRATOR
+                .iter()
+                .filter(|migration| migration.version < 18)
+                .cloned()
+                .collect(),
+        ),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    let fixture = Fixture::with_migrator(&previous).await;
+    fixture.prepare_route().await;
+    let approved = fixture
+        .approve(&fixture.submit(&fixture.create("😀").await).await)
+        .await;
+    let event = fixture.post().await;
+    let repository = linjian_api::content_publication::south::adapter::postgres::Repository(
+        fixture.pool.clone(),
+    );
+    let preparation = repository.claim().await.unwrap().unwrap();
+    assert_eq!(preparation.id, event);
+    let content = "原有消息正文\n😀";
+    let legacy = Composition {
+        content: content.into(),
+        result: "applied",
+        base_length: "原有消息正文".chars().count(),
+        final_length: content.chars().count(),
+    };
+    freeze_snapshot(
+        &fixture,
+        &preparation,
+        &approved,
+        &legacy,
+        "summary-20-ad-tail-v1",
+    )
+    .await
+    .unwrap();
+    let before = migration::export(&fixture.pool, &fixture.app.media.0.1)
+        .await
+        .unwrap();
+    database::migrate(&fixture.pool).await.unwrap();
+    database::migrate(&fixture.pool).await.unwrap();
+    let after = migration::export(&fixture.pool, &fixture.app.media.0.1)
+        .await
+        .unwrap();
+    assert_eq!(before.digest, after.digest);
+    let next = fixture.post().await;
+    assert!(
+        Worker::new(fixture.pool.clone())
+            .unwrap()
+            .run_with(&NoLink)
+            .await
+            .unwrap()
+    );
+    let (content, version): (String, String) =
+        sqlx::query_as("SELECT payload->>'content',message_version FROM forum_outbox WHERE id=$1")
+            .bind(next)
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    assert_eq!(content, "原有消息正文\n\n😀");
+    assert_eq!(version, "summary-20-ad-tail-v2");
+    let snapshot = migration::export(&fixture.pool, &fixture.app.media.0.1)
+        .await
+        .unwrap();
+    let target_schema = format!(
+        "advertisement_separator_restore_{}",
+        Uuid::new_v4().simple()
+    );
+    let target = isolated(&fixture.admin, &target_schema).await;
+    database::migrate(&target).await.unwrap();
+    migration::import(&target, &snapshot, false, &fixture.app.media.0.1)
+        .await
+        .unwrap();
+    assert_eq!(
+        snapshot.digest,
+        migration::export(&target, &fixture.app.media.0.1)
+            .await
+            .unwrap()
+            .digest
+    );
+    target.close().await;
+    sqlx::query(&format!("DROP SCHEMA {target_schema} CASCADE"))
+        .execute(&fixture.admin)
+        .await
+        .unwrap();
+    fixture.close().await;
+}
+
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn message_advertisements_freeze_atomic_snapshot_and_retry_bytes() {
@@ -765,6 +1138,7 @@ async fn message_advertisements_freeze_atomic_snapshot_and_retry_bytes() {
     .unwrap();
     assert_eq!(snapshot["revision_id"], approved["current_revision"]["id"]);
     assert_eq!(snapshot["result"], "applied");
+    assert_eq!(snapshot["composition_version"], COMPOSITION_VERSION);
     assert!(
         sqlx::query(
             "UPDATE forum_message_advertisement_snapshots SET content='篡改' WHERE event_id=$1"
