@@ -3,7 +3,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 pub const NORMALIZATION_VERSION: &str = "plain-text-v1";
-pub const COMPOSITION_VERSION: &str = "summary-20-ad-tail-v1";
+pub const COMPOSITION_VERSION: &str = "summary-20-ad-tail-v2";
 
 pub fn normalize(value: &str) -> Result<String> {
     let value = value.trim_matches(char::is_whitespace);

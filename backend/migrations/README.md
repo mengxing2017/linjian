@@ -25,6 +25,8 @@ SQLx 按编号依次执行：
 
 曾执行整理前迁移的可丢弃测试库需要重新创建为空库，不能只清除 `_sqlx_migrations` 后重跑。标准 SQLx migrator 保留校验和验证。正式部署后新增结构变更继续追加 forward-only migration。
 
+后续 `0018_message_advertisement_separator.sql` 以 forward-only 方式升级广告冻结约束：新消息使用 `summary-20-ad-tail-v2`，追加广告与超长省略统一计入两个 LF；历史 `v1` 快照仍按一个 LF 校验。迁移不重写冻结请求或历史证据，不修改既有迁移及其校验和，离线快照可保留两种冻结版本。
+
 验证：
 
 ```sh
