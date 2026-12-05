@@ -118,18 +118,94 @@ it('retains failed or ambiguous drafts and never automatically repeats comment c
   expect(api.comment).toHaveBeenCalledOnce()
   expect(detail.content.value).toBe('保留草稿')
   expect(detail.parent.value?.id).toBe('comment')
-  expect(detail.error.value).toContain('待确认')
+  expect(detail.error.value).toContain('待核对')
+  expect(detail.commentUnconfirmed.value).toBe(true)
+  await detail.comment()
+  expect(api.comment).toHaveBeenCalledOnce()
 })
 it('distinguishes committed writes from a subsequent snapshot failure', async () => {
   const { api, detail, invalidate } = setup()
   await detail.load()
   detail.content.value = '已发布'
   api.interactionState.mockRejectedValue(new Error('同步不可用'))
-  await detail.comment()
+  const result = await detail.comment()
+  expect(result).toMatchObject({ id: 'new', audit_status: 'pending' })
   expect(detail.content.value).toBe('')
   expect(invalidate).toHaveBeenCalledOnce()
   expect(detail.error.value).toContain('操作已完成，状态同步失败')
   expect(detail.canShare.value).toBe(false)
+})
+
+it('does not turn an empty refresh into permission to repeat an uncertain comment', async () => {
+  const { api, detail } = setup()
+  await detail.load()
+  detail.content.value = '可能已写入'
+  api.comment.mockRejectedValueOnce(Object.assign(new Error('服务暂不可用'), { status: 503 }))
+  expect(await detail.comment()).toBeUndefined()
+  expect(detail.commentUnconfirmed.value).toBe(true)
+  api.comments.mockResolvedValue({ items: [], page: { number: 1, size: 20, has_more: false } })
+  await detail.load()
+  await detail.comment()
+  expect(detail.content.value).toBe('可能已写入')
+  expect(api.comment).toHaveBeenCalledOnce()
+})
+
+it.each(['hide', 'draft', 'reply'])('discards a stale submission intent while phone verification is pending: %s', async action => {
+  const verification = deferred<boolean>()
+  const { api, detail } = setup(() => verification.promise)
+  await detail.load()
+  detail.content.value = '验证前草稿'
+  const sending = detail.comment()
+  if (action === 'hide') detail.hide()
+  else if (action === 'draft') detail.content.value = '验证期间修改草稿'
+  else detail.parent.value = { id: 'another', authorName: '另一位', excerpt: '另一条' }
+  verification.resolve(true)
+  await sending
+  expect(api.comment).not.toHaveBeenCalled()
+})
+
+it('preserves a revised draft even when its final text equals the submitted snapshot', async () => {
+  const { api, detail } = setup()
+  await detail.load()
+  const pending = deferred<Comment>()
+  api.comment.mockReturnValueOnce(pending.promise)
+  detail.content.value = '相同的正文'
+  const sending = detail.comment()
+  detail.content.value = '新输入'
+  detail.content.value = '相同的正文'
+  pending.resolve(comment('sent'))
+  await sending
+  expect(detail.content.value).toBe('相同的正文')
+})
+
+it('retains a hidden page draft without allowing a second send after a late success', async () => {
+  const { api, detail } = setup()
+  await detail.load()
+  const pending = deferred<Comment>()
+  api.comment.mockReturnValueOnce(pending.promise)
+  detail.content.value = '切走前正文'
+  const sending = detail.comment()
+  detail.hide()
+  pending.resolve(comment('sent'))
+  await sending
+  expect(detail.content.value).toBe('切走前正文')
+  expect(detail.commentUnconfirmed.value).toBe(true)
+  detail.show(); await detail.resume(); await detail.comment()
+  expect(api.comment).toHaveBeenCalledOnce()
+})
+
+it('keeps an unavailable reply target invalid rather than silently posting to the root', async () => {
+  const { api, detail } = setup()
+  await detail.load()
+  detail.reply(comment())
+  detail.content.value = '回复草稿'
+  api.comment.mockRejectedValueOnce(Object.assign(new Error('回复已删除'), { status: 404 }))
+  await detail.comment()
+  expect(detail.replyValid.value).toBe(false)
+  expect(detail.parent.value?.id).toBe('comment')
+  await detail.comment()
+  expect(api.comment).toHaveBeenCalledOnce()
+  expect(detail.content.value).toBe('回复草稿')
 })
 it('blocks duplicate sends and does not erase a newer draft after completion', async () => {
   const { api, detail } = setup()

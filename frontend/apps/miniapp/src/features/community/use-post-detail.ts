@@ -1,7 +1,7 @@
 import { isContentHidden } from './api/contract'
 import { setPreference, preferenceChanged } from './content-preferences'
 import { commentExcerpt } from './comment-excerpt'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { mergePageWindow } from '../../shared/page-window'
 import { createCommentThreads } from './comment-threads'
 import { contentPreferenceVersion, isPostHidden, mergePostState, postStateVersion, publishPostState } from './post-invalidations'
@@ -32,6 +32,9 @@ export function createPostDetail(env: Environment) {
   const preferencePending = ref<string[]>([])
   const preferenceUnconfirmed = ref<string[]>([])
   const replyValid = ref(true)
+  const commentUnconfirmed = ref(false)
+  let draftRevision = 0, displayGeneration = 0
+  const stopDraftWatch = watch([content, parent], () => { draftRevision++ }, { flush: 'sync' })
   const loading = ref(false)
   const loadingMore = ref(false)
   const operation = ref('')
@@ -156,31 +159,43 @@ export function createPostDetail(env: Environment) {
       }
     }
   }
-  async function write(kind: string, action: () => Promise<unknown>, after?: (result: unknown) => void, resetComments = false, publicAction = false) {
+  async function write(kind: string, action: () => Promise<unknown>, after?: (result: unknown) => void, resetComments = false, publicAction = false, valid?: () => boolean) {
     if (busy.value || !canInteract.value) return
     const current = token()
     const turn = ++writeSequence
     operation.value = kind
     error.value = ''
     let committed = false
+    let requested = false
+    let committedResult: unknown
     try {
       if (publicAction && env.beforePublicAction && !await env.beforePublicAction()) return
-      if (!current()) return
+      if (!current() || (publicAction && !canInteract.value) || (valid && !valid())) return
+      requested = true
       const result = await action()
       if (!current()) return
       committed = true
+      committedResult = result
       env.invalidate(kind)
       after?.(result)
       await sync(current, resetComments)
       return result
     } catch (cause) {
       if (current()) {
-        failure(cause, committed ? '操作已完成，状态同步失败：' : '')
+        const status = cause && typeof cause === 'object' && 'status' in cause ? Number(cause.status) : undefined
+        const failedParent = parent.value
+        if (!committed && kind === 'comment' && failedParent && status === 404) validated.value = false
+        else failure(cause, committed ? '操作已完成，状态同步失败：' : '')
+        if (kind === 'comment' && requested && !committed && (status === 0 || (status !== undefined && status >= 500) || (status === undefined && !(cause && typeof cause === 'object' && 'code' in cause)))) {
+          commentUnconfirmed.value = true
+          error.value = '发送结果待核对，草稿已保留。请核对评论及待审核内容，不要重复发送。'
+        }
         if (!committed && current() && cause && typeof cause === 'object' && 'status' in cause && cause.status === 400) validated.value = !!interaction.value
         if (!committed && current() && cause && typeof cause === 'object' && 'status' in cause && [0, 404, 409].includes(Number(cause.status))) {
           env.invalidate(kind)
-          if (kind === 'comment' && parent.value && cause.status === 404) {
-            parent.value = { id: parent.value.id, authorName: '原评论', excerpt: '回复对象已不可用，请重新选择' }
+          if (kind === 'comment' && failedParent && cause.status === 404) {
+            replyValid.value = false
+            parent.value = { id: failedParent.id, authorName: '原评论', excerpt: '回复对象已不可用，请重新选择' }
             error.value = '回复对象或帖子已不可用，请刷新核对并重新选择回复对象；草稿已保留'
           }
           try { await sync(current, cause.status === 409 || cause.status === 404) } catch (syncCause) {
@@ -191,6 +206,7 @@ export function createPostDetail(env: Environment) {
           }
         }
       }
+      return committedResult
     } finally {
       if (current() && turn === writeSequence) operation.value = ''
     }
@@ -206,17 +222,23 @@ export function createPostDetail(env: Environment) {
     return write('follow', () => env.api.follow(env.school(), author, desired))
   }
   async function comment() {
+    if (commentUnconfirmed.value) { error.value = '发送结果待核对，请勿重复发送；草稿已保留'; return }
     if (parent.value && !replyValid.value) { error.value = '请重新选择回复对象；草稿已保留'; return }
     if (!content.value.trim()) { error.value = '请填写评论内容'; return }
     if ([...content.value.trim()].length > 2000) { error.value = '评论最多2000字'; return }
     const current = token()
     const draft = content.value
     const reply = parent.value
+    const revision = draftRevision, display = displayGeneration
     const result = await write('comment', () => env.api.comment(env.school(), env.id(), draft.trim(), reply?.id), result => {
-      if (content.value === draft && parent.value?.id === reply?.id) { content.value = ''; parent.value = undefined }
+      if (draftRevision === revision && content.value === draft && parent.value?.id === reply?.id) {
+        if (visible.value && display === displayGeneration) { content.value = ''; parent.value = undefined }
+        else { commentUnconfirmed.value = true; error.value = '评论已提交，请核对结果，不要重复发送；草稿已保留' }
+      }
       if (visible.value) env.notify((result as Comment).audit_status === 'approved' ? '评论发布成功' : '已提交，等待审核')
-    }, true, true)
+    }, true, true, () => draftRevision === revision && display === displayGeneration && content.value === draft && parent.value?.id === reply?.id && (!reply || replyValid.value))
     if (result && current() && (result as Comment).id && visible.value) await board.locate((result as Comment).id)
+    return current() ? result : undefined
   }
   async function removeComment(item: Comment) {
     if (item.school_id !== env.school() || item.post_id !== env.id()) return
@@ -258,6 +280,7 @@ export function createPostDetail(env: Environment) {
     hiddenComment.value = ''
     preferencePending.value = []
     preferenceUnconfirmed.value = []
+    commentUnconfirmed.value = false
     replyValid.value = true
     interaction.value = undefined
     clearComments()
@@ -317,7 +340,7 @@ export function createPostDetail(env: Environment) {
     finally { if (current()) preferencePending.value = preferencePending.value.filter(item => item !== pending) }
   }
   return {
-    post, interaction, comments, content, parent, error, personallyHidden, hiddenComment, preferencePending, preferenceUnconfirmed, replyValid, preference, loading, loadingMore, operation, more, busy, canInteract, canShare, page,
+    post, interaction, comments, content, parent, error, personallyHidden, hiddenComment, preferencePending, preferenceUnconfirmed, replyValid, commentUnconfirmed, preference, loading, loadingMore, operation, more, busy, canInteract, canShare, page,
     restorePreference: (type: 'post' | 'comment', id: string) => preference(type, id, preferenceUnconfirmed.value.includes(`${type}:${id}`)),
     load, resume, react, follow, comment, removeComment, next, loadComments, reply, reset,
     threads: board.threads, targetComment: board.target, locating: board.locating, locateError: board.locateError,
@@ -333,7 +356,7 @@ export function createPostDetail(env: Environment) {
         post.value = undefined; interaction.value = undefined; clearComments(); parent.value = undefined
       }
     },
-    hide: () => { visible.value = false; validated.value = false; board.suspend() },
-    dispose: () => { reset(); disposed = true; visible.value = false },
+    hide: () => { displayGeneration++; visible.value = false; validated.value = false; board.suspend() },
+    dispose: () => { reset(); stopDraftWatch(); disposed = true; visible.value = false },
   }
 }

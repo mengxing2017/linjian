@@ -41,7 +41,7 @@ const detail = createPostDetail({
   }, notify, confirm,
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
 })
-const { post, interaction, threads, targetComment, locating, locateError, content, parent, error, busy, loadingMore, operation, more, canInteract, canShare, page, personallyHidden, hiddenComment, preferencePending, preferenceUnconfirmed, replyValid } = detail
+const { post, interaction, threads, targetComment, locating, locateError, content, parent, error, busy, loadingMore, operation, more, canInteract, canShare, page, personallyHidden, hiddenComment, preferencePending, preferenceUnconfirmed, replyValid, commentUnconfirmed } = detail
 watch(post, (current, previous) => {
   if (!current && previous) for (const source of previous.images) {
     invalidateImage(props.school, source)
@@ -53,8 +53,6 @@ const editorOpen = ref(false)
 const keyboardHeight = ref(0)
 let commentsLocated = false
 const native = (globalThis as { wx?: { enableAlertBeforeUnload?: (options: { message: string }) => void; disableAlertBeforeUnload?: () => void } }).wx
-function keyboardChanged(result: { height: number }) { if (visible) keyboardHeight.value = result.height }
-uni.onKeyboardHeightChange?.(keyboardChanged)
 watch(content, draft => {
   if (draft.trim()) native?.enableAlertBeforeUnload?.({ message: '评论尚未发送，离开将丢失草稿' })
   else native?.disableAlertBeforeUnload?.()
@@ -92,7 +90,6 @@ const stop = onScopeChange(() => { clearPostInvalidations(); clear() })
 watch(() => [props.school, props.id], clear, { flush: 'sync' })
 onUnmounted(() => {
   visible = false; displayEpoch++; hideMenu(); stop(); detail.dispose()
-  uni.offKeyboardHeightChange?.(keyboardChanged)
   native?.disableAlertBeforeUnload?.()
 })
 async function prepare() {
@@ -145,9 +142,13 @@ async function load(full = false) {
 async function focusComment(item?: Comment) {
   if (!canInteract.value || busy.value) return
   const target = key()
-  if (!await phone.value?.ensure() || target !== key() || !visible || !canInteract.value) return
+  if (item && content.value.trim() && parent.value?.id !== item.id) {
+    if (!await confirm('保留当前正文并切换回复对象？') || target !== key() || !visible || !canInteract.value) return
+  }
+  if (target !== key() || !visible) return
   if (item) detail.reply(item)
-  else detail.cancelReply()
+  else if (!content.value.trim()) detail.cancelReply()
+  if (item && parent.value?.id !== item.id) { notify('回复对象已不可用，请重新选择'); return }
   focused.value = false
   editorOpen.value = true
   await nextTick()
@@ -166,9 +167,12 @@ function closeEditor() {
   editorOpen.value = false
   uni.hideKeyboard?.()
 }
-async function submitComment() {
-  await detail.comment()
-  if (!content.value && !error.value) closeEditor()
+async function submitComment(value: string) {
+  if (busy.value || !canInteract.value || commentUnconfirmed.value) return
+  content.value = value
+  const target = key(), epoch = displayEpoch
+  const result = await detail.comment()
+  if (result && target === key() && epoch === displayEpoch && visible && !content.value) closeEditor()
 }
 async function changeAudience() {
   if (!post.value || auxiliaryBusy.value || busy.value) return
@@ -256,7 +260,7 @@ async function openMore() {
 function cancelReport() { reporting.value = false; reason.value = ''; reportError.value = '' }
 defineExpose({
   show: () => { visible = true; return load() },
-  hide: () => { emojiEditor.value?.close(); visible = false; displayEpoch++; focused.value = false; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
+  hide: () => { closeEditor(); visible = false; displayEpoch++; focused.value = false; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
   refresh: () => load(true),
   loadMore: detail.next,
   share: () => postShare(interaction.value, props.school, props.id, canShare.value),
@@ -265,7 +269,7 @@ defineExpose({
 <template>
   <PhoneBindingPanel ref="phone" />
   <view class="page compact-page detail-page">
-    <PageStatus :busy="busy" :error="error" @retry="load(true)" />
+    <PageStatus :busy="busy" :error="editorOpen ? '' : error" @retry="load(true)" />
     <view v-if="personallyHidden" class="card hidden-content">
       <text class="muted">该帖子已被你屏蔽，无法查看详情</text>
       <button class="text-action lj-button--plain" :disabled="preferencePending.includes(`post:${props.id}`)" @tap="detail.restorePreference('post', props.id)">{{ preferenceUnconfirmed.includes(`post:${props.id}`) ? '重试核对' : '取消不喜欢' }}</button>
@@ -330,12 +334,11 @@ defineExpose({
         <button class="action-button lj-button--plain" v-if="canShare" open-type="share">分享</button><button class="action-button lj-button--plain" v-else disabled>暂不可分享</button>
       </view>
       <page-container :show="editorOpen" position="bottom" :round="true" :duration="0" @clickoverlay="closeEditor" @beforeleave="closeEditor">
-        <view class="comment-editor" :style="{ paddingBottom: keyboardHeight ? `${keyboardHeight}px` : 'env(safe-area-inset-bottom)' }">
-          <view class="row spread"><text class="title">{{ parent ? `回复 ${parent.authorName}` : '评论帖子' }}</text><button class="mini-button lj-button--plain" size="mini" @tap="closeEditor">收起</button></view>
-          <view v-if="parent" class="editor-quote"><view class="quote-text"><text>{{ parent.authorName }}：</text><EmojiText :text="parent.excerpt" :segments="parent.excerptSegments" /></view><button class="mini-button lj-button--plain" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></view>
-          <text v-if="error" class="error" role="alert">{{ error }}</text>
-          <EmojiEditor ref="emojiEditor" id="post-comment-input" :key="`${props.school}:${props.id}`" v-model="content" :school="props.school" :limit="2000" :focus="focused" :adjust-position="false" :disabled="busy || !canInteract" placeholder="友善交流，留下你的评论" @blur="focused = false" />
-          <view class="row spread"><text class="muted">{{ [...content].length }}/2000</text><button class="primary lj-button--multiline lj-button--plain" :disabled="busy || !canInteract || !content.trim() || [...content.trim()].length > 2000 || (parent && !replyValid)" :loading="operation === 'comment'" @tap="submitComment">{{ operation === 'comment' ? '发送中…' : '发送' }}</button></view>
+        <view class="comment-editor">
+          <view class="row spread editor-context"><view v-if="parent" class="editor-quote"><text>回复 @{{ parent.authorName }} · </text><EmojiText :text="parent.excerpt" :segments="parent.excerptSegments" /></view><text v-else class="muted">评论帖子</text><button v-if="parent" class="mini-button lj-button--plain" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button><button class="mini-button lj-button--plain" size="mini" @tap="closeEditor">收起</button></view>
+          <text v-if="error && !commentUnconfirmed" class="error" role="alert">{{ error }}</text>
+          <EmojiEditor ref="emojiEditor" id="post-comment-input" :key="key()" v-model="content" mode="comment" :active="editorOpen" :school="props.school" :limit="2000" :focus="focused" :disabled="busy || !canInteract" :submit-disabled="commentUnconfirmed || !!(parent && !replyValid)" :submitting="operation === 'comment'" :placeholder="parent ? `回复 @${parent.authorName}` : '友善交流，留下你的评论'" @keyboard-height="keyboardHeight = $event" @submit="submitComment" @blur="focused = false" />
+          <view v-if="commentUnconfirmed" class="lj-control-stack"><text class="error" role="alert">{{ error || '发送结果待核对，暂不能重发。' }}</text><text class="muted">刷新后的空列表也可能是待审核，不能证明发送失败。</text><button size="mini" :disabled="busy" @tap="detail.resume()">刷新评论核对结果</button></view>
         </view>
       </page-container>
     </template>
@@ -364,6 +367,6 @@ defineExpose({
 .thread-controls .mini-button::after, .text-action::after { border: 0; }
 .hidden-content { display: flex; flex-wrap: wrap; align-items: center; gap: 8rpx; }
 .unavailable-root { display: block; padding: 20rpx 0; }
-.editor-quote { padding: 12rpx; background: #f8fafc; overflow-wrap: anywhere; }
-.editor-quote .quote-text { display: block; }
+.editor-context { flex-wrap: nowrap; }
+.editor-quote { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 24rpx; color: #737780; }
 </style>
