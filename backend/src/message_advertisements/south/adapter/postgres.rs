@@ -43,7 +43,7 @@ async fn authorize(
                 tx, actor, school, permission,
             )
             .await?;
-            if manage || !platform {
+            if !platform {
                 sqlx::query("SELECT m.account_id FROM school_memberships m JOIN schools s ON s.id=m.school_id WHERE m.account_id=$1 AND m.school_id=$2 AND m.role='admin' AND s.active FOR SHARE OF m")
                     .bind(actor.id).bind(school).fetch_optional(&mut **tx).await?.ok_or(Error::Forbidden)?;
             }
