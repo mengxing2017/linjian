@@ -57,6 +57,7 @@ export interface NavigationItem {
   hidden?: boolean
 }
 export const navigation: NavigationItem[] = [
+  { key: 'official-direct-messages', label: '管理号私信', description: '授权管理号单聊与最小举报证据审核。', domain: 'administration', scope: 'global', capability: 'global.manage', icon: <MessageOutlined /> },
   { key: 'statistics', label: '统计概览', description: '查看所选范围的核心指标。', domain: 'statistics', scope: 'selectable', capability: 'resources.read', icon: <DashboardOutlined /> },
   { key: 'statistics-content', label: '内容统计', description: '查看帖子、评论与内容参与趋势。', domain: 'statistics', scope: 'selectable', capability: 'resources.read', icon: <BarChartOutlined /> },
   { key: 'statistics-registration', label: '注册统计', description: '查看新增与累计注册趋势。', domain: 'statistics', scope: 'selectable', capability: 'resources.read', icon: <UserAddOutlined /> },

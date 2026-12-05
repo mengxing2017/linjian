@@ -10,18 +10,23 @@ import { formatDate } from '../../../shared/format-date'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
+import { directMessagesApi } from '../direct-messages/api'
 export function MiniappUsers({
   school,
   platformAdmin,
   schoolAdmin,
   schools,
   onViewSchoolChanges,
+  operatorId,
+  onOfficialContact,
 }: {
   school?: string
   platformAdmin: boolean
   schoolAdmin: boolean
   schools: Array<{ id: string; name: string }>
   onViewSchoolChanges?: (accountId: string) => void
+  operatorId?: string
+  onOfficialContact?: (accountId: string) => void
 }) {
   const [filters, setFilters] = useState<UserFilters>({}),
     [global, setGlobal] = useState(false),
@@ -32,6 +37,7 @@ export function MiniappUsers({
     [value, setValue] = useState(''),
     [busy, setBusy] = useState(false)
   const scope = platformAdmin && global ? undefined : school
+  const officialAgent = useQuery({ queryKey: ['linjian', 'official-agent', operatorId], queryFn: () => directMessagesApi.agent(operatorId!), enabled: platformAdmin && !!operatorId, staleTime: 0, retry: false })
   const enabled = !!scope || (platformAdmin && global)
   const q = useQuery({
     queryKey: ['linjian', 'miniapp-users', scope, filters],
@@ -286,6 +292,7 @@ export function MiniappUsers({
               {platformAdmin && (!detail.data.lifecycle_state || detail.data.lifecycle_state === 'active') && (
                 <>
                   {onViewSchoolChanges && <Button onClick={() => onViewSchoolChanges(detail.data!.id)}>查看换校申请</Button>}
+                  {officialAgent.data?.can_contact && onOfficialContact && <Button onClick={() => onOfficialContact(detail.data!.id)}>管理号联系</Button>}
                   <Button
                     onClick={() => {
                       setAction('mobile')

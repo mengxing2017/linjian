@@ -8,6 +8,7 @@ import { UnsavedChangesContext } from '../../../shared/unsaved-changes'
 import { useSchools } from '../../school-context'
 import { StatisticsPage } from '../statistics'
 import { MiniappUsers } from '../miniapp-users'
+import { OfficialWorkbench } from '../direct-messages'
 import { SchoolChanges } from '../school-changes'
 import { PlatformMessageAdvertisementReviews } from '../message-advertisements'
 import { SourceBindings, SourceConnections } from '../source-access'
@@ -106,6 +107,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     if (tab === 'feedback' && school) return <OperationFeedback key={school.id} school={school.id} canDelete={can('operation.feedback.delete')} />
     if (tab === 'miniapp-users') {
       return <MiniappUsers key={school?.id ?? 'no-school'} school={school?.id}
+        operatorId={user.id} onOfficialContact={accountId => void guard(() => setParams({ view: 'official-direct-messages', 'dm-target': accountId }))}
         onViewSchoolChanges={accountId => void guard(() => setParams({ view: 'school-changes', 'school-change-account': accountId }))}
         platformAdmin={user.platform_admin} schoolAdmin={can('school.user.status.update')} schools={q.data ?? []} />
     }
@@ -115,6 +117,8 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     }
     if (user.platform_admin) {
       switch (tab) {
+        case 'official-direct-messages':
+          return <OfficialWorkbench key={`${user.id}:${params.get('dm-target') ?? ''}`} adminId={user.id} targetAccount={params.get('dm-target') ?? undefined} />
         case 'message-advertisement-reviews':
           return <PlatformMessageAdvertisementReviews key={user.id} />
         case 'school-changes':

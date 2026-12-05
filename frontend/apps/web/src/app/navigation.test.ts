@@ -27,7 +27,7 @@ it('exposes complete forum management without sending capabilities', () => {
     operations: ['group-qrcodes','home-banners','home-shortcuts','service-targets','operation-reports','marketing-slots','school-marketing','customer-config','feedback'],
     school: ['message-advertisements', 'message-advertisement-reviews', 'schools', 'miniapp-users', 'school-changes', 'members', 'settings'],
     source: ['source-connections', 'source-bindings', 'source-outbox'],
-    administration: ['administrators', 'accounts', 'site-settings', 'legal-documents', 'miniapp-registration-settings', 'audit'],
+    administration: ['official-direct-messages', 'administrators', 'accounts', 'site-settings', 'legal-documents', 'miniapp-registration-settings', 'audit'],
   })
   expect(navigation.some((item) => item.key === 'comments')).toBe(false)
   expect(navigation.map((v) => v.key)).not.toEqual(
