@@ -7,12 +7,14 @@ import { installTabbar } from './app/tabbar'
 import { createTabbarBootstrap } from './app/tabbar-bootstrap'
 import { telemetryQueue } from './app/telemetry'
 import { notificationSummary } from './features/community/notification-state'
+import { directMessageSummary, directMessageSummaryPoll } from './features/direct-messages/summary'
 import { restoreSession } from './features/identity/session'
 import { performanceSnapshot } from './shared/performance'
 import { imageCacheSnapshot } from './features/media/files'
 import { pagePerformanceSnapshot } from './shared/page-performance'
 const resourceSnapshot = () => ({ stages: performanceSnapshot(), images: imageCacheSnapshot(), telemetry: telemetryQueue.snapshot() })
 let lastRestore = 0
+let visible = false
 const tabbarBootstrap = createTabbarBootstrap(() => {
   const app = getApp() as unknown as (Parameters<typeof installTabbar>[0] & { linjianPerformanceSnapshot?: typeof pagePerformanceSnapshot; linjianResourceSnapshot?: typeof resourceSnapshot }) | undefined
   if (app) {
@@ -29,17 +31,26 @@ onLaunch(() => {
   siteState.restore()
 })
 onShow(() => {
+  visible = true
   showSiteSettings()
   notificationSummary.resume()
+  directMessageSummary.resume()
   tabbarBootstrap.start()
   if (Date.now() - lastRestore >= 30_000) {
     lastRestore = Date.now()
-    void restoreSession(true).then(() => notificationSummary.refresh()).catch(() => {})
-  } else void notificationSummary.refresh()
+    void restoreSession(true).then(() => {
+      if (!visible) return
+      void directMessageSummaryPoll.start()
+      return notificationSummary.refresh()
+    }).catch(() => {})
+  } else { void notificationSummary.refresh(); void directMessageSummaryPoll.start() }
 })
 onHide(() => {
+  visible = false
   hideSiteSettings()
   notificationSummary.pause()
+  directMessageSummary.pause()
+  directMessageSummaryPoll.stop()
   tabbarBootstrap.stop()
 })
 watch(() => siteState.settings.value?.site_name, () => {

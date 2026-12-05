@@ -17,6 +17,7 @@ it('cancels initialization and badge work on hide, including a late session rest
   vi.stubGlobal('getApp', () => app)
   vi.stubGlobal('getCurrentPages', () => [])
   const installTabbar = vi.fn()
+  const directSummary = { resume: vi.fn(), pause: vi.fn() }, directPoll = { start: vi.fn(), stop: vi.fn() }
   const application = component(new URL('../src/App.vue', import.meta.url), {
     '@dcloudio/uni-app': { onLaunch: (fn: () => void) => { launch = fn }, onShow: (fn: () => void) => { show = fn }, onHide: (fn: () => void) => { hide = fn } },
     './features/site/state': { siteState: { restore: vi.fn(), settings: ref() }, showSiteSettings: vi.fn(), hideSiteSettings: vi.fn() },
@@ -25,6 +26,7 @@ it('cancels initialization and badge work on hide, including a late session rest
     './app/tabbar-bootstrap': { createTabbarBootstrap },
     './app/telemetry': { telemetryQueue: { snapshot: vi.fn() } },
     './features/community/notification-state': { notificationSummary: summary },
+    './features/direct-messages/summary': { directMessageSummary: directSummary, directMessageSummaryPoll: directPoll },
     './features/identity/session': { restoreSession: () => restore },
     './shared/performance': { performanceSnapshot: vi.fn() },
     './features/media/files': { imageCacheSnapshot: vi.fn() },
@@ -39,14 +41,17 @@ it('cancels initialization and badge work on hide, including a late session rest
     finishRestore()
     await vi.advanceTimersByTimeAsync(0)
     expect(read).not.toHaveBeenCalled()
+    expect(directPoll.start).not.toHaveBeenCalled()
     app = {}
     show()
     await vi.advanceTimersByTimeAsync(0)
     expect(installTabbar).toHaveBeenCalledOnce()
     expect(read).toHaveBeenCalledOnce()
+    expect(directPoll.start).toHaveBeenCalledOnce()
     hide()
     expect(read.mock.calls[0][1].aborted).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
     expect(summary.state.busy).toBe(false)
+    expect(directSummary.pause).toHaveBeenCalledTimes(2)
   } finally { summary.pause(); mounted.unmount() }
 })
