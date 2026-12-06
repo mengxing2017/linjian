@@ -179,6 +179,7 @@ it('does not load management data without an effective permission', () => {
 it('loads migrated avatar choices from the catalog and submits the selected slot', async () => {
   vi.mocked(postSeed.avatars).mockResolvedValue(avatarCatalog(30))
   show()
+  fireEvent.click(await screen.findByRole('button', { name: '展开其余 24 款头像' }))
   fireEvent.click(await screen.findByRole('button', { name: '帖子 1 选择头像 30' }))
   expect(screen.queryByRole('button', { name: '帖子 1 选择头像 31' })).toBeNull()
   await generate()
@@ -188,6 +189,71 @@ it('loads migrated avatar choices from the catalog and submits the selected slot
       authors: [expect.objectContaining({ key: 'author-1', avatar_id: 29 })],
     }),
   )
+})
+
+it('recovers from an avatar fetch failure without replacing the square selection item', async () => {
+  vi.mocked(postSeed.avatar).mockRejectedValue(new Error('头像暂不可用'))
+  show()
+  const placeholder = await screen.findByLabelText('头像 1 加载失败')
+  const choice = screen.getByRole('button', { name: '帖子 1 选择头像 1' })
+  expect(placeholder.className).toBe('seed-avatar-placeholder')
+  expect(choice.className).toBe('seed-avatar-choice')
+  fireEvent.click(choice)
+  expect(choice.getAttribute('aria-pressed')).toBe('true')
+  vi.mocked(postSeed.avatar).mockResolvedValue(new ArrayBuffer(1))
+  fireEvent.click(screen.getByRole('button', { name: '重新加载头像' }))
+  const image = await screen.findByAltText('内置头像 1')
+  expect(image.getAttribute('width')).toBe('32')
+  expect(image.getAttribute('height')).toBe('32')
+  expect(choice.getAttribute('aria-pressed')).toBe('true')
+}, 10000)
+
+it('retries failed avatar images with a same-size placeholder', async () => {
+  show()
+  const image = await screen.findByAltText('内置头像 1')
+  fireEvent.error(image)
+  expect(screen.getByLabelText('头像 1 加载失败').className).toBe('seed-avatar-placeholder')
+  fireEvent.click(screen.getByRole('button', { name: '重新加载头像' }))
+  expect(await screen.findByAltText('内置头像 1')).toBeTruthy()
+}, 10000)
+
+it('accepts future Beijing times and invalidates previews after time or invalid draft edits', async () => {
+  show()
+  fireEvent.click(screen.getByLabelText('发布时间 1 选择日期'))
+  fireEvent.change(screen.getByLabelText('发布时间 1 年份'), { target: { value: '2099' } })
+  fireEvent.change(screen.getByLabelText('发布时间 1 小时'), { target: { value: '9' } })
+  fireEvent.change(screen.getByLabelText('发布时间 1 分钟'), { target: { value: '30' } })
+  await generate()
+  expect(postSeed.preview).toHaveBeenCalledWith('school', expect.objectContaining({
+    rows: [expect.objectContaining({ display_published_at: expect.stringMatching(/^2099-.*T01:30:00\.000Z$/) })],
+  }))
+  fireEvent.change(screen.getByLabelText('发布时间 1 年份'), { target: { value: '' } })
+  expect(screen.queryByRole('button', { name: '确认提交批次' })).toBeNull()
+  expect((screen.getByRole('button', { name: '生成预览' }) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('发布时间 1 年份'), { target: { value: '2100' } })
+  expect((screen.getByRole('button', { name: '生成预览' }) as HTMLButtonElement).disabled).toBe(false)
+})
+
+it('keeps time drafts isolated when a preceding post is removed', () => {
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '添加一行' }))
+  fireEvent.click(screen.getByLabelText('发布时间 2 选择日期'))
+  fireEvent.change(screen.getByLabelText('发布时间 2 年份'), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: '移除帖子 1' }))
+  expect((screen.getByLabelText('发布时间 1 年份') as HTMLInputElement).value).toBe('')
+  expect((screen.getByRole('button', { name: '生成预览' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('distinguishes random avatars from slot zero with an explicit selected state', async () => {
+  show()
+  expect(screen.getByRole('button', { name: '帖子 1 随机头像' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(await screen.findByRole('button', { name: '帖子 1 选择头像 1' }))
+  expect(screen.getByRole('button', { name: '帖子 1 选择头像 1' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('button', { name: '帖子 1 随机头像' }).getAttribute('aria-pressed')).toBe('false')
+  await generate()
+  expect(postSeed.preview).toHaveBeenCalledWith('school', expect.objectContaining({
+    authors: [expect.objectContaining({ avatar_id: 0 })],
+  }))
 })
 it('allows an authorized school operator to publish simulation posts', async () => {
   show(false, ['content.post.read', 'content.simulation.manage'])
