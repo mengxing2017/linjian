@@ -3,6 +3,7 @@ mod content_preferences;
 mod direct_messages;
 mod post_audience;
 mod user_profiles;
+mod write_locking;
 use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
