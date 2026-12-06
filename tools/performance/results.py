@@ -1,0 +1,108 @@
+from array import array
+from collections import defaultdict
+import datetime
+import gzip
+import json
+import math
+
+
+def extract_ledger(console, output):
+    count = 0
+    with output.open('w') as stream:
+        if not console.exists():
+            return 0
+        with console.open() as source:
+            for line in source:
+                try:
+                    envelope = json.loads(line)
+                    if isinstance(envelope, dict):
+                        line = envelope.get('msg', '')
+                except json.JSONDecodeError:
+                    pass
+                if 'LINJIAN_LEDGER ' not in line:
+                    continue
+                raw = line.split('LINJIAN_LEDGER ', 1)[1].strip()
+                row, _end = json.JSONDecoder().raw_decode(raw)
+                stream.write(json.dumps(row)+'\n')
+                count += 1
+    return count
+
+
+def percentile(samples, fraction):
+    if not samples:
+        return None
+    position = (len(samples)-1)*fraction
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    return samples[lower]*(upper-position)+samples[upper]*(position-lower) if upper != lower else samples[lower]
+
+
+def aggregate(output, config):
+    groups = defaultdict(lambda: {'attempts': 0, 'completed': 0, 'latency': array('d'), 'statuses': defaultdict(int)})
+    users = defaultdict(set)
+    completions_in_plateau = defaultdict(int)
+    inflight_events = []
+    vu_min, vu_max = None, 0
+    metrics_complete = True
+    source = output/'metrics.json.gz'
+    if not source.exists():
+        raise ValueError('k6 did not produce metrics; inspect k6.log')
+    with gzip.open(source, 'rt') as stream:
+        while True:
+            try:
+                line = next(stream)
+                row = json.loads(line)
+            except StopIteration:
+                break
+            except (EOFError, json.JSONDecodeError):
+                metrics_complete = False
+                break
+            if row.get('type') != 'Point':
+                continue
+            metric, data = row['metric'], row['data']
+            tags, value = data.get('tags') or {}, data['value']
+            if tags.get('kind') and metric in ('business_attempts', 'http_req_duration'):
+                stamp = datetime.datetime.fromisoformat(data['time'].replace('Z', '+00:00')).timestamp()
+                inflight_events.append((stamp, 1 if metric == 'business_attempts' else -1))
+            if metric == 'vus':
+                vu_min = value if vu_min is None else min(vu_min, value)
+                vu_max = max(vu_max, value)
+            if metric == 'user_seen':
+                users[f'{tags["kind"]}/{tags["phase"]}'].add(tags['user_slot'])
+            if metric == 'business_completed' and tags.get('completed_in_plateau') == 'true':
+                completions_in_plateau[tags['kind']] += value
+            if metric not in ('business_attempts', 'business_completed', 'business_e2e_ms', 'response_status'):
+                continue
+            stamp = datetime.datetime.fromisoformat(data['time'].replace('Z', '+00:00'))
+            minute = stamp.strftime('%Y-%m-%dT%H:%M')
+            for window in ('all', minute):
+                key = f'{tags["kind"]}/{tags["phase"]}/{tags["operation"]}/{window}'
+                group = groups[key]
+                if metric == 'business_attempts':
+                    group['attempts'] += value
+                elif metric == 'business_completed':
+                    group['completed'] += value
+                elif metric == 'business_e2e_ms':
+                    group['latency'].append(value)
+                else:
+                    group['statuses'][tags['status']] += value
+    result = {}
+    for key, group in sorted(groups.items()):
+        samples = sorted(group.pop('latency'))
+        count = len(samples)
+        duration = config['scenario_meta'][key.split('/')[0]]['plateau_seconds']
+        group.update({'latency_samples': count, 'p50_ms': percentile(samples, 0.5), 'p95_ms': percentile(samples, 0.95),
+                      'p99_ms': percentile(samples, 0.99), 'max_ms': max(samples) if count else None,
+                      'success_rate': group['completed']/group['attempts'] if group['attempts'] else None,
+                      'successful_plateau_cohort_per_second': group['completed']/duration if '/plateau/' in key and key.endswith('/all') else None})
+        result[key] = group
+    outstanding, peak = 0, 0
+    for _stamp, delta in sorted(inflight_events, key=lambda event: (event[0], -event[1])):
+        outstanding += delta
+        peak = max(peak, outstanding)
+    (output/'aggregate.json').write_text(json.dumps({'groups': result, 'distinct_users_by_phase': {key: len(value) for key, value in users.items()},
+        'sampled_vus_min': vu_min, 'sampled_vus_max': vu_max, 'metrics_stream_complete': metrics_complete,
+        'client_inflight_peak': peak, 'client_requests_without_completion_metric': outstanding,
+        'actual_plateau_success_per_second': {kind: count/config['scenario_meta'][kind]['plateau_seconds'] for kind, count in completions_in_plateau.items()},
+        'capacity_verdict': 'NOT_VERIFIED'}, indent=2)+'\n')
+    return result
