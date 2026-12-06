@@ -1174,10 +1174,12 @@ async fn lease_waiting_on_last_release_cannot_revive_asset() {
     let (id, url) = f.upload().await;
     let post = f.post(&url).await;
     let mut tx = f.pool.begin().await.unwrap();
-    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let rollbacks: i64 = sqlx::query_scalar(
+        "SELECT xact_rollback FROM pg_stat_database WHERE datname=current_database()",
+    )
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
     sqlx::query("SELECT id FROM file_assets WHERE id=$1 FOR UPDATE")
         .bind(id)
         .execute(&mut *tx)
@@ -1192,21 +1194,11 @@ async fn lease_waiting_on_last_release_cannot_revive_asset() {
             .lease(&actor, school, Uuid::new_v4(), vec![id])
             .await
     });
-    let mut waiting = false;
-    for _ in 0..100 {
-        waiting = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))",
-        )
-        .bind(blocker)
-        .fetch_one(&f.pool)
-        .await
-        .unwrap();
-        if waiting {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    assert!(waiting, "renewal must reach the asset lock before release");
+    wait_for_lease_rollback(&f.pool, rollbacks).await;
+    assert!(
+        !lease.is_finished(),
+        "busy lease must wait without retaining the school lock"
+    );
     sqlx::query("UPDATE posts SET visibility='deleted' WHERE id=$1")
         .bind(post["id"].as_str().unwrap().parse::<Uuid>().unwrap())
         .execute(&mut *tx)
@@ -1214,8 +1206,11 @@ async fn lease_waiting_on_last_release_cannot_revive_asset() {
         .unwrap();
     tx.commit().await.unwrap();
     assert!(
-        lease.await.unwrap().is_err(),
-        "waiting renewal must recheck the committed release"
+        matches!(
+            lease.await.unwrap(),
+            Err(linjian_api::business::Error::NotFound)
+        ),
+        "waiting renewal must recheck the committed release without a database error"
     );
     assert_eq!(f.refs(id).await, 0);
     assert_eq!(f.state(id).await, "ready");
@@ -1237,7 +1232,103 @@ async fn lease_waiting_on_last_release_cannot_revive_asset() {
             .await
     });
     tx.commit().await.unwrap();
-    assert!(lease.await.unwrap().is_err());
+    assert!(matches!(
+        lease.await.unwrap(),
+        Err(linjian_api::business::Error::NotFound)
+    ));
     f.cleanup_until(pending, "deleted").await;
     f.close().await;
+}
+
+async fn wait_for_lease_rollback(pool: &PgPool, before: i64) {
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            let current: i64 = sqlx::query_scalar(
+                "SELECT xact_rollback FROM pg_stat_database WHERE datname=current_database()",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if current > before {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("NOWAIT lease attempt must roll back before retrying");
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn lease_retry_rolls_back_partial_leases_and_bounds_busy_waits() {
+    let fixture = Fixture::new().await;
+    let (first, _) = fixture.upload().await;
+    let (second, _) = fixture.upload().await;
+    let mut tx = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM file_assets WHERE id=$1 FOR UPDATE")
+        .bind(second)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let before: i64 = sqlx::query_scalar(
+        "SELECT xact_rollback FROM pg_stat_database WHERE datname=current_database()",
+    )
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    let media = fixture.app.media.clone();
+    let actor = fixture.actor.clone();
+    let school = fixture.school;
+    let draft = Uuid::new_v4();
+    let pending = tokio::spawn(async move {
+        media
+            .0
+            .lease(&actor, school, draft, vec![second, first, first])
+            .await
+    });
+    wait_for_lease_rollback(&fixture.pool, before).await;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM file_asset_leases WHERE draft_id=$1")
+        .bind(draft)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    tx.commit().await.unwrap();
+    pending.await.unwrap().unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM file_asset_leases WHERE draft_id=$1")
+        .bind(draft)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+    let mut held = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM file_assets WHERE id=$1 FOR UPDATE")
+        .bind(second)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(6),
+        fixture
+            .app
+            .media
+            .0
+            .lease(&fixture.actor, fixture.school, Uuid::new_v4(), vec![second]),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        result,
+        Err(linjian_api::business::Error::Unavailable)
+    ));
+    held.rollback().await.unwrap();
+    fixture
+        .app
+        .media
+        .0
+        .lease(&fixture.actor, fixture.school, draft, vec![first, second])
+        .await
+        .unwrap();
+    fixture.close().await;
 }
