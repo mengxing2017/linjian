@@ -409,19 +409,22 @@ async fn feedback_http_compresses_before_binding_and_retries_without_a_verified_
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn feedback_upload_recovers_processed_assets_and_reuses_ready_files() {
-    use linjian_api::media::{domain::static_image, south::adapter::filesystem::digest};
+    use linjian_api::media::south::adapter::filesystem::digest;
     let fixture = Fixture::new().await;
     let mut input = std::io::Cursor::new(Vec::new());
     image::DynamicImage::new_rgba8(8, 6)
         .write_to(&mut input, image::ImageFormat::Png)
         .unwrap();
     let bytes = input.into_inner();
-    let processed = static_image::prepare(&bytes, 8192, 8192, 24_000_000).unwrap();
+    let mut legacy_bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut legacy_bytes, 72)
+        .encode_image(&image::RgbImage::from_pixel(8, 6, image::Rgb([255; 3])))
+        .unwrap();
     let asset = Uuid::new_v4();
     let key = Uuid::new_v4();
     sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,state,idempotency_key,expires_at,upload_sha256,processing_version) VALUES($1,$2,$3,'feedback_evidence',$4,'image/jpeg',$5,8,6,$6,'uploading',$7,now()+interval '1 day',$8,'feedback_jpeg_v2')")
         .bind(asset).bind(fixture.school).bind(fixture.actor.id).bind(fixture.app.media.0.1.store_id)
-        .bind(processed.bytes.len() as i64).bind(digest(&processed.bytes)).bind(key).bind(digest(&bytes))
+        .bind(legacy_bytes.len() as i64).bind(digest(&legacy_bytes)).bind(key).bind(digest(&bytes))
         .execute(&fixture.pool).await.unwrap();
     std::fs::write(fixture.root.join(format!("{asset}.tmp")), b"partial").unwrap();
     let uploaded = fixture
@@ -439,7 +442,7 @@ async fn feedback_upload_recovers_processed_assets_and_reuses_ready_files() {
     assert_eq!(uploaded["id"], asset.to_string());
     assert_eq!(
         std::fs::read(fixture.root.join(format!("{asset}.blob"))).unwrap(),
-        processed.bytes
+        legacy_bytes
     );
     let retried = fixture
         .app
