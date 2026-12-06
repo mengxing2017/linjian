@@ -116,7 +116,9 @@ async fn ordinary_own_posts_expose_only_server_formatted_publication_time() {
         assert!(item["attributes"].get("updated_at").is_none());
     }
 }
-async fn setup(name: &str) -> (PgPool, linjian_api::bootstrap::Application, Actor, Uuid) {
+pub(super) async fn setup(
+    name: &str,
+) -> (PgPool, linjian_api::bootstrap::Application, Actor, Uuid) {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated URL required"),
     )
