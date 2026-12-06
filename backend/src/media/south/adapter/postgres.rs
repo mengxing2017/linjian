@@ -312,29 +312,4 @@ impl Repository {
         }
         Ok(())
     }
-    pub async fn lease(&self, a: &Actor, s: Uuid, draft: Uuid, ids: Vec<Uuid>) -> Result<Value> {
-        a.authorize(s, "member")?;
-        require(ids.len() <= 9, "最多9张图片")?;
-        let mut ids = ids;
-        ids.sort();
-        ids.dedup();
-        let mut tx = super::lifecycle::begin(&self.0).await?;
-        crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
-        crate::schools::south::adapter::postgres::preview::authorize(&mut tx, a, Some(s), "member")
-            .await?;
-        for id in ids {
-            sqlx::query("SELECT id FROM file_assets WHERE id=$1 AND school_id=$2 AND owner_id=$3 AND purpose='post_image' AND state='ready' FOR UPDATE")
-                .bind(id).bind(s).bind(a.id).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
-            // A lock wait may have crossed the last reference's deletion. Check eligibility
-            // in a new command so an old statement snapshot cannot resurrect the asset.
-            let eligible: bool = sqlx::query_scalar("SELECT (NOT ever_bound AND expires_at>now()) OR EXISTS(SELECT 1 FROM file_asset_references r WHERE r.asset_id=file_assets.id) OR EXISTS(SELECT 1 FROM file_asset_leases l WHERE l.asset_id=file_assets.id AND l.owner_id=$2 AND l.expires_at>now()) FROM file_assets WHERE id=$1")
-                .bind(id).bind(a.id).fetch_one(&mut *tx).await?;
-            if !eligible {
-                return Err(Error::NotFound);
-            }
-            sqlx::query("INSERT INTO file_asset_leases VALUES($1,$2,$3,now()+make_interval(days=>$4)) ON CONFLICT(asset_id,owner_id,draft_id) DO UPDATE SET expires_at=excluded.expires_at").bind(id).bind(a.id).bind(draft).bind(self.1.config.lifecycle.draft_lease_days as i32).execute(&mut *tx).await?;
-        }
-        tx.commit().await?;
-        Ok(json!({"id":draft,"lease_days":self.1.config.lifecycle.draft_lease_days}))
-    }
 }
