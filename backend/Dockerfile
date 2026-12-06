@@ -7,7 +7,7 @@ RUN if [ -f /etc/apt/sources.list ]; then \
       sed -i 's/deb.debian.org/mirrors.ustc.edu.cn/g' /etc/apt/sources.list.d/debian.sources; \
     fi \
     && apt-get update \
-    && apt-get install -y --no-install-recommends cmake pkg-config ca-certificates \
+    && apt-get install -y --no-install-recommends cmake nasm pkg-config ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace/backend
 COPY backend/Cargo.toml backend/Cargo.lock ./
