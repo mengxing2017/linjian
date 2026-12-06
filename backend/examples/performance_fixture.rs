@@ -1,0 +1,159 @@
+#[path = "performance/fixture.rs"]
+mod fixture;
+#[path = "performance/publication.rs"]
+mod publication;
+#[path = "performance/verification.rs"]
+mod verification;
+
+use clap::{Parser, Subcommand};
+use postgresql_embedded::{BOOTSTRAP_SUPERUSER, PostgreSQL, SettingsBuilder, V17};
+use std::{net::SocketAddr, path::PathBuf};
+use uuid::Uuid;
+
+type Failure = Box<dyn std::error::Error>;
+
+#[derive(Parser)]
+struct Arguments {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    Prepare {
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        base_url: String,
+        #[arg(long, default_value_t = 10000)]
+        users: u32,
+        #[arg(long, default_value_t = 1000000)]
+        posts: u32,
+        #[arg(long, default_value_t = 5000000)]
+        comments: u32,
+    },
+    Local {
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, default_value = "127.0.0.1:18091")]
+        bind: SocketAddr,
+        #[arg(long, default_value_t = 5300)]
+        users: u32,
+        #[arg(long, default_value_t = 2000)]
+        posts: u32,
+        #[arg(long, default_value_t = 10000)]
+        comments: u32,
+    },
+    Inspect {
+        #[arg(long)]
+        fixture_id: Uuid,
+        #[arg(long)]
+        plans: bool,
+    },
+    Sample {
+        #[arg(long)]
+        fixture_id: Uuid,
+    },
+    Verify {
+        #[arg(long)]
+        fixture_id: Uuid,
+        #[arg(long)]
+        ledger: PathBuf,
+        #[arg(long)]
+        run_id: String,
+    },
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Failure> {
+    if std::env::var("LINJIAN_PERF_ENABLED").as_deref() != Ok("1") {
+        return Err("performance tools require LINJIAN_PERF_ENABLED=1".into());
+    }
+    match Arguments::parse().command {
+        Command::Prepare {
+            output,
+            base_url,
+            users,
+            posts,
+            comments,
+        } => {
+            let pool = fixture::connect().await?;
+            fixture::prepare(&pool, &output, &base_url, users, posts, comments).await?;
+            pool.close().await;
+        }
+        Command::Local {
+            output,
+            bind,
+            users,
+            posts,
+            comments,
+        } => {
+            if !bind.ip().is_loopback() || bind.port() == 0 {
+                return Err("local probe requires a fixed loopback bind address".into());
+            }
+            if std::env::var("LINJIAN_PERF_CONFIRM_TARGET").as_deref() != Ok("linjian_perf_local") {
+                return Err("confirm the disposable linjian_perf_local database".into());
+            }
+            let mut postgres = PostgreSQL::new(
+                SettingsBuilder::new()
+                    .host("127.0.0.1")
+                    .port(0)
+                    .username(BOOTSTRAP_SUPERUSER)
+                    .temporary(true)
+                    .version(V17.clone())
+                    .build(),
+            );
+            postgres.setup().await?;
+            postgres.start().await?;
+            let result = async {
+                postgres.create_database("linjian_perf_local").await?;
+                let url = postgres.settings().url("linjian_perf_local");
+                let pool = fixture::pool(&url).await?;
+                let base_url = format!("http://{bind}");
+                fixture::prepare(&pool, &output, &base_url, users, posts, comments).await?;
+                fixture::private_json(
+                    &output.join("connection.json"),
+                    &serde_json::json!({
+                        "LINJIAN_TEST_DATABASE_URL": url,
+                    }),
+                )?;
+                eprintln!("PERFORMANCE_FIXTURE_READY");
+                linjian_api::observability::init();
+                let result = linjian_api::runtime::serve(pool.clone(), bind).await;
+                pool.close().await;
+                result
+            }
+            .await;
+            let stopped = postgres.stop().await;
+            result?;
+            stopped?;
+        }
+        Command::Inspect { fixture_id, plans } => {
+            let pool = fixture::connect().await?;
+            fixture::require_marker(&pool, fixture_id).await?;
+            println!("{}", verification::inspect(&pool, plans).await?);
+            pool.close().await;
+        }
+        Command::Sample { fixture_id } => {
+            let pool = fixture::connect().await?;
+            fixture::require_marker(&pool, fixture_id).await?;
+            println!("{}", verification::sample(&pool).await?);
+            pool.close().await;
+        }
+        Command::Verify {
+            fixture_id,
+            ledger,
+            run_id,
+        } => {
+            let pool = fixture::connect().await?;
+            fixture::require_marker(&pool, fixture_id).await?;
+            let result = verification::verify(&pool, &ledger, &run_id).await?;
+            println!("{result}");
+            pool.close().await;
+            if result["integrity_passed"] != true {
+                return Err("performance ledger verification failed".into());
+            }
+        }
+    }
+    Ok(())
+}
