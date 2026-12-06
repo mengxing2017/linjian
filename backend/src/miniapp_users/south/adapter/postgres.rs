@@ -60,12 +60,23 @@ pub async fn lock_user(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<(Option<Uuid>, String, i64)> {
-    let school: Option<Uuid> =
-        sqlx::query_scalar("SELECT bound_school_id FROM accounts WHERE id=$1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or(Error::NotFound)?;
+    lock_user_rows(tx, id, false).await
+}
+async fn lock_user_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    content_write: bool,
+) -> Result<(Option<Uuid>, String, i64)> {
+    let account_lock = if content_write {
+        "SELECT bound_school_id FROM accounts WHERE id=$1 FOR SHARE"
+    } else {
+        "SELECT bound_school_id FROM accounts WHERE id=$1 FOR UPDATE"
+    };
+    let school: Option<Uuid> = sqlx::query_scalar(account_lock)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(Error::NotFound)?;
     let lifecycle: String = sqlx::query_scalar("SELECT lifecycle_state FROM accounts WHERE id=$1")
         .bind(id)
         .fetch_one(&mut **tx)
@@ -412,12 +423,32 @@ pub async fn guard_write(
     a: &Actor,
     school: Uuid,
 ) -> Result<()> {
+    guard_write_with_accounts(tx, a, school, &[]).await
+}
+pub async fn guard_write_with_accounts(
+    tx: &mut Transaction<'_, Postgres>,
+    a: &Actor,
+    school: Uuid,
+    related_accounts: &[Uuid],
+) -> Result<()> {
     if a.is_admin_browser() {
         crate::schools::south::adapter::postgres::permissions::fence(tx, school, false).await?;
         return crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school)
             .await;
     }
-    let (_, status, _) = lock_user(tx, a.id).await?;
+    if !related_accounts.is_empty() {
+        let mut accounts = related_accounts.to_vec();
+        accounts.push(a.id);
+        accounts.sort_unstable();
+        accounts.dedup();
+        for account in accounts {
+            sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR SHARE")
+                .bind(account)
+                .fetch_optional(&mut **tx)
+                .await?;
+        }
+    }
+    let (_, status, _) = lock_user_rows(tx, a.id, true).await?;
     if status != "normal" {
         return Err(Error::MiniappBanned);
     }
@@ -448,7 +479,7 @@ pub async fn guard_privacy_write(
     if a.is_admin_browser() {
         return guard_write(tx, a, school).await;
     }
-    lock_user(tx, a.id).await?;
+    lock_user_rows(tx, a.id, true).await?;
     crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school).await?;
     let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions se JOIN accounts a ON a.id=se.account_id JOIN school_memberships m ON m.account_id=a.id WHERE a.id=$1 AND a.active AND se.token_hash=$2 AND se.kind='miniapp' AND linjian_session_valid(se) AND m.school_id=$3 AND m.role<>'revoked')")
         .bind(a.id).bind(&a.session_hash).bind(school).fetch_one(&mut **tx).await?;

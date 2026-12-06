@@ -58,11 +58,19 @@ impl Repository {
             return Err(Error::NotFound);
         }
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
-        crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
+        let participants: Vec<Uuid> = sqlx::query_scalar("SELECT p.author_id FROM posts p WHERE p.id=$1 AND p.school_id=$2 UNION SELECT c.author_id FROM comments c WHERE c.id=$3 AND c.post_id=$1 AND c.school_id=$2")
+            .bind(id).bind(s).bind(v.parent_id).fetch_all(&mut *tx).await?;
+        crate::miniapp_users::south::adapter::postgres::guard_write_with_accounts(
+            &mut tx,
+            a,
+            s,
+            &participants,
+        )
+        .await?;
         crate::miniapp_users::south::adapter::postgres::phone::require_verified(&mut tx, a).await?;
-        let _post=sqlx::query("SELECT p.author_id FROM posts p WHERE p.id=$1 AND p.school_id=$2 AND linjian_post_public(p) FOR SHARE OF p").bind(id).bind(s).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        let _post=sqlx::query("SELECT p.author_id FROM posts p WHERE p.id=$1 AND p.school_id=$2 AND p.author_id=ANY($3) AND linjian_post_public(p) FOR SHARE OF p").bind(id).bind(s).bind(&participants).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
         if let Some(parent) = v.parent_id {
-            let valid:Option<bool>=sqlx::query_scalar("SELECT true FROM comments c JOIN accounts author ON author.id=c.author_id WHERE c.id=$1 AND c.post_id=$2 AND c.school_id=$3 AND c.audit_status='approved' AND c.visibility='visible' AND NOT c.deleted AND author.lifecycle_state='active' AND NOT linjian_comment_disliked(c.school_id,c.id,$4) FOR SHARE OF c,author").bind(parent).bind(id).bind(s).bind(a.id).fetch_optional(&mut *tx).await?;
+            let valid:Option<bool>=sqlx::query_scalar("SELECT true FROM comments c JOIN accounts author ON author.id=c.author_id WHERE c.id=$1 AND c.post_id=$2 AND c.school_id=$3 AND author.id=ANY($5) AND c.audit_status='approved' AND c.visibility='visible' AND NOT c.deleted AND author.lifecycle_state='active' AND NOT linjian_comment_disliked(c.school_id,c.id,$4) FOR SHARE OF c,author").bind(parent).bind(id).bind(s).bind(a.id).bind(&participants).fetch_optional(&mut *tx).await?;
             if valid.is_none() {
                 return Err(Error::NotFound);
             }
