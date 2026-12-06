@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Input, Modal, Select, Space, Table, Tabs, Tag } from 'antd'
 import { ApiError, postSeed, type SeedBatch, type SeedPreviewInput, type SeedRow } from './api'
-import { LocalDateTimePicker } from '../../../shared/date-picker'
+import { SeedPublishTimeField } from './seed-publish-time-field'
+import { AvatarTile, SeedAvatarPicker } from './seed-avatar-picker'
+import './post-seed.css'
 import { formatDate } from '../../../shared/format-date'
 import { fromBeijingInput, toBeijingInput } from '../../../shared/beijing-time'
 import { PaginationControls } from '../../../shared/pagination-controls'
@@ -22,29 +24,6 @@ function blank(index: number) {
     display_published_at: fromBeijingInput(toBeijingInput()),
   } satisfies SeedRow
 }
-function AvatarTile({ school, slot, author }: { school: string; slot: number; author?: string }) {
-  const [url, setUrl] = useState('')
-  const query = useQuery({
-    queryKey: ['linjian', 'seed-avatar', school, slot, author],
-    queryFn: ({ signal }) =>
-      author
-        ? postSeed.authorAvatar(school, author, signal)
-        : postSeed.avatar(school, slot, signal),
-    staleTime: Infinity,
-  })
-  useEffect(() => {
-    if (!query.data) return
-    const value = URL.createObjectURL(new Blob([query.data]))
-    setUrl(value)
-    return () => URL.revokeObjectURL(value)
-  }, [query.data])
-  return url ? (
-    <img width={32} height={32} src={url} alt={`内置头像 ${slot + 1}`} />
-  ) : (
-    <span>头像 {slot + 1}</span>
-  )
-}
-
 export function PostSeed({
   school,
   saved,
@@ -74,6 +53,7 @@ export function PostSeed({
   const [state, setState] = useState('committed')
   const [reason, setReason] = useState('')
   const [revoking, setRevoking] = useState(false)
+  const [invalidTimes, setInvalidTimes] = useState<string[]>([])
   const nextAuthor = useRef(2)
   const commitKey = useRef('')
   const locked = busy || uncertain || !can('content.simulation.manage')
@@ -137,10 +117,10 @@ export function PostSeed({
     ])
   }
   return (
-    <Space orientation="vertical" style={{ width: '100%' }}>
+    <div className="post-seed">
       <Alert
         type="info"
-        title="仿真帖子仅在站内展示，按学校设置进行审核。发布时间用于帖子显示，不影响实际创建时间和注册统计。"
+        title="仿真帖子仅在站内展示，按学校设置审核。可设置任意展示时间；审核通过且到达设定时间后，用户才能看到。实际创建时间和注册统计不受影响。"
       />
       {(error || batches.error || detail.error || items.error) && (
         <Alert
@@ -164,146 +144,71 @@ export function PostSeed({
             key: 'create',
             label: '发布仿真帖子',
             children: (
-              <Space orientation="vertical" style={{ width: '100%' }}>
-                <Input
-                  aria-label="批次名称"
-                  maxLength={100}
-                  value={name}
-                  disabled={locked}
-                  onChange={(event) => {
-                    setName(event.target.value)
-                    setPreview(undefined)
-                  }}
-                />
+              <div>
+                <label className="seed-batch-field">批次名称（{rows.length} / 50 篇）
+                  <Input aria-label="批次名称" maxLength={100} value={name} disabled={locked}
+                    onChange={(event) => { setName(event.target.value); setPreview(undefined) }} />
+                </label>
                 {rows.map((row, index) => {
                   const author = authors.find((candidate) => candidate.key === row.author_key)!
                   return (
-                    <Card
-                      key={row.author_key}
-                      title={`帖子 ${index + 1}`}
-                      extra={
-                        <Button
-                          disabled={locked || rows.length === 1}
-                          onClick={() => {
-                            setPreview(undefined)
-                            setRows((old) => old.filter((_, position) => position !== index))
-                            setAuthors((old) =>
-                              old.filter((candidate) => candidate.key !== row.author_key),
-                            )
-                          }}
-                        >
-                          移除
-                        </Button>
-                      }
-                    >
-                      <Space orientation="vertical" style={{ width: '100%' }}>
-                        <Input
-                          aria-label={`标题 ${index + 1}`}
-                          placeholder="标题（选填）"
-                          value={row.title}
-                          disabled={locked}
-                          onChange={(event) => edit(index, { title: event.target.value })}
-                        />
-                        <Input.TextArea
-                          aria-label={`正文 ${index + 1}`}
-                          rows={4}
-                          value={row.content}
-                          disabled={locked}
-                          onChange={(event) => edit(index, { content: event.target.value })}
-                        />
-                        <Input
-                          aria-label={`标签 ${index + 1}`}
-                          placeholder="标签以逗号分隔"
-                          value={row.tags.join(',')}
-                          disabled={locked}
-                          onChange={(event) =>
-                            edit(index, { tags: event.target.value.split(/[,，]/).filter(Boolean) })
-                          }
-                        />
-                        <Space wrap>
-                          <span>发布时间</span>
-                          <LocalDateTimePicker
-                            aria-label={`发布时间 ${index + 1}`}
-                            disabled={locked}
-                            value={toBeijingInput(row.display_published_at)}
-                            onChange={(value) =>
-                              edit(index, {
-                                display_published_at: fromBeijingInput(value),
-                              })
-                            }
-                          />
-                          <span>发帖作者（可输入昵称搜索）</span>
-                          <SeedAuthorSelect
-                            school={school}
-                            label={`作者 ${index + 1}`}
-                            disabled={locked}
-                            value={author.existing_id}
-                            change={(existing_id) => authorEdit(row.author_key, { existing_id })}
-                          />
-                          {!author.existing_id && (
-                            <Input
-                              aria-label={`昵称 ${index + 1}`}
-                              placeholder="留空随机昵称"
-                              maxLength={100}
-                              value={author.nickname ?? ''}
-                              disabled={locked}
-                              onChange={(event) =>
-                                authorEdit(row.author_key, { nickname: event.target.value || null })
-                              }
-                            />
-                          )}
-                        </Space>
-                        {!author.existing_id && (
-                          <Space wrap>
-                            <Button
-                              disabled={locked}
-                              onClick={() => authorEdit(row.author_key, { avatar_id: null })}
-                            >
-                              随机头像
-                            </Button>
-                            {(avatars.data?.items ?? []).map(({ slot }) => (
-                              <Button
-                                key={slot}
-                                type={author.avatar_id === slot ? 'primary' : 'default'}
-                                disabled={locked}
-                                aria-label={`帖子 ${index + 1} 选择头像 ${slot + 1}`}
-                                onClick={() => authorEdit(row.author_key, { avatar_id: slot })}
-                              >
-                                <AvatarTile school={school} slot={slot} />
-                              </Button>
-                            ))}
-                          </Space>
-                        )}
-                      </Space>
+                    <Card className="seed-post-card" key={row.author_key} title={`帖子 ${index + 1}`}
+                      style={{ marginBottom: 16 }}
+                      extra={<Button aria-label={`移除帖子 ${index + 1}`} disabled={locked || rows.length === 1} onClick={() => {
+                        setPreview(undefined)
+                        setRows((old) => old.filter((_, position) => position !== index))
+                        setAuthors((old) => old.filter((candidate) => candidate.key !== row.author_key))
+                        setInvalidTimes((old) => old.filter((key) => key !== row.author_key))
+                      }}>移除</Button>}>
+                      <div className="seed-content">
+                        <label>标题（选填）<Input aria-label={`标题 ${index + 1}`} placeholder="标题（选填）"
+                          value={row.title} disabled={locked} onChange={(event) => edit(index, { title: event.target.value })} /></label>
+                        <label>正文<Input.TextArea aria-label={`正文 ${index + 1}`} rows={4} value={row.content}
+                          disabled={locked} onChange={(event) => edit(index, { content: event.target.value })} /></label>
+                        <label>标签（选填）<Input aria-label={`标签 ${index + 1}`} placeholder="多个标签用中文或英文逗号分隔"
+                          value={row.tags.join(',')} disabled={locked}
+                          onChange={(event) => edit(index, { tags: event.target.value.split(/[,，]/).filter(Boolean) })} /></label>
+                      </div>
+                      <section className="seed-author-section" aria-label={`帖子作者 ${index + 1}`}>
+                        <div className="seed-author-fields">
+                          <label>发帖作者（可输入昵称搜索）<SeedAuthorSelect school={school} label={`作者 ${index + 1}`}
+                            disabled={locked} value={author.existing_id}
+                            change={(existing_id) => authorEdit(row.author_key, { existing_id })} /></label>
+                          {!author.existing_id && <label>昵称（留空随机）<Input aria-label={`昵称 ${index + 1}`}
+                            placeholder="留空随机昵称" maxLength={100} value={author.nickname ?? ''} disabled={locked}
+                            onChange={(event) => authorEdit(row.author_key, { nickname: event.target.value || null })} /></label>}
+                        </div>
+                        {!author.existing_id ? <>
+                          {avatars.error && <Alert type="error" title="头像目录加载失败" action={<Button disabled={locked} onClick={() => void avatars.refetch()}>重试目录</Button>} />}
+                          <SeedAvatarPicker school={school} slots={(avatars.data?.items ?? []).map(({ slot }) => slot)}
+                            label={`帖子 ${index + 1}`} value={author.avatar_id} disabled={locked}
+                            onChange={(avatar_id) => authorEdit(row.author_key, { avatar_id })} />
+                        </> : <p className="seed-field-hint">复用作者的现有昵称与头像，不在此修改。</p>}
+                      </section>
+                      <SeedPublishTimeField label={`发布时间 ${index + 1}`} disabled={locked}
+                        value={toBeijingInput(row.display_published_at)}
+                        onChange={(value) => edit(index, { display_published_at: fromBeijingInput(value) })}
+                        onDirty={() => setPreview(undefined)}
+                        onValidityChange={(valid) => setInvalidTimes((old) => valid
+                          ? old.filter((key) => key !== row.author_key)
+                          : old.includes(row.author_key) ? old : [...old, row.author_key])} />
                     </Card>
                   )
                 })}
-                <Space wrap>
-                  <Button
-                    disabled={locked || rows.length >= 50}
-                    onClick={() => {
-                      const index = nextAuthor.current++
-                      setPreview(undefined)
-                      setRows((old) => [...old, blank(index)])
-                      setAuthors((old) => [...old, { key: `author-${index}` }])
-                    }}
-                  >
-                    添加一行
-                  </Button>
-                  <Button
-                    disabled={locked || !name.trim()}
-                    loading={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        const result = await postSeed.preview(school, { name, authors, rows })
-                        setPreview(result)
-                        commitKey.current = crypto.randomUUID()
-                      })
-                    }
-                  >
-                    生成预览
-                  </Button>
-                </Space>
+                <Button className="seed-add-row" disabled={locked || rows.length >= 50} onClick={() => {
+                  const index = nextAuthor.current++
+                  setPreview(undefined)
+                  setRows((old) => [...old, blank(index)])
+                  setAuthors((old) => [...old, { key: `author-${index}` }])
+                }}>添加一行</Button>
+                <div className="seed-create-actions">
+                  <Button type="primary" disabled={locked || !name.trim() || invalidTimes.length > 0}
+                    loading={busy} onClick={() => void act(async () => {
+                      const result = await postSeed.preview(school, { name, authors, rows })
+                      setPreview(result)
+                      commitKey.current = crypto.randomUUID()
+                    })}>生成预览</Button>
+                </div>
                 {preview && (
                   <>
                     <Alert
@@ -345,8 +250,10 @@ export function PostSeed({
                           },
                         },
                         {
-                          title: '发布时间',
-                          render: (_, row) => formatDate(row.display_published_at),
+                          title: '展示时间',
+                          render: (_, row) => <div>{formatDate(row.display_published_at)}
+                            <p className="seed-field-hint">{Date.parse(row.display_published_at) > Date.now()
+                              ? '待展示：到时且审核通过后可见' : '已到展示时间，仍需满足审核与可见性条件'}</p></div>,
                         },
                       ]}
                     />
@@ -390,7 +297,7 @@ export function PostSeed({
                     </Button>
                   </>
                 )}
-              </Space>
+              </div>
             ),
           },
           {
@@ -486,8 +393,10 @@ export function PostSeed({
                         { title: '审核状态', dataIndex: 'audit_status' },
                         { title: '展示状态', dataIndex: 'visibility' },
                         {
-                          title: '发布时间',
-                          render: (_, item) => formatDate(item.display_published_at),
+                          title: '展示时间',
+                          render: (_, item) => <div>{formatDate(item.display_published_at)}
+                            <p className="seed-field-hint">{Date.parse(item.display_published_at) > Date.now()
+                              ? '待展示：到时且审核通过后可见' : '已到展示时间，仍需满足审核与可见性条件'}</p></div>,
                         },
                       ]}
                     />
@@ -549,6 +458,6 @@ export function PostSeed({
           onChange={(event) => setReason(event.target.value)}
         />
       </Modal>
-    </Space>
+    </div>
   )
 }

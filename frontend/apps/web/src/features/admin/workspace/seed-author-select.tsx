@@ -33,7 +33,7 @@ export function SeedAuthorSelect({
   return (
     <Select<AuthorOption>
       aria-label={label}
-      style={{ minWidth: 240 }}
+      style={{ minWidth: 0, width: '100%' }}
       disabled={disabled}
       labelInValue
       virtual={false}
