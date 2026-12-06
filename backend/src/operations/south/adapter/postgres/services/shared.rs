@@ -20,9 +20,9 @@ pub(super) async fn revision(
             .await?;
     }
     let suffix = if lock { " FOR UPDATE" } else { "" };
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT revision FROM operation_config_revisions WHERE id=$1{suffix}"
-    ))
+    )))
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?

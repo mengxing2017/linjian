@@ -52,7 +52,7 @@ async fn baseline_permission_catalog_matches_application_and_is_immutable() {
         .unwrap();
     assert_eq!(repeated, after);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -696,7 +696,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
             .is_err()
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

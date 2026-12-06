@@ -43,7 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let query = format!("SELECT count(*) AS total,count(*) FILTER(WHERE n.kind='comment') AS comment,count(*) FILTER(WHERE n.kind='like') AS likes,count(*) FILTER(WHERE n.kind='follow') AS follow,count(*) FILTER(WHERE n.kind IN ('moderation','school_change_result')) AS system FROM notifications n WHERE ({visibility}) AND n.read_at IS NULL");
         let jit: bool = sqlx::query_scalar("SELECT pg_jit_available()") .fetch_one(&pool).await?;
         println!("JIT_AVAILABLE {jit}");
-        let plan: Value = sqlx::query_scalar(&format!("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {query}")).bind(school).bind(user).fetch_one(&pool).await?;
+        let plan: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {query}"))).bind(school).bind(user).fetch_one(&pool).await?;
         println!("ORIGINAL_PLAN {}", serde_json::to_string(&plan)?);
         for pass in 0..5 {
             let started = Instant::now();
@@ -63,10 +63,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
         sqlx::query("INSERT INTO notifications(id,school_id,account_id,kind) SELECT gen_random_uuid(),$1,$2,'follow' FROM generate_series(1,10000)").bind(school).bind(user).execute(&pool).await?;
         sqlx::query("ANALYZE notifications").execute(&pool).await?;
-        let plan: Value = sqlx::query_scalar(&format!("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {query}")).bind(school).bind(user).fetch_one(&pool).await?;
+        let plan: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {query}"))).bind(school).bind(user).fetch_one(&pool).await?;
         println!("LARGE_ORIGINAL_PLAN {}", serde_json::to_string(&plan)?);
         let optimized = include_str!("../src/community/south/adapter/postgres/account_notification_summary.sql");
-        let plan: Value = sqlx::query_scalar(&format!("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {optimized}")).bind(school).bind(user).fetch_one(&pool).await?;
+        let plan: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {optimized}"))).bind(school).bind(user).fetch_one(&pool).await?;
         println!("LARGE_OPTIMIZED_PLAN {}", serde_json::to_string(&plan)?);
         for pass in 0..5 {
             let started = Instant::now();

@@ -18,7 +18,7 @@ async fn hot_posts_capacity_and_query_plan() {
     let url = std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required");
     let admin = PgPool::connect(&url).await.unwrap();
     let schema = format!("forum_hot_capacity_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -28,7 +28,9 @@ async fn hot_posts_capacity_and_query_plan() {
         .after_connect(move |connection, _| {
             let query = format!("SET search_path TO {scope}");
             Box::pin(async move {
-                sqlx::query(&query).execute(connection).await?;
+                sqlx::query(sqlx::AssertSqlSafe(query))
+                    .execute(connection)
+                    .await?;
                 Ok(())
             })
         })
@@ -109,7 +111,7 @@ async fn hot_posts_capacity_and_query_plan() {
         time = time.to_rfc3339()
     );
     let mut transaction = pool.begin().await.unwrap();
-    sqlx::raw_sql(&seed)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(seed))
         .execute(&mut *transaction)
         .await
         .unwrap();
@@ -147,7 +149,7 @@ async fn hot_posts_capacity_and_query_plan() {
         "EXPLAIN (ANALYZE, BUFFERS) {}",
         include_str!("../src/community/south/adapter/postgres/hot_posts.sql")
     );
-    let plan: Vec<String> = sqlx::query_scalar(&explain)
+    let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(explain))
         .bind(school)
         .bind(time - policy.window)
         .bind(time)
@@ -199,7 +201,7 @@ async fn hot_posts_capacity_and_query_plan() {
         "hot posts p95 exceeds the proposed 500ms capacity budget; isolated schema {schema} retained for diagnosis"
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

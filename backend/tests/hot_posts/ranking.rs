@@ -446,7 +446,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
         Err(Error::SchoolUnavailable)
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

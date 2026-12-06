@@ -48,7 +48,7 @@ impl ContentPreferenceStore for Repository {
             .require_active(school)
             .await?;
         let (table, column) = table(target);
-        let existing:Option<Value>=sqlx::query_scalar(&format!("SELECT jsonb_build_object('id',id,'school_id',school_id,'target_type',$4::text,'target_id',{column},'disliked',true,'created_at',created_at) FROM {table} WHERE school_id=$1 AND account_id=$2 AND {column}=$3"))
+        let existing:Option<Value>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT jsonb_build_object('id',id,'school_id',school_id,'target_type',$4::text,'target_id',{column},'disliked',true,'created_at',created_at) FROM {table} WHERE school_id=$1 AND account_id=$2 AND {column}=$3")))
    .bind(school).bind(actor.id).bind(id).bind(target.as_str()).fetch_optional(&self.0).await?;
         if let Some(value) = existing {
             return Ok(value);
@@ -90,14 +90,14 @@ impl ContentPreferenceStore for Repository {
                 .readable_preference_target(actor, school, target, id)
                 .await?;
             require(author != actor.id, "不能屏蔽自己的内容")?;
-            sqlx::query(&format!("INSERT INTO {table}(school_id,account_id,{column}) VALUES($1,$2,$3) ON CONFLICT(school_id,account_id,{column}) DO NOTHING"))
+            sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table}(school_id,account_id,{column}) VALUES($1,$2,$3) ON CONFLICT(school_id,account_id,{column}) DO NOTHING")))
     .bind(school).bind(actor.id).bind(id).execute(&mut *tx).await?;
             tx.commit().await?;
             self.content_preference(actor, school, target, id).await
         } else {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "DELETE FROM {table} WHERE school_id=$1 AND account_id=$2 AND {column}=$3"
-            ))
+            )))
             .bind(school)
             .bind(actor.id)
             .bind(id)
@@ -129,7 +129,7 @@ impl ContentPreferenceStore for Repository {
                 "EXISTS(SELECT 1 FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts a ON a.id=p.author_id WHERE c.school_id=pref.school_id AND c.id=pref.comment_id AND c.audit_status='approved' AND linjian_comment_publicly_readable(c,$2) AND linjian_post_public(p) AND a.lifecycle_state='active' AND NOT linjian_post_disliked(p.school_id,p.id,$2))"
             }
         };
-        Ok(sqlx::query_scalar(&format!("SELECT jsonb_build_object('id',id,'school_id',school_id,'target_type',$3::text,'target_id',{column},'disliked',true,'created_at',created_at,'available',({available})) FROM {table} pref WHERE school_id=$1 AND account_id=$2 ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5"))
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT jsonb_build_object('id',id,'school_id',school_id,'target_type',$3::text,'target_id',{column},'disliked',true,'created_at',created_at,'available',({available})) FROM {table} pref WHERE school_id=$1 AND account_id=$2 ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5")))
    .bind(school).bind(actor.id).bind(target.as_str()).bind(limit).bind(offset).fetch_all(&self.0).await?)
     }
 }

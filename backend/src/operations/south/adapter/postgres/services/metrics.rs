@@ -110,13 +110,13 @@ pub(super) async fn metric(
         } else {
             "clicks"
         };
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE operation_resources SET {column}={column}+1 WHERE id=$1"
-        ))
+        )))
         .bind(value.resource_id)
         .execute(&mut **tx)
         .await?;
-        sqlx::query(&format!("INSERT INTO operation_daily_metrics(school_id,day,resource_id,channel,target_version,dimensions,dimension_key,{column}) VALUES($1,($2 AT TIME ZONE 'Asia/Shanghai')::date,$3,$4,$5,$6,$7,1) ON CONFLICT(school_id,day,resource_id,channel,target_version,dimension_key) DO UPDATE SET {column}=operation_daily_metrics.{column}+1")).bind(scope).bind(value.occurred_at).bind(value.resource_id).bind(value.channel.unwrap_or_default()).bind(value.target_version_id.map(|id|id.to_string()).unwrap_or_default()).bind(&dimensions).bind(crate::business::hash(&dimensions.to_string())).execute(&mut **tx).await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO operation_daily_metrics(school_id,day,resource_id,channel,target_version,dimensions,dimension_key,{column}) VALUES($1,($2 AT TIME ZONE 'Asia/Shanghai')::date,$3,$4,$5,$6,$7,1) ON CONFLICT(school_id,day,resource_id,channel,target_version,dimension_key) DO UPDATE SET {column}=operation_daily_metrics.{column}+1"))).bind(scope).bind(value.occurred_at).bind(value.resource_id).bind(value.channel.unwrap_or_default()).bind(value.target_version_id.map(|id|id.to_string()).unwrap_or_default()).bind(&dimensions).bind(crate::business::hash(&dimensions.to_string())).execute(&mut **tx).await?;
     }
     Ok(json!({"id":value.event_id,"accepted":true}))
 }
@@ -193,7 +193,7 @@ pub(super) async fn outcome(
     require(allowed, "阶段结果与渠道不一致")?;
     sqlx::query("INSERT INTO operation_action_events(event_id,click_id,outcome,occurred_at,stage,attempt_id) VALUES($1,$2,$3,$4,$5,$6)").bind(value.event_id).bind(value.click_id).bind(&value.outcome).bind(value.occurred_at).bind(&value.stage).bind(value.attempt_id).execute(&mut **tx).await?;
     let version: Option<Uuid> = click.get("target_version_id");
-    sqlx::query(&format!("UPDATE operation_daily_metrics SET {column}={column}+1 WHERE school_id=$1 AND day=($2 AT TIME ZONE 'Asia/Shanghai')::date AND resource_id=$3 AND channel=$4 AND target_version=$5 AND dimension_key=$6",column=value.outcome)).bind(scope).bind(occurred).bind(click.get::<Uuid,_>("resource_id")).bind(click.get::<String,_>("channel")).bind(version.map(|id|id.to_string()).unwrap_or_default()).bind(crate::business::hash(&dimensions.to_string())).execute(&mut **tx).await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE operation_daily_metrics SET {column}={column}+1 WHERE school_id=$1 AND day=($2 AT TIME ZONE 'Asia/Shanghai')::date AND resource_id=$3 AND channel=$4 AND target_version=$5 AND dimension_key=$6",column=value.outcome))).bind(scope).bind(occurred).bind(click.get::<Uuid,_>("resource_id")).bind(click.get::<String,_>("channel")).bind(version.map(|id|id.to_string()).unwrap_or_default()).bind(crate::business::hash(&dimensions.to_string())).execute(&mut **tx).await?;
     Ok(json!({"id":value.event_id,"accepted":true}))
 }
 

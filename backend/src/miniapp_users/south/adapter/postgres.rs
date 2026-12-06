@@ -93,9 +93,9 @@ impl RegistrationStore for Repository {
 }
 impl ProfileStore for Repository {
     async fn own(&self, id: Uuid) -> Result<UserView> {
-        let v = sqlx::query_scalar(&format!(
+        let v = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT to_jsonb(v) FROM ({VIEW} WHERE u.account_id=$1) v"
-        ))
+        )))
         .bind(id)
         .fetch_optional(&self.0)
         .await?
@@ -115,7 +115,7 @@ impl Repository {
         let sql = format!(
             "SELECT to_jsonb(v) FROM ({VIEW} WHERE ($1::uuid IS NULL OR a.bound_school_id=$1) AND (NOT $2 OR a.bound_school_id IS NULL) AND ($3::text IS NULL OR u.status=$3) AND ($4::text IS NULL OR u.nickname ILIKE '%'||$4||'%') AND ($5::text IS NULL OR u.mobile LIKE '%'||$5||'%') AND ($6::timestamptz IS NULL OR u.created_at>=$6) AND ($7::timestamptz IS NULL OR u.created_at<=$7) AND a.account_kind=coalesce($10,'ordinary') ORDER BY {order} LIMIT $8 OFFSET $9) v"
         );
-        let rows: Vec<Value> = sqlx::query_scalar(&sql)
+        let rows: Vec<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(scope)
             .bind(q.unbound.unwrap_or(false))
             .bind(&q.status)
@@ -244,9 +244,9 @@ impl Repository {
         }
         sqlx::query("UPDATE miniapp_users SET nickname=$2,avatar_asset_id=$3,default_avatar_key=coalesce($4,default_avatar_key),revision=revision+1,updated_at=now() WHERE account_id=$1").bind(a.id).bind(nickname).bind(v.avatar_asset_id).bind(v.default_avatar_key).execute(&mut *tx).await?;
         audit(&mut tx, a, school, a.id, "miniapp_user.profile", json!({})).await?;
-        let value = sqlx::query_scalar(&format!(
+        let value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT to_jsonb(v) FROM ({VIEW} WHERE u.account_id=$1) v"
-        ))
+        )))
         .bind(a.id)
         .fetch_one(&mut *tx)
         .await?;

@@ -123,10 +123,12 @@ impl Repository {
 async fn finish(connection: &mut PgConnection, id: Uuid) -> Result<()> {
     let mut tx = connection.begin().await?;
     for table in ["media_assets", "operational_media", "miniapp_avatar_assets"] {
-        sqlx::query(&format!("DELETE FROM {table} WHERE id=$1"))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE id=$1"
+        )))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     }
     sqlx::query("UPDATE file_assets SET state='deleted' WHERE id=$1 AND state='pending_delete'")
         .bind(id)

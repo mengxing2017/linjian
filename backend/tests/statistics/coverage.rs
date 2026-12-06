@@ -526,7 +526,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     recovery.abort();
     let _ = recovery.await;
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -572,7 +572,7 @@ async fn registration_captures_time_and_school_without_following_later_binding_c
     let count:i64=sqlx::query_scalar("SELECT count(*) FROM statistics_registrations WHERE account_id=$1 AND school_assignment='known_school'").bind(u).fetch_one(&pool).await.unwrap();
     assert_eq!(count, 1);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

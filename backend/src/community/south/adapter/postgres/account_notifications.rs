@@ -69,7 +69,7 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
             "UPDATE notifications n SET read_at=now() WHERE n.read_at IS NULL AND ({})",
             visibility()
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(school)
             .bind(actor.id)
             .execute(&mut *tx)
@@ -94,7 +94,7 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
             include_str!("notification_target.sql"),
             visibility()
         );
-        let rows = sqlx::query_scalar(&sql)
+        let rows = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(school)
             .bind(actor.id)
             .bind(limit)
@@ -149,7 +149,7 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
             "UPDATE notifications n SET read_at=coalesce(n.read_at,now()) WHERE ({}) AND n.id=$3",
             visibility()
         );
-        let affected = sqlx::query(&sql)
+        let affected = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(school)
             .bind(actor.id)
             .bind(id)

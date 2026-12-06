@@ -28,7 +28,7 @@ pub async fn inspect(pool: &PgPool, plans: bool) -> Result<Value, Failure> {
             "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {}",
             include_str!("../../src/community/south/adapter/postgres/post_list.sql")
         );
-        let plan: Value = sqlx::query_scalar(&query)
+        let plan: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(school)
             .bind(false)
             .bind(account)

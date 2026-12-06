@@ -173,7 +173,7 @@ async fn audit_queries_preserve_platform_scope_pagination_and_atomic_writes() {
         .unwrap();
     assert_eq!(outbox_before, outbox_after);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

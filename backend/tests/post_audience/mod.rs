@@ -510,7 +510,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     ));
     std::fs::remove_dir_all(media_root).unwrap();
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -790,7 +790,7 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
         assert!(store.claim().await.unwrap().is_none());
     }
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

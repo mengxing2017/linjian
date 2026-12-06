@@ -246,7 +246,7 @@ async fn bulk_read_excludes_notifications_inserted_after_the_update_snapshot() {
     let first =
         insert_school_notice(&fixture, fixture.applicant.id, fixture.schools[0], "follow").await;
     let lock_key = (Uuid::new_v4().as_u128() & 0x7fff_ffff) as i32;
-    sqlx::raw_sql(&format!("CREATE FUNCTION pause_bulk_read() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(31514,{lock_key}); RETURN NEW; END $$; CREATE TRIGGER pause_bulk_read BEFORE UPDATE ON notifications FOR EACH ROW EXECUTE FUNCTION pause_bulk_read();"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION pause_bulk_read() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(31514,{lock_key}); RETURN NEW; END $$; CREATE TRIGGER pause_bulk_read BEFORE UPDATE ON notifications FOR EACH ROW EXECUTE FUNCTION pause_bulk_read();")))
         .execute(&fixture.pool).await.unwrap();
     let mut blocker = fixture.pool.begin().await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock(31514,$1)")

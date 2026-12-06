@@ -131,7 +131,9 @@ pub async fn export(
     let mut tables = BTreeMap::new();
     for table in TABLES {
         let query = format!("SELECT to_jsonb(t) FROM {table} t{}", filter(table));
-        let mut rows: Vec<Value> = sqlx::query_scalar(&query).fetch_all(&mut *tx).await?;
+        let mut rows: Vec<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+            .fetch_all(&mut *tx)
+            .await?;
         normalize(&mut rows);
         tables.insert((*table).into(), rows);
     }
@@ -179,12 +181,16 @@ pub async fn import(
         "目标必须是 Linjian 独立数据库",
     )?;
     for table in TABLES {
-        sqlx::query(&format!("LOCK TABLE {table} IN EXCLUSIVE MODE"))
-            .execute(&mut *tx)
-            .await?;
-        let exists: bool = sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 FROM {table})"))
-            .fetch_one(&mut *tx)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "LOCK TABLE {table} IN EXCLUSIVE MODE"
+        )))
+        .execute(&mut *tx)
+        .await?;
+        let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT EXISTS(SELECT 1 FROM {table})"
+        )))
+        .fetch_one(&mut *tx)
+        .await?;
         require(!exists, "目标已有业务数据，拒绝覆盖；请使用新的隔离库")?;
     }
     sqlx::query("SET CONSTRAINTS ALL DEFERRED")
@@ -223,9 +229,9 @@ pub async fn import(
         "operation_resource_publications",
         "forum_publication_snapshots",
     ] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "ALTER TABLE {table} DISABLE TRIGGER file_references"
-        ))
+        )))
         .execute(&mut *tx)
         .await?;
     }
@@ -241,9 +247,11 @@ pub async fn import(
         ("forum_publication_snapshots", "aaa_snapshot_images"),
         ("publication_snapshot_images", "snapshot_images_immutable"),
     ] {
-        sqlx::query(&format!("ALTER TABLE {table} DISABLE TRIGGER {trigger}"))
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {table} DISABLE TRIGGER {trigger}"
+        )))
+        .execute(&mut *tx)
+        .await?;
     }
     for table in TABLES {
         let columns:Vec<String>=sqlx::query("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 AND is_generated='NEVER' ORDER BY ordinal_position").bind(table).fetch_all(&mut *tx).await?.iter().map(|r|r.get("column_name")).collect();
@@ -258,7 +266,7 @@ pub async fn import(
             if *table == "file_assets" {
                 row["store_id"] = json!(files.store_id);
             }
-            sqlx::query(&format!("INSERT INTO {table}({quoted}) SELECT {quoted} FROM jsonb_populate_record(NULL::{table},$1)")).bind(&row).execute(&mut *tx).await?;
+            sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table}({quoted}) SELECT {quoted} FROM jsonb_populate_record(NULL::{table},$1)"))).bind(&row).execute(&mut *tx).await?;
         }
     }
     // Validate the restored cyclic references before altering trigger configuration.
@@ -275,9 +283,11 @@ pub async fn import(
         ("forum_publication_snapshots", "aaa_snapshot_images"),
         ("publication_snapshot_images", "snapshot_images_immutable"),
     ] {
-        sqlx::query(&format!("ALTER TABLE {table} ENABLE TRIGGER {trigger}"))
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {table} ENABLE TRIGGER {trigger}"
+        )))
+        .execute(&mut *tx)
+        .await?;
     }
     for table in [
         "schools",
@@ -290,9 +300,9 @@ pub async fn import(
         "operation_resource_publications",
         "forum_publication_snapshots",
     ] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "ALTER TABLE {table} ENABLE TRIGGER file_references"
-        ))
+        )))
         .execute(&mut *tx)
         .await?;
     }
@@ -303,10 +313,10 @@ pub async fn import(
     // Active source configuration and credentials are not imported; an administrator configures the destination explicitly.
     let mut actual = BTreeMap::new();
     for table in TABLES {
-        let mut rows: Vec<Value> = sqlx::query_scalar(&format!(
+        let mut rows: Vec<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT to_jsonb(t) FROM {table} t{} ",
             filter(table)
-        ))
+        )))
         .fetch_all(&mut *tx)
         .await?;
         normalize(&mut rows);

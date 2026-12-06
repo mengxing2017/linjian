@@ -175,10 +175,13 @@ impl Fixture {
 
     async fn close(self) {
         self.pool.close().await;
-        sqlx::query(&format!("DROP SCHEMA {} CASCADE", self.schema))
-            .execute(&self.admin)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA {} CASCADE",
+            self.schema
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         self.admin.close().await;
     }
 }
@@ -196,10 +199,11 @@ async fn empty_home_reads_do_not_wait_for_access_session_row_writes() {
         "notifications",
         "home_menu_tags",
     ] {
-        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
-            .fetch_one(&fixture.pool)
-            .await
-            .unwrap();
+        let count: i64 =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+                .fetch_one(&fixture.pool)
+                .await
+                .unwrap();
         assert_eq!(count, 0, "fixture business table must be empty: {table}");
     }
     let last_seen: chrono::DateTime<chrono::Utc> =
@@ -726,7 +730,7 @@ async fn persistent_session_baseline_rejects_unlinked_sessions_and_preserves_dat
         Some("sessions_family_kind")
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

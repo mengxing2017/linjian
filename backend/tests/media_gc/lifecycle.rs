@@ -219,10 +219,13 @@ impl Fixture {
     }
     async fn close(self) {
         self.pool.close().await;
-        sqlx::query(&format!("DROP SCHEMA {} CASCADE", self.schema))
-            .execute(&self.admin)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA {} CASCADE",
+            self.schema
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         self.admin.close().await;
         std::fs::remove_dir_all(self.root).unwrap();
     }
@@ -317,11 +320,13 @@ async fn feedback_http_compresses_before_binding_and_retries_without_a_verified_
         "processing_version=NULL",
     ] {
         assert!(
-            sqlx::query(&format!("UPDATE file_assets SET {invalid} WHERE id=$1"))
-                .bind(asset)
-                .execute(&fixture.pool)
-                .await
-                .is_err()
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE file_assets SET {invalid} WHERE id=$1"
+            )))
+            .bind(asset)
+            .execute(&fixture.pool)
+            .await
+            .is_err()
         );
     }
     let mut changed = bytes.clone();
@@ -726,11 +731,13 @@ async fn post_upload_caps_storage_metadata_and_enforces_processing() {
         "size_bytes=0",
     ] {
         assert!(
-            sqlx::query(&format!("UPDATE file_assets SET {invalid} WHERE id=$1"))
-                .bind(id)
-                .execute(&fixture.pool)
-                .await
-                .is_err(),
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE file_assets SET {invalid} WHERE id=$1"
+            )))
+            .bind(id)
+            .execute(&fixture.pool)
+            .await
+            .is_err(),
             "invalid post asset metadata must be rejected: {invalid}"
         );
     }
@@ -1087,10 +1094,12 @@ async fn draft_expiry_and_immutable_history_protect_files() {
     assert_eq!(snapshot.digest, again.digest);
     assert_eq!(snapshot.files, again.files);
     target.close().await;
-    sqlx::query(&format!("DROP SCHEMA {target_name} CASCADE"))
-        .execute(&f.admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA {target_name} CASCADE"
+    )))
+    .execute(&f.admin)
+    .await
+    .unwrap();
     f.close().await;
 }
 

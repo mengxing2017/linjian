@@ -536,14 +536,16 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     assert_eq!(restored, (1, 1));
     target_pool.close().await;
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
-    sqlx::query(&format!("DROP SCHEMA {target_schema} CASCADE"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA {target_schema} CASCADE"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
     admin.close().await;
 }
 
@@ -1066,7 +1068,7 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
         0
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

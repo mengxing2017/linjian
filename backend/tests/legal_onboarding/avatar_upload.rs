@@ -291,7 +291,7 @@ async fn onboarding_avatar_capability_is_confirmed_private_idempotent_and_bounde
         0
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

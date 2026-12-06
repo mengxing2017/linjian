@@ -49,9 +49,9 @@ fn decode(row: &sqlx::postgres::PgRow) -> Result<StoredSiteSettings> {
 }
 
 async fn load(conn: &mut PgConnection) -> Result<StoredSiteSettings> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM site_settings s WHERE s.singleton"
-    ))
+    )))
     .fetch_optional(conn)
     .await?
     .ok_or(Error::Unavailable)?;
@@ -59,9 +59,9 @@ async fn load(conn: &mut PgConnection) -> Result<StoredSiteSettings> {
 }
 
 async fn load_for_update(tx: &mut Transaction<'_, Postgres>) -> Result<StoredSiteSettings> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM site_settings s WHERE s.singleton FOR UPDATE"
-    ))
+    )))
     .fetch_optional(&mut **tx)
     .await?
     .ok_or(Error::Unavailable)?;

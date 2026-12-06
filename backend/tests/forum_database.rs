@@ -55,7 +55,7 @@ mod school_changes_tests;
 mod school_recommendations_tests;
 use member_permissions_fixture::SchoolFixtures;
 async fn isolated(admin: &PgPool, name: &str) -> PgPool {
-    sqlx::query(&format!("CREATE SCHEMA {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {name}")))
         .execute(admin)
         .await
         .unwrap();
@@ -65,7 +65,9 @@ async fn isolated(admin: &PgPool, name: &str) -> PgPool {
         .after_connect(move |connection, _| {
             let query = format!("SET search_path TO {name}");
             Box::pin(async move {
-                sqlx::query(&query).execute(connection).await?;
+                sqlx::query(sqlx::AssertSqlSafe(query))
+                    .execute(connection)
+                    .await?;
                 Ok(())
             })
         })
@@ -197,7 +199,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
         );
     }
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -439,7 +441,7 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -728,14 +730,18 @@ async fn forum_migration_auth_and_outbox() {
     );
     source.close().await;
     target.close().await;
-    sqlx::query(&format!("DROP SCHEMA {source_name} CASCADE"))
-        .execute(&admin)
-        .await
-        .unwrap();
-    sqlx::query(&format!("DROP SCHEMA {target_name} CASCADE"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA {source_name} CASCADE"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA {target_name} CASCADE"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
     admin.close().await;
 }
 
@@ -970,7 +976,7 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
             .is_err()
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -1427,7 +1433,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         .unwrap()
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -1948,7 +1954,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
             .contains("13800138000")
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -2329,7 +2335,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
     let response=router.clone().oneshot(Request::builder().method("PUT").uri(format!("/api/v1/schools/{id}")).header("Cookie",format!("linjian_session={token}")).header("Content-Type","application/vnd.api+json").body(Body::from(json!({"data":{"type":"schools","attributes":{"name":"CSRF","revision":restored.revision}}}).to_string())).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -3044,7 +3050,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap();
     assert_eq!(isolated_post["audit_status"], "pending");
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -3401,7 +3407,7 @@ async fn case_management_projection_and_handling() {
         Err(Error::Forbidden)
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -3997,7 +4003,7 @@ async fn post_management_order_status_import_and_live_permissions() {
         );
     }
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -4099,7 +4105,7 @@ async fn post_management_concurrent_reorders_preserve_source_intents() {
         .unwrap();
     assert_eq!(config_version, 1);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -4281,7 +4287,7 @@ async fn home_menu_scope_import_and_revision_fencing() {
         .unwrap();
     assert!(repo.home_menu_list(&actor, school, true).await.is_err());
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -4452,7 +4458,7 @@ async fn blocked_words_scope_import_and_order_fencing() {
         .unwrap();
     assert_eq!(outbox, 0);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -5019,7 +5025,9 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .after_connect(move |connection, _| {
             let query = format!("SET search_path TO {schema_name}");
             Box::pin(async move {
-                sqlx::query(&query).execute(connection).await?;
+                sqlx::query(sqlx::AssertSqlSafe(query))
+                    .execute(connection)
+                    .await?;
                 Ok(())
             })
         })
@@ -5362,7 +5370,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -5557,7 +5565,7 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
             .is_err()
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

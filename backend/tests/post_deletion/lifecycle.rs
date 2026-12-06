@@ -175,7 +175,7 @@ async fn post_deletion_cleans_dependents_and_guards_concurrent_child_writes() {
         0
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

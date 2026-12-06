@@ -136,7 +136,7 @@ async fn resource_get(
     kind: &str,
     id: Uuid,
 ) -> Result<Value> {
-    sqlx::query_scalar(&format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND r.kind=$2 AND r.id=$3 AND r.deleted_at IS NULL")).bind(s).bind(kind).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND r.kind=$2 AND r.id=$3 AND r.deleted_at IS NULL"))).bind(s).bind(kind).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)
 }
 async fn check_image(tx: &mut Transaction<'_, Postgres>, s: Option<Uuid>, id: Uuid) -> Result<()> {
     sqlx::query("SELECT id FROM operational_media WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 FOR SHARE").bind(id).bind(s).fetch_optional(&mut **tx).await?.ok_or(Error::Forbidden)?;
@@ -207,7 +207,7 @@ async fn customer(tx: &mut Transaction<'_, Postgres>) -> Result<Value> {
 }
 const FEEDBACK_VIEW: &str = "SELECT (to_jsonb(c)-'submitted_ip'-'submission_key')||jsonb_build_object('submitted_ip',host(c.submitted_ip),'reporter_name',coalesce(nullif(u.nickname,''),nullif(a.display_name,''),'未知用户'),'school_name',s.name) FROM cases c JOIN schools s ON s.id=c.school_id LEFT JOIN accounts a ON a.id=c.account_id LEFT JOIN miniapp_users u ON u.account_id=c.account_id";
 async fn feedback_get(tx: &mut Transaction<'_, Postgres>, s: Uuid, id: Uuid) -> Result<Value> {
-    let mut v:Value=sqlx::query_scalar(&format!("{FEEDBACK_VIEW} WHERE c.school_id=$1 AND c.id=$2 AND c.kind='feedback' AND c.deleted_at IS NULL")).bind(s).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
+    let mut v:Value=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{FEEDBACK_VIEW} WHERE c.school_id=$1 AND c.id=$2 AND c.kind='feedback' AND c.deleted_at IS NULL"))).bind(s).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     if let Some(images) = v["images"].as_array_mut() {
         for image in images {
             if let Some(media) = image
@@ -325,7 +325,7 @@ impl Store for Repository {
                 .await?;
                 let scope = if q.defaults { None } else { s };
                 let (limit, offset) = q.page().fetch_bounds()?;
-                let mut rows:Vec<Value>=sqlx::query_scalar(&format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND r.kind=$2 AND r.deleted_at IS NULL AND r.title ILIKE '%'||$3||'%' AND ($4='' OR r.active=($4='normal')) AND ($5='' OR r.popup_strategy=$5) AND ($6='' OR r.action->>'kind'=$6) AND ($7::timestamptz IS NULL OR r.starts_at>=$7) AND ($8::timestamptz IS NULL OR r.ends_at<=$8) ORDER BY r.sort_order DESC,r.id ASC LIMIT $9 OFFSET $10")).bind(scope).bind(kind).bind(needle(q.search.as_deref())).bind(q.status.unwrap_or_default()).bind(q.strategy.unwrap_or_default()).bind(q.action.unwrap_or_default()).bind(q.starts_at).bind(q.ends_at).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
+                let mut rows:Vec<Value>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND r.kind=$2 AND r.deleted_at IS NULL AND r.title ILIKE '%'||$3||'%' AND ($4='' OR r.active=($4='normal')) AND ($5='' OR r.popup_strategy=$5) AND ($6='' OR r.action->>'kind'=$6) AND ($7::timestamptz IS NULL OR r.starts_at>=$7) AND ($8::timestamptz IS NULL OR r.ends_at<=$8) ORDER BY r.sort_order DESC,r.id ASC LIMIT $9 OFFSET $10"))).bind(scope).bind(kind).bind(needle(q.search.as_deref())).bind(q.status.unwrap_or_default()).bind(q.strategy.unwrap_or_default()).bind(q.action.unwrap_or_default()).bind(q.starts_at).bind(q.ends_at).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
                 for row in &mut rows {
                     if row["image_ref"].is_object()
                         && let Some(s) = s

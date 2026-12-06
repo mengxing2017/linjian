@@ -267,10 +267,13 @@ impl Fixture {
     }
     async fn close(self) {
         self.pool.close().await;
-        sqlx::query(&format!("DROP SCHEMA {} CASCADE", self.schema))
-            .execute(&self.admin)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA {} CASCADE",
+            self.schema
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         self.admin.close().await;
     }
 }
@@ -801,7 +804,7 @@ async fn message_advertisements_freeze_serializes_approval_and_deletion() {
         .submit(&fixture.edit(&first, "【广告】新版本").await)
         .await;
     let key = (Uuid::new_v4().as_u128() % i32::MAX as u128) as i64;
-    sqlx::raw_sql(&format!("CREATE FUNCTION test_freeze_advertisement_gate() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM pg_advisory_xact_lock({key}::bigint); RETURN NEW; END$$; CREATE TRIGGER test_freeze_advertisement_gate BEFORE INSERT ON forum_message_advertisement_snapshots FOR EACH ROW EXECUTE FUNCTION test_freeze_advertisement_gate()"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE FUNCTION test_freeze_advertisement_gate() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM pg_advisory_xact_lock({key}::bigint); RETURN NEW; END$$; CREATE TRIGGER test_freeze_advertisement_gate BEFORE INSERT ON forum_message_advertisement_snapshots FOR EACH ROW EXECUTE FUNCTION test_freeze_advertisement_gate()")))
         .execute(&fixture.pool).await.unwrap();
     let event = fixture.post().await;
     let mut gate = fixture.pool.begin().await.unwrap();
@@ -1091,10 +1094,12 @@ async fn message_advertisements_separator_migration_preserves_legacy_bytes() {
             .digest
     );
     target.close().await;
-    sqlx::query(&format!("DROP SCHEMA {target_schema} CASCADE"))
-        .execute(&fixture.admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA {target_schema} CASCADE"
+    )))
+    .execute(&fixture.admin)
+    .await
+    .unwrap();
     fixture.close().await;
 }
 
@@ -1217,10 +1222,12 @@ async fn message_advertisements_freeze_atomic_snapshot_and_retry_bytes() {
         .unwrap();
     assert_eq!(snapshot.digest, restored.digest);
     target.close().await;
-    sqlx::query(&format!("DROP SCHEMA {target_schema} CASCADE"))
-        .execute(&fixture.admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA {target_schema} CASCADE"
+    )))
+    .execute(&fixture.admin)
+    .await
+    .unwrap();
     fixture.close().await;
 }
 

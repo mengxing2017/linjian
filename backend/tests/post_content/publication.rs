@@ -339,7 +339,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         4
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

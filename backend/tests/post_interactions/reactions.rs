@@ -417,7 +417,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         Err(Error::NotFound)
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

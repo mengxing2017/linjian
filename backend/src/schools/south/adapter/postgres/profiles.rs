@@ -36,16 +36,18 @@ impl Repository {
             a.authorize(id, "member")?;
             self.require_active(id).await?;
         }
-        let v = sqlx::query_scalar(&format!("SELECT to_jsonb(v) FROM ({VIEW} WHERE s.id=$1) v"))
-            .bind(id)
-            .fetch_optional(&self.0)
-            .await?
-            .ok_or(Error::NotFound)?;
+        let v = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT to_jsonb(v) FROM ({VIEW} WHERE s.id=$1) v"
+        )))
+        .bind(id)
+        .fetch_optional(&self.0)
+        .await?
+        .ok_or(Error::NotFound)?;
         decode(v)
     }
     pub async fn school_list(&self, a: &Actor) -> Result<Vec<Value>> {
         let all = a.is_admin_browser() && a.platform_admin;
-        let rows:Vec<Value>=sqlx::query_scalar(&format!("SELECT to_jsonb(v) FROM ({VIEW} WHERE ($1 OR (s.active AND s.id IN(SELECT school_id FROM school_memberships WHERE account_id=$2 AND role<>'revoked'))) ORDER BY s.name,s.id) v")).bind(all).bind(a.id).fetch_all(&self.0).await?;
+        let rows:Vec<Value>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT to_jsonb(v) FROM ({VIEW} WHERE ($1 OR (s.active AND s.id IN(SELECT school_id FROM school_memberships WHERE account_id=$2 AND role<>'revoked'))) ORDER BY s.name,s.id) v"))).bind(all).bind(a.id).fetch_all(&self.0).await?;
         rows.into_iter()
             .map(|v| {
                 let s = decode(v)?;
@@ -72,7 +74,7 @@ impl Repository {
             )?;
         }
         let (n, off) = q.bounds()?;
-        let rows:Vec<Value>=sqlx::query_scalar(&format!("SELECT to_jsonb(v) FROM ({VIEW} WHERE ($1 OR s.active) AND ($2::text IS NULL OR s.active=($2='normal')) AND ($3::text IS NULL OR s.name ILIKE '%'||$3||'%' OR s.short_name ILIKE '%'||$3||'%' OR s.area ILIKE '%'||$3||'%') AND ($4::text IS NULL OR s.province=$4) AND ($5::text IS NULL OR s.city=$5) AND ($6::text IS NULL OR s.area=$6) ORDER BY s.name,s.id LIMIT $7 OFFSET $8) v"))
+        let rows:Vec<Value>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT to_jsonb(v) FROM ({VIEW} WHERE ($1 OR s.active) AND ($2::text IS NULL OR s.active=($2='normal')) AND ($3::text IS NULL OR s.name ILIKE '%'||$3||'%' OR s.short_name ILIKE '%'||$3||'%' OR s.area ILIKE '%'||$3||'%') AND ($4::text IS NULL OR s.province=$4) AND ($5::text IS NULL OR s.city=$5) AND ($6::text IS NULL OR s.area=$6) ORDER BY s.name,s.id LIMIT $7 OFFSET $8) v")))
  .bind(platform).bind(&q.status).bind(&q.search).bind(&q.province).bind(&q.city).bind(&q.area).bind(n+1).bind(off).fetch_all(&self.0).await?;
         rows.into_iter()
             .map(|v| {
@@ -108,9 +110,9 @@ impl Repository {
         let mut previous_config = None;
         let mut input = if let Some(id) = id {
             super::permissions::fence(&mut tx, id, false).await?;
-            let v: Value = sqlx::query_scalar(&format!(
+            let v: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT to_jsonb(v) FROM ({VIEW} WHERE s.id=$1 FOR UPDATE OF s) v"
-            ))
+            )))
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
@@ -216,9 +218,9 @@ impl Repository {
         let config = values["config"].clone();
         let columns = "name,short_name,province,city,area,latitude,longitude,active,logo_asset_id,header_bg_asset_id,theme_primary,theme_secondary,theme_text_color,config";
         if input.revision == 0 {
-            sqlx::query(&format!("INSERT INTO schools(id,{columns}) SELECT $1,{columns} FROM jsonb_populate_record(NULL::schools,$2)" )).bind(id).bind(values).execute(&mut *tx).await?;
+            sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO schools(id,{columns}) SELECT $1,{columns} FROM jsonb_populate_record(NULL::schools,$2)" ))).bind(id).bind(values).execute(&mut *tx).await?;
         } else {
-            sqlx::query(&format!("UPDATE schools SET ({columns})=(SELECT {columns} FROM jsonb_populate_record(NULL::schools,$2)),revision=revision+1,updated_at=now() WHERE id=$1")).bind(id).bind(values).execute(&mut *tx).await?;
+            sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE schools SET ({columns})=(SELECT {columns} FROM jsonb_populate_record(NULL::schools,$2)),revision=revision+1,updated_at=now() WHERE id=$1"))).bind(id).bind(values).execute(&mut *tx).await?;
         }
         crate::audit::south::adapter::postgres::record(&mut tx,a,id,if input.revision==0{"school.create"}else{"school.update"},id,json!({"status":input.status,"fields":raw.as_object().map(|v|v.keys().collect::<Vec<_>>())})).await?;
         if ["post_audit_mode", "comment_audit_mode"].iter().any(|key| {
@@ -230,10 +232,12 @@ impl Repository {
         }) {
             crate::audit::south::adapter::postgres::record(&mut tx,a,id,"moderation.policy.update",id,json!({"previous":previous_config.map(|c|json!({"post_audit_mode":c["post_audit_mode"],"comment_audit_mode":c["comment_audit_mode"]})),"current":{"post_audit_mode":config["post_audit_mode"],"comment_audit_mode":config["comment_audit_mode"]},"revision":input.revision+1})).await?;
         }
-        let v = sqlx::query_scalar(&format!("SELECT to_jsonb(v) FROM ({VIEW} WHERE s.id=$1) v"))
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let v = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT to_jsonb(v) FROM ({VIEW} WHERE s.id=$1) v"
+        )))
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         let result = decode(v)?;
         tx.commit().await?;
         Ok(result)
@@ -249,7 +253,7 @@ impl Repository {
             "header" => "header_bg_asset_id",
             _ => return Err(Error::NotFound),
         };
-        let r=sqlx::query(&format!("SELECT m.id FROM schools s JOIN operational_media m ON m.id=s.{column} AND m.school_id=s.id WHERE s.id=$1 AND s.active")).bind(school).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
+        let r=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT m.id FROM schools s JOIN operational_media m ON m.id=s.{column} AND m.school_id=s.id WHERE s.id=$1 AND s.active"))).bind(school).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
         crate::media::south::adapter::postgres::Repository(self.0.clone(), files)
             .read(r.get("id"))
             .await

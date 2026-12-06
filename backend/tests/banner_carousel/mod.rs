@@ -477,7 +477,7 @@ async fn school_banner_capacity_permissions_concurrency_and_display() {
         Err(Error::Forbidden)
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -720,7 +720,7 @@ async fn school_roles_need_platform_banner_authorization_and_revocation_is_immed
         assert!(!revoked.has_permission(school, "operation.banner.read"));
     }
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

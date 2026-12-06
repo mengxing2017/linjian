@@ -623,7 +623,7 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         Err(Error::DirectMessage("message_expired"))
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

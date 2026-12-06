@@ -63,7 +63,7 @@ async fn setup() -> (PgPool, PgPool, String, Actor, Uuid, Value, Value) {
 
 async fn finish(admin: PgPool, pool: PgPool, schema: String) {
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

@@ -17,7 +17,7 @@ impl Repository {
             include_str!("notification_target.sql"),
             include_str!("notification_visibility.sql")
         );
-        Ok(sqlx::query_scalar(&query)
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(s)
             .bind(a.id)
             .bind(limit)
@@ -39,7 +39,7 @@ impl Repository {
             "SELECT count(*) FROM notifications n WHERE ({}) AND n.read_at IS NULL",
             include_str!("notification_visibility.sql")
         );
-        let unread_count = sqlx::query_scalar(&query)
+        let unread_count = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(school)
             .bind(actor.id)
             .fetch_one(&self.0)

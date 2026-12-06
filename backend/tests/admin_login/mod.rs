@@ -238,7 +238,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
     .await;
 
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

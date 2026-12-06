@@ -387,7 +387,7 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
         .unwrap();
     assert_ne!(response.status(), StatusCode::OK);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

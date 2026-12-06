@@ -22,9 +22,9 @@ pub(super) async fn can_recommend(
 }
 const VIEW: &str = "SELECT jsonb_build_object('id',o.id,'school_id',o.school_id,'post_id',o.post_id,'recommendation_id',r.id,'trigger_type',o.trigger_type,'state',CASE WHEN o.delivery_state='accepted' THEN 'accepted' WHEN o.delivery_state='cancelled' THEN 'cancelled' WHEN o.delivery_state IN ('blocked','waiting_binding','waiting_configuration','paused') OR p.state='blocked' THEN 'blocked' WHEN o.request_body IS NULL THEN 'preparing' ELSE 'processing' END,'created_at',o.created_at,'accepted_at',o.accepted_at,'actor_name',a.display_name,'reason',r.reason,'terminated_reason',t.reason) FROM forum_outbox o LEFT JOIN forum_post_recommendations r ON r.event_id=o.id LEFT JOIN accounts a ON a.id=r.actor_id LEFT JOIN forum_publication_preparations p ON p.event_id=o.id LEFT JOIN forum_source_terminations t ON t.event_id=o.id";
 async fn record(conn: &mut PgConnection, s: Uuid, post: Uuid, id: Uuid) -> Result<Value> {
-    let value: Value = sqlx::query_scalar(&format!(
+    let value: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "{VIEW} WHERE o.school_id=$1 AND o.post_id=$2 AND o.id=$3"
-    ))
+    )))
     .bind(s)
     .bind(post)
     .bind(id)
@@ -42,7 +42,7 @@ async fn eligibility(
     lock: bool,
 ) -> Result<Value> {
     let suffix = if lock { " FOR UPDATE OF p" } else { "" };
-    let row:Value=sqlx::query_scalar(&format!("SELECT linjian_post_document(p)||jsonb_build_object('school_name',s.name,'summary',snap.summary,'evidence_valid',forum_post_has_publication_evidence(p)) FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN forum_publication_snapshots snap ON snap.id=p.approved_snapshot_id WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted'{suffix}"))
+    let row:Value=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT linjian_post_document(p)||jsonb_build_object('school_name',s.name,'summary',snap.summary,'evidence_valid',forum_post_has_publication_evidence(p)) FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN forum_publication_snapshots snap ON snap.id=p.approved_snapshot_id WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted'{suffix}")))
         .bind(s).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     Ok(row)
 }
@@ -64,7 +64,7 @@ async fn unavailable(
         return Ok(Some("recommendation_not_eligible"));
     }
     let suffix = if lock { " FOR SHARE OF b,ac" } else { "" };
-    let binding=sqlx::query(&format!("SELECT v.origin,v.key_id FROM school_source_bindings b JOIN source_active_configuration ac ON ac.connection_id=b.connection_id JOIN source_connection_versions v ON v.id=b.connection_version WHERE b.school_id=$1 AND b.active{suffix}"))
+    let binding=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT v.origin,v.key_id FROM school_source_bindings b JOIN source_active_configuration ac ON ac.connection_id=b.connection_id JOIN source_connection_versions v ON v.id=b.connection_version WHERE b.school_id=$1 AND b.active{suffix}")))
         .bind(s).fetch_optional(&mut **tx).await?;
     let configured = binding.as_ref().is_some_and(|r| {
         crate::source_access::configuration::ConnectionConfig::from_env()
@@ -192,7 +192,7 @@ impl Repository {
             "content.post.read",
         )
         .await?;
-        let rows=sqlx::query_scalar(&format!("{VIEW} WHERE o.school_id=$1 AND o.post_id=$2 AND ($3::uuid IS NULL OR o.id=$3) ORDER BY o.created_at DESC,o.id DESC LIMIT $4 OFFSET $5"))
+        let rows=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{VIEW} WHERE o.school_id=$1 AND o.post_id=$2 AND ($3::uuid IS NULL OR o.id=$3) ORDER BY o.created_at DESC,o.id DESC LIMIT $4 OFFSET $5")))
             .bind(s).bind(id).bind(event).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
         tx.commit().await?;
         Ok(rows)

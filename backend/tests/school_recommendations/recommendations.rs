@@ -295,7 +295,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
             .all(|row| row.school["id"] != schools[0].to_string())
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -349,7 +349,7 @@ async fn baseline_requires_coordinates_and_rejects_checksum_mismatches() {
         Err(sqlx::migrate::MigrateError::VersionMismatch(1))
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -552,7 +552,7 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         .unwrap();
     assert_eq!(repaired.area, "天河区");
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

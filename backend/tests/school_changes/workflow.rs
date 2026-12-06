@@ -188,7 +188,7 @@ async fn account_summary_matches_legacy_visibility_without_double_counting() {
                 .await
                 .unwrap();
         }
-        let expected = sqlx::query(&original)
+        let expected = sqlx::query(sqlx::AssertSqlSafe(original.as_str()))
             .bind(school)
             .bind(owner)
             .fetch_one(&fixture.pool)
@@ -370,10 +370,13 @@ impl Fixture {
     }
     async fn close(self) {
         self.pool.close().await;
-        sqlx::query(&format!("DROP SCHEMA {} CASCADE", self.schema))
-            .execute(&self.admin)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA {} CASCADE",
+            self.schema
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         self.admin.close().await;
         std::fs::remove_dir_all(self.root).unwrap();
     }
@@ -959,7 +962,7 @@ async fn correction_invalidates_old_requests_even_after_returning_to_source() {
 async fn failed_approval_rolls_back_result_membership_and_session_revocation() {
     let fixture = Fixture::new().await;
     let request = fixture.request().await;
-    sqlx::query(&format!("ALTER TABLE accounts ADD CONSTRAINT reject_test_target CHECK(bound_school_id IS DISTINCT FROM '{}')", fixture.schools[1])).execute(&fixture.pool).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE accounts ADD CONSTRAINT reject_test_target CHECK(bound_school_id IS DISTINCT FROM '{}')", fixture.schools[1]))).execute(&fixture.pool).await.unwrap();
     let revision = fixture.revision().await;
     assert!(
         fixture
@@ -1892,7 +1895,9 @@ async fn school_change_reads_use_snapshots_and_reject_revoked_actors() {
         .after_connect(move |connection, _| {
             let sql = format!("SET search_path TO {schema}");
             Box::pin(async move {
-                sqlx::query(&sql).execute(connection).await?;
+                sqlx::query(sqlx::AssertSqlSafe(sql))
+                    .execute(connection)
+                    .await?;
                 Ok(())
             })
         })

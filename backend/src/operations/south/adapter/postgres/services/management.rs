@@ -17,9 +17,9 @@ pub(super) async fn get_manage(
     } else {
         " AND $2::uuid IS NULL"
     };
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT to_jsonb(t) FROM {name} t WHERE id=$1{predicate}"
-    ))
+    )))
     .bind(id)
     .bind(scope)
     .fetch_optional(&mut **tx)
@@ -69,9 +69,9 @@ pub(super) async fn manage_list(
     } else {
         "$1::uuid IS NULL"
     };
-    let rows: Vec<Uuid> = sqlx::query_scalar(&format!(
+    let rows: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM {name} WHERE {predicate} ORDER BY id"
-    ))
+    )))
     .bind(scope)
     .fetch_all(&mut **tx)
     .await?;

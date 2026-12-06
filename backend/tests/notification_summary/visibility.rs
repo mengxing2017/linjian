@@ -461,7 +461,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         Err(Error::SchoolUnavailable)
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

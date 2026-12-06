@@ -432,7 +432,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     }
     assert!(tx.commit().await.is_err());
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

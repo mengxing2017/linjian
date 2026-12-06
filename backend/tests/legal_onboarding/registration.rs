@@ -555,7 +555,7 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
         .unwrap();
     assert_eq!(pushes, 0);
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

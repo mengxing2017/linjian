@@ -63,7 +63,7 @@ impl Repository {
         let sql = format!(
             "SELECT to_jsonb(v) FROM ({VIEW} WHERE o.school_id=$1) v WHERE ($4::text IS NULL OR v.delivery_state=$4) ORDER BY v.created_at DESC,v.id DESC LIMIT $2 OFFSET $3"
         );
-        let rows: Vec<Value> = sqlx::query_scalar(&sql)
+        let rows: Vec<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(school)
             .bind(limit)
             .bind(offset)
@@ -78,9 +78,9 @@ impl Repository {
             crate::schools::south::adapter::postgres::preview::read_transaction(&self.0).await?;
         actor.platform()?;
         crate::schools::south::adapter::postgres::preview::platform_read(&mut tx, actor).await?;
-        let mut value: Value = sqlx::query_scalar(&format!(
+        let mut value: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT to_jsonb(v) FROM ({VIEW} WHERE o.school_id=$1 AND o.id=$2) v"
-        ))
+        )))
         .bind(school)
         .bind(id)
         .fetch_optional(&mut *tx)

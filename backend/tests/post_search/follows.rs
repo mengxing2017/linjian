@@ -224,7 +224,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
         Err(Error::SchoolUnavailable)
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

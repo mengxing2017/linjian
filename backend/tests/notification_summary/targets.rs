@@ -320,7 +320,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         Err(Error::Forbidden)
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

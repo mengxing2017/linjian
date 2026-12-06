@@ -371,7 +371,7 @@ impl DirectMessageStore for Repository {
                 }
                 if miniapp(&mut tx,actor).await?!=Some(school) { return Err(Error::NotFound); }
                 let sql=include_str!("relationship.sql").replace("a.id=$3", "a.id=ANY($3)").replace(";", " ORDER BY lower(u.nickname),a.id");
-                let items:Vec<Value>=sqlx::query_scalar(&sql).bind(school).bind(actor.id).bind(ids).fetch_all(&mut *tx).await?;
+                let items:Vec<Value>=sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(school).bind(actor.id).bind(ids).fetch_all(&mut *tx).await?;
                 json!({"items":items,"next_cursor":if more {next} else {None}})
             },
             Operation::Create(target) => {
@@ -414,7 +414,7 @@ impl DirectMessageStore for Repository {
                 query.validate()?;
                 let value=conversation(&mut tx,actor,id,admin).await?;
                 let ascending=query.after.is_some();
-                let ids:Vec<Uuid>=sqlx::query_scalar(&format!("SELECT id FROM dm_messages WHERE conversation_id=$1 AND ($2::bigint IS NULL OR seq<$2) AND ($3::bigint IS NULL OR seq>$3) ORDER BY seq {} LIMIT 31",if ascending {"ASC"} else {"DESC"}))
+                let ids:Vec<Uuid>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT id FROM dm_messages WHERE conversation_id=$1 AND ($2::bigint IS NULL OR seq<$2) AND ($3::bigint IS NULL OR seq>$3) ORDER BY seq {} LIMIT 31",if ascending {"ASC"} else {"DESC"})))
                     .bind(id).bind(query.before).bind(query.after).fetch_all(&mut *tx).await?;
                 let more=ids.len()>30; let mut items=vec![];
                 for id in ids.into_iter().take(30) {items.push(message(&mut tx,id,admin).await?);}

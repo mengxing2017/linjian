@@ -614,7 +614,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     std::fs::remove_dir_all(media_root).unwrap();
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

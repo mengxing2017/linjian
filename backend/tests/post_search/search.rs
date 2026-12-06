@@ -404,7 +404,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         Err(Error::SchoolUnavailable)
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

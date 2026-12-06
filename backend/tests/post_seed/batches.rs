@@ -336,10 +336,11 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
         "forum_publication_preparations",
         "forum_post_recommendations",
     ] {
-        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let count: i64 =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(count, 0, "{table}");
     }
     let view = app.community.0.detail(&actor, school, post).await.unwrap();
@@ -722,10 +723,11 @@ async fn seed_failure_rolls_back_business_data_and_http_requires_csrf() {
         "moderation_events",
         "forum_outbox",
     ] {
-        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let count: i64 =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(count, 0, "{table}");
     }
     let count: i64 =

@@ -224,9 +224,9 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         "source_type='user'",
         "deleted_at=now()",
     ] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE home_menu_tags SET enable_status='enabled',{change} WHERE id=$1"
-        ))
+        )))
         .bind(tag_id)
         .execute(&pool)
         .await
@@ -240,7 +240,7 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         sqlx::query("UPDATE home_menu_tags SET menu_status='hot',source_type='admin',deleted_at=NULL WHERE id=$1").bind(tag_id).execute(&pool).await.unwrap();
     }
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

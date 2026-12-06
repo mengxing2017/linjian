@@ -353,7 +353,7 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     let audit: String = sqlx::query_scalar("SELECT coalesce(jsonb_agg(detail)::text,'[]') FROM audit_events WHERE action LIKE 'miniapp_user.phone_%'").fetch_one(&pool).await.unwrap();
     assert!(!audit.contains("13800138000") && !audit.contains("valid-once-code"));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
@@ -449,7 +449,7 @@ async fn reservations_are_rate_limited_and_revocation_or_logout_fences_late_resu
         Err(Error::Unauthorized)
     ));
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {name} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

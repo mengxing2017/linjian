@@ -485,12 +485,14 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         migration::export(&target, &files).await.unwrap().digest
     );
     target.close().await;
-    sqlx::query(&format!("DROP SCHEMA {target_schema} CASCADE"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA {target_schema} CASCADE"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();

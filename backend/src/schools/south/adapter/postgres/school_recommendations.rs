@@ -17,10 +17,10 @@ async fn ranked(
     query: &Query,
     member: Option<Uuid>,
 ) -> Result<Vec<Recommendation>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "WITH candidates AS ({view} WHERE s.active AND ($3::uuid IS NULL OR EXISTS(SELECT 1 FROM school_memberships m WHERE m.school_id=s.id AND m.account_id=$3 AND m.role<>'revoked'))), distances AS (SELECT candidates.*, 2*6371008.8*asin(sqrt(least(1::float8,greatest(0::float8,power(sin(radians(latitude-$1)/2),2)+cos(radians($1))*cos(radians(latitude))*power(sin(radians(longitude-$2)/2),2))))) AS distance_m FROM candidates) SELECT to_jsonb(distances)-'distance_m' AS school,distance_m FROM distances ORDER BY distance_m,id LIMIT $4",
         view = super::profiles::VIEW
-    ))
+    )))
         .bind(query.latitude).bind(query.longitude).bind(member).bind(LIMIT)
         .fetch_all(&mut **transaction).await?;
     rows.into_iter()

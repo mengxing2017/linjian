@@ -369,7 +369,10 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         let reference =
             format!("CREATE OR REPLACE FUNCTION linjian_privacy_projection({reference}")
                 .replace("linjian_privacy_projection", "linjian_privacy_reference");
-        sqlx::raw_sql(&reference).execute(&pool).await.unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(reference))
+            .execute(&pool)
+            .await
+            .unwrap();
         for document in [
             json!({"data":{"id":post_id,"attributes":{"content":"private","images":["private"],"display_name":"name"}}}),
             json!({"nested":[{"id":account,"attributes":{"nickname":"name","contact":"phone"}},{"object_id":post_id,"payload":{"content":"private"},"message":{}},{"post_id":post_id,"title":"private"}]}),
@@ -442,7 +445,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         }
     }
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
         .unwrap();
