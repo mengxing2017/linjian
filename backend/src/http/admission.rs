@@ -225,7 +225,74 @@ mod tests {
             .route("/api/v1/items", get(|| async { "items" }))
             .route("/api/v1/auth/admin-login", post(|| async { "login" }))
             .route("/api/v1/schools/test/media", post(|| async { "upload" }))
+            .route("/api/v1/avatar-assets", post(|| async { "avatar" }))
+            .route("/api/v1/schools/test/media/item", get(|| async { "image" }))
+            .route(
+                "/api/v1/schools/test/media-draft-leases/draft",
+                axum::routing::put(|| async { "lease" }),
+            )
+            .route("/api/v1/schools/test/posts", post(|| async { "post" }))
             .layer(axum::middleware::from_fn_with_state(admission, admit))
+    }
+
+    #[tokio::test]
+    async fn one_hundred_media_flow_requests_have_bounded_capacity_separate_from_normal_requests() {
+        let admission = Admission::default();
+        let normal_permits: Vec<_> = (0..64)
+            .map(|_| admission.requests.enter().unwrap())
+            .collect();
+        let upload_permits: Vec<_> = (0..4).map(|_| admission.uploads.enter().unwrap()).collect();
+        let app = router(admission);
+        let rejected = app
+            .clone()
+            .oneshot(
+                HttpRequest::post("/api/v1/avatar-assets")
+                    .body(Body::new(UnreadBody))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::TOO_MANY_REQUESTS);
+        let mut responses = Vec::new();
+        for index in 0..100 {
+            let request = match index % 4 {
+                0 => HttpRequest::post("/api/v1/schools/test/media"),
+                1 => HttpRequest::get("/api/v1/schools/test/media/item"),
+                2 => HttpRequest::put("/api/v1/schools/test/media-draft-leases/draft"),
+                _ => HttpRequest::post("/api/v1/schools/test/posts"),
+            };
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            responses.push(response);
+        }
+        let rejected = app
+            .clone()
+            .oneshot(
+                HttpRequest::post("/api/v1/schools/test/media")
+                    .body(Body::new(UnreadBody))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::TOO_MANY_REQUESTS);
+        drop(responses);
+        assert_eq!(
+            app.oneshot(
+                HttpRequest::post("/api/v1/schools/test/media")
+                    .body(Body::empty())
+                    .unwrap()
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::OK
+        );
+        drop(normal_permits);
+        drop(upload_permits);
     }
 
     #[tokio::test]
@@ -444,10 +511,10 @@ mod tests {
     #[tokio::test]
     async fn upload_admission_precedes_collection_and_cannot_be_bypassed_with_json_header() {
         let admission = Admission {
-            uploads: Budget::new("test", 1),
+            media_workflow: Budget::new("test", 1),
             ..Default::default()
         };
-        let permit = admission.uploads.enter().unwrap();
+        let permit = admission.media_workflow.enter().unwrap();
         let response = router(admission)
             .oneshot(
                 HttpRequest::builder()

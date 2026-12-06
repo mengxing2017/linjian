@@ -87,6 +87,23 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn waiting_admission_is_cancellable_and_reuses_released_capacity() {
+        let budget = Budget::new("test", 1);
+        let held = budget.enter().unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(20), budget.enter_wait())
+                .await
+                .is_err()
+        );
+        assert!(matches!(budget.enter(), Err(Error::RateLimited)));
+        drop(held);
+        let acquired = budget.enter_wait().await.unwrap();
+        assert!(matches!(budget.enter(), Err(Error::RateLimited)));
+        drop(acquired);
+        assert!(budget.enter().is_ok());
+    }
+
+    #[tokio::test]
     async fn cancellation_keeps_running_work_counted() {
         let budget = Budget::new("test", 1);
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
