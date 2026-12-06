@@ -327,7 +327,7 @@ impl Files {
         guard: Guard,
     ) -> Result<Guard> {
         let root = self.root.clone();
-        let permit = crate::resources::file_io().enter()?;
+        let permit = crate::resources::file_io().enter_wait().await?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let temp = format!("{id}.tmp");
@@ -351,7 +351,7 @@ impl Files {
     }
     pub(super) async fn resume_write(&self, id: Uuid, bytes: Vec<u8>) -> Result<()> {
         let root = self.root.clone();
-        let permit = crate::resources::file_io().enter()?;
+        let permit = crate::resources::file_io().enter_wait().await?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             match rustix::fs::unlinkat(&*root, format!("{id}.tmp"), AtFlags::empty()) {
@@ -368,7 +368,7 @@ impl Files {
             return Err(Error::Unavailable);
         }
         let root = self.root.clone();
-        let permit = crate::resources::file_io().enter()?;
+        let permit = crate::resources::file_io().enter_wait().await?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let fd = rustix::fs::openat(

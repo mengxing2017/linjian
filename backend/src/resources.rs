@@ -23,6 +23,16 @@ impl Budget {
         })
     }
 
+    pub async fn enter_wait(&self) -> Result<OwnedSemaphorePermit> {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            self.slots.clone().acquire_owned(),
+        )
+        .await
+        .map_err(|_| Error::RateLimited)?
+        .map_err(|_| Error::Unavailable)
+    }
+
     pub async fn run<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> Result<T> + Send + 'static,
