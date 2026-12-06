@@ -19,10 +19,10 @@ function setup() {
   const callbacks = new Set<() => void>()
   const imagePath = vi.fn().mockResolvedValue('/private/image')
   const clearScope = vi.fn(() => callbacks.forEach((callback) => callback()))
-  const previewImage = vi.fn()
+  const previewImage = vi.fn(), showToast = vi.fn()
   const releaseImages = vi.fn()
   let hide = () => {}, show = () => {}
-  vi.stubGlobal('uni', { previewImage })
+  vi.stubGlobal('uni', { previewImage, showToast })
   const image = component(new URL('../src/features/media/PrivateImage.vue', import.meta.url), {
     '@dcloudio/uni-app': {
       onHide: (callback: () => void) => { hide = callback },
@@ -37,7 +37,7 @@ function setup() {
       clearScope,
     },
   })
-  return { image, imagePath, callbacks, clearScope, previewImage, releaseImages, hide: () => hide(), show: () => show() }
+  return { image, imagePath, callbacks, clearScope, previewImage, showToast, releaseImages, hide: () => hide(), show: () => show() }
 }
 
 async function settle() {
@@ -71,19 +71,79 @@ it('keeps detail widthFix by default, uses a bounded feed variant and stops prev
   detail.unmount()
 })
 
-it('opens the current original first and offers the full group explicitly without prefetching originals', async () => {
+it('opens the full gallery from the tapped image without overlays or prefetching originals', async () => {
   const { image, imagePath, previewImage } = setup()
   imagePath.mockImplementation(async (_school, source, _owner, variant) => `/private/${source}-${variant ?? 'original'}`)
   const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], variant: 'feed', gallery: true })
   await settle()
   expect(imagePath).toHaveBeenCalledOnce()
+  expect(findAll(mounted.root, target => target.type === 'button')).toHaveLength(0)
+  expect(findAll(mounted.root, target => target.type === 'image')[0].props['aria-label']).toBe('查看第 2 张图片，共 2 张')
   tap(findAll(mounted.root, target => target.type === 'image')[0])
-  await settle()
-  expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/second-original'], current: '/private/second-original' })
-  expect(imagePath).toHaveBeenCalledTimes(2)
-  tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '查看组图')[0])
   await settle(); await settle()
   expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/first-original', '/private/second-original'], current: '/private/second-original' })
+  expect(previewImage).toHaveBeenCalledOnce()
+  expect(imagePath).toHaveBeenCalledTimes(3)
+  mounted.unmount()
+})
+
+it('falls back to the current original if another gallery image fails', async () => {
+  const { image, imagePath, previewImage, showToast } = setup()
+  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], gallery: true })
+  await settle()
+  imagePath.mockImplementation(async (_school, source) => {
+    if (source === 'first') throw new Error('unavailable')
+    return '/second-original'
+  })
+  tap(findAll(mounted.root, target => target.type === 'image')[0])
+  await settle(); await settle()
+  expect(previewImage).toHaveBeenCalledExactlyOnceWith({ urls: ['/second-original'], current: '/second-original' })
+  expect(showToast).toHaveBeenCalledWith({ title: '部分图片暂不可用，已打开当前图片', icon: 'none' })
+  mounted.unmount()
+})
+
+it('reports current-original failure without opening an invalid gallery', async () => {
+  const { image, imagePath, previewImage, showToast } = setup()
+  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], gallery: true })
+  await settle()
+  imagePath.mockRejectedValue(new Error('unavailable'))
+  tap(findAll(mounted.root, target => target.type === 'image')[0])
+  await settle(); await settle()
+  expect(previewImage).not.toHaveBeenCalled()
+  expect(showToast).toHaveBeenCalledWith({ title: '高清图加载失败，请重试', icon: 'none' })
+  mounted.unmount()
+})
+
+it.each(['hide', 'unmount', 'scope', 'school', 'sources'])('ignores late group previews after %s and prevents duplicate taps', async change => {
+  const { image, imagePath, previewImage, showToast, hide, callbacks } = setup()
+  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], gallery: true })
+  await settle()
+  let finish!: (path: string) => void
+  imagePath.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
+  const rendered = findAll(mounted.root, target => target.type === 'image')[0]
+  tap(rendered); tap(rendered)
+  expect(imagePath).toHaveBeenCalledTimes(3)
+  if (change === 'hide') hide()
+  else if (change === 'unmount') mounted.unmount()
+  else if (change === 'scope') callbacks.forEach(callback => callback())
+  else if (change === 'school') mounted.props.school = 'other-school'
+  else mounted.props.sources = ['second', 'third']
+  await nextTick()
+  finish('/second-original')
+  await settle(); await settle()
+  expect(previewImage).not.toHaveBeenCalled()
+  expect(showToast).not.toHaveBeenCalled()
+  if (change !== 'unmount') mounted.unmount()
+})
+
+it('keeps upload thumbnails single-image even if a sources array is supplied', async () => {
+  const { image, imagePath, previewImage } = setup()
+  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], gallery: true, thumbnail: true })
+  await settle()
+  tap(findAll(mounted.root, target => target.type === 'image')[0])
+  await settle()
+  expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/image'], current: '/private/image' })
+  expect(imagePath).toHaveBeenCalledTimes(2)
   mounted.unmount()
 })
 
