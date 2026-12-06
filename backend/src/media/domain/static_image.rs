@@ -30,14 +30,29 @@ pub fn prepare(
     max_height: u32,
     max_pixels: u64,
 ) -> Result<ProcessedImage> {
+    prepare_with_encoder(bytes, max_width, max_height, max_pixels, false)
+}
+
+pub(crate) fn prepare_legacy(
+    bytes: &[u8],
+    max_width: u32,
+    max_height: u32,
+    max_pixels: u64,
+) -> Result<ProcessedImage> {
+    prepare_with_encoder(bytes, max_width, max_height, max_pixels, true)
+}
+
+fn prepare_with_encoder(
+    bytes: &[u8],
+    max_width: u32,
+    max_height: u32,
+    max_pixels: u64,
+    legacy: bool,
+) -> Result<ProcessedImage> {
     let (_, original) = super::validated_image(bytes, max_width, max_height, max_pixels, true)?;
     // One encode per size. Avoid spending CPU on three qualities at every size.
     for (edge, quality) in [(1600, 72), (1280, 62), (1024, 55)] {
-        let resized = if original.width().max(original.height()) > edge {
-            original.thumbnail(edge, edge)
-        } else {
-            original.clone()
-        };
+        let resized = resize(&original, edge, legacy)?;
         let opaque = if !resized.color().has_alpha() {
             resized.into_rgb8()
         } else {
@@ -51,9 +66,25 @@ pub fn prepare(
             })
         };
         let mut output = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, quality)
-            .encode_image(&opaque)
-            .map_err(|_| Error::Unavailable)?;
+        if legacy {
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, quality)
+                .encode_image(&opaque)
+                .map_err(|_| Error::Unavailable)?;
+        } else {
+            output = turbojpeg::compress(
+                turbojpeg::Image {
+                    pixels: opaque.as_raw().as_slice(),
+                    width: opaque.width() as usize,
+                    pitch: opaque.width() as usize * 3,
+                    height: opaque.height() as usize,
+                    format: turbojpeg::PixelFormat::RGB,
+                },
+                quality.into(),
+                turbojpeg::Subsamp::None,
+            )
+            .map_err(|_| Error::Unavailable)?
+            .to_vec();
+        }
         if output.len() <= MAX_STORED_BYTES {
             validate_output(&output)?;
             return Ok(ProcessedImage {
@@ -67,6 +98,28 @@ pub fn prepare(
     Err(Error::Invalid(
         "图片压缩后仍超过 1 MiB，请裁剪后重试".into(),
     ))
+}
+
+fn resize(original: &image::DynamicImage, edge: u32, legacy: bool) -> Result<image::DynamicImage> {
+    if original.width().max(original.height()) <= edge {
+        return Ok(original.clone());
+    }
+    if legacy {
+        return Ok(original.thumbnail(edge, edge));
+    }
+    let ratio = f64::from(edge) / f64::from(original.width().max(original.height()));
+    let width = (f64::from(original.width()) * ratio).round().max(1.0) as u32;
+    let height = (f64::from(original.height()) * ratio).round().max(1.0) as u32;
+    let mut output = image::DynamicImage::new(width, height, original.color());
+    let options = fast_image_resize::ResizeOptions::new()
+        .resize_alg(fast_image_resize::ResizeAlg::Convolution(
+            fast_image_resize::FilterType::Box,
+        ))
+        .use_alpha(false);
+    fast_image_resize::Resizer::new()
+        .resize(original, &mut output, &options)
+        .map_err(|_| Error::Unavailable)?;
+    Ok(output)
 }
 
 pub fn validate_output(bytes: &[u8]) -> Result<()> {
@@ -127,6 +180,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn resize_preserves_aspect_ratio_color_depth_and_transparent_pixels() {
+        for original in [
+            image::DynamicImage::new_rgba8(2401, 3),
+            image::DynamicImage::ImageRgba16(image::ImageBuffer::new(3, 2401)),
+        ] {
+            let output = resize(&original, 1600, false).unwrap();
+            let legacy = resize(&original, 1600, true).unwrap();
+            assert_eq!(output.color(), original.color());
+            assert_eq!(
+                (output.width(), output.height()),
+                (legacy.width(), legacy.height())
+            );
+            assert!(output.to_rgba16().pixels().all(|pixel| pixel.0 == [0; 4]));
+        }
+    }
     #[test]
     fn large_noisy_images_converge_and_respect_input_dimensions() {
         let image =

@@ -135,10 +135,19 @@ impl Repository {
                 return self.view(id).await;
             }
         }
-        let (mime, w, h, bytes) = if static_image::processing_version(purpose).is_some() {
-            self.1.prepare_image(bytes, purpose).await?
+        let (input, (mime, w, h, bytes)) = if static_image::processing_version(purpose).is_some() {
+            let input = std::sync::Arc::new(bytes);
+            let prepared = self
+                .1
+                .prepare_image_matching(
+                    input.clone(),
+                    purpose,
+                    existing.as_ref().map(|row| row.get("sha256")),
+                )
+                .await?;
+            (Some(input), prepared)
         } else {
-            self.1.validate(bytes).await?
+            (None, self.1.validate(bytes).await?)
         };
         let hash = digest(&bytes);
         let id = Uuid::now_v7();
@@ -155,9 +164,15 @@ impl Repository {
             if ready {
                 return self.view(existing).await;
             }
-            if row.get::<String, _>("sha256") != hash {
-                return Err(Error::Conflict);
-            }
+            let bytes = if row.get::<String, _>("sha256") != hash {
+                let input = input.ok_or(Error::Conflict)?;
+                self.1
+                    .prepare_image_matching(input, purpose, Some(row.get("sha256")))
+                    .await?
+                    .3
+            } else {
+                bytes
+            };
             return self
                 .finish(actor, school, purpose, existing, permission, bytes)
                 .await;
