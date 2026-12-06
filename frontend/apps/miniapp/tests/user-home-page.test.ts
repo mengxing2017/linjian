@@ -32,7 +32,7 @@ function setup(own = false) {
     '../school-context/context': { scopeKey: () => 'scope', schoolContext: { id: school }, requireSchool: async () => true, onScopeChange: () => vi.fn() },
     '../../shared/use-page': { navigate, confirm, handlePageError: () => '请求失败' },
     './use-user-home': { createUserHome }, './user-follow': { setUserFollow }, './post-invalidations': { invalidateFollow: vi.fn() },
-    './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': { formatContentDate: () => '' },
+    './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': { formatContentTime: () => '', formatContentTimestamp: () => '' },
     './use-post-list-actions': { createPostListActions: () => ({ reset: vi.fn(), pending: ref([]), errors: ref({}), unconfirmed: ref([]) }) },
     './CommunityUserAvatar.vue': { default: blank }, './AuthorAvatar.vue': { default: blank }, './PostFeedCard.vue': { default: blank },
     '../../shared/PageStatus.vue': { default: blank }, '../../shared/PageWindow.vue': { default: blank },

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, provide, ref } from 'vue'
+import { contentClockKey } from '../src/shared/use-content-clock'
 import type { CommunityPost } from '../src/features/community/api'
 import { isPersonallyHidden } from '../src/features/community/api'
 import { foldedPost } from '../src/features/community/api'
@@ -106,17 +107,21 @@ it('does not render disliked posts or restore prompts in aggregate cards', async
 })
 
 it('reformats a retained card across the calendar year without replacing its post or gallery', async () => {
-  const mounted = mount(card, { post, school: 'school', calendarYear: 2026, showTime: true })
-  const retained = mounted.props.post
+  const now = ref(new Date('2026-12-31T23:59:00+08:00').getTime())
+  const retained = { ...post, images: ['portrait'] }
+  const mounted = mount(defineComponent({ setup() {
+    provide(contentClockKey, now)
+    return () => h(card, { post: retained, school: 'school' })
+  } }))
+  await nextTick()
+  const galleryImage = findAll(mounted.root, node => node.type === 'image')[0]
   expect(text(mounted.root)).toContain('11-21 08:00')
   expect(text(mounted.root)).not.toContain('2026-11-21')
-  mounted.props.calendarYear = 2027
+  now.value = new Date('2027-01-01T00:00:00+08:00').getTime()
   await nextTick()
   expect(text(mounted.root)).toContain('2026-11-21 08:00')
-  mounted.props.showTime = false
-  await nextTick()
-  expect(text(mounted.root)).not.toContain('08:00')
-  expect(mounted.props.post).toBe(retained)
+  expect(findAll(mounted.root, node => node.type === 'image')[0]).toBe(galleryImage)
+  expect(findAll(mounted.root, node => node.props.class === 'feed-time')[0].props['aria-label']).toBe('发布于2026-11-21 08:00（北京时间）')
   mounted.unmount()
 })
 

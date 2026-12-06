@@ -29,7 +29,7 @@ it('keeps the expansion entry for pending-only replies when public reply count i
 async function setup(intent = '', comment = '') {
   invalidations.clearPostInvalidations()
   const api = {
-    post: vi.fn().mockResolvedValue({ id: 'post', author_id: 'author', title: '帖子', content: '正文', images: [], tags: [], visibility: 'visible', audit_status: 'approved', comment_count: 0, like_count: 0 }),
+    post: vi.fn().mockResolvedValue({ id: 'post', author_id: 'author', title: '帖子', content: '正文', images: [], tags: [], visibility: 'visible', audit_status: 'approved', comment_count: 0, like_count: 0, display_published_at: '2026-12-06T01:50:00Z' }),
     interactionState: vi.fn().mockResolvedValue({ id: 'post', school_id: 'school', liked: false, collected: false, author_followed: false, like_count: 0, comment_count: 0, can_interact: true, can_share: true, visibility: 'visible', audit_status: 'approved' }),
     commentThreads: vi.fn().mockResolvedValue({ items: [], page: { number: 1, has_more: false } }),
     commentReplies: vi.fn().mockResolvedValue({ items: [], page: { number: 1, size: 30, has_more: false } }),
@@ -40,7 +40,7 @@ async function setup(intent = '', comment = '') {
     setContentPreference: vi.fn().mockResolvedValue(undefined),
     contentPreference: vi.fn().mockResolvedValue({ disliked: false }),
   }
-  const uni = { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 3 }), pageScrollTo: vi.fn((options: { success?: () => void }) => options.success?.()), showToast: vi.fn() }
+  const uni = { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 3 }), pageScrollTo: vi.fn((options: { success?: () => void }) => options.success?.()), showToast: vi.fn(), showModal: vi.fn().mockResolvedValue({ confirm: true }) }
   vi.stubGlobal('uni', uni)
   vi.stubGlobal('document', { activeElement: null })
   const blank = defineComponent({ setup: () => () => h('view') })
@@ -123,9 +123,20 @@ it('hides reporting by default and requires choosing it from the post more menu'
   expect(text(mounted.root)).not.toContain('举报')
   expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(0)
   await openReport()
-  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '不感兴趣（屏蔽这条帖子，仅对你生效）', '举报'] })
+  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '不感兴趣（屏蔽这条帖子，仅对你生效）', '举报', '查看发布时间'] })
   expect(text(mounted.root)).toContain('提交举报')
   expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#post-report-form', duration: 200 })
+  expect(api.report).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('shows the exact Beijing publication time without entering the reporting flow', async () => {
+  const { mounted, uni, button, api } = await setup()
+  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 4 })
+  tap(button('更多操作'))
+  await nextTick(); await nextTick()
+  expect(uni.showModal).toHaveBeenCalledExactlyOnceWith({ title: '发布时间', content: '2026-12-06 09:50（北京时间）', showCancel: false })
+  expect(text(mounted.root)).not.toContain('提交举报')
   expect(api.report).not.toHaveBeenCalled()
   mounted.unmount()
 })
