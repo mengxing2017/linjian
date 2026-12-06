@@ -16,6 +16,7 @@ use tokio::sync::OwnedSemaphorePermit;
 pub struct Admission {
     requests: Budget,
     uploads: Budget,
+    media_workflow: Budget,
     login: Budget,
     heavy: Budget,
     pool: Option<sqlx::PgPool>,
@@ -29,6 +30,7 @@ impl Default for Admission {
         Self {
             requests: Budget::new("http_request", 64),
             uploads: Budget::new("http_upload", 4),
+            media_workflow: Budget::new("http_media_workflow", 100),
             login: Budget::new("http_login", 8),
             heavy: Budget::new("http_heavy", 2),
             pool: None,
@@ -108,9 +110,16 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
     let heavy = ["-imports", "post-seed", "operation-reports", "/statistics"]
         .iter()
         .any(|fragment| path.contains(fragment));
+    let media_workflow = path.starts_with("/api/v1/schools/")
+        && (path.contains("/media/")
+            || (upload && path.ends_with("/media"))
+            || path.contains("/media-draft-leases/")
+            || (request.method() == axum::http::Method::POST && path.ends_with("/posts")));
     let mut permits = Vec::with_capacity(2);
     let budget = if login {
         &admission.login
+    } else if media_workflow {
+        &admission.media_workflow
     } else {
         &admission.requests
     };
@@ -118,7 +127,7 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
         Ok(permit) => permits.push(permit),
         Err(error) => return error.into_response(),
     }
-    if upload {
+    if upload && !media_workflow {
         match admission.uploads.enter() {
             Ok(permit) => permits.push(permit),
             Err(error) => return error.into_response(),
