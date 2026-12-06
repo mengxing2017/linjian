@@ -19,6 +19,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from results import aggregate, extract_ledger
 from observe import observe
+from fd_probe import latest_snapshot, limit_value, service_roots, validate_snapshot
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = ('read-5000', 'write-300', 'write-posts-300', 'write-comments-300',
@@ -167,6 +168,32 @@ def api_preflight(base, users, samples):
     return {'ordinary_user_identity': True, 'invalid_token_status': invalid_status, 'cross_school_status': cross_status}
 
 
+def validate_acceptance_environment(evidence, config, snapshot, live_sample, generator_soft):
+    if (evidence.get('server_vcpu') != 4 or evidence.get('server_ram_gib') != 8
+            or evidence.get('dedicated_server') is not True or evidence.get('separate_generator') is not True):
+        raise ValueError('acceptance requires a dedicated 8G4C server plus separate generator')
+    required = sum(max(stage['target'] for stage in value['stages']) if 'stages' in value else value['vus']
+                   for value in config['scenarios'].values())
+    budget = required*2+1024
+    if generator_soft != resource.RLIM_INFINITY and generator_soft < budget:
+        raise ValueError(f'generator nofile soft limit must be >= {budget}')
+    extra_roles = evidence.get('fd_extra_roles', [])
+    if not isinstance(extra_roles, list) or any(not isinstance(role, str) for role in extra_roles):
+        raise ValueError('fd_extra_roles must list all external proxy/service roles')
+    for sample, max_age in ((snapshot, 60), (live_sample, 15)):
+        validate_snapshot(sample, evidence.get('server_identity'), budget, extra_roles, max_age=max_age)
+    if snapshot['host_boot_id'] != live_sample['host_boot_id']:
+        raise ValueError('server rebooted since the FD snapshot')
+    if service_roots(snapshot) != service_roots(live_sample):
+        raise ValueError('server service roots changed since the FD snapshot')
+    api_limits = [limit_value(process['nofile_soft']) for service in snapshot['services'] if service['role'] == 'api'
+                  for process in service['processes'] if process['pid'] == service['root_pid']]
+    actual = min((value for value in api_limits if value != -1), default=-1)
+    if limit_value(evidence.get('server_nofile_soft')) != actual:
+        raise ValueError('server_nofile_soft must match actual API root process evidence')
+    return budget
+
+
 def main():
     parser = argparse.ArgumentParser(description='Explicit-only Linjian miniapp HTTP performance runner')
     parser.add_argument('--scenario', choices=SCENARIOS, required=True)
@@ -181,6 +208,8 @@ def main():
     parser.add_argument('--output', type=Path, default=ROOT/'report/performance')
     parser.add_argument('--server-pid', type=int)
     parser.add_argument('--environment-evidence', type=Path)
+    parser.add_argument('--server-fd-snapshot', type=Path)
+    parser.add_argument('--server-fd-observations', type=Path)
     args = parser.parse_args()
     if args.duration_seconds < 1 or args.read_vus < 1 or args.write_vus < 1:
         parser.error('duration and VUs must be positive')
@@ -201,18 +230,30 @@ def main():
         parser.error(f'{required} distinct users required; have {len(credentials["users"])}')
     if not args.helper.is_file() or not shutil.which(args.k6):
         parser.error('build performance_fixture and install k6 explicitly first')
-    if args.mode == 'acceptance':
-        if not args.environment_evidence:
-            parser.error('acceptance requires --environment-evidence with 8G4C and separate generator attestations')
+    remote_fd = None
+    fd_snapshot = None
+    evidence = None
+    if args.mode == 'acceptance' or args.server_fd_snapshot or args.server_fd_observations:
+        if not all((args.environment_evidence, args.server_fd_snapshot, args.server_fd_observations)):
+            parser.error('server FD validation requires --environment-evidence, --server-fd-snapshot and --server-fd-observations')
         evidence = json.loads(args.environment_evidence.read_text())
-        if (evidence.get('server_vcpu') != 4 or evidence.get('server_ram_gib') != 8
-                or evidence.get('dedicated_server') is not True or evidence.get('separate_generator') is not True):
-            parser.error('acceptance environment is not a dedicated 8G4C server plus separate generator')
-        descriptor_budget = required*2+1024
-        generator_soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
-        server_soft = evidence.get('server_nofile_soft', 0)
-        if (generator_soft != resource.RLIM_INFINITY and generator_soft < descriptor_budget) or (server_soft != resource.RLIM_INFINITY and server_soft < descriptor_budget):
-            parser.error(f'acceptance requires generator and server nofile soft limits >= {descriptor_budget}; configure explicitly before running')
+        try:
+            fd_snapshot = json.loads(args.server_fd_snapshot.read_text())
+            live_sample = latest_snapshot(args.server_fd_observations)
+            if args.mode == 'acceptance':
+                descriptor_budget = validate_acceptance_environment(evidence, config, fd_snapshot, live_sample,
+                                                                     resource.getrlimit(resource.RLIMIT_NOFILE)[0])
+            else:
+                descriptor_budget = required*2+1024
+                for sample in (fd_snapshot, live_sample):
+                    validate_snapshot(sample, evidence.get('server_identity'), descriptor_budget, evidence.get('fd_extra_roles', []), max_age=15)
+            remote_fd = {'path': args.server_fd_observations, 'server_identity': evidence['server_identity'],
+                         'host_boot_id': fd_snapshot['host_boot_id'], 'budget': descriptor_budget,
+                         'service_roots': service_roots(live_sample),
+                         'required_roles': evidence.get('fd_extra_roles', [])}
+        except (OSError, ValueError, TypeError) as error:
+            parser.error(f'invalid server FD evidence: {error}')
+    if args.mode == 'acceptance':
         if target['users'] < 10000 or target['posts'] < 1000000 or target['comments'] < 5000000:
             parser.error('acceptance requires the baseline data scale from the performance plan')
     before = helper_json(helper_command(args.helper, target['fixture_id'], 'inspect'), environment)
@@ -226,12 +267,15 @@ def main():
     private_json(output/'target.json', target)
     if args.environment_evidence:
         private_json(output/'environment-evidence.json', json.loads(args.environment_evidence.read_text()))
+    if fd_snapshot:
+        private_json(output/'server-fd-snapshot.json', fd_snapshot)
     metadata = {'run_id': run_id, 'scenario': args.scenario, 'mode': args.mode, 'base_url': base,
                 'fixture_id': target['fixture_id'], 'data': {key: target[key] for key in ('users', 'posts', 'comments', 'limitations')},
                 'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                 'dirty_files': subprocess.check_output(['git', 'status', '--short'], cwd=ROOT, text=True).splitlines(),
                 'k6_version': subprocess.check_output([args.k6, 'version'], text=True).strip(),
                 'runner_nofile_limits': resource.getrlimit(resource.RLIMIT_NOFILE),
+                'remote_fd_monitoring': remote_fd is not None,
                 'source_sha256': {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
                                   for folder in (ROOT/'tools/performance', ROOT/'backend/examples/performance')
                                   for path in sorted(folder.rglob('*')) if path.is_file() and path.suffix in ('.py', '.mjs', '.js', '.rs')},
@@ -255,7 +299,7 @@ def main():
         with (output/'k6.log').open('w') as log:
             process = subprocess.Popen(command, cwd=ROOT, env=child_environment, stdout=log, stderr=subprocess.STDOUT)
             monitor = threading.Thread(target=observe, args=(stop, output/'observations.ndjson', process.pid, args.server_pid,
-                                       helper_command(args.helper, target['fixture_id'], 'sample'), environment), daemon=True)
+                                       helper_command(args.helper, target['fixture_id'], 'sample'), environment, remote_fd), daemon=True)
             monitor.start()
             try:
                 code = process.wait()
@@ -265,6 +309,7 @@ def main():
             finally:
                 stop.set()
                 monitor.join(timeout=20)
+                monitor_complete = not monitor.is_alive()
     after = helper_json(helper_command(args.helper, target['fixture_id'], 'inspect', '--plans'), environment)
     private_json(output/'database-after.json', after)
     writes = extract_ledger(output/'console.log', output/'ledger.ndjson')
@@ -277,11 +322,17 @@ def main():
                      for kind, details in config['scenario_meta'].items() for phase in phases)
     load_valid = load_valid and metrics['metrics_stream_complete'] and metrics['client_requests_without_completion_metric'] == 0
     observations = [json.loads(line) for line in (output/'observations.ndjson').read_text().splitlines()]
-    if any('safety_stop' in row for row in observations):
+    if not observations or any('safety_stop' in row for row in observations):
         load_valid = False
+    fd_evidence_valid = monitor_complete and bool(observations) and not any('safety_stop' in row for row in observations)
+    if remote_fd:
+        fd_evidence_valid = fd_evidence_valid and all('remote_server' in row for row in observations)
+    load_valid = load_valid and fd_evidence_valid
     metadata.update({'k6_exit_code': code, 'write_ledger_entries': writes,
                      'finished_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                      'correctness': verification['integrity_passed'], 'target_load_valid': load_valid,
+                     'fd_evidence_valid': fd_evidence_valid,
+                     'monitor_complete': monitor_complete,
                      'outbox_count_delta': after['outbox']-before['outbox']})
     (output/'manifest.json').write_text(json.dumps(metadata, indent=2)+'\n')
     print(json.dumps({'output': str(output), 'k6_exit_code': code, 'capacity_verdict': 'NOT_VERIFIED',
