@@ -22,3 +22,21 @@ export function formatContentDateTime(value: string | null | undefined, now = ne
   const local = new Date(new Date(value!).getTime() + 8 * 60 * 60 * 1000)
   return `${day} ${String(local.getUTCHours()).padStart(2, '0')}:${String(local.getUTCMinutes()).padStart(2, '0')}`
 }
+
+export function formatContentTime(value: string | null | undefined, now = new Date()): string {
+  const absolute = formatContentDateTime(value, now)
+  if (absolute === '日期未知') return absolute
+  const elapsed = now.getTime() - new Date(value!).getTime()
+  if (elapsed < -120000 || elapsed >= 86400000) return absolute
+  if (elapsed < 60000) return '刚刚'
+  if (elapsed < 3600000) return `${Math.floor(elapsed / 60000)}分钟前`
+  return `${Math.floor(elapsed / 3600000)}小时前`
+}
+
+export function formatContentTimestamp(value: string | null | undefined): string {
+  if (formatContentDate(value) === '日期未知') return '日期未知'
+  const local = new Date(new Date(value!).getTime() + 8 * 60 * 60 * 1000)
+  const year = local.getUTCFullYear()
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${year}-${pad(local.getUTCMonth() + 1)}-${pad(local.getUTCDate())} ${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}（北京时间）`
+}

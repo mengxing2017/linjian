@@ -12,9 +12,10 @@ import PostFeedCard from './PostFeedCard.vue'
 import { openUserHome } from './user-home-navigation'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 import { createPostListActions } from './use-post-list-actions'
+import { provideContentClock } from '../../shared/use-content-clock'
+const contentClock = provideContentClock()
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const focus = ref(false)
-const calendarYear = ref(new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear())
 const instance = getCurrentInstance()
 const search = createPostSearch({
   api: communityApi,
@@ -86,13 +87,14 @@ onUnmounted(() => {
 defineExpose({
   share: actions.share,
   show: async () => {
-    calendarYear.value = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear()
+    contentClock.start()
     const showing = search.show()
     uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
     if (!submittedKeyword.value) void focusInput()
     await showing
   },
   hide: () => {
+    contentClock.stop()
     focusTurn++
     focus.value = false
     phone.value?.close()
@@ -123,7 +125,7 @@ defineExpose({
     </text>
     <view class="search-results">
       <PageWindow :page="page" :busy="loading || loadingMore" @previous="search.loadPage" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :school="schoolContext.id" :user-id="session.user?.id" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :user-id="session.user?.id" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
     </view>
     <text v-if="loadingMore" class="search-status">加载中…</text>
     <view v-else-if="moreError" class="search-status">

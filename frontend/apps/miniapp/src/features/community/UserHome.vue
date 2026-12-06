@@ -9,7 +9,10 @@ import { createPostListActions } from './use-post-list-actions'
 import { setUserFollow } from './user-follow'
 import { invalidateFollow } from './post-invalidations'
 import { openUserHome } from './user-home-navigation'
-import { formatContentDate } from '../../shared/content-date'
+import { formatContentTime, formatContentTimestamp } from '../../shared/content-date'
+import { provideContentClock } from '../../shared/use-content-clock'
+const contentClock = provideContentClock()
+const now = contentClock.now
 import CommunityUserAvatar from './CommunityUserAvatar.vue'
 import PostFeedCard from './PostFeedCard.vue'
 import PageStatus from '../../shared/PageStatus.vue'
@@ -94,6 +97,7 @@ async function like(post: CommunityPost) {
 }
 function reset() { home.reset(); actions.reset(); relationshipBusy.value = false; preferenceBusy.value = false; operationError.value = '' }
 async function show(refresh = false) {
+  contentClock.start()
   relationshipBusy.value = false; preferenceBusy.value = false; operationError.value = ''; actions.reset()
   const scroll = refresh ? 0 : lists[tab.value].scroll
   const request = refresh ? home.refresh() : home.show(), current = home.capture()
@@ -104,7 +108,7 @@ async function show(refresh = false) {
 const stop = onScopeChange(reset)
 watch(() => `${props.school}:${props.user}`, () => { reset(); if (home.isVisible()) void home.show() })
 onUnmounted(() => { home.hide(); stop() })
-defineExpose({ show: () => show(), hide: () => { home.hide(); actions.reset() }, refresh: () => show(true), loadMore: home.loadMore, scroll: (top: number) => { lists[tab.value].scroll = top } })
+defineExpose({ show: () => show(), hide: () => { contentClock.stop(); home.hide(); actions.reset() }, refresh: () => show(true), loadMore: home.loadMore, scroll: (top: number) => { lists[tab.value].scroll = top } })
 </script>
 <template>
   <view class="page compact-page user-home-page">
@@ -132,14 +136,14 @@ defineExpose({ show: () => show(), hide: () => { home.hide(); actions.reset() },
         <template v-if="tab === 'comments'">
           <view v-for="item in currentList.comments" :key="item.id" class="card comment-summary">
             <template v-if="!isPersonallyHidden(item)">
-            <text class="muted">{{ item.author_name }} {{ item.parent_id ? '回复了评论' : '评论了帖子' }} · {{ formatContentDate(item.created_at) }}</text>
+            <text class="muted" :aria-label="`${item.author_name}，发布于${formatContentTimestamp(item.created_at)}`">{{ item.author_name }} {{ item.parent_id ? '回复了评论' : '评论了帖子' }} · {{ formatContentTime(item.created_at, new Date(now)) }}</text>
             <EmojiText :text="item.content" :segments="item.content_segments" />
             <text v-if="item.audit_status !== 'approved'" class="muted">{{ item.audit_status === 'pending' ? '审核中 · 仅自己可见' : '审核未通过 · 仅自己可见' }}</text>
             <button class="comment-reference lj-button--plain" :disabled="!item.can_open_post" @tap="commentDetail(item)"><EmojiText :text="item.post.title || item.post.excerpt" :segments="item.post.title ? item.post.title_segments : item.post.excerpt_segments" /><text>查看原帖与评论 ›</text></button>
             </template>
           </view>
         </template>
-        <PostFeedCard v-for="post in currentList.posts" v-else :key="post.id" :post="post" :school="school" :user-id="session.user?.id" :mine="profile.viewer.is_self && tab === 'posts'" show-time :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail" @like="like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
+        <PostFeedCard v-for="post in currentList.posts" v-else :key="post.id" :post="post" :school="school" :user-id="session.user?.id" :mine="profile.viewer.is_self && tab === 'posts'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail" @like="like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
         <view v-if="currentList.loaded && !currentList.busy && !currentList.error && !currentList.posts.length && !currentList.comments.length" class="card privacy-state"><text>{{ tab === 'posts' ? (profile.viewer.is_self ? '还没有发布动态' : '暂无可查看的动态') : tab === 'comments' ? '暂无可查看的评论' : '还没有可查看的赞同' }}</text></view>
         <button v-if="currentList.more" class="text-action load-more lj-button--plain" :disabled="currentList.busy" @tap="home.loadMore">{{ currentList.busy ? '加载中…' : '加载更多' }}</button>
         <text v-else-if="currentList.loaded && currentList.posts.length + currentList.comments.length" class="end-note">已经到底了</text>

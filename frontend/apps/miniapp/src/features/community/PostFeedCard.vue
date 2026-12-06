@@ -2,19 +2,21 @@
 import AuthorAvatar from './AuthorAvatar.vue'
 import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { computed } from 'vue'
-import { formatContentDate, formatContentDateTime } from '../../shared/content-date'
+import { formatContentTime, formatContentTimestamp } from '../../shared/content-date'
+import { useContentClock } from '../../shared/use-content-clock'
 import { isPersonallyHidden, type PostListItem as CommunityPost } from './api'
 import { postFeedCopy, postFeedStatus, postFeedTags, placeholderFeedPost } from './post-feed-card'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostGallery from '../media/PostGallery.vue'
 import { formatPostCount } from './sharing'
-const props = withDefaults(defineProps<{ post?: CommunityPost; school: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; uncertain?: boolean; calendarYear?: number; showTime?: boolean; showTags?: boolean }>(), { post: () => placeholderFeedPost() })
+const props = withDefaults(defineProps<{ post?: CommunityPost; school: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; uncertain?: boolean; showTags?: boolean }>(), { post: () => placeholderFeedPost() })
+const now = useContentClock()
 const emit = defineEmits<{ open: [post: CommunityPost]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; dislike: [post: CommunityPost]; restore: [post: CommunityPost]; 'open-author': [author: string] }>()
 function openAuthor() { if (props.post.author_id) emit('open-author', props.post.author_id) }
 const status = computed(() => !isPersonallyHidden(props.post) && props.mine && props.userId && props.post.author_id === props.userId ? postFeedStatus(props.post) : '')
 const copy = computed(() => isPersonallyHidden(props.post) ? { title: '', summary: '' } : postFeedCopy(props.post))
 const tags = computed(() => postFeedTags(props.showTags && !isPersonallyHidden(props.post) ? props.post.tags : []))
-const publishedDate = computed(() => isPersonallyHidden(props.post) ? '' : (props.showTime ? formatContentDateTime : formatContentDate)(props.post.display_published_at, props.calendarYear === undefined ? undefined : new Date(Date.UTC(props.calendarYear, 0, 1))))
+const publishedDate = computed(() => isPersonallyHidden(props.post) ? '' : formatContentTime(props.post.display_published_at, new Date(now.value)))
 async function openMore() {
   const item = props.post, school = props.school, user = props.userId
   try {
@@ -28,7 +30,7 @@ async function openMore() {
     <view class="feed-meta">
       <button class="author-avatar-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openAuthor"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
       <button class="feed-author author-name-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openAuthor">{{ post.author_name || '校园成员' }}</button>
-      <text class="feed-time">{{ publishedDate }}</text>
+      <text class="feed-time" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ publishedDate }}</text>
       <button v-if="!mine && post.author_id !== userId" class="feed-more lj-button--plain" aria-label="更多操作" :disabled="busy" @tap.stop="openMore">⋯</button>
     </view>
     <view class="feed-content">

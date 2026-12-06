@@ -14,7 +14,8 @@ import HotPosts from './HotPosts.vue'
 import { isHotPostsHome } from './use-hot-posts'
 const hotPosts = shallowRef<InstanceType<typeof HotPosts>>()
 const pageVisible = ref(false)
-const calendarYear = ref(new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear())
+import { provideContentClock } from '../../shared/use-content-clock'
+const contentClock = provideContentClock()
 let pageTurn = 0
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const operations = shallowRef<InstanceType<typeof HomeOperations>>()
@@ -273,7 +274,7 @@ function detail(post: CommunityPost, comments = false) {
 }
 onUnmounted(() => { pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); actions.reset(); pageVisible.value = false; hotPosts.value?.hide() })
 function show() {
-  calendarYear.value = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear()
+  contentClock.start()
   if (showing) return showing
   const operation = (async () => {
     const turn = ++pageTurn, started = Date.now()
@@ -316,7 +317,7 @@ function show() {
 }
 defineExpose({
   share: actions.share,
-  hide: () => { pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); preparing.value = false; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
+  hide: () => { contentClock.stop(); pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); preparing.value = false; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
   show,
   refresh: async () => {
     menuTurn++; menuRequest?.abort(); request?.abort(); cancel?.()
@@ -359,7 +360,7 @@ defineExpose({
     </SearchControls>
     <view class="feed-list">
       <PageWindow :page="page" :busy="busy" :custom-position="homePage" @position="positionFeed" @previous="target => load(false, true, target)" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :calendar-year="calendarYear" :show-tags="homePage" :show-time="discoveryPage || followingPage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :show-tags="homePage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
     </view>
     <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
     <view v-if="loaded && followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">

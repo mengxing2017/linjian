@@ -5,7 +5,9 @@ import { isPersonallyHidden, type Comment, type CommentListItem } from './api'
 import AuthorAvatar from './AuthorAvatar.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import { openUserHome } from './user-home-navigation'
-import { formatContentDate } from '../../shared/content-date'
+import { formatContentTime, formatContentTimestamp } from '../../shared/content-date'
+import { useContentClock } from '../../shared/use-content-clock'
+const now = useContentClock()
 const props = defineProps<{ item: CommentListItem; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean; uncertain?: boolean }>()
 const emit = defineEmits<{ reply: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string] }>()
 const quoteOpen = ref(false)
@@ -45,7 +47,7 @@ async function openMore() {
       <button v-if="item.reply_context?.state === 'personally_hidden'" class="text-action restore-reference" :disabled="preferenceBusy" @tap="emit('restore', item.reply_context.id)">取消屏蔽原评论</button>
       <text v-if="item.audit_status !== 'approved'" class="comment-context-state">{{ item.audit_status === 'pending' ? '待审核' : '未通过审核' }}</text>
       <view class="comment-actions">
-        <text class="comment-date">{{ formatContentDate(item.created_at) }}</text>
+        <text class="comment-date" :aria-label="`发布于${formatContentTimestamp(item.created_at)}`">{{ formatContentTime(item.created_at, new Date(now)) }}</text>
         <button class="text-action" v-if="canReply" :disabled="busy || !canInteract" @tap="emit('reply', item)">回复</button>
         <button v-if="item.author_id !== userId && item.audit_status === 'approved'" class="dislike-action" aria-label="不喜欢此评论" :disabled="busy || preferenceBusy" @tap.stop="emit('dislike', item)"><view class="dislike-icon"><AppIcon name="dislike" :size="36" /></view></button>
       </view>

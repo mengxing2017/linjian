@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import EmojiEditor from '../../shared/emoji/EmojiEditor.vue'
 import EmojiText from '../../shared/emoji/EmojiText.vue'
-import { formatContentDate } from '../../shared/content-date'
+import { formatContentTime, formatContentTimestamp } from '../../shared/content-date'
+import { provideContentClock } from '../../shared/use-content-clock'
+const contentClock = provideContentClock()
+const now = contentClock.now
 import PageWindow from '../../shared/PageWindow.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import CommentItem from './CommentItem.vue'
@@ -248,6 +251,8 @@ async function openMore() {
     await nextTick()
     if (target === key() && turn === displayEpoch && visible) uni.pageScrollTo({ selector: '#post-report-form', duration: 200 })
   } })
+  const publishedAt = post.value.display_published_at
+  choices.push({ label: '查看发布时间', action: () => uni.showModal({ title: '发布时间', content: formatContentTimestamp(publishedAt), showCancel: false }) })
   menuBusy.value = true
   try {
     const choice = await uni.showActionSheet({ itemList: choices.map(item => item.label) })
@@ -259,8 +264,8 @@ async function openMore() {
 }
 function cancelReport() { reporting.value = false; reason.value = ''; reportError.value = '' }
 defineExpose({
-  show: () => { visible = true; return load() },
-  hide: () => { closeEditor(); visible = false; displayEpoch++; focused.value = false; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
+  show: () => { contentClock.start(); visible = true; return load() },
+  hide: () => { contentClock.stop(); closeEditor(); visible = false; displayEpoch++; focused.value = false; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
   refresh: () => load(true),
   loadMore: detail.next,
   share: () => postShare(interaction.value, props.school, props.id, canShare.value),
@@ -281,7 +286,7 @@ defineExpose({
         <view class="post-author-row">
           <button class="author-home-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(post.author_id)"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
           <button class="post-author-name muted author-home-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openUserHome(post.author_id)">{{ post.author_name || '校园成员' }}</button>
-          <text class="post-date muted">{{ formatContentDate(post.display_published_at) }}</text>
+          <text class="post-date muted" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ formatContentTime(post.display_published_at, new Date(now)) }}</text>
           <button class="post-more-button mini-button lj-button--plain" size="mini" aria-label="更多操作" :disabled="busy || auxiliaryBusy || menuBusy" @tap="openMore"><text aria-hidden="true">⋯</text></button>
         </view>
         <view v-if="post.title" class="heading"><EmojiText :text="post.title" :segments="post.title_segments" /></view>
