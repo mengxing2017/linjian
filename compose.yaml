@@ -16,6 +16,10 @@ services:
     restart: unless-stopped
   api:
     image: ${LINJIAN_API_IMAGE:-linjian-api:local}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -84,6 +88,10 @@ services:
     restart: unless-stopped
   web:
     image: ${LINJIAN_WEB_IMAGE:-linjian-web:local}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     build:
       context: .
       dockerfile: frontend/Dockerfile
