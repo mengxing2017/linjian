@@ -3,6 +3,7 @@
 `GET /api/v1/schools/{school}/posts` 与 `GET /api/v1/schools/{school}/post-summaries` 使用相同的阅读范围。
 
 - 普通范围（省略 `mine` 或 `mine=false`）：仅返回 `audience=public`、`audit_status=approved` 且 `visibility=visible` 的帖子，包括读取作者自己的帖子时。
+- 仿真帖子（内部来源为 `seed`）还要求 `display_published_at` 不晚于服务端查询时刻；允许预先提交未来展示时间，到时且满足审核/可见性条件才对普通用户公开。普通来源行为不变。时间门槛同时用于详情、互动、热帖、作者公开帖子、通知目标及关联媒体，不以客户端时钟决定权限；有权限的后台治理读取保留。
 - 我的发布（`mine=true`）：只返回当前账号、当前学校的非删除帖子，包含自己的仅自己可见、待审核、审核驳回及隐藏/下架帖子。
 - `status`、`search`、`tag`、`kind=following/collect` 只能进一步收窄结果，不能扩大阅读权限。普通范围请求 `status=pending/rejected` 返回空集合。
 - 普通列表不因后台身份扩大范围；合法 `AdminBrowser` 会话在独立治理接口及详情中的 `content.post.read` 治理权限保留；同一管理员的小程序会话不享有该例外。`mine=true` 在管理会话中仍限定当前作者。

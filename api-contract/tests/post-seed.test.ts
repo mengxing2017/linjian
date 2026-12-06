@@ -11,8 +11,23 @@ import input from "../fixtures/post-seed-preview-input.json";
 import commit from "../fixtures/post-seed-commit-input.json";
 import revoke from "../fixtures/post-seed-revoke-input.json";
 import avatar from "../fixtures/post-seed-avatar.json";
+import scheduledInput from "../fixtures/post-seed-scheduled-preview-input.json";
+import scheduledPreview from "../fixtures/post-seed-scheduled-preview.json";
 
 describe("simulation posts contract", () => {
+  it("preserves future display instants through the existing preview contract", async () => {
+    const client = createClient(async (request) => {
+      expect(JSON.parse(request.body as string)).toEqual(scheduledInput);
+      return { status: 200, headers: { "content-type": "application/vnd.api+json" }, body: scheduledPreview };
+    });
+    const result = await createPostSeedClient(client).preview(
+      scheduledPreview.data.attributes.school_id,
+      scheduledInput.data.attributes as SeedPreviewInput,
+    );
+    expect(result.preview_payload.rows[0].display_published_at).toBe("2099-01-02T01:30:00Z");
+    expect(result.preview_payload.errors).toEqual([]);
+    expect(result.state).toBe("preview");
+  });
   it("loads the migrated avatar catalog with stable slots and version", async () => {
     const client = createClient(async (request) => {
       expect(request.path).toBe(
