@@ -10,6 +10,18 @@ from results import aggregate, extract_ledger, percentile
 
 
 class GuardTests(unittest.TestCase):
+    def test_image_baseline_uses_100_distinct_slots_and_three_synchronized_waves(self):
+        for scenario in ('image-100', 'image-single-school'):
+            config = make_config(scenario, 'diagnostic', 30, 5000, 100)
+            self.assertEqual(config['scenarios']['write']['vus'], 100)
+            self.assertEqual(config['scenarios']['write']['executor'], 'per-vu-iterations')
+            self.assertEqual(config['scenarios']['write']['iterations'], 3)
+            self.assertEqual(config['scenario_meta']['write']['target_vus'], 100)
+            self.assertTrue(config['burst'])
+            self.assertIn('image_upload_success', config['thresholds'])
+            for wave in range(1, 4):
+                self.assertIn(f'business_success{{kind:write,phase:wave-{wave}}}', config['thresholds'])
+
     def setUp(self):
         expires = (datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=1)).isoformat()
         self.target = {'fixture_id': 'fixture', 'approved_base_url': 'http://127.0.0.1:18091', 'database_name': 'linjian_perf_local',
@@ -52,6 +64,24 @@ class GuardTests(unittest.TestCase):
 
 
 class ResultTests(unittest.TestCase):
+    def test_image_subrequests_do_not_finish_the_business_workflow_repeatedly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            metrics = [('business_attempts', 1), ('image_upload_attempts', 1), ('http_req_duration', 10),
+                       ('image_upload_ms', 10), ('http_req_duration', 5), ('http_req_duration', 5),
+                       ('http_req_duration', 5), ('http_req_duration', 5), ('business_completed', 1), ('business_e2e_ms', 30)]
+            with gzip.open(output/'metrics.json.gz', 'wt') as stream:
+                for metric, value in metrics:
+                    stream.write(json.dumps({'type': 'Point', 'metric': metric, 'data': {'value': value,
+                        'time': '2026-12-06T00:00:00Z', 'tags': {'kind': 'write', 'operation': 'post', 'phase': 'wave-1'}}})+'\n')
+            aggregate(output, make_config('image-100', 'diagnostic', 30, 5000, 100))
+            result = json.loads((output/'aggregate.json').read_text())
+            self.assertEqual(result['client_inflight_peak'], 1)
+            self.assertEqual(result['client_requests_without_completion_metric'], 0)
+            self.assertEqual(result['image_upload_inflight_peak'], 1)
+            self.assertEqual(result['image_uploads_without_completion_metric'], 0)
+            self.assertEqual(result['image_upload_inflight_peak_by_phase'], {'wave-1': 1})
+
     def test_percentiles_do_not_average_node_percentiles(self):
         self.assertEqual(percentile([1, 2, 3, 4], 0.5), 2.5)
         self.assertIsNone(percentile([], 0.99))
