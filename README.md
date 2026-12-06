@@ -30,7 +30,11 @@
 
 预览文档：运行 `make docs-install`、`make docs`，访问 <http://127.0.0.1:22598/docs/>；仅需 Node.js 和 pnpm，无需启动业务服务。
 
-环境版本由现有 `devbox.json` 固定。运行：
+环境版本由现有 `devbox.json` 固定。
+
+后端本地编译还需 C/C++ 工具链与 CMake，用于静态构建 TurboJPEG；x86/x64 必须安装 NASM，构建启用 `require-simd`，避免无声退回慢速标量编码。NASM 已固定在 devbox，Docker 和后端 CI 的构建阶段也已安装，运行镜像不需要额外动态 JPEG 库。图片使用现成 fast_image_resize 加速等比例缩放，保持 4:4:4 色度和既有尺寸 / 质量 / 大小限制；更新处理库前排空正在上传的请求，新版支持按原摘要恢复旧版中断上传。
+
+运行：
 
 ```sh
 make install

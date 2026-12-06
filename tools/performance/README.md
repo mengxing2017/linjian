@@ -132,3 +132,24 @@ LINJIAN_PERF_ENABLED=1 python3 tools/performance/fd_probe.py \
 - 不自动冷启动服务器、清操作系统缓存、采集远程代理连接数或真实磁盘 IOPS；由测试人员在独立环境按方案另行执行并附证据。
 - 自测可显式运行 `node --test tools/performance/model.test.mjs` 和 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/performance -p '*test.py'`；覆盖安全参数、阶段对齐、结果解析、FD 证据及只读采集烟测，不发 HTTP 压力。
 - 所有原始结果建议放 `/tmp` 或受控证据盘；`report/` 仅保留脱敏结果和瓶颈清单，不提交凭据、连接文件或真实用户正文。完成后由人员手动确认并清理独立资源。
+## 图片上传与带图发帖：100 用户基准
+
+验收还要求每一波的真实上传未完成请求峰值达到 100（`image_upload_inflight_peak_by_phase`），不只检查配置的 VU 数或不同账号数。图片处理使用现成 TurboJPEG 与 fast_image_resize；x86/x64 构建须有 NASM（devbox 已固定版本），不接受无声回退到慢速标量编码。准备压测前停止本轮编译 / 功能回归，其他系统资源竞争必须单独记录，不能通过放宽阈值抵消。
+
+`image-100` / `image-single-school` 复用本目录的 k6、安全目标校验、隔离数据库夹具、FD / 数据库观测和写入核对器。只有显式设置 `LINJIAN_PERF_ENABLED=1` 并执行工具才会发压，不进入默认测试、CI 或业务运行门禁。默认每轮 100 个不同的小程序账号，3 轮整点屏障同步上传；同一账号图片依次上传，不把 9 张图片误算成 900 个用户。每轮间隔 60 秒，超过间隔造成的调度漂移会使测试失败。
+
+每个用户执行：真实二进制上传 → 同幂等键重传并校验同一素材 ID → 下载并核对实际长度和落库 SHA256 → 草稿租约 PUT → 带图发帖。客户端没有错误自动重试；同键重传是单独计数的幂等性验证。后端租约仅对 NOWAIT 素材冲突做有界整事务重试。SQL 核对压缩元数据、上传 / 成品摘要、学校 / 所有者、图片顺序、帖子正文与持久引用。上传失败但落库、发帖提交但响应失败、未能下载验证摘要均单列，不能按 HTTP 成功率掩盖。汇总分别记录业务流程并发和真正的图片上传并发，不能用多个 HTTP 子请求重复结束一个业务开始。
+
+```sh
+LINJIAN_PERF_ENABLED=1 LINJIAN_PERF_CONFIRM_TARGET=linjian_perf_local \
+  devbox run -- python3 tools/performance/local_probe.py \
+  --scenario image-100 --image-vus 100 --users 500 --posts 200 --comments 1000 \
+  --image-sample small --image-count 1 --nofile 65536 \
+  --k6 /path/to/k6 --output /tmp/linjian-image-performance
+```
+
+矩阵：多校 / 单校分别执行 `small`（512×512 随机 RGB PNG）、`medium`（1600×1200 随机 RGB JPEG）、`large`（1280×1280 随机 RGB PNG，接近 5 MiB）；另覆盖每帖 3 张 / 9 张，使用 `--image-count` 指定。同校至少准备 500 用户（夹具 5 校分配，每校至少 100）。样本由 Rust 已有 image crate 确定性生成，没有新增图片生成框架或一像素假负载。
+
+基准阈值预先固定：上传成功率 ≥99.9%，上传 P95 ≤15 秒 / P99 ≤20 秒；整体带图发帖成功率 ≥99.9%，P95 ≤25 秒 / P99 ≤30 秒；幂等重传、租约、下载成功率各 ≥99.9%；每轮 100 账号全部参与，屏障最大漂移 ≤1 秒。业务请求超时不因压测上调，100 同步上传不等于 100 个解码线程。
+
+本地工具仅做诊断，始终 `capacity_verdict=NOT_VERIFIED`；不能等同于独立 8G4C + 远程发压 + 真实 HTTPS 的正式容量验收。正式环境可使用 `run.py --scenario image-100 --mode acceptance --image-vus 100 ...` 并提供原有环境 / FD 证据；三波基准仍不能替代长时间稳定性和独立磁盘吞吐验收。不要使用真实账号、图片或生产库。
