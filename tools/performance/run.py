@@ -24,7 +24,8 @@ from fd_probe import latest_snapshot, limit_value, service_roots, validate_snaps
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = ('read-5000', 'write-300', 'write-posts-300', 'write-comments-300',
              'mixed-5300', 'read-burst', 'write-burst', 'read-single-school',
-             'write-single-school', 'write-hotspot', 'soak', 'overload', 'recovery')
+             'write-single-school', 'write-hotspot', 'soak', 'overload', 'recovery',
+             'image-100', 'image-single-school')
 
 
 def private_json(path, value):
@@ -71,6 +72,23 @@ def validate_target(target, credentials, environment, mode):
 
 
 def make_config(scenario, mode, duration, read_vus, write_vus):
+    if scenario.startswith('image-'):
+        phases = ['wave-1', 'wave-2', 'wave-3']
+        thresholds = {}
+        for phase in phases:
+            thresholds[f'business_success{{kind:write,phase:{phase}}}'] = ['rate>=0.999']
+            thresholds[f'business_e2e_ms{{kind:write,phase:{phase}}}'] = ['p(95)<=25000', 'p(99)<=30000']
+            thresholds[f'burst_dispatch_ms{{kind:write,phase:{phase}}}'] = ['max<=1000']
+        thresholds.update({'image_upload_success': ['rate>=0.999'],
+                           'image_upload_ms': ['p(95)<=15000', 'p(99)<=20000'],
+                           'image_retry_success': ['rate>=0.999'],
+                           'image_lease_success': ['rate>=0.999'],
+                           'image_download_success': ['rate>=0.999']})
+        return {'scenarios': {'write': {'executor': 'per-vu-iterations', 'vus': write_vus,
+                                      'iterations': 3, 'maxDuration': '5m', 'exec': 'write'}},
+                'scenario_meta': {'write': {'plateau_start_ms': 0, 'plateau_seconds': 300, 'target_vus': write_vus}},
+                'thresholds': thresholds, 'variant': 'images', 'burst': True,
+                'wave_seconds': 60, 'barrier_seconds': 20, 'seed': 20261206}
     burst = scenario.endswith('-burst')
     kinds = ['read', 'write'] if scenario in ('mixed-5300', 'soak', 'overload') else ['read' if scenario.startswith('read') or scenario == 'recovery' else 'write']
     scenarios = {}
@@ -203,6 +221,9 @@ def main():
     parser.add_argument('--duration-seconds', type=int, default=30)
     parser.add_argument('--read-vus', type=int, default=5000)
     parser.add_argument('--write-vus', type=int, default=300)
+    parser.add_argument('--image-vus', type=int, default=100)
+    parser.add_argument('--image-count', type=int, choices=(1, 3, 9), default=1)
+    parser.add_argument('--image-sample', choices=('small', 'medium', 'large'), default='small')
     parser.add_argument('--k6', default='k6')
     parser.add_argument('--helper', type=Path, default=ROOT/'backend/target/release/examples/performance_fixture')
     parser.add_argument('--output', type=Path, default=ROOT/'report/performance')
@@ -211,9 +232,10 @@ def main():
     parser.add_argument('--server-fd-snapshot', type=Path)
     parser.add_argument('--server-fd-observations', type=Path)
     args = parser.parse_args()
-    if args.duration_seconds < 1 or args.read_vus < 1 or args.write_vus < 1:
+    images = args.scenario.startswith('image-')
+    if args.duration_seconds < 1 or args.read_vus < 1 or args.write_vus < 1 or args.image_vus < 1:
         parser.error('duration and VUs must be positive')
-    if args.mode == 'acceptance' and (args.read_vus != 5000 or args.write_vus != 300 or args.duration_seconds != 30):
+    if args.mode == 'acceptance' and (args.read_vus != 5000 or args.write_vus != 300 or args.duration_seconds != 30 or args.image_vus != 100):
         parser.error('VU/duration overrides are diagnostic-only')
     if args.credentials_file.stat().st_mode & 0o077:
         parser.error('credentials file must not be accessible by group or others; use mode 0600')
@@ -221,7 +243,8 @@ def main():
     credentials = json.loads(args.credentials_file.read_text())
     environment = os.environ.copy()
     base = validate_target(target, credentials, environment, args.mode)
-    config = make_config(args.scenario, args.mode, args.duration_seconds, args.read_vus, args.write_vus)
+    config = make_config(args.scenario, args.mode, args.duration_seconds, args.read_vus, args.image_vus if images else args.write_vus)
+    config.update({'image_count': args.image_count, 'image_sample': args.image_sample})
     if args.scenario.endswith('single-school'):
         largest = max(target['samples'], key=lambda school: sum(user['school_id'] == school for user in credentials['users']))
         credentials['users'] = [user for user in credentials['users'] if user['school_id'] == largest]
@@ -286,6 +309,10 @@ def main():
     stop = threading.Event()
     with tempfile.TemporaryDirectory(prefix='linjian-perf-run-') as temporary:
         temporary = Path(temporary)
+        if images:
+            subprocess.run([str(args.helper.resolve()), 'image-samples', '--output', str(temporary/'images')], env=environment, check=True)
+            config['image_file'] = str(temporary/'images'/f'{args.image_sample}.bin')
+            config['image_sample_metadata'] = json.loads((temporary/'images/samples.json').read_text())[args.image_sample]
         private_json(temporary/'credentials.json', credentials)
         config.update({'base_url': base, 'run_id': run_id, 'credentials_file': str(temporary/'credentials.json'),
                        'target_file': str(output/'target.json'), 'summary_file': str(output/'k6-summary.json')})
@@ -295,7 +322,7 @@ def main():
                                   'K6_NO_USAGE_REPORT': 'true', 'GOMEMLIMIT': '3GiB'})
         command = [args.k6, 'run', '--env', f'LINJIAN_PERF_RUN_CONFIG={output}/run-config.json',
                    '--out', f'json={output}/metrics.json.gz', '--console-output', str(output/'console.log'),
-                   '--log-format', 'json', str(ROOT/'tools/performance/scenarios/forum.js')]
+                   '--log-format', 'json', str(ROOT/'tools/performance/scenarios'/('images.js' if images else 'forum.js'))]
         with (output/'k6.log').open('w') as log:
             process = subprocess.Popen(command, cwd=ROOT, env=child_environment, stdout=log, stderr=subprocess.STDOUT)
             monitor = threading.Thread(target=observe, args=(stop, output/'observations.ndjson', process.pid, args.server_pid,
@@ -321,6 +348,10 @@ def main():
     load_valid = all(metrics['distinct_users_by_phase'].get(f'{kind}/{phase}', 0) == details['target_vus']
                      for kind, details in config['scenario_meta'].items() for phase in phases)
     load_valid = load_valid and metrics['metrics_stream_complete'] and metrics['client_requests_without_completion_metric'] == 0
+    if images:
+        load_valid = (load_valid and metrics['image_uploads_without_completion_metric'] == 0
+                      and all(metrics['image_upload_inflight_peak_by_phase'].get(phase, 0) >= args.image_vus
+                              for phase in phases))
     observations = [json.loads(line) for line in (output/'observations.ndjson').read_text().splitlines()]
     if not observations or any('safety_stop' in row for row in observations):
         load_valid = False

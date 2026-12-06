@@ -21,6 +21,9 @@ def main():
     parser.add_argument('--duration-seconds', type=int, default=30)
     parser.add_argument('--read-vus', type=int, default=5000)
     parser.add_argument('--write-vus', type=int, default=300)
+    parser.add_argument('--image-vus', type=int, default=100)
+    parser.add_argument('--image-count', type=int, choices=(1, 3, 9), default=1)
+    parser.add_argument('--image-sample', choices=('small', 'medium', 'large'), default='small')
     parser.add_argument('--users', type=int, default=5300)
     parser.add_argument('--posts', type=int, default=2000)
     parser.add_argument('--comments', type=int, default=10000)
@@ -71,7 +74,8 @@ def main():
                 environment['LINJIAN_PERF_BASE_URL'] = f'http://127.0.0.1:{args.port}'
                 result = subprocess.run([sys.executable, str(ROOT/'tools/performance/run.py'), '--scenario', args.scenario,
                     '--mode', 'diagnostic', '--duration-seconds', str(args.duration_seconds), '--read-vus', str(args.read_vus),
-                    '--write-vus', str(args.write_vus), '--target-file', str(fixture/'target.json'), '--credentials-file', str(fixture/'credentials.json'),
+                    '--write-vus', str(args.write_vus), '--image-vus', str(args.image_vus), '--image-count', str(args.image_count),
+                    '--image-sample', args.image_sample, '--target-file', str(fixture/'target.json'), '--credentials-file', str(fixture/'credentials.json'),
                     '--helper', str(args.helper.resolve()), '--k6', args.k6, '--output', str(args.output.resolve()),
                     '--server-pid', str(server.pid)], env=environment)
                 return result.returncode

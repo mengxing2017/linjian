@@ -42,6 +42,7 @@ def aggregate(output, config):
     users = defaultdict(set)
     completions_in_plateau = defaultdict(int)
     inflight_events = []
+    image_events = []
     vu_min, vu_max = None, 0
     metrics_complete = True
     source = output/'metrics.json.gz'
@@ -61,9 +62,12 @@ def aggregate(output, config):
                 continue
             metric, data = row['metric'], row['data']
             tags, value = data.get('tags') or {}, data['value']
-            if tags.get('kind') and metric in ('business_attempts', 'http_req_duration'):
+            if tags.get('kind') and metric in ('business_attempts', 'business_e2e_ms'):
                 stamp = datetime.datetime.fromisoformat(data['time'].replace('Z', '+00:00')).timestamp()
                 inflight_events.append((stamp, 1 if metric == 'business_attempts' else -1))
+            if metric in ('image_upload_attempts', 'image_upload_ms'):
+                stamp = datetime.datetime.fromisoformat(data['time'].replace('Z', '+00:00')).timestamp()
+                image_events.append((stamp, 1 if metric == 'image_upload_attempts' else -1, tags['phase']))
             if metric == 'vus':
                 vu_min = value if vu_min is None else min(vu_min, value)
                 vu_max = max(vu_max, value)
@@ -100,9 +104,19 @@ def aggregate(output, config):
     for _stamp, delta in sorted(inflight_events, key=lambda event: (event[0], -event[1])):
         outstanding += delta
         peak = max(peak, outstanding)
+    image_outstanding, image_peak = 0, 0
+    image_phase_outstanding, image_phase_peak = defaultdict(int), defaultdict(int)
+    for _stamp, delta, phase in sorted(image_events, key=lambda event: (event[0], -event[1])):
+        image_outstanding += delta
+        image_peak = max(image_peak, image_outstanding)
+        image_phase_outstanding[phase] += delta
+        image_phase_peak[phase] = max(image_phase_peak[phase], image_phase_outstanding[phase])
     (output/'aggregate.json').write_text(json.dumps({'groups': result, 'distinct_users_by_phase': {key: len(value) for key, value in users.items()},
         'sampled_vus_min': vu_min, 'sampled_vus_max': vu_max, 'metrics_stream_complete': metrics_complete,
         'client_inflight_peak': peak, 'client_requests_without_completion_metric': outstanding,
+        'inflight_scope': 'business workflows, not individual HTTP subrequests',
+        'image_upload_inflight_peak': image_peak, 'image_uploads_without_completion_metric': image_outstanding,
+        'image_upload_inflight_peak_by_phase': dict(image_phase_peak),
         'actual_plateau_success_per_second': {kind: count/config['scenario_meta'][kind]['plateau_seconds'] for kind, count in completions_in_plateau.items()},
         'capacity_verdict': 'NOT_VERIFIED'}, indent=2)+'\n')
     return result

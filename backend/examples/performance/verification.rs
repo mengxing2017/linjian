@@ -98,11 +98,13 @@ pub async fn verify(pool: &PgPool, ledger: &Path, run_id: &str) -> Result<Value,
         .filter(|(marker, row)| row["ok"] == true && !seen.contains(*marker))
         .count();
     let success_count = entries.values().filter(|row| row["ok"] == true).count();
+    let images = super::images::verify(pool, &entries).await?;
     Ok(json!({
         "attempted_writes": entries.len(), "successful_responses": success_count,
         "committed_rows": committed_rows, "committed_without_success_response": committed_without_success,
         "missing_successful_writes": missing_success, "content_or_ownership_mismatches": mismatches,
-        "integrity_passed": mismatches == 0 && missing_success == 0,
+        "integrity_passed": mismatches == 0 && missing_success == 0 && images["integrity_passed"] == true,
+        "images": images,
         "source_atomicity": "NOT_VERIFIED: fixture has no source binding and uses manual moderation",
     }))
 }
