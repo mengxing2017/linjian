@@ -72,7 +72,7 @@ async fn validate_rows(
     let mut errors = vec![];
     for (index, row) in rows.iter().enumerate() {
         let result = async {
-            row.validate(school, Utc::now())?;
+            row.validate(school)?;
             post_content::validate(tx, school, actor, None, &row.post()).await
         }
         .await;

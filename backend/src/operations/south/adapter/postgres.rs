@@ -169,7 +169,7 @@ async fn check_action(
         && page == "post"
     {
         let s = s.ok_or_else(|| Error::Invalid("平台广告不能引用学校帖子".into()))?;
-        sqlx::query("SELECT id FROM posts WHERE id=$1 AND school_id=$2 AND audience='public' AND audit_status='approved' AND visibility='visible' FOR SHARE").bind(object_id).bind(s).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
+        sqlx::query("SELECT id FROM posts WHERE id=$1 AND school_id=$2 AND linjian_post_public(posts) FOR SHARE").bind(object_id).bind(s).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     }
     Ok(())
 }
@@ -302,7 +302,7 @@ impl Store for Repository {
                 }
                 auth_read(&mut tx, a, s, &context).await?;
                 let (limit, offset) = page.fetch_bounds()?;
-                let rows: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title,'content',content,'images',linjian_post_image_urls(id)) FROM posts WHERE school_id=$1 AND audience='public' AND audit_status='approved' AND visibility='visible' AND (title ILIKE $2 OR content ILIKE $2) ORDER BY created_at DESC,id LIMIT $3 OFFSET $4").bind(school(s)?).bind(format!("%{}%",page.search.as_deref().unwrap_or(""))).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
+                let rows: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title,'content',content,'images',linjian_post_image_urls(id)) FROM posts WHERE school_id=$1 AND linjian_post_public(posts) AND (title ILIKE $2 OR content ILIKE $2) ORDER BY created_at DESC,id LIMIT $3 OFFSET $4").bind(school(s)?).bind(format!("%{}%",page.search.as_deref().unwrap_or(""))).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
                 let rows: Vec<Value> = rows
                     .into_iter()
                     .map(|row| {

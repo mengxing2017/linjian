@@ -1,7 +1,7 @@
 WITH candidates AS MATERIALIZED (
     SELECT id, school_id, title, display_published_at
     FROM posts
-    WHERE school_id=$1 AND audience='public' AND audit_status='approved' AND visibility='visible'
+    WHERE school_id=$1 AND linjian_post_public(posts)
       AND display_published_at BETWEEN $2 AND $3
     ORDER BY id
 ), likes AS (

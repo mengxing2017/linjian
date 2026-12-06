@@ -24,7 +24,7 @@ impl Repository {
                 'liked',EXISTS(SELECT 1 FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND account_id=$3 AND kind='like'),
                 'collected',EXISTS(SELECT 1 FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND account_id=$3 AND kind='collect'),
                 'author_followed',EXISTS(SELECT 1 FROM follows WHERE school_id=p.school_id AND follower_id=$3 AND target_id=p.author_id),
-                'can_interact',false,'can_share',false,
+                'can_interact',false,'can_share',false,'publicly_visible',linjian_post_public(p),
                 'active_member',($5 OR EXISTS(SELECT 1 FROM miniapp_users u JOIN accounts a ON a.id=u.account_id JOIN school_memberships m ON m.account_id=a.id JOIN sessions se ON se.account_id=a.id WHERE a.id=$3 AND a.active AND u.status='normal' AND m.school_id=p.school_id AND m.role<>'revoked' AND se.token_hash=$6 AND se.kind='miniapp' AND linjian_session_valid(se)))
             ) FROM posts p JOIN schools s ON s.id=p.school_id
             WHERE p.school_id=$1 AND p.id=$2 AND s.active AND p.visibility<>'deleted'
@@ -36,7 +36,12 @@ impl Repository {
             .fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
         let mut state: PostInteractionState =
             serde_json::from_value(value.clone()).map_err(|_| Error::Unavailable)?;
-        state.set_capabilities(value["active_member"].as_bool().ok_or(Error::Unavailable)?);
+        state.set_capabilities(
+            value["active_member"].as_bool().ok_or(Error::Unavailable)?
+                && value["publicly_visible"]
+                    .as_bool()
+                    .ok_or(Error::Unavailable)?,
+        );
         if !actor.is_admin_browser() {
             let verified: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_phone_bindings WHERE account_id=$1 AND status='verified')")
                 .bind(actor.id).fetch_one(&self.0).await?;
@@ -55,7 +60,7 @@ impl Repository {
                 .await?;
         }
         if add {
-            let exists:Option<bool>=sqlx::query_scalar("SELECT true FROM posts WHERE school_id=$1 AND id=$2 AND audience='public' AND audit_status='approved' AND visibility='visible' FOR SHARE").bind(s).bind(id).fetch_optional(&mut *tx).await?;
+            let exists:Option<bool>=sqlx::query_scalar("SELECT true FROM posts WHERE school_id=$1 AND id=$2 AND linjian_post_public(posts) FOR SHARE").bind(s).bind(id).fetch_optional(&mut *tx).await?;
             if exists.is_none() {
                 return Err(Error::NotFound);
             }

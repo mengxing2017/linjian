@@ -149,7 +149,7 @@ impl Repository {
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
         crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
         let post = v.post_id;
-        sqlx::query("SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (audience='public' AND audit_status='approved' AND visibility='visible')) FOR SHARE")
+        sqlx::query("SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (linjian_post_public(posts))) FOR SHARE")
             .bind(s).bind(post).bind(a.id).bind(a.has_permission(s,"content.post.read")).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
         let item=sqlx::query_scalar("INSERT INTO cases(id,school_id,account_id,kind,post_id,content,contact,images) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING to_jsonb(cases)-'handled_at'-'handled_by'-'submitted_ip'-'deleted_by'-'submission_key'").bind(Uuid::now_v7()).bind(s).bind(a.id).bind("report").bind(post).bind(&v.content).bind(&v.contact).bind(json!(v.images)).fetch_one(&mut *tx).await?;
         tx.commit().await?;

@@ -37,9 +37,8 @@ impl SeedRow {
             revision: None,
         }
     }
-    pub fn validate(&self, school: Uuid, now: DateTime<Utc>) -> Result<()> {
-        self.post().validate(school)?;
-        require(self.display_published_at <= now, "发布时间不能晚于当前时间")
+    pub fn validate(&self, school: Uuid) -> Result<()> {
+        self.post().validate(school)
     }
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -193,9 +192,9 @@ mod tests {
         input.authors[0].avatar_id = None;
         input.rows.push(row.clone());
         assert!(input.validate().is_err());
-        assert!(
-            row.validate(Uuid::nil(), Utc::now() - chrono::Duration::days(1))
-                .is_err()
-        );
+        row.validate(Uuid::nil()).unwrap();
+        let mut scheduled = row;
+        scheduled.display_published_at = Utc::now() + chrono::Duration::days(365);
+        scheduled.validate(Uuid::nil()).unwrap();
     }
 }

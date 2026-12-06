@@ -17,7 +17,7 @@ impl crate::community::south::port::PostCommands for Repository {
             crate::miniapp_users::south::adapter::postgres::phone::require_verified(&mut tx, a)
                 .await?;
         }
-        let current: Value = sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (audience='public' AND audit_status='approved' AND visibility='visible')) FOR UPDATE")
+        let current: Value = sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (author_id=$3 OR $4 OR (linjian_post_public(p))) FOR UPDATE")
             .bind(s).bind(id).bind(a.id).bind(a.has_permission(s,"content.post.read")).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
         if crate::business::uuid(&current, "author_id")? != a.id {
             return Err(Error::Forbidden);

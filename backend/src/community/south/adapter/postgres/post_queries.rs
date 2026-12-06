@@ -77,7 +77,7 @@ impl Repository {
         crate::schools::south::adapter::postgres::Repository(self.0.clone())
             .require_active(s)
             .await?;
-        let v:Value=sqlx::query_scalar("SELECT linjian_public_post(posts)||jsonb_build_object('author_name',(SELECT coalesce((SELECT nickname FROM miniapp_users WHERE account_id=accounts.id),display_name) FROM accounts WHERE id=posts.author_id),'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=posts.school_id AND post_id=posts.id AND kind='like'),'comment_count',(SELECT count(*) FROM comments WHERE school_id=posts.school_id AND post_id=posts.id AND audit_status='approved' AND visibility='visible' AND NOT deleted)) FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND ($3 OR author_id=$4 OR (audience='public' AND audit_status='approved' AND visibility='visible'))").bind(s).bind(id).bind(a.has_permission(s,"content.post.read")).bind(a.id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
+        let v:Value=sqlx::query_scalar("SELECT linjian_public_post(posts)||jsonb_build_object('author_name',(SELECT coalesce((SELECT nickname FROM miniapp_users WHERE account_id=accounts.id),display_name) FROM accounts WHERE id=posts.author_id),'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=posts.school_id AND post_id=posts.id AND kind='like'),'comment_count',(SELECT count(*) FROM comments WHERE school_id=posts.school_id AND post_id=posts.id AND audit_status='approved' AND visibility='visible' AND NOT deleted)) FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND ($3 OR author_id=$4 OR (linjian_post_public(posts)))").bind(s).bind(id).bind(a.has_permission(s,"content.post.read")).bind(a.id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
         if self.post_disliked(a, s, id).await? {
             return Ok(crate::community::domain::content_preference::hidden(
                 s,
@@ -96,7 +96,7 @@ impl Repository {
             sqlx::query("SET LOCAL statement_timeout='150ms'")
                 .execute(&mut *tx)
                 .await?;
-            let browse: Option<i64> = sqlx::query_scalar("WITH candidate AS (SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND ($3 OR author_id=$4 OR (audience='public' AND audit_status='approved' AND visibility='visible')) FOR UPDATE SKIP LOCKED) UPDATE posts SET browse=browse+1 WHERE id IN (SELECT id FROM candidate) RETURNING browse")
+            let browse: Option<i64> = sqlx::query_scalar("WITH candidate AS (SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (created_via<>'seed' OR display_published_at<=statement_timestamp()) AND ($3 OR author_id=$4 OR (linjian_post_public(posts))) FOR UPDATE SKIP LOCKED) UPDATE posts SET browse=browse+1 WHERE id IN (SELECT id FROM candidate) RETURNING browse")
                 .bind(s).bind(id).bind(a.has_permission(s,"content.post.read")).bind(a.id).fetch_optional(&mut *tx).await?;
             tx.commit().await?;
             Ok::<_, Error>(browse)
