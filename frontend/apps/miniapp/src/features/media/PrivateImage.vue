@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, getCurrentInstance } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, getCurrentInstance } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import { imagePath, releaseImages, invalidateImage } from './files'
 import { onScopeChange } from '../school-context/context'
 const props = withDefaults(defineProps<{ school: string; source: string; sources?: string[]; gallery?: boolean; thumbnail?: boolean; crop?: boolean; variant?: 'detail' | 'feed' }>(), { variant: 'detail' })
+const previewSources = computed(() => props.gallery && !props.thumbnail && props.sources?.includes(props.source) ? props.sources : [props.source])
+const previewLabel = computed(() => previewSources.value.length > 1 ? `查看第 ${previewSources.value.indexOf(props.source) + 1} 张图片，共 ${previewSources.value.length} 张` : '查看图片')
 const local = ref(''),
   error = ref(false)
 let generation = 0
@@ -22,6 +24,8 @@ const stop = onScopeChange(() => {
   error.value = false
 })
 onUnmounted(() => {
+  mounted = false
+  visible = false
   generation++
   disconnect()
   releaseImages(owner)
@@ -77,7 +81,7 @@ function schedule() {
 }
 onMounted(() => { mounted = true; schedule() })
 watch(
-  () => [props.school, props.source, props.variant],
+  () => [props.school, props.source, props.variant, props.gallery, props.thumbnail, ...(props.sources ?? [])],
   schedule,
   { immediate: true },
 )
@@ -86,47 +90,47 @@ async function preview() {
   if (!local.value || !visible || opening) return
   opening = true
   const turn = generation
+  const school = props.school, source = props.source, sources = [...previewSources.value]
+  const current = () => turn === generation && visible && mounted
   try {
-    const path = await imagePath(props.school, props.source, owner, undefined, 'interaction')
-    if (turn === generation) {
+    const original = imagePath(school, source, owner, undefined, 'interaction')
+    let paths: string[], path: string
+    if (sources.length > 1) {
+      try {
+        paths = await Promise.all(sources.map(item => item === source ? original : imagePath(school, item, owner, undefined, 'interaction')))
+        path = paths[sources.indexOf(source)]
+      } catch {
+        if (!current()) return
+        path = await original
+        if (!current()) return
+        paths = [path]
+        uni.showToast({ title: '部分图片暂不可用，已打开当前图片', icon: 'none' })
+      }
+    } else {
+      path = await original
+      paths = [path]
+    }
+    if (current()) {
       previewing = true
-      await uni.previewImage({ urls: [path], current: path })
+      await uni.previewImage({ urls: paths, current: path })
     }
   } catch {
     previewing = false
     if (!visible) releaseImages(owner)
-    if (turn === generation) uni.showToast({ title: '高清图加载失败，请重试', icon: 'none' })
-  } finally { opening = false }
-}
-async function previewAll() {
-  const turn = generation
-  if (!visible || opening) return
-  opening = true
-  try {
-    const paths = await Promise.all((props.sources ?? [props.source]).map(source => imagePath(props.school, source, owner, undefined, 'interaction')))
-    if (turn === generation) {
-      previewing = true
-      await uni.previewImage({ urls: paths, current: paths[(props.sources ?? []).indexOf(props.source)] ?? paths[0] })
-    }
-  } catch {
-    previewing = false
-    if (!visible) releaseImages(owner)
-    if (turn === generation) uni.showToast({ title: '组图加载失败，可点击图片查看单张原图', icon: 'none' })
+    if (current()) uni.showToast({ title: '高清图加载失败，请重试', icon: 'none' })
   } finally { opening = false }
 }
 </script>
 <template>
   <view class="private-image-slot" :class="{ 'gallery-slot': gallery || thumbnail, 'upload-image-slot': thumbnail }">
-  <image v-if="local && !error" class="post-image" :class="{ 'feed-image': variant === 'feed' }" :src="local" aria-label="查看单张原图" :mode="crop ? 'aspectFill' : thumbnail ? 'aspectFit' : variant === 'feed' || gallery ? 'aspectFill' : 'widthFix'" @error="failed" @tap.stop="preview" />
+  <image v-if="local && !error" class="post-image" :class="{ 'feed-image': variant === 'feed' }" :src="local" :aria-label="previewLabel" :mode="crop ? 'aspectFill' : thumbnail ? 'aspectFit' : variant === 'feed' || gallery ? 'aspectFill' : 'widthFix'" @error="failed" @tap.stop="preview" />
   <view v-else class="image-placeholder" :class="{ 'feed-placeholder': variant === 'feed' }" :role="error ? 'button' : undefined" :aria-label="error ? '图片加载失败，点击重试' : '图片加载中'" @tap.stop="error && load()">
     {{ error ? '图片加载失败，点击重试' : '图片加载中…' }}
   </view>
-  <button v-if="local && sources && sources.length > 1" class="all-images" size="mini" @tap.stop="previewAll">查看组图</button>
   </view>
 </template>
 <style scoped>
 .gallery-slot { position: relative; width: 100%; height: 0; padding-bottom: 100%; min-width: 0; overflow: hidden; border-radius: 12rpx; }
-.all-images { position: absolute; bottom: 0; right: 0; z-index: 1; font-size: 14px; line-height: 20px; padding: 0 10px; }
 .gallery-slot .post-image, .gallery-slot .image-placeholder { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; box-sizing: border-box; }
 .upload-image-slot .image-placeholder { display: flex; align-items: center; justify-content: center; padding: 8rpx; font-size: var(--linjian-font-caption); }
 .feed-image, .feed-placeholder {
