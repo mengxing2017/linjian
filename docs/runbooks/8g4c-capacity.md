@@ -42,6 +42,18 @@ docker compose -f compose.yaml -f compose.capacity.yaml up -d
 
 它为 API/PostgreSQL 各设置 3GiB、Web 设置 256MiB 上限，限制 PostgreSQL连接数为 40，并设置 shared_buffers=768MB、work_mem=4MB、maintenance_work_mem=128MB 与日志轮转。余下内存用于宿主、代理及系统缓存；数据库临时文件/WAL/媒体/备份仍需独立磁盘预算。OOM 上限不是正常内存目标，不能代替实测；如宿主还有其他服务，必须重算。没有新增业务运行检查或未实现的环境变量。
 
+### 文件句柄与共享数据库
+
+基础 `compose.yaml` 为 `api`、`web` 的 nofile soft / hard 显式设置 65536，容量覆盖继承；`web` 运行 Caddy，也承担小程序 API 转发。PostgreSQL 的句柄限制保持运行环境默认，不套用 5000 个用户连接预算。此变更不增加数据库主池、准入槽位或全局连接数。
+
+部署前检查 `docker compose -f compose.yaml -f compose.capacity.yaml config --quiet`。在维护窗口重新创建 API / Caddy，保留既有卷、环境和网络；只修改 YAML 或 restart 不能代替重建后的生效核验。分别查看容器 `HostConfig.Ulimits` 与真实服务 PID 的 `/proc/<PID>/limits`、`/proc/<PID>/fd`，不能用新建 exec Shell 推断既有进程。不要为此执行 `down -v`，也不需要因本次改动重启数据库。
+
+保持主池 10，确认池等待而非锁 / CPU 是瓶颈后才考虑 30；Linjian 全部 API 副本的主池总预算不得超过 50。共享 PG 还需计入其他系统峰值、观察 / 管理连接及保留连接；仅限制单池不能保证其他系统余量。容量覆盖的 PG 全局 `max_connections=40` 不适合未经核算直接用于共享集群，本次不自动修改它。
+
+显式手动运行 `tools/performance/fd_probe.py` 可在服务器采集真实 PID、启动标识、限制、FD 类型和 TCP 状态；权限不足明确失败，不读容器环境或输出 FD 原始链接。正式压测需提供新鲜快照和连续服务端证据，70% 告警、85% 中止升压并标无效。API / 代理 / 发压端验证 VU 预算，PG 只观察现有实际限制。详细参数、同步方式、跨主机限制见 `tools/performance/README.md`；这些检查不进入业务启动或默认 CI。
+
+回退先停止负载、排空存量连接，再恢复原配置并重建受影响服务。已确认 1024 不足时，不可保持目标负载直接降低限制。无 EMFILE 不等于容量通过；429、死锁、连接池等待和写入结果不确定继续独立跟踪。
+
 ## 导入、报表和活动统计
 
 - 词条/标签解析不占 async worker；预检查重与提交插入集合化，排序、版本、幂等、权限、审计与原子提交不变。正文导入仍保持全批事务与 Outbox 原子性，没有偷偷拆成部分成功。

@@ -48,6 +48,8 @@ python3 tools/performance/run.py --scenario read-5000 \
   --target-file /tmp/linjian-perf-fixture/target.json \
   --credentials-file /tmp/linjian-perf-fixture/credentials.json \
   --environment-evidence /tmp/linjian-perf-environment.json \
+  --server-fd-snapshot /tmp/linjian-server-fd/snapshot.json \
+  --server-fd-observations /tmp/linjian-server-fd/observations.ndjson \
   --output /tmp/linjian-performance
 ```
 
@@ -60,12 +62,36 @@ python3 tools/performance/run.py --scenario read-5000 \
   "dedicated_server": true,
   "separate_generator": true,
   "server_nofile_soft": 65536,
+  "fd_extra_roles": [],
   "server_identity": "填写实际独立服务器标识",
   "configuration_evidence": "填写配置快照与资源观测文件位置"
 }
 ```
 
 这份声明不等于自动验证硬件、网络或目标 API 的数据库配置；必须附实际证据人工核对。正式运行还要求服务器与压测进程的 FD 软上限至少为 `2 × 场景最大 VU + 1024`，不足时拒绝发压，不自动调高。远程服务器的主机 / 容器 / 代理指标由服务器端另外采集，脚本自身 `/proc` 数据只属于运行脚本的机器，不能冒充远端观测。`--server-pid` 也仅能监控本机进程。
+
+### 进程句柄证据与共享数据库预算
+
+基础 Compose 为 API、Caddy（服务名 `web`）显式配置 nofile soft / hard 65536；容量覆盖文件继承，不改 PostgreSQL 的句柄限制。更改后需重新创建对应容器，再核查实际服务 PID，不以容器内新 Shell 的 `ulimit` 代替。`web` 在此只作为小程序 API 入口代理，不发 Web 管理页面并发请求。
+
+正式模式现在必须附上真实服务端快照和连续观测，单独声明 `server_nofile_soft` 不再足够。在服务所在 Linux 主机显式启动只读采集器，参数必须是当前部署的实际容器名，而不是示例名称：
+
+```sh
+LINJIAN_PERF_ENABLED=1 python3 tools/performance/fd_probe.py \
+  --server-identity perf-server-01 --output /tmp/linjian-server-fd \
+  --container api=actual-api-container \
+  --container proxy=actual-caddy-container \
+  --container database=actual-postgres-container
+```
+
+- `server_identity` 必须与环境证据一致。普通进程使用 `--process ROLE=PID`；有可靠 PID 文件时使用 `--pid-file ROLE=/path/to/service.pid`。容器和 PID 文件每轮重新解析，静态 PID 复用会报错；记录启动 ticks、host boot ID 和进程树。目标服务在压测中重启会使验收无效，而不是悄悄将新 PID 当原服务继续计分。
+- 采集器输出权限为 0700 目录 / 0600 文件，只读取 FD 类型与所属 socket 的 TCP 状态，不输出 FD 链接目标、SQL、口令或容器环境。输出目录必须新建；无权限、服务停止、采集不完整明确标错。`--once` 仅做只读核验，不足以代替整轮持续证据。
+- 由人员提供受控共享证据目录或外部同步，将输出送到独立压测机；工具不连接 SSH、不接受远端任意命令。建议同步间隔不超过 5 秒，更新文件使用原子替换。初始快照最多 60 秒，连续观测最新完整样本最多 15 秒，二者服务器和服务启动身份必须一致。时钟需同步；采集器保持运行至负载结束并继续观测回落。
+- 必须覆盖 `api`、`proxy`、`database`。如另有外层代理，在 `fd_extra_roles` 声明角色（例如 `edge-proxy`）并增加对应采集参数；不能省略后仍称链路全部核验。当前单份快照只覆盖一台 Linux 主机；跨主机数据库 / 外层代理需人工补充各机观测，本工具不支持跨主机证据合并，未覆盖时不得宣称正式链路验收完成。
+- API、代理和压测端按实际场景最大 VU 总数计算 `2 × VU + 1024` 门槛，混合场景为 11624，过载阶段会更高。每个 API 根进程的实测限制还要与 `server_nofile_soft` 一致；PG 仅核验真实软 / 硬限制、使用率和采样完整性，**不套用该 VU 门槛，也不要求提高 PG nofile**。
+- 监控每 5 秒记录本地发压进程，以及来自服务端的最新样本；FD 使用率达到 70% 告警，85% 优雅中止。内存不足、证据过期 / 缺失、采样失败或服务重启同样标为无效；优雅中止 20 秒仍未退出才强制结束。无限限制不计算比例，采集错误不计作 0。
+- 保持 API 主池默认 10。不因 FD 修复增加池或 PostgreSQL 全局连接数；只有确认池等待是瓶颈后才考虑 30，Linjian 各 API 副本的主池总预算不超过 50。还需为观察连接、后台工具、其他系统及数据库管理预留连接。容量覆盖中的 `max_connections=40` 仅适合按该预算规划的独立 PG；共享集群不能照搬它或未经核算就升到 30 个池连接。
+- PostgreSQL `max_connections`、每进程文件使用和系统 nofile 是不同资源。池够不够依据池等待、事务时间、数据库锁与其他系统峰值，不以“用户数 = 数据库连接数”估算。响应丢失后的已提交写入仍需单独核对；本次不新增发帖 / 评论幂等契约，不引入自动重试。
 
 ### 场景
 
@@ -104,5 +130,5 @@ python3 tools/performance/run.py --scenario read-5000 \
 - 基线已发布帖子使用现有领域摘要 / 指纹逻辑准备测试审核记录与不可变发布快照，保持数据库发布证据约束；压测期间的新写入仍遵循默认手动审核策略，不绕过审核。没有来源订阅时核对库计数，不要求生成不存在的 Outbox；`verification.json` 会把来源原子性标为未验证。来源绑定、正常交付和故障恢复需在独立配置完成后补测，不依赖旧项目。
 - 当前断言覆盖普通用户返回学校、资源类型 / ID、写入作者、正文及评论所属帖子；前置检查已覆盖非法 Token 和跨校读取。撤权、已过期会话、运行中权限变更仍需另行专项，不能从普通负载推断这些负例已通过。
 - 不自动冷启动服务器、清操作系统缓存、采集远程代理连接数或真实磁盘 IOPS；由测试人员在独立环境按方案另行执行并附证据。
-- 自测可显式运行 `node --test tools/performance/model.test.mjs` 和 `python3 tools/performance/self_test.py`；前者复用现有 API contract fixture，后者验证安全参数、平台期对齐、突发阈值与结果解析，均不发 HTTP 压力。
+- 自测可显式运行 `node --test tools/performance/model.test.mjs` 和 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/performance -p '*test.py'`；覆盖安全参数、阶段对齐、结果解析、FD 证据及只读采集烟测，不发 HTTP 压力。
 - 所有原始结果建议放 `/tmp` 或受控证据盘；`report/` 仅保留脱敏结果和瓶颈清单，不提交凭据、连接文件或真实用户正文。完成后由人员手动确认并清理独立资源。
