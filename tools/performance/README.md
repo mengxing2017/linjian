@@ -42,6 +42,29 @@ python3 tools/performance/local_probe.py \
 
 ## 独立环境执行
 
+### 429 / 连接效率诊断
+
+`local_probe.py` 支持 `--write-active`（默认 16）、`--write-queue-capacity`（284）、`--write-queue-wait-ms`（1500）、`--database-max-connections`（10，诊断上限 30）、`--database-acquire-timeout-ms`（1000）。不传参数就使用与 API / Compose 相同的推荐档位；这些覆盖项仅供诊断调优。配置作为声明写入 manifest；它不代替观测。比较时固定构建、数据、负载与日志，只改变一个参数。
+
+显式追加 `--metrics-port 18092` 后，API 仅回环导出 Prometheus，观测器每轮保存原始指标；请求采样失败会停止测试并判无效。指标包括按原因拒绝、驻留/执行、SQLx 获取连接耗时、池空闲/总数以及发帖/评论事务阶段；数据库 SQL/锁仍看单独采样。没有默认运行性能测试的新入口。
+
+新 k6 指标用请求开始分钟归属 cohort，跨分钟完成不改变分母；`completion_windows` 仅表示按完成时间的吞吐。旧流缺少 `start_minute` 时只保留完整汇总并标记 `minute_cohorts_complete=false`，不伪造分钟成功率。`success_p95_ms` / `success_p99_ms` 与所有尝试延迟分开；`unfinished` 保留未完成请求，失败不从分母删除。
+
+额外的 `--arrival-rate 100` 使用 k6 `constant-arrival-rate`，仅允许单类非突发诊断；VU 参数此时为发压端上限，不冒充已到达 300 / 5000 活跃 VU。输出 `dropped_iterations`，有调度丢失或尝试数不足即失败；不替换原闭环正式验收，不添加隐式重试或休眠。
+
+示例仍需先设置本节前述两个显式压测确认变量；这只是本机诊断，不是正式容量验收：
+
+```sh
+python3 tools/performance/local_probe.py --scenario write-300 \
+  --users 300 --posts 200 --comments 200 --school-distribution single \
+  --duration-seconds 15 --nofile 65536 --metrics-port 18092 \
+  --k6 /path/to/k6 --output /tmp/linjian-429-diagnostic
+```
+
+正式 8G4C 目标未通过前不得只按 429 降低宣布成功；后台、专用会话锁和观察连接同样计入数据库预算。本次不透明接入 PgBouncer 事务池，不引入普遍写重试或新幂等协议。
+
+推荐默认档位在本机 Release 的 300 独立用户、单校发帖 15 秒诊断中，3608 次均成功，成功 p95 1440ms / p99 1496ms，账本一致；不是 8G4C 容量验收。不需要启用容量覆盖文件才能获得这些默认值。若复现本轮原保守配置失败基线，必须显式传 `--write-queue-capacity 64 --write-queue-wait-ms 250`，不能将历史默认与现在默认混淆。对比与剩余风险见 `report/429框架化修复实施与验证记录.md`。
+
 在独立测试实例上创建一个空库，人工核对数据库实例、权限和 API 实际配置。以下均为示例，目标需明确替换。
 
 ```sh

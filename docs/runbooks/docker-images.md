@@ -284,7 +284,12 @@ docker compose --env-file .env up -d --no-build --no-deps --force-recreate --wai
 | `LINJIAN_DATABASE_USER` | `linjian` | 默认 `linjian`，可在 `.env` 修改。 |
 | `LINJIAN_DATABASE_PASSWORD` | 无，分项连接时必填 | 从 `.env` 注入，与 PostgreSQL 初始化密码一致；无需 URL 编码。 |
 | `LINJIAN_DATABASE_SSL_MODE` | `prefer` | 默认 `prefer`，可在 `.env` 修改。 |
-| `LINJIAN_DATABASE_MAX_CONNECTIONS` | `10` | 默认 `10`，可在 `.env` 修改；连接池上限允许 1–100。 |
+| `LINJIAN_DATABASE_MAX_CONNECTIONS` | `10` | 单池允许 1–50，调优先比较 10 / 20 / 30；受总预算校验约束。 |
+| `LINJIAN_DATABASE_INSTANCE_COUNT` | `1` | 声明 API 实际副本数；所有实例池上限加预留不得超过总预算。 |
+| `LINJIAN_DATABASE_CONNECTION_BUDGET` | `50` | Linjian 总连接预算，最大 50；须为其他系统留出资源。 |
+| `LINJIAN_DATABASE_RESERVED_CONNECTIONS` | `2` | 所有池外后台、工具、维护等连接预留；共享主池的任务不重复计入。 |
+| `LINJIAN_DATABASE_ACQUIRE_TIMEOUT_MS` | `1000` | 获取连接最长等待 100–3000ms；不等于 SQL 执行超时。 |
+| `LINJIAN_METRICS_BIND_ADDR` | 空，关闭 | 可设 `127.0.0.1:9090`，只允许回环，不映射公共端口。 |
 | `LINJIAN_DATABASE_URL` | 不设置 | 未注入；设置后优先于 host、port、name、user、password、SSL 分项，连接池上限仍单独生效。 |
 
 数据库账号用于 API 连接 PostgreSQL，与 `/admin` 登录账号独立。Compose 将 `LINJIAN_DATABASE_NAME`、`LINJIAN_DATABASE_USER`、`LINJIAN_DATABASE_PASSWORD` 分别传给 PostgreSQL 的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`。这些初始化变量只对空数据卷生效。
