@@ -2,6 +2,7 @@ use crate::system::{north::local::SystemService, south::adapter::postgres::Postg
 use sqlx::PgPool;
 #[derive(Clone, Default)]
 pub struct Options {
+    pub http_admission: crate::config::http_admission::Mode,
     pub admin_captcha: crate::identity::south::adapter::captcha::Engine,
     pub endpoints: crate::config::origins::PublicEndpoints,
     pub insecure_local_auth: bool,
@@ -22,6 +23,7 @@ impl Options {
         files: crate::media::south::adapter::filesystem::Files,
     ) -> Result<Self, String> {
         Ok(Self {
+            http_admission: crate::config::http_admission::Mode::from_env()?,
             admin_captcha: Default::default(),
             endpoints: crate::config::origins::PublicEndpoints::from_env(local)?,
             insecure_local_auth: local,
@@ -47,6 +49,7 @@ impl Options {
         school_changes: crate::school_changes::south::adapter::postgres::Settings,
     ) -> Self {
         Self {
+            http_admission: Default::default(),
             admin_captcha: Default::default(),
             endpoints: crate::config::origins::PublicEndpoints::local_admin(),
             insecure_local_auth: true,

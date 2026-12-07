@@ -1,20 +1,27 @@
-use crate::resources::Budget;
+mod body;
+#[cfg(test)]
+mod bounded_tests;
+mod policy;
+mod queue;
+
+use crate::{config::http_admission::Mode, resources::Budget};
 use axum::{
-    body::Body,
     extract::{Request, State},
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use http_body::{Body as HttpBody, Frame, SizeHint};
-use std::{
-    pin::Pin,
-    task::{Context, Poll},
-};
-use tokio::sync::OwnedSemaphorePermit;
+use body::{AdmittedBody, Completion};
+use policy::Policy;
+use queue::{Queue, Rejection};
+use tokio::time::{Duration, Instant};
 
 #[derive(Clone)]
 pub struct Admission {
+    mode: Mode,
     requests: Budget,
+    reads: Queue,
+    writes: Queue,
+    other: Queue,
     uploads: Budget,
     media_workflow: Budget,
     login: Budget,
@@ -28,7 +35,11 @@ pub struct Admission {
 impl Default for Admission {
     fn default() -> Self {
         Self {
+            mode: Mode::default(),
             requests: Budget::new("http_request", 64),
+            reads: Queue::new("read", 32, 128, Duration::from_millis(150)),
+            writes: Queue::new("write", 16, 64, Duration::from_millis(250)),
+            other: Queue::new("other", 16, 16, Duration::from_millis(100)),
             uploads: Budget::new("http_upload", 4),
             media_workflow: Budget::new("http_media_workflow", 100),
             login: Budget::new("http_login", 8),
@@ -42,39 +53,69 @@ impl Default for Admission {
 }
 
 impl Admission {
-    pub fn with_pool(pool: sqlx::PgPool) -> Self {
-        Self {
+    pub fn with_pool(pool: sqlx::PgPool, mode: Mode) -> Self {
+        let mut admission = Self {
+            mode,
             pool: Some(pool),
             ..Self::default()
+        };
+        if mode == Mode::Immediate {
+            admission.reads = Queue::new("read", 32, 0, Duration::ZERO);
+            admission.writes = Queue::new("write", 16, 0, Duration::ZERO);
+            admission.other = Queue::new("other", 16, 0, Duration::ZERO);
         }
+        tracing::info!(
+            ?mode,
+            ordinary_active = 64,
+            ordinary_resident = if mode == Mode::Bounded { 272 } else { 64 },
+            media_active = 100,
+            login_active = 8,
+            "HTTP admission policy initialized"
+        );
+        admission
     }
 }
 
-struct AdmittedBody {
-    body: Body,
-    permits: Vec<OwnedSemaphorePermit>,
+struct Attempt {
+    route: String,
+    class: &'static str,
+    started: Instant,
+    phase: &'static str,
+    finished: bool,
 }
 
-impl HttpBody for AdmittedBody {
-    type Data = axum::body::Bytes;
-    type Error = axum::Error;
+impl Attempt {
+    fn reject(&mut self, error: crate::business::Error, reason: &'static str) -> Response {
+        self.finished = true;
+        let mut response = error.into_response();
+        response.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-store"),
+        );
+        tracing::info!(
+            class = self.class,
+            route = self.route,
+            reason,
+            status = response.status().as_u16(),
+            elapsed_ms = self.started.elapsed().as_millis() as u64,
+            "http admission rejected"
+        );
+        response
+    }
+}
 
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
-        let frame = Pin::new(&mut self.body).poll_frame(context);
-        if matches!(frame, Poll::Ready(None) | Poll::Ready(Some(Err(_)))) {
-            self.permits.clear();
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        if !self.finished {
+            tracing::info!(
+                class = self.class,
+                route = self.route,
+                phase = self.phase,
+                outcome = "cancelled_before_headers",
+                elapsed_ms = self.started.elapsed().as_millis() as u64,
+                "http request cancelled"
+            );
         }
-        frame
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.body.is_end_stream()
-    }
-    fn size_hint(&self) -> SizeHint {
-        self.body.size_hint()
     }
 }
 
@@ -82,77 +123,17 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
     if matches!(request.uri().path(), "/healthz" | "/readyz") {
         return next.run(request).await;
     }
-    let login = request.uri().path().starts_with("/api/v1/auth/");
-    let path = request.uri().path();
-    let upload_route = [
-        "/media",
-        "/avatar-assets",
-        "/resource-artwork",
-        "/school-change-documents",
-        "/site-logo-preparations",
-        "/home-menu-imports",
-        "/blocked-word-imports",
-        "/post-imports",
-    ]
-    .iter()
-    .any(|suffix| path.ends_with(suffix));
-    let upload = !matches!(
-        *request.method(),
-        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    ) && (upload_route
-        || !request
-            .headers()
-            .get(axum::http::header::CONTENT_TYPE)
-            .is_some_and(|value| {
-                value.as_bytes().starts_with(b"application/json")
-                    || value.as_bytes().starts_with(b"application/vnd.api+json")
-            }));
-    let heavy = ["-imports", "post-seed", "operation-reports", "/statistics"]
-        .iter()
-        .any(|fragment| path.contains(fragment));
-    let media_workflow = path.starts_with("/api/v1/schools/")
-        && (path.contains("/media/")
-            || (upload && path.ends_with("/media"))
-            || path.contains("/media-draft-leases/")
-            || (request.method() == axum::http::Method::POST && path.ends_with("/posts")));
-    let mut permits = Vec::with_capacity(2);
-    let budget = if login {
-        &admission.login
-    } else if media_workflow {
-        &admission.media_workflow
-    } else {
-        &admission.requests
-    };
-    match budget.enter() {
-        Ok(permit) => permits.push(permit),
-        Err(error) => return error.into_response(),
-    }
-    if upload && !media_workflow {
-        match admission.uploads.enter() {
-            Ok(permit) => permits.push(permit),
-            Err(error) => return error.into_response(),
-        }
-    }
-    if heavy {
-        match admission.heavy.enter() {
-            Ok(permit) => permits.push(permit),
-            Err(error) => return error.into_response(),
-        }
-    }
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let route = request
         .extensions()
         .get::<axum::extract::MatchedPath>()
         .map(|path| path.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".into());
-    let endpoint = (request.method() == axum::http::Method::GET)
-        .then(|| super::home_reads::endpoint(&route))
-        .flatten();
-    if let Some(endpoint) = endpoint {
-        tracing::info!(endpoint, route, "home read request started");
-    }
-    // Bound the entire API chain: authentication, pool acquisition, all queries,
-    // external calls and privacy projection. A statement timeout alone is not enough.
+    let policy = Policy::for_request(&request, &route);
+    let login = policy.class == "login";
+    let media_workflow = policy.class == "media";
+    let upload = policy.upload;
+    let heavy = policy.heavy;
     let timeout = if matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
@@ -165,9 +146,72 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
     } else {
         admission.request_timeout
     };
-    let response = match tokio::time::timeout(timeout, next.run(request)).await {
+    let deadline = started + timeout;
+    tracing::info!(class = policy.class, route, "http admission arrived");
+    let mut attempt = Attempt {
+        route: route.clone(),
+        class: policy.class,
+        started,
+        phase: "waiting",
+        finished: false,
+    };
+    let mut permits = Vec::with_capacity(2);
+    let queued = if !login && !media_workflow && admission.mode != Mode::Legacy {
+        let queue = match policy.class {
+            "read" => &admission.reads,
+            "write" => &admission.writes,
+            _ => &admission.other,
+        };
+        match queue.enter(deadline).await {
+            Ok(permit) => Some(permit),
+            Err(Rejection { error, reason }) => {
+                return attempt.reject(error, reason);
+            }
+        }
+    } else {
+        let budget = if login {
+            &admission.login
+        } else if media_workflow {
+            &admission.media_workflow
+        } else {
+            &admission.requests
+        };
+        match budget.enter() {
+            Ok(permit) => permits.push(permit),
+            Err(error) => return attempt.reject(error, "active_full"),
+        }
+        None
+    };
+    if upload && !media_workflow {
+        match admission.uploads.enter() {
+            Ok(permit) => permits.push(permit),
+            Err(error) => return attempt.reject(error, "upload_full"),
+        }
+    }
+    if heavy {
+        match admission.heavy.enter() {
+            Ok(permit) => permits.push(permit),
+            Err(error) => return attempt.reject(error, "heavy_full"),
+        }
+    }
+    let execution_started = Instant::now();
+    attempt.phase = "executing";
+    tracing::info!(
+        class = policy.class,
+        route,
+        queue_ms = started.elapsed().as_millis() as u64,
+        "http execution started"
+    );
+    let endpoint = (request.method() == axum::http::Method::GET)
+        .then(|| super::home_reads::endpoint(&route))
+        .flatten();
+    if let Some(endpoint) = endpoint {
+        tracing::info!(endpoint, route, "home read request started");
+    }
+    let response = match tokio::time::timeout_at(deadline, next.run(request)).await {
         Ok(response) => response,
         Err(_) => {
+            attempt.finished = true;
             tracing::warn!(
                 endpoint,
                 route,
@@ -183,18 +227,21 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
                 axum::http::header::CACHE_CONTROL,
                 axum::http::HeaderValue::from_static("no-store"),
             );
-            response
+            return response;
         }
     };
+    attempt.finished = true;
     let pool_size = admission.pool.as_ref().map(sqlx::PgPool::size);
     let pool_idle = admission.pool.as_ref().map(sqlx::PgPool::num_idle);
-    tracing::debug!(
+    tracing::info!(
+        class = policy.class,
         route,
         status = response.status().as_u16(),
         elapsed_ms = started.elapsed().as_millis() as u64,
+        handler_ms = execution_started.elapsed().as_millis() as u64,
         pool_size,
         pool_idle,
-        "http request completed"
+        "http response headers completed"
     );
     if let Some(endpoint) = endpoint {
         tracing::info!(
@@ -206,8 +253,18 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
             "home read request completed"
         );
     }
-    let (parts, body) = response.into_parts();
-    Response::from_parts(parts, Body::new(AdmittedBody { body, permits }))
+    AdmittedBody::wrap(
+        response,
+        permits,
+        queued,
+        Completion {
+            started,
+            headers: Instant::now(),
+            deadline,
+            route,
+            class: policy.class,
+        },
+    )
 }
 
 #[cfg(test)]

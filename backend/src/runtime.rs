@@ -90,7 +90,10 @@ async fn serve_inner(
         .all(|key| std::env::var_os(key).is_none())
     {
         let settings = crate::school_changes::south::adapter::postgres::Settings::from_env(&files)?;
-        bootstrap::Options::local_with_storage(files, settings)
+        let mut options = bootstrap::Options::local_with_storage(files, settings);
+        options.http_admission =
+            crate::config::http_admission::Mode::from_env().map_err(std::io::Error::other)?;
+        options
     } else {
         bootstrap::Options::from_env_with_files(local, files).map_err(std::io::Error::other)?
     };

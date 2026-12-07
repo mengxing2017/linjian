@@ -17,7 +17,10 @@ async fn not_found() -> axum::response::Response {
 
 pub fn app_router(application: Application) -> Router {
     let privacy_pool = application.pool.clone();
-    let admission = super::admission::Admission::with_pool(application.pool.clone());
+    let admission = super::admission::Admission::with_pool(
+        application.pool.clone(),
+        application.options.http_admission,
+    );
     let request_id = HeaderName::from_static("x-request-id");
     Router::new()
         .route("/healthz", get(remote::liveness))

@@ -1,3 +1,4 @@
+pub mod http_admission;
 pub mod origins;
 use std::{net::SocketAddr, time::Duration};
 
