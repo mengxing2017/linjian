@@ -1,7 +1,7 @@
 use super::Failure;
 use linjian_api::{database, identity::south::adapter::postgres::Repository};
 use serde_json::{Value, json};
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::PgPool;
 use std::{
     fs::OpenOptions,
     io::Write,
@@ -12,8 +12,20 @@ use std::{
 use uuid::Uuid;
 
 pub async fn pool(url: &str) -> Result<PgPool, Failure> {
-    Ok(PgPoolOptions::new().max_connections(10).acquire_timeout(Duration::from_secs(5))
+    pool_with_options(url, 10, 1000).await
+}
+
+pub async fn pool_with_options(
+    url: &str,
+    maximum: u32,
+    timeout_ms: u64,
+) -> Result<PgPool, Failure> {
+    if !(1..=30).contains(&maximum) || !(100..=3000).contains(&timeout_ms) {
+        return Err("diagnostic pool must be 1..=30 and acquire timeout 100..=3000ms".into());
+    }
+    Ok(linjian_api::observability::database::pool_options(maximum, Duration::from_millis(timeout_ms))
         .after_connect(|connection, _| Box::pin(async move {
+            metrics::counter!("linjian_database_connections_opened_total").increment(1);
             sqlx::query("SELECT set_config('statement_timeout','15s',false),set_config('lock_timeout','2s',false),set_config('idle_in_transaction_session_timeout','30s',false)")
                 .execute(connection).await?;
             Ok(())

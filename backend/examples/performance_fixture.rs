@@ -41,6 +41,10 @@ enum Command {
         school_distribution: String,
     },
     Local {
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=30))]
+        database_max_connections: u32,
+        #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(100..=3000))]
+        database_acquire_timeout_ms: u64,
         #[arg(long)]
         output: PathBuf,
         #[arg(long, default_value = "127.0.0.1:18091")]
@@ -103,6 +107,8 @@ async fn main() -> Result<(), Failure> {
             pool.close().await;
         }
         Command::Local {
+            database_max_connections,
+            database_acquire_timeout_ms,
             output,
             bind,
             users,
@@ -130,7 +136,12 @@ async fn main() -> Result<(), Failure> {
             let result = async {
                 postgres.create_database("linjian_perf_local").await?;
                 let url = postgres.settings().url("linjian_perf_local");
-                let pool = fixture::pool(&url).await?;
+                let pool = fixture::pool_with_options(
+                    &url,
+                    database_max_connections,
+                    database_acquire_timeout_ms,
+                )
+                .await?;
                 let base_url = format!("http://{bind}");
                 fixture::prepare(
                     &pool,
