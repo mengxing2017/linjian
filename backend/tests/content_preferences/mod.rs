@@ -97,6 +97,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     let asset: Uuid = image["id"].as_str().unwrap().parse().unwrap();
     app.community.post(&author,school,Some(post),serde_json::from_value(json!({"revision":1,"title":"偏好测试","content":"帖子正文","image_asset_ids":[asset],"tags":[]})).unwrap()).await.unwrap();
     approve_post(&pool, &author, post).await;
+    crate::assert_summary_equivalent(&app, &viewer, school, Page::default()).await;
     assert!(app.media.get(&viewer, school, asset).await.is_ok());
     let root = Uuid::new_v4();
     let reply = Uuid::new_v4();
@@ -450,6 +451,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     let pending = Uuid::new_v4();
     sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('miniapp',$1,$2,$3,'待审','自己的待审正文')").bind(pending).bind(school).bind(reader).execute(&pool).await.unwrap();
     let router = linjian_api::http::app_router(app.clone());
+    crate::assert_summary_equivalent(&app, &viewer, school, Page::default()).await;
     for path in ["posts", "post-summaries"] {
         let response = router
             .clone()

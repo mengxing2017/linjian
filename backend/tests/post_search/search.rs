@@ -130,7 +130,16 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         true,
     )
     .await;
-    let third = create_post(&app, &pool, &actor, school, "scope 普通", "普通帖子", true).await;
+    let third = create_post(
+        &app,
+        &pool,
+        &actor,
+        school,
+        "scope 普通",
+        &("普通帖子".repeat(1000) + "尾部命中"),
+        true,
+    )
+    .await;
     let pending = create_post(&app, &pool, &actor, school, "scope 待审", "课本", false).await;
     let own = Uuid::new_v4();
     sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content,tags) VALUES('web',$1,$2,$3,'scope 自己待审','课本','[\"scope\"]'::jsonb)")
@@ -207,7 +216,82 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .await
         .unwrap();
 
+    let tail = app
+        .community
+        .post_summaries(
+            &member,
+            school,
+            Page {
+                search: Some("尾部命中".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(tail.len(), 1);
+    assert_eq!(tail[0]["id"], third.to_string());
+    assert!(!tail[0]["excerpt"].as_str().unwrap().contains("尾部命中"));
+
+    for reader in [&actor, &member] {
+        for page in [
+            Page::default(),
+            Page {
+                page_size: Some(1),
+                ..Default::default()
+            },
+            Page {
+                page: Some(2),
+                page_size: Some(2),
+                ..Default::default()
+            },
+            Page {
+                page: Some(100),
+                ..Default::default()
+            },
+            Page {
+                page_size: Some(100),
+                ..Default::default()
+            },
+            Page {
+                mine: Some(true),
+                ..Default::default()
+            },
+            Page {
+                mine: Some(true),
+                status: Some("rejected".into()),
+                ..Default::default()
+            },
+            Page {
+                kind: Some("collect".into()),
+                ..Default::default()
+            },
+            Page {
+                kind: Some("following".into()),
+                ..Default::default()
+            },
+            Page {
+                tag: Some("scope".into()),
+                ..Default::default()
+            },
+            Page {
+                search: Some("课本".into()),
+                ..Default::default()
+            },
+        ] {
+            crate::assert_summary_equivalent(&app, reader, school, page).await;
+        }
+    }
     for keyword in ["%", "_", "!", "\\", "abc", " 100% "] {
+        crate::assert_summary_equivalent(
+            &app,
+            &member,
+            school,
+            Page {
+                search: Some(keyword.into()),
+                ..Default::default()
+            },
+        )
+        .await;
         let rows = app
             .community
             .posts(
@@ -268,6 +352,25 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
     assert!(matches!(
         app.community.posts(&member, other, Page::default()).await,
         Err(Error::Forbidden)
+    ));
+    assert!(matches!(
+        app.community
+            .post_summaries(&member, other, Page::default())
+            .await,
+        Err(Error::Forbidden)
+    ));
+    assert!(matches!(
+        app.community
+            .post_summaries(
+                &member,
+                school,
+                Page {
+                    search: Some("😀".repeat(101)),
+                    ..Default::default()
+                }
+            )
+            .await,
+        Err(Error::Invalid(_))
     ));
     assert!(matches!(
         app.community
@@ -394,6 +497,20 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
             Err(Error::NotFound)
         ));
     }
+    let summaries = app
+        .community
+        .post_summaries(&member, school, Page::default())
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE OR REPLACE FUNCTION linjian_post_list_document(item posts, viewer uuid) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$ BEGIN RAISE EXCEPTION 'full post projection must not execute for summaries'; END $$")
+        .execute(&pool).await.unwrap();
+    assert_eq!(
+        app.community
+            .post_summaries(&member, school, Page::default())
+            .await
+            .unwrap(),
+        summaries
+    );
     sqlx::query("UPDATE schools SET active=false WHERE id=$1")
         .bind(school)
         .execute(&pool)
@@ -401,6 +518,12 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .unwrap();
     assert!(matches!(
         app.community.posts(&member, school, Page::default()).await,
+        Err(Error::SchoolUnavailable)
+    ));
+    assert!(matches!(
+        app.community
+            .post_summaries(&member, school, Page::default())
+            .await,
         Err(Error::SchoolUnavailable)
     ));
     pool.close().await;

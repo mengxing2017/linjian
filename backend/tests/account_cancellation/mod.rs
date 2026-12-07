@@ -1,4 +1,4 @@
-use crate::{PgPool, Uuid, Value, bootstrap, database, isolated, json};
+use crate::{PgPool, SchoolFixtures, Uuid, Value, bootstrap, database, isolated, json};
 use linjian_api::{
     business::{Error, SessionKind},
     identity::domain::cancellation::{
@@ -50,6 +50,24 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         .unwrap()["id"]
         .clone();
     let repo = Repository(pool.clone());
+    let school_id: Uuid = school.as_str().unwrap().parse().unwrap();
+    let reader = app
+        .identity
+        .bootstrap("summary-reader", "读者", "test-password-at-least-12", false)
+        .await
+        .unwrap();
+    sqlx::query("WITH u AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'读者') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'summary-test',account_id::text,account_id FROM u")
+        .bind(reader).execute(&pool).await.unwrap();
+    app.schools
+        .grant(&actor, school_id, reader, "member")
+        .await
+        .unwrap();
+    let (reader_token, reader_actor) = app
+        .identity
+        .0
+        .session(reader, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
     for (openid, banned) in [("ordinary", false), ("blocked", true)] {
         let progress = app
             .onboarding
@@ -351,6 +369,38 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         assert_eq!(projected["author_name"], "账号已注销");
         assert_eq!(projected["content"], "内容隐私处理中");
         assert_eq!(projected["image_items"], json!([]));
+        crate::assert_summary_equivalent(&app, &reader_actor, school_id, Default::default()).await;
+        {
+            use crate::{Body, Request, ServiceExt, StatusCode, to_bytes};
+            let response = linjian_api::http::app_router(app.clone())
+                .oneshot(
+                    Request::builder()
+                        .uri(format!("/api/v1/schools/{school_id}/post-summaries"))
+                        .header("authorization", format!("Bearer {reader_token}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["cache-control"], "private, no-store");
+            let document: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 1_000_000).await.unwrap())
+                    .unwrap();
+            let row = document["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == post_id.to_string())
+                .unwrap();
+            assert_eq!(row["attributes"]["author_id"], Value::Null);
+            assert_eq!(row["attributes"]["excerpt"], "内容隐私处理中");
+            assert_eq!(row["attributes"]["display_label"], "内容隐私处理中");
+            for key in ["content", "_summary_content", "image_asset_ids"] {
+                assert!(row["attributes"].get(key).is_none());
+            }
+            assert!(!row.to_string().contains("联系方式"));
+        }
         let nested=app.identity.0.privacy_projection(json!({"data":{"type":"posts","id":post_id,"attributes":{"author_id":account,"display_label":"旧标题","content":"旧正文","declared_student_name":"旧姓名"}}})).await.unwrap();
         assert_eq!(nested["data"]["attributes"]["content"], "内容隐私处理中");
         assert_eq!(

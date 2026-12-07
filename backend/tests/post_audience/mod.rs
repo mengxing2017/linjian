@@ -141,6 +141,20 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         .await
         .unwrap();
     let post: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+    for viewer in [author, reader, &manager] {
+        for mine in [false, true] {
+            crate::assert_summary_equivalent(
+                &app,
+                viewer,
+                school,
+                Page {
+                    mine: Some(mine),
+                    ..Default::default()
+                },
+            )
+            .await;
+        }
+    }
     assert_eq!(created["audience"], "author_only");
     assert!(app.media.get(author, school, asset).await.is_ok());
     assert!(matches!(

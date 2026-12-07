@@ -56,6 +56,29 @@ mod school_changes_tests;
 #[path = "school_recommendations/mod.rs"]
 mod school_recommendations_tests;
 use member_permissions_fixture::SchoolFixtures;
+
+async fn assert_summary_equivalent(
+    app: &bootstrap::Application,
+    actor: &linjian_api::business::Actor,
+    school: Uuid,
+    page: linjian_api::business::Page,
+) {
+    let expected: Vec<Value> = app
+        .community
+        .posts(actor, school, page.clone())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| linjian_api::community::domain::public_post::summary(row).unwrap())
+        .collect();
+    let actual = app
+        .community
+        .post_summaries(actor, school, page)
+        .await
+        .unwrap();
+    assert_eq!(actual, expected);
+}
+
 async fn isolated(admin: &PgPool, name: &str) -> PgPool {
     isolated_with_connections(admin, name, 5).await
 }
