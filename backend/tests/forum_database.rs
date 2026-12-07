@@ -1,6 +1,7 @@
 mod community_avatars;
 mod content_preferences;
 mod direct_messages;
+mod pool_governance;
 mod post_audience;
 mod user_profiles;
 mod write_locking;
@@ -56,13 +57,17 @@ mod school_changes_tests;
 mod school_recommendations_tests;
 use member_permissions_fixture::SchoolFixtures;
 async fn isolated(admin: &PgPool, name: &str) -> PgPool {
+    isolated_with_connections(admin, name, 5).await
+}
+
+async fn isolated_with_connections(admin: &PgPool, name: &str, maximum: u32) -> PgPool {
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {name}")))
         .execute(admin)
         .await
         .unwrap();
     let name = name.to_owned();
     PgPoolOptions::new()
-        .max_connections(5)
+        .max_connections(maximum)
         .after_connect(move |connection, _| {
             let query = format!("SET search_path TO {name}");
             Box::pin(async move {

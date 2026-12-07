@@ -1,6 +1,6 @@
 use crate::{
-    Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
-    json, to_bytes,
+    Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database,
+    isolated_with_connections, json, to_bytes,
 };
 use linjian_api::{business::SessionKind, onboarding::domain::Command};
 
@@ -51,13 +51,25 @@ async fn upload(
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn onboarding_avatar_capability_is_confirmed_private_idempotent_and_bounded() {
+    avatar_capability(5).await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn onboarding_avatar_completes_with_one_pool_connection() {
+    tokio::time::timeout(std::time::Duration::from_secs(90), avatar_capability(1))
+        .await
+        .expect("avatar upload must not acquire another connection while holding FileLock");
+}
+
+async fn avatar_capability(maximum: u32) {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
     .await
     .unwrap();
     let schema = format!("onboarding_avatar_{}", Uuid::new_v4().simple());
-    let pool = isolated(&admin, &schema).await;
+    let pool = isolated_with_connections(&admin, &schema, maximum).await;
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let router = linjian_api::http::app_router(app.clone());
