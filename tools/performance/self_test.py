@@ -18,9 +18,18 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(help_result.returncode, 0)
         self.assertIn('--admission-mode {bounded,immediate,legacy}', help_result.stdout)
         self.assertIn('--admission-trace', help_result.stdout)
+        self.assertIn('--school-distribution {hotspot,balanced,single}', help_result.stdout)
         invalid = subprocess.run([sys.executable, str(probe), '--scenario', 'read-5000',
                                   '--output', '/tmp/linjian-invalid-admission-unused',
                                   '--admission-mode', 'unlimited'], capture_output=True, text=True)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn('invalid choice', invalid.stderr)
+
+    def test_invalid_school_distribution_fails_without_starting_services(self):
+        probe = Path(__file__).with_name('local_probe.py')
+        invalid = subprocess.run([sys.executable, str(probe), '--scenario', 'write-single-school',
+                                  '--output', '/tmp/linjian-invalid-distribution-unused',
+                                  '--school-distribution', 'unlimited'], capture_output=True, text=True)
         self.assertEqual(invalid.returncode, 2)
         self.assertIn('invalid choice', invalid.stderr)
 
