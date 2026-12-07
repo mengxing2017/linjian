@@ -20,6 +20,7 @@ pub fn app_router(application: Application) -> Router {
     let admission = super::admission::Admission::with_pool(
         application.pool.clone(),
         application.options.http_admission,
+        application.options.http_queues,
     );
     let request_id = HeaderName::from_static("x-request-id");
     Router::new()

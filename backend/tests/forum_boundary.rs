@@ -260,6 +260,7 @@ async fn browser_login_and_miniapp_login_have_distinct_source_rules() {
         pool,
         bootstrap::Options {
             http_admission: Default::default(),
+            http_queues: Default::default(),
             admin_captcha: Default::default(),
             endpoints,
             insecure_local_auth: false,

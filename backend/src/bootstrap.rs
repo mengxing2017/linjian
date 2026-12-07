@@ -3,6 +3,7 @@ use sqlx::PgPool;
 #[derive(Clone, Default)]
 pub struct Options {
     pub http_admission: crate::config::http_admission::Mode,
+    pub http_queues: crate::config::http_admission::Queues,
     pub admin_captcha: crate::identity::south::adapter::captcha::Engine,
     pub endpoints: crate::config::origins::PublicEndpoints,
     pub insecure_local_auth: bool,
@@ -24,6 +25,7 @@ impl Options {
     ) -> Result<Self, String> {
         Ok(Self {
             http_admission: crate::config::http_admission::Mode::from_env()?,
+            http_queues: crate::config::http_admission::Queues::from_env()?,
             admin_captcha: Default::default(),
             endpoints: crate::config::origins::PublicEndpoints::from_env(local)?,
             insecure_local_auth: local,
@@ -50,6 +52,7 @@ impl Options {
     ) -> Self {
         Self {
             http_admission: Default::default(),
+            http_queues: Default::default(),
             admin_captcha: Default::default(),
             endpoints: crate::config::origins::PublicEndpoints::local_admin(),
             insecure_local_auth: true,

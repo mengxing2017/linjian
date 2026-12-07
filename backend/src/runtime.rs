@@ -93,6 +93,8 @@ async fn serve_inner(
         let mut options = bootstrap::Options::local_with_storage(files, settings);
         options.http_admission =
             crate::config::http_admission::Mode::from_env().map_err(std::io::Error::other)?;
+        options.http_queues =
+            crate::config::http_admission::Queues::from_env().map_err(std::io::Error::other)?;
         options
     } else {
         bootstrap::Options::from_env_with_files(local, files).map_err(std::io::Error::other)?

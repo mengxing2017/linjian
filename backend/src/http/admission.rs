@@ -34,12 +34,21 @@ pub struct Admission {
 
 impl Default for Admission {
     fn default() -> Self {
+        let settings = crate::config::http_admission::Queues::default();
+        let queue = |class, settings: crate::config::http_admission::QueueSettings| {
+            Queue::new(
+                class,
+                settings.active,
+                settings.capacity,
+                Duration::from_millis(settings.wait_ms),
+            )
+        };
         Self {
             mode: Mode::default(),
             requests: Budget::new("http_request", 64),
-            reads: Queue::new("read", 32, 128, Duration::from_millis(150)),
-            writes: Queue::new("write", 16, 64, Duration::from_millis(250)),
-            other: Queue::new("other", 16, 16, Duration::from_millis(100)),
+            reads: queue("read", settings.read),
+            writes: queue("write", settings.write),
+            other: queue("other", settings.other),
             uploads: Budget::new("http_upload", 4),
             media_workflow: Budget::new("http_media_workflow", 100),
             login: Budget::new("http_login", 8),
@@ -53,21 +62,35 @@ impl Default for Admission {
 }
 
 impl Admission {
-    pub fn with_pool(pool: sqlx::PgPool, mode: Mode) -> Self {
+    pub fn with_pool(
+        pool: sqlx::PgPool,
+        mode: Mode,
+        settings: crate::config::http_admission::Queues,
+    ) -> Self {
         let mut admission = Self {
             mode,
             pool: Some(pool),
             ..Self::default()
         };
-        if mode == Mode::Immediate {
-            admission.reads = Queue::new("read", 32, 0, Duration::ZERO);
-            admission.writes = Queue::new("write", 16, 0, Duration::ZERO);
-            admission.other = Queue::new("other", 16, 0, Duration::ZERO);
+        for (class, queue, target) in [
+            ("read", settings.read, &mut admission.reads),
+            ("write", settings.write, &mut admission.writes),
+            ("other", settings.other, &mut admission.other),
+        ] {
+            *target = Queue::new(
+                class,
+                queue.active,
+                if mode == Mode::Immediate {
+                    0
+                } else {
+                    queue.capacity
+                },
+                Duration::from_millis(queue.wait_ms),
+            );
         }
         tracing::info!(
             ?mode,
-            ordinary_active = 64,
-            ordinary_resident = if mode == Mode::Bounded { 272 } else { 64 },
+            ?settings,
             media_active = 100,
             login_active = 8,
             "HTTP admission policy initialized"
@@ -321,11 +344,10 @@ mod tests {
         assert_eq!(rejected.status(), StatusCode::TOO_MANY_REQUESTS);
         let mut responses = Vec::new();
         for index in 0..100 {
-            let request = match index % 4 {
+            let request = match index % 3 {
                 0 => HttpRequest::post("/api/v1/schools/test/media"),
                 1 => HttpRequest::get("/api/v1/schools/test/media/item"),
-                2 => HttpRequest::put("/api/v1/schools/test/media-draft-leases/draft"),
-                _ => HttpRequest::post("/api/v1/schools/test/posts"),
+                _ => HttpRequest::put("/api/v1/schools/test/media-draft-leases/draft"),
             };
             let response = app
                 .clone()

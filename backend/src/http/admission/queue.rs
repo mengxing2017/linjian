@@ -1,12 +1,19 @@
 use crate::business::Error;
+use futures_util::task::AtomicWaker;
 use std::sync::{
-    Arc,
+    Arc, OnceLock, Weak,
     atomic::{AtomicUsize, Ordering},
+};
+use std::{
+    future::{Ready, ready},
+    io,
+    task::{Context, Poll},
 };
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError},
     time::{Duration, Instant},
 };
+use tower::{Service, ServiceExt, buffer::Buffer, load_shed::LoadShed};
 
 #[derive(Clone)]
 pub(super) struct Queue(Arc<Inner>);
@@ -19,6 +26,66 @@ struct Inner {
     resident_limit: usize,
     waiting: AtomicUsize,
     wait: Duration,
+    buffer: OnceLock<Buffer<(), Ready<Result<Active, io::Error>>>>,
+    wake: Arc<AtomicWaker>,
+}
+
+struct Gate {
+    semaphore: Arc<Semaphore>,
+    wake: Arc<AtomicWaker>,
+    reserved: Option<Active>,
+    owner: Weak<Inner>,
+}
+
+struct Active {
+    permit: Option<OwnedSemaphorePermit>,
+    wake: Arc<AtomicWaker>,
+    owner: Weak<Inner>,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.permit.take();
+        self.wake.wake();
+        if let Some(inner) = self.owner.upgrade() {
+            inner.record("slot_returned");
+        }
+    }
+}
+
+impl Service<()> for Gate {
+    type Response = Active;
+    type Error = io::Error;
+    type Future = Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        if self.reserved.is_some() {
+            return Poll::Ready(Ok(()));
+        }
+        self.wake.register(context.waker());
+        match self.semaphore.clone().try_acquire_owned() {
+            Ok(permit) => {
+                self.reserved = Some(Active {
+                    permit: Some(permit),
+                    wake: self.wake.clone(),
+                    owner: self.owner.clone(),
+                });
+                Poll::Ready(Ok(()))
+            }
+            Err(TryAcquireError::NoPermits) => Poll::Pending,
+            Err(TryAcquireError::Closed) => {
+                Poll::Ready(Err(io::Error::other("admission queue closed")))
+            }
+        }
+    }
+
+    fn call(&mut self, _: ()) -> Self::Future {
+        ready(
+            self.reserved
+                .take()
+                .ok_or_else(|| io::Error::other("admission permit unavailable")),
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -44,8 +111,8 @@ fn expired(deadline: Instant) -> Rejection {
 }
 
 pub(super) struct Permit {
-    active: Option<OwnedSemaphorePermit>,
-    resident: Resident,
+    active: Option<Active>,
+    _resident: Resident,
 }
 
 struct Resident {
@@ -93,10 +160,15 @@ impl Queue {
             resident_limit: active + extra,
             waiting: AtomicUsize::new(0),
             wait: if extra == 0 { Duration::ZERO } else { wait },
+            buffer: OnceLock::new(),
+            wake: Arc::new(AtomicWaker::new()),
         }))
     }
 
     pub(super) async fn enter(&self, deadline: Instant) -> Result<Permit, Rejection> {
+        if Instant::now() >= deadline {
+            return Err(expired(deadline));
+        }
         let permit = self
             .0
             .resident
@@ -117,13 +189,56 @@ impl Queue {
         let waiting = Waiting(self.0.clone());
         self.0.record("waiting");
         let queue_deadline = (Instant::now() + self.0.wait).min(deadline);
-        let active = tokio::time::timeout_at(queue_deadline, self.0.active.clone().acquire_owned())
-            .await
-            .map_err(|_| expired(deadline))?
-            .map_err(|_| Rejection {
-                error: Error::Unavailable,
-                reason: "queue_closed",
-            })?;
+        let active = if self.0.wait.is_zero() {
+            self.0
+                .active
+                .clone()
+                .try_acquire_owned()
+                .map(|permit| Active {
+                    permit: Some(permit),
+                    wake: self.0.wake.clone(),
+                    owner: Arc::downgrade(&self.0),
+                })
+                .map_err(|error| Rejection {
+                    error: if matches!(error, TryAcquireError::Closed) {
+                        Error::Unavailable
+                    } else {
+                        Error::RateLimited
+                    },
+                    reason: if matches!(error, TryAcquireError::Closed) {
+                        "queue_closed"
+                    } else {
+                        "active_full"
+                    },
+                })?
+        } else {
+            let buffer = self.0.buffer.get_or_init(|| {
+                Buffer::new(
+                    Gate {
+                        semaphore: self.0.active.clone(),
+                        wake: self.0.wake.clone(),
+                        owner: Arc::downgrade(&self.0),
+                        reserved: None,
+                    },
+                    self.0.resident_limit,
+                )
+            });
+            tokio::time::timeout_at(queue_deadline, LoadShed::new(buffer.clone()).oneshot(()))
+                .await
+                .map_err(|_| expired(deadline))?
+                .map_err(|error| Rejection {
+                    error: if error.is::<tower::load_shed::error::Overloaded>() {
+                        Error::RateLimited
+                    } else {
+                        Error::Unavailable
+                    },
+                    reason: if error.is::<tower::load_shed::error::Overloaded>() {
+                        "buffer_full"
+                    } else {
+                        "queue_closed"
+                    },
+                })?
+        };
         drop(waiting);
         if Instant::now() >= deadline
             || (!self.0.wait.is_zero() && Instant::now() >= queue_deadline)
@@ -133,7 +248,7 @@ impl Queue {
         self.0.record("active");
         Ok(Permit {
             active: Some(active),
-            resident,
+            _resident: resident,
         })
     }
 }
@@ -155,6 +270,5 @@ impl Drop for Resident {
 impl Drop for Permit {
     fn drop(&mut self) {
         self.active.take();
-        self.resident.inner.record("execution_finished");
     }
 }
