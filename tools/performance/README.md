@@ -221,3 +221,20 @@ LINJIAN_PERF_ENABLED=1 LINJIAN_PERF_CONFIRM_TARGET=linjian_perf_local \
 基准阈值预先固定：上传成功率 ≥99.9%，上传 P95 ≤15 秒 / P99 ≤20 秒；整体带图发帖成功率 ≥99.9%，P95 ≤25 秒 / P99 ≤30 秒；幂等重传、租约、下载成功率各 ≥99.9%；每轮 100 账号全部参与，屏障最大漂移 ≤1 秒。业务请求超时不因压测上调，100 同步上传不等于 100 个解码线程。
 
 本地工具仅做诊断，始终 `capacity_verdict=NOT_VERIFIED`；不能等同于独立 8G4C + 远程发压 + 真实 HTTPS 的正式容量验收。正式环境可使用 `run.py --scenario image-100 --mode acceptance --image-vus 100 ...` 并提供原有环境 / FD 证据；三波基准仍不能替代长时间稳定性和独立磁盘吞吐验收。不要使用真实账号、图片或生产库。
+
+## P05：拒绝日志聚合诊断（手工执行）
+
+资源拒绝默认启用固定类别计数与 WARN 窗口摘要，不需要新增配置；不依赖 Prometheus 导出器。普通请求拒绝不再逐条记录 debug，安全限流、未知业务 429 和真实 5xx 仍保留原有日志。每秒检查一次，单类别摘要间隔至少 10 秒，停机补报不受窗口限制；一次恢复摘要之后空闲不继续输出。不要把摘要条数当拒绝数，也不要将资源计数、准入计数与 HTTP 错误计数相加解释成独立请求数。
+
+以下测试默认忽略，仅人工显式执行，不进入普通测试、CI、启动门禁或现有 VU 场景：
+
+```sh
+LINJIAN_PERF_ENABLED=1 devbox run -- cargo test \
+  --manifest-path backend/Cargo.toml --lib \
+  observability::rejections::diagnostic::rejection_logging_diagnostic \
+  -- --ignored --exact --nocapture --test-threads=1
+```
+
+诊断输出 `P05_LOG_DIAGNOSTIC` JSON：每组 100000 次拒绝，预热 1 轮，交替顺序测量 5 轮，比较原逐条 debug 与聚合逻辑在 WARN / DEBUG 下的耗时、JSON 字节与事件数量。原模式包含相同指标调用及模拟计数，并非完整旧二进制回放；输出使用计数型内存 writer，不包含真实磁盘、采集器、HTTP、数据库或 worker 调度开销。默认是 debug profile，可在 `cargo test` 后添加 `--release` 另测，但必须分别保存构建条件，不能混为同一基线。
+
+该微诊断不能证明 8G4C 容量、接口吞吐改善或日志是主要瓶颈；正式验收仍需独立环境等负载对照，核对成功吞吐、429、延迟、CPU、日志输出及窗口计数。慢 writer 的单在途输出、停机尾数、并发计数和安全错误日志由定向功能测试覆盖。当前没有全局替换日志 writer；只有真实输出阻塞对照支持时才考虑 `tracing-appender`。
