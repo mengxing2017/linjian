@@ -18,7 +18,9 @@ impl Budget {
 
     pub fn enter(&self) -> Result<OwnedSemaphorePermit> {
         self.slots.clone().try_acquire_owned().map_err(|_| {
-            tracing::warn!(operation = self.operation, "resource admission rejected");
+            metrics::counter!("linjian_resource_rejections_total", "resource" => self.operation, "reason" => "active_full")
+                .increment(1);
+            tracing::debug!(operation = self.operation, "resource admission rejected");
             Error::RateLimited
         })
     }
@@ -29,7 +31,10 @@ impl Budget {
             self.slots.clone().acquire_owned(),
         )
         .await
-        .map_err(|_| Error::RateLimited)?
+        .map_err(|_| {
+            metrics::counter!("linjian_resource_rejections_total", "resource" => self.operation, "reason" => "queue_timeout").increment(1);
+            Error::RateLimited
+        })?
         .map_err(|_| Error::Unavailable)
     }
 

@@ -58,6 +58,7 @@ impl Repository {
             return Err(Error::NotFound);
         }
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        let _held = crate::observability::performance::Stage::new("comment_create_hold");
         let participants: Vec<Uuid> = sqlx::query_scalar("SELECT p.author_id FROM posts p WHERE p.id=$1 AND p.school_id=$2 UNION SELECT c.author_id FROM comments c WHERE c.id=$3 AND c.post_id=$1 AND c.school_id=$2")
             .bind(id).bind(s).bind(v.parent_id).fetch_all(&mut *tx).await?;
         crate::miniapp_users::south::adapter::postgres::guard_write_with_accounts(
@@ -107,7 +108,7 @@ impl Repository {
                 .bind(a.id)
                 .fetch_one(&mut *tx)
                 .await?;
-        tx.commit().await?;
+        crate::observability::database::commit(tx).await?;
         Ok(crate::community::domain::comment_projection::project(item))
     }
     pub async fn comment_visibility(

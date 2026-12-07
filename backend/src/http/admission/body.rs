@@ -63,6 +63,13 @@ impl AdmittedBody {
             return;
         }
         self.finished = true;
+        crate::observability::performance::http_finished(
+            self.class,
+            &self.route,
+            self.status,
+            outcome,
+            self.started.elapsed(),
+        );
         self.body = Body::empty();
         self.permits.clear();
         self.queued.take();

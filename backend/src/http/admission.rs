@@ -111,11 +111,24 @@ impl Attempt {
     fn reject(&mut self, error: crate::business::Error, reason: &'static str) -> Response {
         self.finished = true;
         let mut response = error.into_response();
+        if response.status() == axum::http::StatusCode::TOO_MANY_REQUESTS {
+            response
+                .extensions_mut()
+                .insert(super::error::ResourceOverload);
+        }
         response.headers_mut().insert(
             axum::http::header::CACHE_CONTROL,
             axum::http::HeaderValue::from_static("no-store"),
         );
-        tracing::info!(
+        metrics::counter!("linjian_http_admission_rejections_total", "class" => self.class, "reason" => reason).increment(1);
+        crate::observability::performance::http_finished(
+            self.class,
+            &self.route,
+            response.status().as_u16(),
+            reason,
+            self.started.elapsed(),
+        );
+        tracing::debug!(
             class = self.class,
             route = self.route,
             reason,
@@ -130,6 +143,13 @@ impl Attempt {
 impl Drop for Attempt {
     fn drop(&mut self) {
         if !self.finished {
+            crate::observability::performance::http_finished(
+                self.class,
+                &self.route,
+                0,
+                "cancelled_before_headers",
+                self.started.elapsed(),
+            );
             tracing::info!(
                 class = self.class,
                 route = self.route,
@@ -153,6 +173,8 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
         .map(|path| path.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".into());
     let policy = Policy::for_request(&request, &route);
+    metrics::counter!("linjian_http_admission_arrivals_total", "class" => policy.class)
+        .increment(1);
     let login = policy.class == "login";
     let media_workflow = policy.class == "media";
     let upload = policy.upload;
@@ -170,7 +192,7 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
         admission.request_timeout
     };
     let deadline = started + timeout;
-    tracing::info!(class = policy.class, route, "http admission arrived");
+    tracing::debug!(class = policy.class, route, "http admission arrived");
     let mut attempt = Attempt {
         route: route.clone(),
         class: policy.class,
@@ -218,6 +240,10 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
         }
     }
     let execution_started = Instant::now();
+    metrics::histogram!("linjian_http_admission_wait_seconds", "class" => policy.class)
+        .record(started.elapsed().as_secs_f64());
+    metrics::counter!("linjian_http_admission_admitted_total", "class" => policy.class)
+        .increment(1);
     attempt.phase = "executing";
     tracing::info!(
         class = policy.class,
@@ -231,9 +257,22 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
     if let Some(endpoint) = endpoint {
         tracing::info!(endpoint, route, "home read request started");
     }
-    let response = match tokio::time::timeout_at(deadline, next.run(request)).await {
+    let response = match tokio::time::timeout_at(
+        deadline,
+        crate::observability::database::with_deadline(deadline, next.run(request)),
+    )
+    .await
+    {
         Ok(response) => response,
         Err(_) => {
+            metrics::counter!("linjian_http_admission_rejections_total", "class" => policy.class, "reason" => "request_timeout").increment(1);
+            crate::observability::performance::http_finished(
+                policy.class,
+                &route,
+                503,
+                "handler_timeout",
+                started.elapsed(),
+            );
             attempt.finished = true;
             tracing::warn!(
                 endpoint,

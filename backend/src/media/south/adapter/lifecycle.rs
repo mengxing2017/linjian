@@ -17,7 +17,7 @@ pub async fn configure(connection: &mut PgConnection, hours: i64) -> Result<()> 
 pub async fn begin(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
     let hours =
         crate::media::config::Config::orphan_grace_hours_from_env().map_err(Error::Invalid)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::observability::database::begin(pool).await?;
     configure(&mut tx, hours).await?;
     Ok(tx)
 }

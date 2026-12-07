@@ -9,6 +9,9 @@ use cairnkit_jsonapi::api::{JSON_API_MEDIA_TYPE, error_document};
 #[derive(Clone)]
 struct ErrorCode(String);
 
+#[derive(Clone)]
+pub(super) struct ResourceOverload;
+
 /// Observe final failures outside admission and response normalization, including
 /// early rejections. Log static routes only; never log credentials or payloads.
 pub async fn log_errors(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -33,8 +36,13 @@ pub async fn log_errors(request: axum::extract::Request, next: axum::middleware:
         .map(|code| code.0.as_str())
         .unwrap_or("http_error");
     let elapsed_ms = started.elapsed().as_millis() as u64;
+    if response.status().is_client_error() || response.status().is_server_error() {
+        metrics::counter!("linjian_http_errors_total", "route" => route.clone(), "status" => status.to_string()).increment(1);
+    }
     if response.status().is_server_error() {
         tracing::error!(%method, route, request_id, status, code, elapsed_ms, "HTTP request failed");
+    } else if response.extensions().get::<ResourceOverload>().is_some() {
+        tracing::debug!(%method, route, request_id, status, code, elapsed_ms, "HTTP resource admission rejected");
     } else if response.status().is_client_error() {
         tracing::warn!(%method, route, request_id, status, code, elapsed_ms, "HTTP request rejected");
     }
@@ -440,17 +448,40 @@ mod logging_tests {
     }
 
     #[tokio::test]
-    async fn early_rejections_outside_normalization_are_logged() {
+    async fn resource_overload_does_not_flood_warning_logs_or_change_response() {
         let router = Router::new()
             .route("/api/v1/test", get(|| async { "unreachable" }))
             .layer(middleware::from_fn(
                 |_: axum::extract::Request, _: axum::middleware::Next| async {
-                    Error::RateLimited.into_response()
+                    let mut response = Error::RateLimited.into_response();
+                    response.extensions_mut().insert(ResourceOverload);
+                    response
                 },
             ));
         let (response, events) = send(router, "GET").await;
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(events[0]["level"], "WARN");
-        assert_eq!(events[0]["fields"]["code"], "rate_limited");
+        assert!(events.is_empty());
+        assert_eq!(response.headers()["retry-after"], "1");
+    }
+
+    #[tokio::test]
+    async fn security_rate_limits_still_have_warning_evidence() {
+        for captcha in [false, true] {
+            let router = Router::new().route(
+                "/api/v1/test",
+                get(move || async move {
+                    if captcha {
+                        Error::CaptchaRateLimited(60)
+                    } else {
+                        Error::RateLimited
+                    }
+                }),
+            );
+            let (response, events) = send(router, "GET").await;
+            assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0]["level"], "WARN");
+            assert_eq!(events[0]["fields"]["code"], "rate_limited");
+        }
     }
 }

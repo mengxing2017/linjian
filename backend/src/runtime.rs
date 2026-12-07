@@ -27,6 +27,7 @@ async fn serve_inner(
     bind_addr: SocketAddr,
     embedded: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    crate::observability::performance::install()?;
     if let Some(value) = crate::config::optional_env("LINJIAN_IDENTITY_FINGERPRINT_KEYS")
         .map_err(std::io::Error::other)?
         && !value.trim().is_empty()
@@ -303,6 +304,17 @@ async fn serve_inner(
     let statistics_config = application.options.statistics.clone();
     let statistics_task =
         tokio::spawn(async move { activity.run(statistics_pool, statistics_config).await });
+    let metrics_pool = pool.clone();
+    let pool_metrics_task = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            interval.tick().await;
+            metrics::gauge!("linjian_database_pool_size").set(metrics_pool.size() as f64);
+            metrics::gauge!("linjian_database_pool_limit")
+                .set(metrics_pool.options().get_max_connections() as f64);
+            metrics::gauge!("linjian_database_pool_idle").set(metrics_pool.num_idle() as f64);
+        }
+    });
     let result = axum::serve(
         listener,
         http::app_router(application).into_make_service_with_connect_info::<SocketAddr>(),
@@ -310,6 +322,8 @@ async fn serve_inner(
     .with_graceful_shutdown(shutdown_signal())
     .await;
     statistics_task.abort();
+    pool_metrics_task.abort();
+    let _ = pool_metrics_task.await;
     lifecycle_task.abort();
     let _ = lifecycle_task.await;
     onboarding_task.abort();
