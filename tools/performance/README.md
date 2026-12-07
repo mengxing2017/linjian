@@ -103,11 +103,13 @@ backend/target/release/examples/performance_fixture prepare \
   --base-url "$LINJIAN_PERF_BASE_URL"
 
 python3 tools/performance/run.py --scenario read-5000 \
+  --run-id perf-20261208-r01 \
   --target-file /tmp/linjian-perf-fixture/target.json \
   --credentials-file /tmp/linjian-perf-fixture/credentials.json \
   --environment-evidence /tmp/linjian-perf-environment.json \
   --server-fd-snapshot /tmp/linjian-server-fd/snapshot.json \
   --server-fd-observations /tmp/linjian-server-fd/observations.ndjson \
+  --server-resource-observations /tmp/linjian-server-resources.ndjson \
   --output /tmp/linjian-performance
 ```
 
@@ -238,3 +240,102 @@ LINJIAN_PERF_ENABLED=1 devbox run -- cargo test \
 诊断输出 `P05_LOG_DIAGNOSTIC` JSON：每组 100000 次拒绝，预热 1 轮，交替顺序测量 5 轮，比较原逐条 debug 与聚合逻辑在 WARN / DEBUG 下的耗时、JSON 字节与事件数量。原模式包含相同指标调用及模拟计数，并非完整旧二进制回放；输出使用计数型内存 writer，不包含真实磁盘、采集器、HTTP、数据库或 worker 调度开销。默认是 debug profile，可在 `cargo test` 后添加 `--release` 另测，但必须分别保存构建条件，不能混为同一基线。
 
 该微诊断不能证明 8G4C 容量、接口吞吐改善或日志是主要瓶颈；正式验收仍需独立环境等负载对照，核对成功吞吐、429、延迟、CPU、日志输出及窗口计数。慢 writer 的单在途输出、停机尾数、并发计数和安全错误日志由定向功能测试覆盖。当前没有全局替换日志 writer；只有真实输出阻塞对照支持时才考虑 `tracing-appender`。
+
+## P06：独立资源、结构化夹具与证据闭环
+
+P06 不会把诊断升级为容量认证。普通启动、Cargo/前端测试和 CI 都不会自动部署或发压；以下入口仅在人员显式执行时运行。业务配置、主池默认 10、数据库总连接预算均不因这些工具改变。
+
+### 目标资源连续采样
+
+先按 P07 在目标 Linux 主机启动 FD 采集器。然后使用同一服务器标识和预先选定的本轮 ID：
+
+```sh
+LINJIAN_PERF_ENABLED=1 python3 tools/performance/resource_probe.py \
+  --run-id perf-20261208-r01 --server-identity perf-server-01 \
+  --fd-observations /tmp/linjian-server-fd/observations.ndjson \
+  --data-path /actual/postgresql/data \
+  --output /tmp/linjian-server-resources.ndjson
+```
+
+`--data-path` 必须指向真实数据库持久盘挂载点，不能用根盘可用空间代替。默认 `--scope /` 适合专用 4 vCPU / 8 GiB 虚拟机；较大宿主机必须先将 API、代理、数据库及 worker 放在同一受控父 cgroup，再传 `--scope /实际父组`。工具不修改配额、不调用 swapoff/drop_caches、不移动进程；v1 cgroup、无法读取完整宿主 `/proc` 或服务证据的环境不支持正式验收。
+
+采集器每 2 秒记录 CPU/内存有效上限及祖先约束、服务归属、根进程可执行文件 SHA256、主机/启动身份、swap、PSI、磁盘和网络原始计数；相同服务 cgroup 的细节去重，避免随数据库进程数重复膨胀。短命子进程正常退出单列，根进程退出/PID 复用不按正常退出忽略。文件 0600 且禁止覆盖；放在 0700 的受控目录，不能向公网暴露。
+
+将 FD 和资源文件持续同步到独立发压机，保留完整 NDJSON，使用完整文件原子替换、保持序号；刷新不超过 5 秒。正式 `run.py` 必须显式传同一 `--run-id` 及 `--server-resource-observations`。每 5 秒联查 FD 与资源，拒绝错误身份/配额、同机发压、重放/倒序/缺口、swap、OOM 和资源漂移；目标磁盘可用小于 20% 中止。对齐采集时钟，样本最多允许陈旧 15 秒，首次/最后缺观测会在离线评估中失效。
+
+发压端按自身真实 cgroup 采样，不再把宿主 CPU 空闲误当作受限组充足。CPU 或内存超过 80% 持续 30 秒标无效并中止；这只是生成器有效性红线，不是业务阈值。端口/FD 错误、调度、网络/带宽与宿主 steal 仍须结合原始观测人工复核。单机率不足时再评估 k6 分片，不降低 VU。
+
+`--cache-state cold|warm|uncontrolled` 只声明该轮条件，默认 uncontrolled，绝不会因标签自动验证缓存状态。重启、冷数据快照、预热过程与命中率证据另附；数据库重启不代表页缓存已清空。
+
+### 夹具 v2 与来源工具
+
+重新构建 `performance_fixture` 后，现有 prepare 默认生成 v2：批量合法回复链（四层一组）、同校跨作者回复、关注、帖子互动、已读/未读通知和历史活动；清单记录实际结构、状态、文本字节及固定 seed。正文按 UTF-8 字节预算而非字符重复数生成。实际规模与结构在正式运行前从数据库重新检查，旧 roots-only 夹具不会自动升级为已验证。
+
+数据是合成分布，不是生产匿名画像；注销隐私、个人隐藏、真实线程宽度/热点画像仍需独立准备与核对，不因 v2 存在就自动通过。来源默认仍未配置，不凭空制造推送通过证据。
+
+正式规模结构扫描使用只读事务，局部 statement_timeout 为 300 秒，提交/回滚后不留在池连接，不改变 API 超时。prepare/inspect/鉴权前置会预热部分数据，普通 run 的 `cold` 声明不能证明真正冷态；必须另外保留受控冷态建立、启动顺序及首批请求专项证据。
+
+来源准备命令（仅已确认的独立夹具库）：
+
+```sh
+backend/target/release/examples/performance_fixture bind-source \
+  --fixture-id "$FIXTURE_ID" --school "$SCHOOL_ID" \
+  --confirm-source-origin https://source.linjian.test --route fixture-route
+backend/target/release/examples/performance_fixture source-snapshot \
+  --fixture-id "$FIXTURE_ID" --post "$POST_ID" > /private/run/source-before.json
+```
+
+绑定复用现有来源 Service 的能力认证、路由检查、权限与修订号，不直接插入伪造绑定。要求显式 `LINJIAN_PERF_ENABLED=1`、原有确认测试库及后端来源环境配置，来源 HTTPS origin 还必须精确匹配显式确认且域名以 `.test` 结尾；仅限夹具学校。使用系统信任的测试 TLS 证书、正确 DNS 和现有后端配置，不关闭签名或 TLS 校验。来源凭据不得进入报告或小程序。
+
+现成 WireMock 独立实例可复用 `source_mock.py` 生成映射、故障及脱敏 journal；实施前由部署人员锁定批准的 WireMock 版本/镜像 digest，在独立机器配置 HTTPS 前置代理或 HTTPS listener，并将 HTTP 管理端仅绑定 loopback：
+
+```sh
+LINJIAN_PERF_ENABLED=1 python3 tools/performance/source_mock.py mappings --output /private/mappings.json
+LINJIAN_PERF_ENABLED=1 python3 tools/performance/source_mock.py inject \
+  --mock-admin http://127.0.0.1:18080 --fault 500 \
+  --fault-id 00000000-0000-0000-0000-000000000010 --output /private/fault-start.json
+LINJIAN_PERF_ENABLED=1 python3 tools/performance/source_mock.py recover \
+  --mock-admin http://127.0.0.1:18080 \
+  --fault-id 00000000-0000-0000-0000-000000000010 --output /private/fault-end.json
+LINJIAN_PERF_ENABLED=1 python3 tools/performance/source_mock.py journal \
+  --mock-admin http://127.0.0.1:18080 --output /private/receiver.json
+```
+
+将 mappings 数组中的每个对象按 WireMock 官方导入方式装配；不把包含 `mappings` 的汇总文件直接当单条映射。还支持 `--fault timeout|disconnect`，分别延迟 15 秒和空响应；只匹配来源 events POST。恢复只删除指定 UUID，不清空全部规则/接收记录。不要在共享 mock 注入。journal 输出事件 ID、正文哈希、状态及时间，不输出签名请求头或正文；原始 journal 仍需私密保管。
+
+**mock 不验证 HMAC，也没有独立持久化业务副作用；映射/故障 adapter 的单元测试不等于 WireMock 镜像已联调或 exactly-once 已验证。** 接收成功但响应丢失、worker 重启、接收侧幂等和真实网络故障仍需补真实观测，必要时适配现成 Toxiproxy，不自造网络代理。
+
+对正文/事件前后快照可做离线必要条件检查：
+
+```sh
+python3 tools/performance/special.py --before /private/run/source-before.json \
+  --after /private/run/source-after.json --case positive --output /private/run/source-check.json
+```
+
+支持 positive/negative/rollback/fault/recovery；零事件不能通过来源正例，恢复必须有真实待处理事件及成功 receipt。此结果仅为快照断言，仍标 REVIEW_REQUIRED；回滚快照相等不证明曾在事务中注入故障，需要实际回滚时序证据。Outbox 保留 accepted 行，不要求表清零。
+
+撤权/停校/过期/刷新可先复用已有确定性回归（示例）：
+
+```sh
+LINJIAN_PERF_ENABLED=1 python3 tools/performance/special_regression.py \
+  --case session_expired --output /private/session-regression
+```
+
+只接受已确认 `linjian_perf_*` 的 `LINJIAN_TEST_DATABASE_URL`；`--case` 清单见 help。固定 cargo `--exact`，明确拒绝“执行 0 项”或默认忽略造成假通过。该入口不是运行中负载专项；排队/执行中撤权时点、真实过期会话和冷热缓存的正式证据仍需在目标机按方案采集。
+
+### 离线评估与人工复核
+
+```sh
+python3 tools/performance/assess.py --run /private/runs/perf-20261208-r01 \
+  --output /private/run-assessment.json
+python3 tools/performance/assess.py --suite /private/runs/suite.json \
+  --output /private/suite-assessment.json
+```
+
+suite 示例：`{"schema_version":1,"runs":["perf-20261208-r01"],"special_evidence":"special.json"}`；special 示例：`{"schema_version":1,"cases":{"source_positive":{"artifacts":{"source-before.json":"实际SHA256","source-after.json":"实际SHA256","source-check.json":"实际SHA256"}}}}`。路径相对 suite 目录，禁止越界、重复轮次或混用代码/配置基线。原始性能包统一留在该私密根目录，分享报告时只附脱敏摘要。
+
+评估重新从原始 k6 样本计算 aggregate，校验实际持续时间、每操作/分钟成功率和延迟、每完整平台分钟的独立用户、写入对账、结构与资源连续性，保存原始文件 SHA256；旧 schema、短时/同机诊断、缺失/篡改样本不会因填写 PASS 而通过。每分钟用户证据复用既有 user_seen 标签并按样本时间分桶，不新增分钟高基数标签；首尾不足完整分钟的用户数不作为满分钟证据，但错误和延迟仍保留。
+
+单轮 PASS 仅表示已实现的必要检查通过，`capacity_verdict` 始终 NOT_VERIFIED；套件缺少三轮主场景、2 小时长稳、来源故障、会话、撤权或冷热专项时不能认证。专项证据哈希正确也只到 REVIEW_REQUIRED，不接受一个 PASS 布尔值代替事实。最终仍由人员复核部署/画像、接收幂等、故障时间线和全套证据后签署限定范围的报告；工具不伪造人工签署。
+
+P06 定向功能检查（不发压）：`python3 -m unittest discover -s tools/performance -p '*test.py'`、`node --test tools/performance/model.test.mjs`；后端 fixture 的真实 SQL 回归是默认忽略的 example 测试，必须提供空的独立确认测试库并显式 `--ignored --exact`，不得对现有业务库运行。
