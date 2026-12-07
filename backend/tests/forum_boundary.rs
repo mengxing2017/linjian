@@ -259,6 +259,7 @@ async fn browser_login_and_miniapp_login_have_distinct_source_rules() {
     let router = http::app_router(bootstrap::build_application(
         pool,
         bootstrap::Options {
+            http_admission: Default::default(),
             admin_captcha: Default::default(),
             endpoints,
             insecure_local_auth: false,

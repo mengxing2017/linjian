@@ -272,8 +272,14 @@ mod tests {
     use super::*;
     use axum::{
         Router,
+        body::Body,
         http::{Request as HttpRequest, StatusCode},
         routing::{get, post},
+    };
+    use http_body::{Body as HttpBody, Frame};
+    use std::{
+        pin::Pin,
+        task::{Context, Poll},
     };
     use tower::ServiceExt;
 
@@ -294,7 +300,10 @@ mod tests {
 
     #[tokio::test]
     async fn one_hundred_media_flow_requests_have_bounded_capacity_separate_from_normal_requests() {
-        let admission = Admission::default();
+        let admission = Admission {
+            mode: Mode::Legacy,
+            ..Default::default()
+        };
         let normal_permits: Vec<_> = (0..64)
             .map(|_| admission.requests.enter().unwrap())
             .collect();
@@ -379,6 +388,7 @@ mod tests {
             ("POST", "/api/v1/schools/test/post-seed"),
         ] {
             let admission = Admission {
+                mode: Mode::Legacy,
                 requests: Budget::new("test", 1),
                 login: Budget::new("test-login", 1),
                 read_timeout: std::time::Duration::from_millis(10),
@@ -442,6 +452,7 @@ mod tests {
         let cancelled = Arc::new(AtomicBool::new(false));
         let probe = cancelled.clone();
         let admission = Admission {
+            mode: Mode::Legacy,
             requests: Budget::new("test", 1),
             read_timeout: std::time::Duration::from_millis(10),
             ..Default::default()
@@ -500,6 +511,7 @@ mod tests {
     #[tokio::test]
     async fn response_lifetime_counts_and_login_has_reserved_capacity() {
         let admission = Admission {
+            mode: Mode::Legacy,
             requests: Budget::new("test", 1),
             ..Default::default()
         };
