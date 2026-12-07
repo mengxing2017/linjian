@@ -7,11 +7,32 @@ import unittest
 import subprocess
 import sys
 
-from run import make_config, validate_target
+from run import make_config, validate_target, configure_arrival_rate, scenario_vus
 from results import aggregate, extract_ledger, percentile
+from observe import collect_metrics
 
 
 class GuardTests(unittest.TestCase):
+    def test_open_arrival_diagnostic_keeps_vu_ceiling_and_counts_drops(self):
+        config = make_config('write-posts-300', 'diagnostic', 15, 5000, 300)
+        configure_arrival_rate(config, 100)
+        self.assertEqual(config['scenarios']['write']['executor'], 'constant-arrival-rate')
+        self.assertEqual(scenario_vus(config['scenarios']['write']), 300)
+        self.assertEqual(config['scenarios']['write']['rate'], 100)
+        self.assertEqual(config['thresholds']['dropped_iterations'], ['count==0'])
+        for rate in [0, -1, 10001]:
+            with self.assertRaises(ValueError):
+                configure_arrival_rate(make_config('write-300', 'diagnostic', 15, 5000, 300), rate)
+        with self.assertRaises(ValueError):
+            configure_arrival_rate(make_config('write-burst', 'diagnostic', 15, 5000, 300), 100)
+
+    def test_metrics_sampling_rejects_remote_redirect_targets_and_credentials(self):
+        for address in ['https://127.0.0.1/metrics', 'http://example.invalid/metrics',
+                        'http://localhost/metrics', 'http://user@127.0.0.1/metrics',
+                        'http://127.0.0.1/metrics?token=secret', 'http://127.0.0.1/admin']:
+            with self.assertRaises(ValueError):
+                collect_metrics(address)
+
     def test_local_admission_options_are_explicit_and_invalid_modes_fail_without_starting_services(self):
         probe = Path(__file__).with_name('local_probe.py')
         help_result = subprocess.run([sys.executable, str(probe), '--help'], capture_output=True, text=True)
@@ -87,6 +108,40 @@ class GuardTests(unittest.TestCase):
 
 
 class ResultTests(unittest.TestCase):
+    def test_cross_minute_completion_belongs_to_start_cohort_and_success_latency_is_separate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            tags = {'kind': 'write', 'phase': 'plateau', 'operation': 'post', 'start_minute': '2026-12-06T00:00'}
+            samples = [('business_attempts', 1, '00:00:59'), ('business_completed', 1, '00:01:01'),
+                       ('business_e2e_ms', 2000, '00:01:01'), ('business_success_e2e_ms', 2000, '00:01:01')]
+            with gzip.open(output/'metrics.json.gz', 'wt') as stream:
+                for metric, value, clock in samples:
+                    stream.write(json.dumps({'type': 'Point', 'metric': metric, 'data': {
+                        'value': value, 'time': f'2026-12-06T{clock}Z', 'tags': tags}})+'\n')
+            aggregate(output, make_config('write-300', 'diagnostic', 30, 5000, 300))
+            details = json.loads((output/'aggregate.json').read_text())
+            cohort = details['groups']['write/plateau/post/2026-12-06T00:00']
+            self.assertEqual(cohort['success_rate'], 1)
+            self.assertEqual(cohort['unfinished'], 0)
+            self.assertEqual(cohort['success_p99_ms'], 2000)
+            self.assertNotIn('write/plateau/post/2026-12-06T00:01', details['groups'])
+            self.assertEqual(details['completion_windows']['write/plateau/post/2026-12-06T00:01']['successful'], 1)
+            self.assertTrue(details['minute_cohorts_complete'])
+
+    def test_old_metrics_do_not_invent_minute_cohorts_or_remove_unfinished_attempts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            with gzip.open(output/'metrics.json.gz', 'wt') as stream:
+                stream.write(json.dumps({'type': 'Point', 'metric': 'business_attempts', 'data': {
+                    'value': 1, 'time': '2026-12-06T00:00:59Z',
+                    'tags': {'kind': 'read', 'phase': 'plateau', 'operation': 'detail'}}})+'\n')
+            aggregate(output, make_config('read-5000', 'diagnostic', 30, 5000, 300))
+            details = json.loads((output/'aggregate.json').read_text())
+            self.assertFalse(details['minute_cohorts_complete'])
+            self.assertEqual(len(details['groups']), 1)
+            self.assertEqual(details['groups']['read/plateau/detail/all']['unfinished'], 1)
+            self.assertEqual(details['groups']['read/plateau/detail/all']['success_rate'], 0)
+
     def test_image_subrequests_do_not_finish_the_business_workflow_repeatedly(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
