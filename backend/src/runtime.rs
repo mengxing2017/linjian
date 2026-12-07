@@ -343,10 +343,12 @@ async fn serve_inner(
     let statistics_task =
         tokio::spawn(async move { activity.run(statistics_pool, statistics_config).await });
     let metrics_pool = pool.clone();
+    let metrics_activity = application.activity.clone();
     let pool_metrics_task = tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
         loop {
             interval.tick().await;
+            metrics_activity.record_queue_metrics();
             metrics::gauge!("linjian_database_pool_size").set(metrics_pool.size() as f64);
             metrics::gauge!("linjian_database_pool_limit")
                 .set(metrics_pool.options().get_max_connections() as f64);

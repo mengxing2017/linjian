@@ -1,5 +1,6 @@
 use crate::{
     business::{Actor, Result},
+    resources::{BackgroundJob, background_job},
     statistics::{domain::ActivityEvent, south::port::ActivityRecorder},
 };
 use chrono::{DateTime, Utc};
@@ -8,7 +9,7 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
 };
 use uuid::Uuid;
@@ -22,6 +23,52 @@ struct Inner {
     started: DateTime<Utc>,
     id: Uuid,
     capacity: usize,
+    in_flight: AtomicUsize,
+}
+
+struct Batch {
+    recorder: Recorder,
+    events: Vec<ActivityEvent>,
+    cutoff: DateTime<Utc>,
+    failures: u64,
+    settled: bool,
+}
+
+impl Batch {
+    fn complete(mut self) {
+        let _queue = self
+            .recorder
+            .inner
+            .queue
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        self.recorder
+            .inner
+            .in_flight
+            .fetch_sub(self.events.len(), Ordering::SeqCst);
+        self.settled = true;
+    }
+}
+
+impl Drop for Batch {
+    fn drop(&mut self) {
+        if !self.settled {
+            let mut queue = self
+                .recorder
+                .inner
+                .queue
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let count = self.events.len();
+            for event in self.events.drain(..).rev() {
+                queue.push_front(event);
+            }
+            self.recorder
+                .inner
+                .in_flight
+                .fetch_sub(count, Ordering::SeqCst);
+        }
+    }
 }
 impl Default for Recorder {
     fn default() -> Self {
@@ -37,8 +84,53 @@ impl Recorder {
                 started: Utc::now(),
                 id: Uuid::new_v4(),
                 capacity,
+                in_flight: AtomicUsize::new(0),
             }),
         }
+    }
+    fn take_batch(&self, maximum: usize) -> Batch {
+        let mut queue = self
+            .inner
+            .queue
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let count = queue.len().min(maximum);
+        let cutoff = if count < queue.len() {
+            queue[count].occurred_at
+        } else {
+            Utc::now()
+        };
+        self.inner.in_flight.fetch_add(count, Ordering::SeqCst);
+        metrics::histogram!("linjian_statistics_activity_batch_events").record(count as f64);
+        Batch {
+            recorder: self.clone(),
+            events: queue.drain(..count).collect(),
+            cutoff,
+            failures: self.inner.failures.load(Ordering::SeqCst),
+            settled: false,
+        }
+    }
+
+    pub fn record_queue_metrics(&self) {
+        let queue = self
+            .inner
+            .queue
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        metrics::gauge!("linjian_statistics_activity_queue", "state" => "queued")
+            .set(queue.len() as f64);
+        metrics::gauge!("linjian_statistics_activity_queue", "state" => "in_flight")
+            .set(self.inner.in_flight.load(Ordering::SeqCst) as f64);
+        metrics::gauge!("linjian_statistics_activity_queued_oldest_seconds").set(
+            queue
+                .front()
+                .map(|event| {
+                    (Utc::now() - event.occurred_at).num_milliseconds().max(0) as f64 / 1000.0
+                })
+                .unwrap_or(0.0),
+        );
+        metrics::gauge!("linjian_statistics_activity_failure_sequence")
+            .set(self.inner.failures.load(Ordering::SeqCst) as f64);
     }
     pub fn event(
         &self,
@@ -74,48 +166,70 @@ impl Recorder {
                 maintenance_at = std::time::Instant::now();
             }
             if !registered {
-                match sqlx::query("INSERT INTO statistics_activity_runs(id,started_at,sealed_at,heartbeat_at) VALUES($1,$2,$2,now())").bind(run_id).bind(run_start).execute(&pool).await{Ok(_)=>registered=true,Err(_)=>{self.inner.failures.fetch_add(1,Ordering::SeqCst);tracing::warn!("statistics collector registration failed");tokio::time::sleep(std::time::Duration::from_secs(2)).await;continue;}}
-            }
-            let (events, cutoff, failures) = {
-                let mut queue = self.inner.queue.lock().unwrap_or_else(|e| e.into_inner());
-                let count = queue.len().min(config.batch_size);
-                let now = if count < queue.len() {
-                    queue[count].occurred_at
+                let registration = background_job(BackgroundJob::StatisticsRegistration, async {
+                    sqlx::query("INSERT INTO statistics_activity_runs(id,started_at,sealed_at,heartbeat_at) VALUES($1,$2,$2,now())").bind(run_id).bind(run_start).execute(&pool).await?;
+                    Ok(())
+                }).await;
+                if registration.is_ok() {
+                    registered = true;
                 } else {
-                    Utc::now()
-                };
-                (
-                    queue.drain(..count).collect::<Vec<_>>(),
-                    now,
-                    self.inner.failures.load(Ordering::SeqCst),
-                )
-            };
+                    self.inner.failures.fetch_add(1, Ordering::SeqCst);
+                    tracing::warn!("statistics collector registration failed");
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    continue;
+                }
+            }
+            let mut batch = None;
             let mut persisted = false;
             for _ in 0..3 {
-                if self
-                    .flush(&pool, &events, cutoff, run_id, failures > failure_baseline)
+                if background_job(BackgroundJob::StatisticsFlush, async {
+                    let batch = batch.get_or_insert_with(|| self.take_batch(config.batch_size));
+                    self.flush(
+                        &pool,
+                        &batch.events,
+                        batch.cutoff,
+                        run_id,
+                        batch.failures > failure_baseline,
+                    )
                     .await
-                    .is_ok()
+                })
+                .await
+                .is_ok()
                 {
                     persisted = true;
                     break;
                 }
+                metrics::counter!("linjian_statistics_activity_flush_failures_total").increment(1);
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
             if !persisted {
                 self.inner.failures.fetch_add(1, Ordering::SeqCst);
+                metrics::counter!("linjian_statistics_activity_dropped_total", "reason" => "flush_exhausted")
+                    .increment(batch.as_ref().map_or(0, |batch| batch.events.len()) as u64);
                 tracing::warn!("statistics activity persistence failed; coverage is incomplete");
             }
+            let Some(batch) = batch else {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                continue;
+            };
+            let count = batch.events.len();
+            let cutoff = batch.cutoff;
+            let failures = batch.failures;
+            batch.complete();
             // Persist and close a failed interval before beginning a clean one. Failures
             // occurring after the queue cutoff remain visible through the sequence counter.
             if persisted
                 && failures > failure_baseline
-                && sqlx::query("UPDATE statistics_activity_runs SET closed_at=$2 WHERE id=$1")
-                    .bind(run_id)
-                    .bind(cutoff)
-                    .execute(&pool)
-                    .await
-                    .is_ok()
+                && background_job(BackgroundJob::StatisticsCoverage, async {
+                    sqlx::query("UPDATE statistics_activity_runs SET closed_at=$2 WHERE id=$1")
+                        .bind(run_id)
+                        .bind(cutoff)
+                        .execute(&pool)
+                        .await?;
+                    Ok(())
+                })
+                .await
+                .is_ok()
             {
                 run_id = Uuid::new_v4();
                 run_start = cutoff;
@@ -130,10 +244,11 @@ impl Recorder {
                 .len();
             tracing::debug!(
                 queued = backlog,
-                batch = events.len(),
+                batch = count,
                 persisted,
                 "statistics collector progress"
             );
+            self.record_queue_metrics();
             tokio::time::sleep(if persisted && backlog > 0 {
                 std::time::Duration::from_millis(10)
             } else {
@@ -150,7 +265,9 @@ impl Recorder {
         run_id: Uuid,
         failed: bool,
     ) -> Result<()> {
-        let mut tx = pool.begin().await?;
+        let mut tx = crate::observability::database::begin(pool).await?;
+        let _checkout = crate::observability::database::Checkout::new("statistics_flush");
+        let _stage = crate::observability::performance::Stage::new("statistics_flush");
         sqlx::query("SET LOCAL statement_timeout='3s'")
             .execute(&mut *tx)
             .await?;
@@ -166,15 +283,17 @@ impl Recorder {
             );
         }
         sqlx::query("UPDATE statistics_activity_runs SET sealed_at=$2,heartbeat_at=now(),failed=failed OR $3 WHERE id=$1").bind(run_id).bind(cutoff).bind(failed).execute(&mut *tx).await?;
-        tx.commit().await?;
+        crate::observability::database::commit(tx).await?;
         Ok(())
     }
 }
 impl ActivityRecorder for Recorder {
     fn record(&self, mut event: ActivityEvent) {
         let mut queue = self.inner.queue.lock().unwrap_or_else(|e| e.into_inner());
-        if queue.len() >= self.inner.capacity {
+        if queue.len() + self.inner.in_flight.load(Ordering::SeqCst) >= self.inner.capacity {
             self.inner.failures.fetch_add(1, Ordering::SeqCst);
+            metrics::counter!("linjian_statistics_activity_dropped_total", "reason" => "capacity")
+                .increment(1);
             tracing::warn!("statistics activity queue full; coverage is incomplete");
             return;
         }
@@ -183,16 +302,22 @@ impl ActivityRecorder for Recorder {
     }
 }
 async fn maintain(pool: &PgPool, c: &crate::statistics::config::Config) -> Result<()> {
-    if let Some(start) = c.activity_complete_from {
-        let family = "activity";
-        sqlx::query("INSERT INTO statistics_coverage(id,family,start_at,status,reason) SELECT $1,$2,$3,'complete','operator_verified' WHERE NOT EXISTS(SELECT 1 FROM statistics_coverage WHERE family=$2 AND start_at=$3 AND reason='operator_verified')").bind(Uuid::new_v4()).bind(family).bind(start).execute(pool).await?;
-    }
-    sqlx::query("DELETE FROM statistics_snapshots WHERE id IN (SELECT id FROM statistics_snapshots WHERE expires_at<now() ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED)")
-        .execute(pool)
-        .await?;
-    let cutoff:chrono::DateTime<Utc>=sqlx::query_scalar("SELECT date_trunc('month',now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai' - make_interval(months=>$1)").bind(c.retention_months).fetch_one(pool).await?;
+    background_job(BackgroundJob::StatisticsMaintenance, async {
+        if let Some(start) = c.activity_complete_from {
+            let family = "activity";
+            sqlx::query("INSERT INTO statistics_coverage(id,family,start_at,status,reason) SELECT $1,$2,$3,'complete','operator_verified' WHERE NOT EXISTS(SELECT 1 FROM statistics_coverage WHERE family=$2 AND start_at=$3 AND reason='operator_verified')").bind(Uuid::new_v4()).bind(family).bind(start).execute(pool).await?;
+        }
+        sqlx::query("DELETE FROM statistics_snapshots WHERE id IN (SELECT id FROM statistics_snapshots WHERE expires_at<now() ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED)")
+            .execute(pool).await?;
+        Ok(())
+    }).await?;
+    let cutoff: chrono::DateTime<Utc> = background_job(BackgroundJob::StatisticsMaintenance, async {
+        Ok(sqlx::query_scalar("SELECT date_trunc('month',now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai' - make_interval(months=>$1)").bind(c.retention_months).fetch_one(pool).await?)
+    }).await?;
     for _ in 0..5 {
-        let deleted = sqlx::query("DELETE FROM statistics_activity_events WHERE event_id IN (SELECT event_id FROM statistics_activity_events WHERE occurred_at<$1 ORDER BY occurred_at LIMIT 10000 FOR UPDATE SKIP LOCKED)").bind(cutoff).execute(pool).await?.rows_affected();
+        let deleted = background_job(BackgroundJob::StatisticsMaintenance, async {
+            Ok(sqlx::query("DELETE FROM statistics_activity_events WHERE event_id IN (SELECT event_id FROM statistics_activity_events WHERE occurred_at<$1 ORDER BY occurred_at LIMIT 10000 FOR UPDATE SKIP LOCKED)").bind(cutoff).execute(pool).await?.rows_affected())
+        }).await?;
         if deleted < 10000 {
             break;
         }
@@ -204,6 +329,50 @@ async fn maintain(pool: &PgPool, c: &crate::statistics::config::Config) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn event() -> ActivityEvent {
+        ActivityEvent {
+            post_id: None,
+            event_id: Uuid::new_v4(),
+            account_id: Uuid::new_v4(),
+            school_id: None,
+            kind: "login".into(),
+            occurred_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn cancelled_batch_restores_events_in_order_without_exceeding_capacity() {
+        let recorder = Recorder::new(3);
+        recorder.record(event());
+        recorder.record(event());
+        let batch = recorder.take_batch(2);
+        let ids: Vec<_> = batch.events.iter().map(|event| event.event_id).collect();
+        recorder.record(event());
+        recorder.record(event());
+        assert_eq!(recorder.inner.failures.load(Ordering::SeqCst), 1);
+        assert_eq!(recorder.inner.in_flight.load(Ordering::SeqCst), 2);
+        drop(batch);
+        let queue = recorder.inner.queue.lock().unwrap();
+        assert_eq!(queue.len(), 3);
+        assert_eq!(queue[0].event_id, ids[0]);
+        assert_eq!(queue[1].event_id, ids[1]);
+        assert_eq!(recorder.inner.in_flight.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn completed_batch_releases_its_reserved_capacity_once() {
+        let recorder = Recorder::new(2);
+        recorder.record(event());
+        let batch = recorder.take_batch(1);
+        assert_eq!(recorder.inner.in_flight.load(Ordering::SeqCst), 1);
+        batch.complete();
+        recorder.record(event());
+        recorder.record(event());
+        assert_eq!(recorder.inner.queue.lock().unwrap().len(), 2);
+        assert_eq!(recorder.inner.in_flight.load(Ordering::SeqCst), 0);
+        assert_eq!(recorder.inner.failures.load(Ordering::SeqCst), 0);
+    }
     #[test]
     fn overflow_is_bounded_and_marks_gap() {
         let r = Recorder::new(1);
