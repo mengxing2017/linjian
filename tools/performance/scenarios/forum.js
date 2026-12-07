@@ -14,6 +14,7 @@ const attempts = new Counter('business_attempts')
 const successes = new Counter('business_completed')
 const successRate = new Rate('business_success')
 const endToEnd = new Trend('business_e2e_ms', true)
+const successfulEndToEnd = new Trend('business_success_e2e_ms', true)
 const seenUsers = new Counter('user_seen')
 const statuses = new Counter('response_status')
 const burstDispatch = new Trend('burst_dispatch_ms', true)
@@ -91,6 +92,7 @@ function perform(kind, data) {
     seenPhases.add(phase)
   }
   const started = Date.now()
+  tags.start_minute = new Date(started).toISOString().slice(0, 16)
   if (barrier !== undefined) burstDispatch.add(Math.max(0, started - barrier), tags)
   attempts.add(1, tags)
   const response = http.request(request.method, `${config.base_url}${request.path}`, request.body, {
@@ -103,6 +105,7 @@ function perform(kind, data) {
   const ok = validDocument(request, response.status, document)
     && (kind !== 'write' || document.data.attributes.content === content)
   endToEnd.add(finished - started, tags)
+  if (ok) successfulEndToEnd.add(finished - started, tags)
   if (barrier !== undefined) burstCompletion.add(finished - barrier, tags)
   successRate.add(ok, tags)
   statuses.add(1, { ...tags, status: String(response.status) })

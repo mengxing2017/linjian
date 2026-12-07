@@ -38,13 +38,16 @@ def percentile(samples, fraction):
 
 
 def aggregate(output, config):
-    groups = defaultdict(lambda: {'attempts': 0, 'completed': 0, 'latency': array('d'), 'statuses': defaultdict(int)})
+    groups = defaultdict(lambda: {'attempts': 0, 'completed': 0, 'latency': array('d'), 'success_latency': array('d'), 'statuses': defaultdict(int)})
+    completion_windows = defaultdict(lambda: {'finished': 0, 'successful': 0})
+    cohort_complete = True
     users = defaultdict(set)
     completions_in_plateau = defaultdict(int)
     inflight_events = []
     image_events = []
     vu_min, vu_max = None, 0
     metrics_complete = True
+    dropped_iterations = 0
     source = output/'metrics.json.gz'
     if not source.exists():
         raise ValueError('k6 did not produce metrics; inspect k6.log')
@@ -62,6 +65,8 @@ def aggregate(output, config):
                 continue
             metric, data = row['metric'], row['data']
             tags, value = data.get('tags') or {}, data['value']
+            if metric == 'dropped_iterations':
+                dropped_iterations += value
             if tags.get('kind') and metric in ('business_attempts', 'business_e2e_ms'):
                 stamp = datetime.datetime.fromisoformat(data['time'].replace('Z', '+00:00')).timestamp()
                 inflight_events.append((stamp, 1 if metric == 'business_attempts' else -1))
@@ -75,11 +80,21 @@ def aggregate(output, config):
                 users[f'{tags["kind"]}/{tags["phase"]}'].add(tags['user_slot'])
             if metric == 'business_completed' and tags.get('completed_in_plateau') == 'true':
                 completions_in_plateau[tags['kind']] += value
-            if metric not in ('business_attempts', 'business_completed', 'business_e2e_ms', 'response_status'):
+            if metric not in ('business_attempts', 'business_completed', 'business_e2e_ms', 'business_success_e2e_ms', 'response_status'):
                 continue
-            stamp = datetime.datetime.fromisoformat(data['time'].replace('Z', '+00:00'))
+            stamp = datetime.datetime.fromisoformat(data['time'].replace('Z', '+00:00')).astimezone(datetime.timezone.utc)
             minute = stamp.strftime('%Y-%m-%dT%H:%M')
-            for window in ('all', minute):
+            completion_key = f'{tags["kind"]}/{tags["phase"]}/{tags["operation"]}/{minute}'
+            if metric == 'business_e2e_ms':
+                completion_windows[completion_key]['finished'] += 1
+            elif metric == 'business_completed':
+                completion_windows[completion_key]['successful'] += value
+            cohort = tags.get('start_minute')
+            if cohort is None:
+                cohort_complete = False
+            elif datetime.datetime.fromisoformat(cohort).strftime('%Y-%m-%dT%H:%M') != cohort:
+                raise ValueError('invalid start_minute cohort')
+            for window in ('all', cohort) if cohort else ('all',):
                 key = f'{tags["kind"]}/{tags["phase"]}/{tags["operation"]}/{window}'
                 group = groups[key]
                 if metric == 'business_attempts':
@@ -88,15 +103,23 @@ def aggregate(output, config):
                     group['completed'] += value
                 elif metric == 'business_e2e_ms':
                     group['latency'].append(value)
+                elif metric == 'business_success_e2e_ms':
+                    group['success_latency'].append(value)
                 else:
                     group['statuses'][tags['status']] += value
     result = {}
     for key, group in sorted(groups.items()):
         samples = sorted(group.pop('latency'))
+        successful = sorted(group.pop('success_latency'))
         count = len(samples)
         duration = config['scenario_meta'][key.split('/')[0]]['plateau_seconds']
+        if group['completed'] > group['attempts']:
+            metrics_complete = False
         group.update({'latency_samples': count, 'p50_ms': percentile(samples, 0.5), 'p95_ms': percentile(samples, 0.95),
                       'p99_ms': percentile(samples, 0.99), 'max_ms': max(samples) if count else None,
+                      'unfinished': max(0, group['attempts'] - count),
+                      'success_latency_samples': len(successful),
+                      'success_p95_ms': percentile(successful, 0.95), 'success_p99_ms': percentile(successful, 0.99),
                       'success_rate': group['completed']/group['attempts'] if group['attempts'] else None,
                       'successful_plateau_cohort_per_second': group['completed']/duration if '/plateau/' in key and key.endswith('/all') else None})
         result[key] = group
@@ -112,6 +135,10 @@ def aggregate(output, config):
         image_phase_outstanding[phase] += delta
         image_phase_peak[phase] = max(image_phase_peak[phase], image_phase_outstanding[phase])
     (output/'aggregate.json').write_text(json.dumps({'groups': result, 'distinct_users_by_phase': {key: len(value) for key, value in users.items()},
+        'minute_cohorts_complete': cohort_complete,
+        'dropped_iterations': dropped_iterations,
+        'completion_windows': dict(completion_windows),
+        'window_semantics': 'groups use request start cohorts; completion_windows use completion timestamps and are not success-rate denominators',
         'sampled_vus_min': vu_min, 'sampled_vus_max': vu_max, 'metrics_stream_complete': metrics_complete,
         'client_inflight_peak': peak, 'client_requests_without_completion_metric': outstanding,
         'inflight_scope': 'business workflows, not individual HTTP subrequests',

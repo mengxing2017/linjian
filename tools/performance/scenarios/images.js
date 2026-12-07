@@ -13,6 +13,7 @@ const attempts = new Counter('business_attempts')
 const completed = new Counter('business_completed')
 const success = new Rate('business_success')
 const latency = new Trend('business_e2e_ms', true)
+const successfulLatency = new Trend('business_success_e2e_ms', true)
 const seen = new Counter('user_seen')
 const statuses = new Counter('response_status')
 const dispatch = new Trend('burst_dispatch_ms', true)
@@ -50,6 +51,7 @@ export function write(data) {
   const barrier = data.epoch + exec.vu.iterationInScenario * config.wave_seconds * 1000
   if (Date.now() < barrier) sleep((barrier - Date.now()) / 1000)
   const started = Date.now()
+  tags.start_minute = new Date(started).toISOString().slice(0, 16)
   dispatch.add(Math.max(0, started - barrier), tags)
   seen.add(1, { ...tags, user_slot: String(slot) })
   attempts.add(1, tags)
@@ -112,6 +114,7 @@ export function write(data) {
   }
   const finished = Date.now()
   latency.add(finished - started, tags)
+  if (ok) successfulLatency.add(finished - started, tags)
   completion.add(finished - barrier, tags)
   success.add(Boolean(ok), tags)
   statuses.add(1, { ...tags, status: String(lastStatus) })

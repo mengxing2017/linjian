@@ -71,6 +71,24 @@ def validate_target(target, credentials, environment, mode):
     return base
 
 
+def scenario_vus(definition):
+    return max(stage['target'] for stage in definition['stages']) if 'stages' in definition else definition.get('vus', definition.get('maxVUs', 0))
+
+
+def configure_arrival_rate(config, rate):
+    if rate <= 0 or rate > 10000 or config['burst'] or len(config['scenarios']) != 1:
+        raise ValueError('arrival rate requires a non-burst single-kind diagnostic and 1..=10000 iterations/s')
+    for kind, definition in config['scenarios'].items():
+        maximum = scenario_vus(definition)
+        duration = config['scenario_meta'][kind]['plateau_seconds']
+        config['scenarios'][kind] = {'executor': 'constant-arrival-rate', 'rate': rate, 'timeUnit': '1s',
+            'duration': f'{duration}s', 'preAllocatedVUs': maximum, 'maxVUs': maximum,
+            'gracefulStop': '20s', 'exec': kind}
+    config['arrival_rate'] = rate
+    config['load_model'] = 'open-arrival-rate; VUs are a generator capacity ceiling, not the closed-VU acceptance target'
+    config['thresholds']['dropped_iterations'] = ['count==0']
+
+
 def make_config(scenario, mode, duration, read_vus, write_vus):
     if scenario.startswith('image-'):
         phases = ['wave-1', 'wave-2', 'wave-3']
@@ -190,7 +208,7 @@ def validate_acceptance_environment(evidence, config, snapshot, live_sample, gen
     if (evidence.get('server_vcpu') != 4 or evidence.get('server_ram_gib') != 8
             or evidence.get('dedicated_server') is not True or evidence.get('separate_generator') is not True):
         raise ValueError('acceptance requires a dedicated 8G4C server plus separate generator')
-    required = sum(max(stage['target'] for stage in value['stages']) if 'stages' in value else value['vus']
+    required = sum(scenario_vus(value)
                    for value in config['scenarios'].values())
     budget = required*2+1024
     if generator_soft != resource.RLIM_INFINITY and generator_soft < budget:
@@ -219,6 +237,7 @@ def main():
     parser.add_argument('--credentials-file', type=Path, required=True)
     parser.add_argument('--mode', choices=('acceptance', 'diagnostic'), default='acceptance')
     parser.add_argument('--duration-seconds', type=int, default=30)
+    parser.add_argument('--arrival-rate', type=int)
     parser.add_argument('--read-vus', type=int, default=5000)
     parser.add_argument('--write-vus', type=int, default=300)
     parser.add_argument('--image-vus', type=int, default=100)
@@ -232,6 +251,8 @@ def main():
     parser.add_argument('--server-fd-snapshot', type=Path)
     parser.add_argument('--server-fd-observations', type=Path)
     args = parser.parse_args()
+    if args.arrival_rate is not None and args.mode != 'diagnostic':
+        parser.error('arrival-rate is supplemental diagnostic-only and cannot replace VU acceptance')
     images = args.scenario.startswith('image-')
     if args.duration_seconds < 1 or args.read_vus < 1 or args.write_vus < 1 or args.image_vus < 1:
         parser.error('duration and VUs must be positive')
@@ -244,11 +265,13 @@ def main():
     environment = os.environ.copy()
     base = validate_target(target, credentials, environment, args.mode)
     config = make_config(args.scenario, args.mode, args.duration_seconds, args.read_vus, args.image_vus if images else args.write_vus)
+    if args.arrival_rate is not None:
+        configure_arrival_rate(config, args.arrival_rate)
     config.update({'image_count': args.image_count, 'image_sample': args.image_sample})
     if args.scenario.endswith('single-school'):
         largest = max(target['samples'], key=lambda school: sum(user['school_id'] == school for user in credentials['users']))
         credentials['users'] = [user for user in credentials['users'] if user['school_id'] == largest]
-    required = sum(max(stage['target'] for stage in value['stages']) if 'stages' in value else value['vus'] for value in config['scenarios'].values())
+    required = sum(scenario_vus(value) for value in config['scenarios'].values())
     if len(credentials['users']) < required:
         parser.error(f'{required} distinct users required; have {len(credentials["users"])}')
     if not args.helper.is_file() or not shutil.which(args.k6):
@@ -306,6 +329,9 @@ def main():
                 'started_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 'capacity_verdict': 'NOT_VERIFIED', 'required_distinct_vus': required}
     metadata['server_admission_mode_declared'] = environment.get('LINJIAN_PERF_SERVER_ADMISSION_MODE', 'unverified')
+    metadata['load_model'] = config.get('load_model', 'closed-vus')
+    metadata['required_distinct_vus_semantics'] = 'credential_capacity' if args.arrival_rate is not None else 'active_users'
+    metadata['server_settings_declared'] = json.loads(environment.get('LINJIAN_PERF_SERVER_SETTINGS', 'null'))
     private_json(output/'manifest.json', metadata)
     stop = threading.Event()
     with tempfile.TemporaryDirectory(prefix='linjian-perf-run-') as temporary:
@@ -348,7 +374,12 @@ def main():
     phases = ['wave-1', 'wave-2', 'wave-3'] if config['burst'] else ['plateau']
     load_valid = all(metrics['distinct_users_by_phase'].get(f'{kind}/{phase}', 0) == details['target_vus']
                      for kind, details in config['scenario_meta'].items() for phase in phases)
+    if args.arrival_rate is not None:
+        attempts = sum(group['attempts'] for key, group in metrics['groups'].items() if key.endswith('/all'))
+        load_valid = (attempts == args.arrival_rate * args.duration_seconds and metrics['dropped_iterations'] == 0)
     load_valid = load_valid and metrics['metrics_stream_complete'] and metrics['client_requests_without_completion_metric'] == 0
+    if args.mode == 'acceptance':
+        load_valid = load_valid and metrics['minute_cohorts_complete']
     if images:
         load_valid = (load_valid and metrics['image_uploads_without_completion_metric'] == 0
                       and all(metrics['image_upload_inflight_peak_by_phase'].get(phase, 0) >= args.image_vus
