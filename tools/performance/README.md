@@ -2,6 +2,16 @@
 
 目标和指标见 `report/8G4C服务器性能测试方案.md`：5000 个小程序用户读、300 个小程序用户纯文本写，不测试图片或 Web 管理后台并发。此目录不接入 Makefile、CI、Cargo 普通测试或前端测试入口。
 
+## P02 学校锁对照
+
+夹具新增 `--school-distribution hotspot|balanced|single`，默认保留原来的 70% 热校分布；`balanced` 将用户均分至 10 校，`single` 将用户放在同一学校。`prepare` / `local` 及 `local_probe.py` 均支持该选项，实际值写入 `target.json`。例如使用 `--users 300 --school-distribution balanced` 构造 10 校各 30 人，单校对照改为 `single`，无需复用账号。诊断结果不得代替独立压测机的正式 8G4C 验收。
+
+修复前后保持相同数据库池、P01 准入配置、学校审核和来源绑定状态，分别运行 `write-single-school`、`write-posts-300`、`write-comments-300`、`write-hotspot`、`mixed-5300`。跨校场景由独立 fixture 的用户学校分布决定；使用 10 校各 30 个不同用户，不把单校筛选后的少量账号重复当作 300 用户。保留平台期与三波同步突发的独立结果，429 不自动重试。
+
+数据库 `sample` 在手动压测观测中附带同库阻塞链：事务 / 查询开始时间、等待类型、阻塞 PID、锁模式、关系、tuple、transactionid 与 waitstart。`blocking_chain_total` 超过 `blocking_chain_limit`（64）表示明细截断；不是完整锁图。采样不记录 SQL 原文或绑定值，`query_id` 可能为空，需结合专用数据库锁等待日志及业务请求标识定位；每 5 秒采样不能量化短暂等待或精确持锁时间。`ungranted_locks` 仅统计本库会话，不将全实例其他系统的锁等待归因本项目。事务阶段的精确耗时需另行受控跟踪，不用采样总和伪造学校锁占比。
+
+以上仍是显式手动性能入口，不进入默认测试、CI 或应用启动。确定性数据库并发回归在 `backend/tests/write_locking/`，仅通过明确设置的 `LINJIAN_TEST_DATABASE_URL` 手动启用。
+
 ## 工具与运行前提
 
 - Python 3 标准库、官方 k6（本次使用 2.4.0）、项目 Rust 工具链。
