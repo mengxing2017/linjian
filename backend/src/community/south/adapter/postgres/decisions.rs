@@ -169,10 +169,6 @@ impl Repository {
         if !comment && !a.is_admin_browser() {
             return Err(Error::Forbidden);
         }
-        sqlx::query("SELECT id FROM schools WHERE id=$1 FOR UPDATE")
-            .bind(s)
-            .fetch_one(&mut *tx)
-            .await?;
         if !comment
             && v.decision == "approved"
             && crate::community::domain::review::approval_is_current(

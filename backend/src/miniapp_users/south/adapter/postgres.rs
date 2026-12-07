@@ -433,7 +433,7 @@ pub async fn guard_write_with_accounts(
 ) -> Result<()> {
     if a.is_admin_browser() {
         crate::schools::south::adapter::postgres::permissions::fence(tx, school, false).await?;
-        return crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school)
+        return crate::schools::south::adapter::postgres::profiles::share_active_school(tx, school)
             .await;
     }
     if !related_accounts.is_empty() {
@@ -452,7 +452,7 @@ pub async fn guard_write_with_accounts(
     if status != "normal" {
         return Err(Error::MiniappBanned);
     }
-    crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school).await?;
+    crate::schools::south::adapter::postgres::profiles::share_active_school(tx, school).await?;
     let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions se JOIN accounts a ON a.id=se.account_id JOIN school_memberships m ON m.account_id=a.id JOIN schools s ON s.id=m.school_id WHERE se.token_hash=$1 AND se.kind='miniapp' AND a.id=$2 AND a.active AND linjian_session_valid(se) AND m.school_id=$3 AND m.role<>'revoked' AND s.active)").bind(&a.session_hash).bind(a.id).bind(school).fetch_one(&mut **tx).await?;
     if !valid {
         return Err(Error::Unauthorized);
@@ -480,7 +480,7 @@ pub async fn guard_privacy_write(
         return guard_write(tx, a, school).await;
     }
     lock_user_rows(tx, a.id, true).await?;
-    crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school).await?;
+    crate::schools::south::adapter::postgres::profiles::share_active_school(tx, school).await?;
     let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions se JOIN accounts a ON a.id=se.account_id JOIN school_memberships m ON m.account_id=a.id WHERE a.id=$1 AND a.active AND se.token_hash=$2 AND se.kind='miniapp' AND linjian_session_valid(se) AND m.school_id=$3 AND m.role<>'revoked')")
         .bind(a.id).bind(&a.session_hash).bind(school).fetch_one(&mut **tx).await?;
     if !valid {

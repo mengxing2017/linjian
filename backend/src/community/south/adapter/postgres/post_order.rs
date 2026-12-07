@@ -22,6 +22,11 @@ impl Repository {
             "content.post.pin",
         )
         .await?;
+        sqlx::query("SELECT id FROM schools WHERE id=$1 AND active FOR UPDATE")
+            .bind(s)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(Error::SchoolUnavailable)?;
         guard(&mut tx, a, s, false).await?;
         sqlx::query("INSERT INTO post_order_versions(school_id) VALUES($1) ON CONFLICT DO NOTHING")
             .bind(s)
@@ -58,6 +63,9 @@ impl Repository {
         }
         sqlx::query("WITH ranked AS (SELECT id,row_number() OVER(ORDER BY sort_order DESC,display_published_at DESC,id) AS position,count(*) OVER() AS total FROM posts WHERE school_id=$1 AND visibility<>'deleted' AND is_top=$2), desired AS (SELECT id,CASE WHEN id=ANY($3::uuid[]) THEN total-$4-array_position($3::uuid[],id)+1 ELSE total-position+1 END AS weight FROM ranked) UPDATE posts p SET sort_order=d.weight,revision=p.revision+1,updated_at=now() FROM desired d WHERE p.id=d.id AND p.sort_order IS DISTINCT FROM d.weight")
             .bind(s).bind(v.is_top).bind(&v.ordered_ids).bind(offset).execute(&mut *tx).await?;
+        sqlx::query("SET CONSTRAINTS forum_post_order_version IMMEDIATE")
+            .execute(&mut *tx)
+            .await?;
         let revision: i64 =
             sqlx::query_scalar("SELECT revision FROM post_order_versions WHERE school_id=$1")
                 .bind(s)

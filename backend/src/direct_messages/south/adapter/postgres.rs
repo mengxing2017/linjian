@@ -84,7 +84,7 @@ async fn lock_accounts(tx: &mut Tx<'_>, mut ids: Vec<Uuid>) -> Result<()> {
     Ok(())
 }
 async fn lock_pair(tx: &mut Tx<'_>, school: Uuid, first: Uuid, second: Uuid) -> Result<()> {
-    crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, school).await?;
+    crate::schools::south::adapter::postgres::profiles::share_active_school(tx, school).await?;
     let (low, high) = if first < second {
         (first, second)
     } else {

@@ -26,7 +26,7 @@ pub(super) async fn guard(
         a.platform()?;
         crate::schools::south::adapter::postgres::preview::platform(tx, a).await?;
     }
-    crate::schools::south::adapter::postgres::profiles::lock_active_school(tx, s).await
+    crate::schools::south::adapter::postgres::profiles::share_active_school(tx, s).await
 }
 
 pub(super) async fn read_transaction(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {

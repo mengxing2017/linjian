@@ -10,8 +10,8 @@ pub(super) const VIEW: &str = "SELECT s.id,s.name,s.short_name,s.province,s.city
 fn decode(v: Value) -> Result<SchoolView> {
     serde_json::from_value(v).map_err(|_| Error::Unavailable)
 }
-pub async fn lock_active_school(tx: &mut Transaction<'_, Postgres>, school: Uuid) -> Result<()> {
-    sqlx::query("SELECT id FROM schools WHERE id=$1 AND active FOR UPDATE")
+pub async fn share_active_school(tx: &mut Transaction<'_, Postgres>, school: Uuid) -> Result<()> {
+    sqlx::query("SELECT id FROM schools WHERE id=$1 AND active FOR SHARE")
         .bind(school)
         .fetch_optional(&mut **tx)
         .await?
