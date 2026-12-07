@@ -16,11 +16,15 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub async fn new() -> Self {
+        Self::with_migrator(&database::MIGRATOR).await
+    }
+
+    pub async fn with_migrator(migrator: &sqlx::migrate::Migrator) -> Self {
         let url = std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required");
         let admin = PgPool::connect(&url).await.unwrap();
         let schema = format!("write_locking_{}", Uuid::new_v4().simple());
         let pool = isolated(&admin, &schema).await;
-        database::migrate(&pool).await.unwrap();
+        migrator.run(&pool).await.unwrap();
         let school = Uuid::new_v4();
         sqlx::query("INSERT INTO schools(id,name,latitude,longitude,province,city,area) VALUES($1,'锁序测试校',23.1,113.3,'广东省','广州市','天河区')")
             .bind(school).execute(&pool).await.unwrap();
@@ -67,6 +71,23 @@ impl Fixture {
             first,
             second,
         }
+    }
+
+    pub async fn administrator(&self) -> Actor {
+        let account = Uuid::new_v4();
+        sqlx::query("INSERT INTO accounts(id,username,display_name,platform_admin) VALUES($1,'school-lock-admin','学校锁管理员',true)")
+            .bind(account).execute(&self.pool).await.unwrap();
+        self.app
+            .identity
+            .0
+            .session(
+                account,
+                SessionKind::AdminBrowser,
+                Some("http://localhost:5173"),
+            )
+            .await
+            .unwrap()
+            .1
     }
 
     pub async fn close(self) {

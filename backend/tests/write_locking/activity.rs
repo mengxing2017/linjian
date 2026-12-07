@@ -1,4 +1,4 @@
-use super::fixture::{Fixture, activity, backend_pid, wait_blocked};
+use super::fixture::{Fixture, activity};
 use linjian_api::miniapp_users::south::adapter::postgres::{guard_privacy_write, guard_write};
 use std::time::Duration;
 
@@ -17,15 +17,13 @@ async fn activity_foreign_keys_do_not_deadlock_a_privacy_write() {
 async fn batch_and_writer(privacy: bool) {
     let fixture = Fixture::new().await;
     let mut batch = fixture.pool.begin().await.unwrap();
-    let batch_pid = backend_pid(&mut batch).await;
     activity(&mut batch, &fixture.first, fixture.school)
         .await
         .unwrap();
     let mut writing = fixture.pool.begin().await.unwrap();
-    let writer_pid = backend_pid(&mut writing).await;
     let actor = fixture.second.clone();
     let school = fixture.school;
-    let writer = tokio::spawn(async move {
+    let guarded = tokio::time::timeout(Duration::from_secs(5), async move {
         let result = if privacy {
             guard_privacy_write(&mut writing, &actor, school).await
         } else {
@@ -33,9 +31,8 @@ async fn batch_and_writer(privacy: bool) {
         };
         writing.rollback().await.unwrap();
         result
-    });
-    let graph = wait_blocked(&fixture.pool, writer_pid, batch_pid).await;
-    println!("P00_LOCK_GRAPH {graph}");
+    })
+    .await;
     let inserted = tokio::time::timeout(
         Duration::from_secs(5),
         activity(&mut batch, &fixture.second, fixture.school),
@@ -50,12 +47,11 @@ async fn batch_and_writer(privacy: bool) {
     } else {
         batch.rollback().await.unwrap();
     }
-    let guarded = tokio::time::timeout(Duration::from_secs(5), writer)
-        .await
-        .unwrap()
-        .unwrap();
     assert!(inserted.is_ok(), "activity insert failed: {inserted:?}");
-    assert!(guarded.is_ok(), "writer failed: {guarded:?}");
+    assert!(
+        matches!(guarded, Ok(Ok(()))),
+        "writer must not wait for activity foreign keys: {guarded:?}"
+    );
     let events: i64 = sqlx::query_scalar("SELECT count(*) FROM statistics_activity_events")
         .fetch_one(&fixture.pool)
         .await
