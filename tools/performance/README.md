@@ -2,6 +2,12 @@
 
 目标和指标见 `report/8G4C服务器性能测试方案.md`：5000 个小程序用户读、300 个小程序用户纯文本写，不测试图片或 Web 管理后台并发。此目录不接入 Makefile、CI、Cargo 普通测试或前端测试入口。
 
+## P04 摘要投影对照
+
+显式执行 `performance_fixture inspect --fixture-id <fixture_id> --plans` 时，同时输出 `post_list_plan` 与 `post_summaries_plan`，使用同一个夹具账号、学校和分页参数执行 PostgreSQL `EXPLAIN (ANALYZE, BUFFERS, VERBOSE, FORMAT JSON)`。仍需本工具原有的性能开关、独立测试库确认与夹具标记；普通检查或启动不会采集计划。`ANALYZE` 会真实执行查询，不对未经确认的现有业务库运行。
+
+两份计划是完整列表 SQL 与专用摘要 SQL 的数据库侧对照，不包含鉴权、成员状态查询、批量点赞、Rust 文本算法或统一隐私投影，也不是旧/新 HTTP 容量对照。比较时需预热、交替执行并保留多轮结果；5000 读取 VU 正式验收仍使用原读取场景。当前 A 级专用摘要查询保留内部正文以复用既有 Unicode 摘录和无标题显示算法，尚未消除正文传输；不得据此宣称 B 级有界文本投影已完成。
+
 ## P02 学校锁对照
 
 夹具新增 `--school-distribution hotspot|balanced|single`，默认保留原来的 70% 热校分布；`balanced` 将用户均分至 10 校，`single` 将用户放在同一学校。`prepare` / `local` 及 `local_probe.py` 均支持该选项，实际值写入 `target.json`。例如使用 `--users 300 --school-distribution balanced` 构造 10 校各 30 人，单校对照改为 `single`，无需复用账号。诊断结果不得代替独立压测机的正式 8G4C 验收。
