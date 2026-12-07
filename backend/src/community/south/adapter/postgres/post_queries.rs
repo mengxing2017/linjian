@@ -1,6 +1,15 @@
 use super::*;
 
+enum PostListProjection {
+    Full,
+    Summary,
+}
+
 impl crate::community::south::port::PostQueries for Repository {
+    async fn post_summaries(&self, actor: &Actor, school: Uuid, page: Page) -> Result<Vec<Value>> {
+        self.post_list(actor, school, page, PostListProjection::Summary)
+            .await
+    }
     async fn hot_posts(
         &self,
         actor: &Actor,
@@ -20,6 +29,16 @@ impl crate::community::south::port::PostQueries for Repository {
 
 impl Repository {
     pub async fn posts(&self, a: &Actor, s: Uuid, p: Page) -> Result<Vec<Value>> {
+        self.post_list(a, s, p, PostListProjection::Full).await
+    }
+
+    async fn post_list(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        p: Page,
+        projection: PostListProjection,
+    ) -> Result<Vec<Value>> {
         crate::schools::south::adapter::postgres::Repository(self.0.clone())
             .require_active(s)
             .await?;
@@ -28,7 +47,11 @@ impl Repository {
         let (active_member, phone_verified): (bool, bool) = sqlx::query_as(
             "SELECT ($3 OR EXISTS(SELECT 1 FROM miniapp_users u JOIN accounts a ON a.id=u.account_id JOIN school_memberships m ON m.account_id=a.id JOIN sessions se ON se.account_id=a.id WHERE a.id=$2 AND a.active AND u.status='normal' AND m.school_id=$1 AND m.role<>'revoked' AND se.token_hash=$4 AND se.kind='miniapp' AND linjian_session_valid(se))), ($3 OR EXISTS(SELECT 1 FROM miniapp_phone_bindings WHERE account_id=$2 AND status='verified'))",
         ).bind(s).bind(a.id).bind(a.is_admin_browser()).bind(&a.session_hash).fetch_one(&self.0).await?;
-        let rows: Vec<Value> = sqlx::query_scalar(include_str!("post_list.sql"))
+        let query = match projection {
+            PostListProjection::Full => include_str!("post_list.sql"),
+            PostListProjection::Summary => include_str!("post_summaries.sql"),
+        };
+        let rows: Vec<Value> = sqlx::query_scalar(query)
             .bind(s)
             .bind(a.has_permission(s, "content.post.read"))
             .bind(a.id)
@@ -69,7 +92,12 @@ impl Repository {
                 row["can_interact"] = allowed.into();
                 row["can_share"] = allowed.into();
                 row["phone_verification_required"] = (!phone_verified).into();
-                crate::community::domain::public_post::project(row)
+                match projection {
+                    PostListProjection::Full => crate::community::domain::public_post::project(row),
+                    PostListProjection::Summary => {
+                        crate::community::domain::public_post::project_summary(row)
+                    }
+                }
             })
             .collect()
     }

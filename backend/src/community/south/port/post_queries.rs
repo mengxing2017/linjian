@@ -5,6 +5,12 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub trait PostQueries: Clone + Send + Sync + 'static {
+    fn post_summaries(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        page: Page,
+    ) -> impl std::future::Future<Output = Result<Vec<Value>>> + Send;
     fn hot_posts(
         &self,
         actor: &Actor,

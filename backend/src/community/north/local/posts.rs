@@ -11,13 +11,11 @@ impl<R: PostQueries> Service<R> {
         &self,
         actor: &Actor,
         school: Uuid,
-        page: Page,
+        mut page: Page,
     ) -> Result<Vec<Value>> {
-        self.posts(actor, school, page)
-            .await?
-            .into_iter()
-            .map(crate::community::domain::public_post::summary)
-            .collect()
+        actor.authorize(school, "member")?;
+        page.search = crate::community::domain::post_search::normalize(page.search.as_deref())?;
+        self.0.post_summaries(actor, school, page).await
     }
     pub async fn posts(
         &self,

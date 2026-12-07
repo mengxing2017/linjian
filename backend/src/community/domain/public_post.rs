@@ -34,6 +34,29 @@ pub fn project(value: Value) -> Result<Value> {
         return Ok(super::content_preference::folded(value));
     }
     let value = super::post_text::project(value);
+    project_fields(value, false)
+}
+
+pub fn project_summary(mut value: Value) -> Result<Value> {
+    if value["state"] == "personally_hidden" {
+        return Ok(super::content_preference::folded(value));
+    }
+    let content = value
+        .as_object_mut()
+        .and_then(|fields| fields.remove("_summary_content"))
+        .ok_or(Error::Unavailable)?;
+    let content = content.as_str().ok_or(Error::Unavailable)?;
+    value["excerpt"] = super::emoji::excerpt(content, 240).into();
+    value["display_label"] = super::post_text::display_label(
+        value["title"].as_str().unwrap_or_default(),
+        content,
+        value["image_count"].as_u64().unwrap_or(0) > 0,
+    )
+    .into();
+    project_fields(value, true)
+}
+
+fn project_fields(value: Value, summary: bool) -> Result<Value> {
     let published_at = value["display_published_at"]
         .as_str()
         .ok_or(Error::Unavailable)?;
@@ -50,10 +73,6 @@ pub fn project(value: Value) -> Result<Value> {
         "author_id",
         "title",
         "display_label",
-        "content",
-        "images",
-        "image_items",
-        "image_asset_ids",
         "tags",
         "audit_status",
         "visibility",
@@ -75,6 +94,16 @@ pub fn project(value: Value) -> Result<Value> {
     ] {
         if let Some(field) = value.get(key) {
             fields.insert(key.into(), field.clone());
+        }
+    }
+    let content_fields: &[&str] = if summary {
+        &["excerpt", "cover", "image_count", "image_previews"]
+    } else {
+        &["content", "images", "image_items", "image_asset_ids"]
+    };
+    for key in content_fields {
+        if let Some(field) = value.get(*key) {
+            fields.insert((*key).into(), field.clone());
         }
     }
     fields.insert("published_at_text".into(), Value::String(published_at_text));
