@@ -80,6 +80,14 @@ LINJIAN_POSTGRES_BIN=/path/to/postgresql17/bin python3 tools/test_migrations.py
 
 小程序：填写 `frontend/apps/miniapp/src/manifest.json` 的 AppID，设置其 `.env.example` 中的 HTTPS API 域名为独立论坛地址，执行 `make check-miniapp`。用微信开发者工具导入 `frontend/apps/miniapp/dist/build/mp-weixin`；发布前配置微信平台合法请求域名。AppSecret 仅设置在后端，不进入 VITE_* 或构建产物。
 
+## HTTP 准入与回滚
+
+`LINJIAN_HTTP_ADMISSION_MODE` 默认 `bounded`：普通读取 32 执行 + 128 额外驻留、排队至多 150ms；普通写入 16 + 64、250ms；其他普通请求 16 + 16、100ms。普通类合计最多 64 执行、272 驻留，排队计入原请求期限；响应体保持许可至结束 / 出错 / 释放，并在消费时检查总期限。它不限制操作系统所有 socket 缓冲，也不保证不再被轮询的响应体可自行释放；代理慢连接和写超时仍需独立配置。
+
+`immediate` 保持同样的分类执行数，但关闭额外驻留和等待，用于手动 A/B；`legacy` 恢复普通共享 64 槽立即拒绝，用于回滚分类 / 排队策略。两种模式均保留新增期限保护与已有安全、图片和数据库修复。非法或空值启动报错。修改 `.env` 后须重新创建 API 容器使环境生效，不提供热更新。
+
+登录 8、其他上传 4、重任务 2 及图片流程共享 100 的配额不变。纯文本与带图创建帖子仍共用图片流程池，不将其单独拆分增加总额度。PG 主池仍默认 10。过载 / 排队到期返回原 JSON:API 429 和 `Retry-After: 1`，不自动重试。以上为资源保护策略，不是 5000 读取 / 300 写入已达标声明；手动验证入口见 `tools/performance/README.md`。
+
 ## 迁移与推送
 
 [迁移操作说明](docs/runbooks/migration.md)提供快照导出、空库导入、媒体和权限核对、最终切换及回退步骤。快照包含密码哈希和媒体，文件权限为 0600，不能提交到仓库。

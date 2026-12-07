@@ -132,6 +132,16 @@ LINJIAN_PERF_ENABLED=1 python3 tools/performance/fd_probe.py \
 - 不自动冷启动服务器、清操作系统缓存、采集远程代理连接数或真实磁盘 IOPS；由测试人员在独立环境按方案另行执行并附证据。
 - 自测可显式运行 `node --test tools/performance/model.test.mjs` 和 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/performance -p '*test.py'`；覆盖安全参数、阶段对齐、结果解析、FD 证据及只读采集烟测，不发 HTTP 压力。
 - 所有原始结果建议放 `/tmp` 或受控证据盘；`report/` 仅保留脱敏结果和瓶颈清单，不提交凭据、连接文件或真实用户正文。完成后由人员手动确认并清理独立资源。
+## P01 准入 A/B（仅手动）
+
+`local_probe.py --admission-mode bounded|immediate|legacy` 将明确模式传给本次临时 API，默认 `bounded`。`immediate` 与 `bounded` 的分类执行额度相同，区别是 Q=0、无额外等待；`legacy` 是历史普通共享 64 立即拒绝策略，不能当作只改变 Q 的对照。纯文本创建帖子仍走现有图片流程 100，不能用帖子单接口结果证明普通写队列已经验证。
+
+显式启用原有 `LINJIAN_PERF_ENABLED=1`、目标确认、隔离夹具和 FD 预算后，对相同场景 / 数据 / 节奏分别运行两种模式，使用不同输出目录。不得修改 think time、阈值或自动重试来制造成功；闭环队列可能降低发起速率，必须同时比较尝试率、成功吞吐、拒绝率、超时和完整时延。未执行正式独立 8G4C 测试仍为 `NOT_VERIFIED`。
+
+可选 `--admission-trace` 为临时 API 启用准入 debug 日志，记录模板路由 / 类别、到达、执行、拒绝原因、排队时间、handler / body 耗时及执行 / 驻留 / 等待占用；日志可能较大，需记录磁盘与日志 I/O 对对照的影响，两组观测配置保持一致。默认不启用详细日志。不记录原始 URI、正文、token 或学校 / 用户 UUID 标签。
+
+运行 manifest 的 `server_admission_mode_declared` 仅是发压环境的声明，未设置时为 `unverified`。本地工具设置此声明；远端必须另行核对 API 启动日志 / 部署环境和二进制哈希，不能把压测进程环境当作服务端实际配置。已有性能阈值和显式运行门禁不变。
+
 ## 图片上传与带图发帖：100 用户基准
 
 验收还要求每一波的真实上传未完成请求峰值达到 100（`image_upload_inflight_peak_by_phase`），不只检查配置的 VU 数或不同账号数。图片处理使用现成 TurboJPEG 与 fast_image_resize；x86/x64 构建须有 NASM（devbox 已固定版本），不接受无声回退到慢速标量编码。准备压测前停止本轮编译 / 功能回归，其他系统资源竞争必须单独记录，不能通过放宽阈值抵消。
