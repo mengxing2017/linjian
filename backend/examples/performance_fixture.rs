@@ -37,6 +37,8 @@ enum Command {
         posts: u32,
         #[arg(long, default_value_t = 5000000)]
         comments: u32,
+        #[arg(long, default_value = "hotspot", value_parser = ["hotspot", "balanced", "single"])]
+        school_distribution: String,
     },
     Local {
         #[arg(long)]
@@ -49,6 +51,8 @@ enum Command {
         posts: u32,
         #[arg(long, default_value_t = 10000)]
         comments: u32,
+        #[arg(long, default_value = "hotspot", value_parser = ["hotspot", "balanced", "single"])]
+        school_distribution: String,
     },
     Inspect {
         #[arg(long)]
@@ -83,9 +87,19 @@ async fn main() -> Result<(), Failure> {
             users,
             posts,
             comments,
+            school_distribution,
         } => {
             let pool = fixture::connect().await?;
-            fixture::prepare(&pool, &output, &base_url, users, posts, comments).await?;
+            fixture::prepare(
+                &pool,
+                &output,
+                &base_url,
+                users,
+                posts,
+                comments,
+                &school_distribution,
+            )
+            .await?;
             pool.close().await;
         }
         Command::Local {
@@ -94,6 +108,7 @@ async fn main() -> Result<(), Failure> {
             users,
             posts,
             comments,
+            school_distribution,
         } => {
             if !bind.ip().is_loopback() || bind.port() == 0 {
                 return Err("local probe requires a fixed loopback bind address".into());
@@ -117,7 +132,16 @@ async fn main() -> Result<(), Failure> {
                 let url = postgres.settings().url("linjian_perf_local");
                 let pool = fixture::pool(&url).await?;
                 let base_url = format!("http://{bind}");
-                fixture::prepare(&pool, &output, &base_url, users, posts, comments).await?;
+                fixture::prepare(
+                    &pool,
+                    &output,
+                    &base_url,
+                    users,
+                    posts,
+                    comments,
+                    &school_distribution,
+                )
+                .await?;
                 fixture::private_json(
                     &output.join("connection.json"),
                     &serde_json::json!({

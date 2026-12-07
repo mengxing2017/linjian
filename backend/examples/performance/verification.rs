@@ -11,8 +11,9 @@ use std::{
 use uuid::Uuid;
 
 pub async fn sample(pool: &PgPool) -> Result<Value, Failure> {
-    Ok(sqlx::query_scalar("SELECT jsonb_build_object('activity',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM (SELECT state,wait_event_type,wait_event,count(*) FROM pg_stat_activity WHERE datname=current_database() GROUP BY state,wait_event_type,wait_event) t),'stats',(SELECT to_jsonb(d)-'datid'-'datname'-'stats_reset' FROM pg_stat_database d WHERE datname=current_database()),'ungranted_locks',(SELECT count(*) FROM pg_locks WHERE NOT granted),'oldest_transaction_seconds',(SELECT coalesce(max(extract(epoch FROM now()-xact_start)),0) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()))")
-        .fetch_one(pool).await?)
+    Ok(sqlx::query_scalar(include_str!("lock_sample.sql"))
+        .fetch_one(pool)
+        .await?)
 }
 
 pub async fn inspect(pool: &PgPool, plans: bool) -> Result<Value, Failure> {

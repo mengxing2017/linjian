@@ -31,6 +31,7 @@ def main():
     parser.add_argument('--nofile', type=int)
     parser.add_argument('--admission-mode', choices=('bounded', 'immediate', 'legacy'), default='bounded')
     parser.add_argument('--admission-trace', action='store_true')
+    parser.add_argument('--school-distribution', choices=('hotspot', 'balanced', 'single'), default='hotspot')
     parser.add_argument('--k6', default='k6')
     parser.add_argument('--helper', type=Path, default=ROOT/'backend/target/release/examples/performance_fixture')
     parser.add_argument('--output', type=Path, required=True)
@@ -56,7 +57,8 @@ def main():
         if args.admission_trace:
             environment['RUST_LOG'] = 'warn,linjian_api::http::admission=debug'
         command = [str(args.helper.resolve()), 'local', '--output', str(fixture), '--bind', f'127.0.0.1:{args.port}',
-                   '--users', str(args.users), '--posts', str(args.posts), '--comments', str(args.comments)]
+                   '--users', str(args.users), '--posts', str(args.posts), '--comments', str(args.comments),
+                   '--school-distribution', args.school_distribution]
         args.output.mkdir(parents=True, exist_ok=True, mode=0o700)
         log_path = args.output/f'local-{time.time_ns()}.log'
         with log_path.open('w') as log:

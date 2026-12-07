@@ -70,7 +70,11 @@ pub async fn prepare(
     users: u32,
     posts: u32,
     comments: u32,
+    school_distribution: &str,
 ) -> Result<(), Failure> {
+    if !matches!(school_distribution, "hotspot" | "balanced" | "single") {
+        return Err("unknown school distribution".into());
+    }
     if users < 10 || posts < 200 || comments < posts {
         return Err("fixture requires >=10 users, >=200 posts and comments>=posts".into());
     }
@@ -101,8 +105,8 @@ pub async fn prepare(
         .await?;
     sqlx::query("INSERT INTO schools(id,name,latitude,longitude,province,city,area) SELECT md5('linjian-perf-school-'||seq)::uuid,'性能测试学校'||seq,23.1,113.3,'广东省','广州市','天河区' FROM generate_series(0,9) seq")
         .execute(pool).await?;
-    sqlx::query("INSERT INTO linjian_perf_accounts SELECT seq,md5('linjian-perf-user-'||seq)::uuid,md5('linjian-perf-school-'||CASE WHEN seq%100<70 THEN 0 ELSE 1+seq%9 END)::uuid FROM generate_series(1,$1) seq")
-        .bind(users as i32).execute(pool).await?;
+    sqlx::query("INSERT INTO linjian_perf_accounts SELECT seq,md5('linjian-perf-user-'||seq)::uuid,md5('linjian-perf-school-'||CASE WHEN $2='single' THEN 0 WHEN $2='balanced' THEN seq%10 WHEN seq%100<70 THEN 0 ELSE 1+seq%9 END)::uuid FROM generate_series(1,$1) seq")
+        .bind(users as i32).bind(school_distribution).execute(pool).await?;
     sqlx::raw_sql("INSERT INTO accounts(id,username,display_name,bound_school_id) SELECT account_id,'linjian-perf-'||sequence,'性能用户'||sequence,school_id FROM linjian_perf_accounts; INSERT INTO miniapp_users(account_id,nickname) SELECT account_id,'性能用户'||sequence FROM linjian_perf_accounts; INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'linjian-perf-app',account_id::text,account_id FROM linjian_perf_accounts; INSERT INTO school_memberships(school_id,account_id,role) SELECT school_id,account_id,'member' FROM linjian_perf_accounts")
         .execute(pool).await?;
     sqlx::query("INSERT INTO accounts(id,username,display_name,platform_admin) VALUES(md5('linjian-perf-moderator')::uuid,'linjian-perf-moderator','测试数据审核员',true)")
@@ -147,6 +151,9 @@ pub async fn prepare(
     for school in schools {
         let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM posts WHERE school_id=$1 AND linjian_post_public(posts) ORDER BY display_published_at DESC,id LIMIT 100")
             .bind(school).fetch_all(pool).await?;
+        if ids.is_empty() {
+            continue;
+        }
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM posts WHERE school_id=$1 AND linjian_post_public(posts)",
         )
@@ -161,6 +168,8 @@ pub async fn prepare(
     let database: String = sqlx::query_scalar("SELECT current_database()")
         .fetch_one(pool)
         .await?;
+    let school_user_counts: Value = sqlx::query_scalar("SELECT jsonb_object_agg(school_id,users) FROM (SELECT school_id,count(*) AS users FROM linjian_perf_accounts GROUP BY school_id) distribution")
+        .fetch_one(pool).await?;
     private_json(
         &output.join("credentials.json"),
         &json!({"fixture_id": marker, "users": credentials}),
@@ -170,6 +179,8 @@ pub async fn prepare(
         &json!({
             "fixture_id": marker, "database_name": database, "approved_base_url": base_url.trim_end_matches('/'),
             "samples": samples, "users": users, "posts": posts, "comments": comments,
+            "school_distribution": school_distribution,
+            "school_user_counts": school_user_counts,
             "created_at": chrono::Utc::now(), "session_window_seconds": 7200,
             "limitations": ["baseline comments are roots only", "no source binding; manual moderation", "no follow/reaction history"],
         }),
