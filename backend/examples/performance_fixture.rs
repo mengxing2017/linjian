@@ -4,6 +4,10 @@ mod fixture;
 mod images;
 #[path = "performance/publication.rs"]
 mod publication;
+#[path = "performance/shape.rs"]
+mod shape;
+#[path = "performance/source.rs"]
+mod source;
 #[path = "performance/verification.rs"]
 mod verification;
 
@@ -22,6 +26,22 @@ struct Arguments {
 
 #[derive(Subcommand)]
 enum Command {
+    BindSource {
+        #[arg(long)]
+        fixture_id: Uuid,
+        #[arg(long)]
+        school: Uuid,
+        #[arg(long)]
+        confirm_source_origin: String,
+        #[arg(long)]
+        route: String,
+    },
+    SourceSnapshot {
+        #[arg(long)]
+        fixture_id: Uuid,
+        #[arg(long)]
+        post: Uuid,
+    },
     ImageSamples {
         #[arg(long)]
         output: PathBuf,
@@ -84,6 +104,26 @@ async fn main() -> Result<(), Failure> {
         return Err("performance tools require LINJIAN_PERF_ENABLED=1".into());
     }
     match Arguments::parse().command {
+        Command::BindSource {
+            fixture_id,
+            school,
+            confirm_source_origin,
+            route,
+        } => {
+            let pool = fixture::connect().await?;
+            fixture::require_marker(&pool, fixture_id).await?;
+            println!(
+                "{}",
+                source::bind(&pool, school, &confirm_source_origin, route).await?
+            );
+            pool.close().await;
+        }
+        Command::SourceSnapshot { fixture_id, post } => {
+            let pool = fixture::connect().await?;
+            fixture::require_marker(&pool, fixture_id).await?;
+            println!("{}", source::snapshot(&pool, post).await?);
+            pool.close().await;
+        }
         Command::ImageSamples { output } => images::samples(&output)?,
         Command::Prepare {
             output,
