@@ -159,8 +159,11 @@ async fn serve_inner(
     let lifecycle_task = tokio::spawn(async move {
         loop {
             for _ in 0..10 {
-                match crate::resources::background(lifecycle_cleanup.cleanup_cancelled_account())
-                    .await
+                match crate::resources::background_job(
+                    crate::resources::BackgroundJob::AccountCleanup,
+                    lifecycle_cleanup.cleanup_cancelled_account(),
+                )
+                .await
                 {
                     Ok(true) => {}
                     Ok(false) => break,
@@ -170,9 +173,12 @@ async fn serve_inner(
                     }
                 }
             }
-            if crate::resources::background(lifecycle_cleanup.cleanup_cancellation_receipts())
-                .await
-                .is_err()
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::ReceiptCleanup,
+                lifecycle_cleanup.cleanup_cancellation_receipts(),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("account cancellation receipt cleanup failed");
             }
@@ -182,24 +188,33 @@ async fn serve_inner(
     let captcha_cleanup = application.options.admin_captcha.clone();
     let onboarding_task = tokio::spawn(async move {
         loop {
-            if crate::resources::background(session_cleanup.cleanup_sessions())
-                .await
-                .is_err()
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::SessionCleanup,
+                session_cleanup.cleanup_sessions(),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("miniapp session cleanup failed");
             }
             if captcha_cleanup.cleanup().is_err() {
                 tracing::warn!("admin captcha cleanup failed; retrying later");
             }
-            if crate::resources::background(onboarding_cleanup.cleanup())
-                .await
-                .is_err()
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::OnboardingCleanup,
+                onboarding_cleanup.cleanup(),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("onboarding cleanup failed");
             }
-            if crate::resources::background(direct_message_cleanup.cleanup())
-                .await
-                .is_err()
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::DirectMessageCleanup,
+                direct_message_cleanup.cleanup(),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("direct message retention cleanup failed; retrying later");
             }
@@ -214,9 +229,12 @@ async fn serve_inner(
         .cleanup_interval_seconds;
     let school_change_task = tokio::spawn(async move {
         loop {
-            if crate::resources::background(school_change_cleanup.cleanup())
-                .await
-                .is_err()
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::SchoolChangeCleanup,
+                school_change_cleanup.cleanup(),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("private school change cleanup failed; retrying later");
             }
@@ -225,27 +243,39 @@ async fn serve_inner(
     });
     let artwork_worker = tokio::spawn(async move {
         loop {
-            if crate::resources::background(media_cleanup.cleanup())
-                .await
-                .is_err()
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::MediaCleanup,
+                media_cleanup.cleanup(),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("media cleanup failed; retrying later");
             }
-            if crate::resources::background(import_cleanup.cleanup_post_imports())
-                .await
-                .is_err()
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::ImportCleanup,
+                import_cleanup.cleanup_post_imports(),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("expired post import preview cleanup failed");
             }
-            if crate::resources::background(avatar_cleanup.cleanup())
-                .await
-                .is_err()
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::AvatarCleanup,
+                avatar_cleanup.cleanup(),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("miniapp private data retention cleanup failed");
             }
-            if crate::resources::background(operation_metrics.cleanup_metrics())
-                .await
-                .is_err()
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::OperationCleanup,
+                operation_metrics.cleanup_metrics(),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("operation metric retention cleanup failed");
             }
@@ -261,7 +291,12 @@ async fn serve_inner(
         )?;
         publication_tasks.push(tokio::spawn(async move {
             loop {
-                match crate::resources::background(publication.run_with(&provider)).await {
+                match crate::resources::background_job(
+                    crate::resources::BackgroundJob::Publication,
+                    publication.run_with(&provider),
+                )
+                .await
+                {
                     Ok(true) => {}
                     Ok(false) => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
                     Err(_) => {
@@ -279,12 +314,15 @@ async fn serve_inner(
         loop {
             if let Some(worker) = &outbox_worker {
                 for _ in 0..20 {
-                    match crate::resources::background(async {
-                        worker
-                            .run_once()
-                            .await
-                            .map_err(|_| crate::business::Error::Unavailable)
-                    })
+                    match crate::resources::background_job(
+                        crate::resources::BackgroundJob::Outbox,
+                        async {
+                            worker
+                                .run_once()
+                                .await
+                                .map_err(|_| crate::business::Error::Unavailable)
+                        },
+                    )
                     .await
                     {
                         Ok(true) => {}

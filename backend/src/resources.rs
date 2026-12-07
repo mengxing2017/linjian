@@ -2,6 +2,9 @@ use crate::business::{Error, Result};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+mod background;
+pub use background::{BackgroundJob, background, background_job};
+
 #[derive(Clone, Debug)]
 pub struct Budget {
     slots: Arc<Semaphore>,
@@ -73,18 +76,6 @@ pub fn file_io() -> &'static Budget {
 pub fn reports() -> &'static Budget {
     static BUDGET: OnceLock<Budget> = OnceLock::new();
     BUDGET.get_or_init(|| Budget::new("operations_report", 1))
-}
-
-pub async fn background<T>(work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
-    static BUDGET: OnceLock<Budget> = OnceLock::new();
-    let budget = BUDGET.get_or_init(|| Budget::new("background_job", 2));
-    let _permit = budget
-        .slots
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|_| Error::Unavailable)?;
-    work.await
 }
 
 #[cfg(test)]
