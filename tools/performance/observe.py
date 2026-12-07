@@ -5,8 +5,29 @@ from pathlib import Path
 import signal
 import subprocess
 import time
+from urllib.parse import urlsplit
+from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler
 
 from fd_probe import fd_pressure, latest_snapshot, process_snapshot, service_roots, validate_snapshot
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
+def collect_metrics(address):
+    parsed = urlsplit(address)
+    if parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1', '::1') or parsed.path != '/metrics' or parsed.query or parsed.fragment or parsed.username or parsed.password:
+        raise ValueError('metrics sampling only accepts a direct loopback /metrics endpoint')
+    with build_opener(ProxyHandler({}), NoRedirect()).open(address, timeout=2) as response:
+        raw = response.read(2*1024*1024+1)
+        if len(raw) > 2*1024*1024:
+            raise ValueError('metrics sample too large')
+        sample = raw.decode('utf-8')
+        if 'linjian_database_pool_size' not in sample or 'linjian_http_admission_arrivals_total' not in sample:
+            raise ValueError('metrics response does not contain Linjian pool and admission evidence')
+        return sample
 
 
 def process_tree(root):
@@ -34,6 +55,12 @@ def collect_observation(generator_pid, server_pid, database_command, environment
            'server': process_tree(server_pid), 'cpu_scope': 'local host; not a remote target',
            'host': {name: Path('/proc', name).read_text() for name in ('stat', 'meminfo', 'loadavg', 'diskstats')},
            'cgroup': {name: Path('/sys/fs/cgroup', name).read_text() for name in ('cpu.max', 'memory.max', 'memory.events') if Path('/sys/fs/cgroup', name).exists()}}
+    if environment.get('LINJIAN_PERF_METRICS_URL'):
+        try:
+            row['prometheus'] = collect_metrics(environment['LINJIAN_PERF_METRICS_URL'])
+        except (OSError, ValueError) as error:
+            row['metrics_sample_error'] = type(error).__name__
+            row['safety_stop'] = 'requested metrics sampling failed; INVALID RUN'
     processes = row['generator']+row['server']
     if not row['generator'] or any(process.get('sample_errors') for process in processes):
         row['safety_stop'] = 'local process FD sampling incomplete; INVALID RUN'
