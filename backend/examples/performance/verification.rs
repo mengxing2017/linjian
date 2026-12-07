@@ -19,6 +19,7 @@ pub async fn sample(pool: &PgPool) -> Result<Value, Failure> {
 pub async fn inspect(pool: &PgPool, plans: bool) -> Result<Value, Failure> {
     let mut result: Value = sqlx::query_scalar("SELECT jsonb_build_object('database_name',current_database(),'database_bytes',pg_database_size(current_database()),'posts',(SELECT count(*) FROM posts),'comments',(SELECT count(*) FROM comments),'users',(SELECT count(*) FROM linjian_perf_accounts),'outbox',(SELECT count(*) FROM forum_outbox),'activity',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM (SELECT state,wait_event_type,wait_event,count(*) FROM pg_stat_activity WHERE datname=current_database() GROUP BY state,wait_event_type,wait_event) t),'database_stats',(SELECT to_jsonb(d)-'datid'-'datname'-'stats_reset' FROM pg_stat_database d WHERE datname=current_database()),'locks',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM (SELECT locktype,mode,granted,count(*) FROM pg_locks GROUP BY locktype,mode,granted) t))")
         .fetch_one(pool).await?;
+    result["structure"] = super::shape::inspect(pool).await?;
     if plans {
         let (account, school): (Uuid, Uuid) = sqlx::query_as(
             "SELECT account_id,school_id FROM linjian_perf_accounts ORDER BY sequence LIMIT 1",

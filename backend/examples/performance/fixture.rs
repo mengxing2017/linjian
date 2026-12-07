@@ -147,14 +147,23 @@ pub async fn prepare(
     }
     eprintln!("performance fixture: {users} distinct miniapp sessions prepared");
     for start in (1..=posts).step_by(5000) {
-        sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content,audit_status,visibility,created_via,audience,created_at,display_published_at) SELECT md5('linjian-perf-post-'||seq)::uuid,u.school_id,u.account_id,'校园纯文字讨论'||seq,'基线正文 '||seq||E'\n'||repeat('校园 abc，讨论。',CASE WHEN seq%100<70 THEN 50 WHEN seq%100<95 THEN 200 ELSE 800 END),'pending',CASE WHEN seq%20=1 THEN 'hidden' WHEN seq%20=2 THEN 'deleted' ELSE 'visible' END,'miniapp',CASE WHEN seq%20=3 THEN 'author_only' ELSE 'public' END,now()-seq*interval '1 second',now()-seq*interval '1 second' FROM generate_series($1,$2) seq JOIN linjian_perf_accounts u ON u.sequence=1+(seq-1)%$3")
-            .bind(start as i32).bind(posts.min(start+4999) as i32).bind(users as i32).execute(pool).await?;
+        sqlx::query(include_str!("posts.sql"))
+            .bind(start as i32)
+            .bind(posts.min(start + 4999) as i32)
+            .bind(users as i32)
+            .execute(pool)
+            .await?;
         super::publication::approve_batch(pool, start, posts.min(start + 4999)).await?;
     }
     for start in (1..=comments).step_by(5000) {
-        sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status,root_id,deleted) SELECT md5('linjian-perf-comment-'||seq)::uuid,p.school_id,p.id,p.author_id,'基线评论 '||seq||repeat('校园 abc，讨论。',CASE WHEN seq%100<70 THEN 25 WHEN seq%100<95 THEN 50 ELSE 100 END),'approved',md5('linjian-perf-comment-'||seq)::uuid,p.visibility='deleted' FROM generate_series($1,$2) seq JOIN posts p ON p.id=md5('linjian-perf-post-'||(1+(seq-1)%$3))::uuid")
-            .bind(start as i32).bind(comments.min(start+4999) as i32).bind(posts as i32).execute(pool).await?;
+        sqlx::query(include_str!("comments.sql"))
+            .bind(start as i32)
+            .bind(comments.min(start + 4999) as i32)
+            .bind(posts as i32)
+            .execute(pool)
+            .await?;
     }
+    super::shape::history(pool, posts).await?;
     sqlx::raw_sql("ANALYZE").execute(pool).await?;
     let schools: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM schools ORDER BY name")
         .fetch_all(pool)
@@ -182,6 +191,7 @@ pub async fn prepare(
         .await?;
     let school_user_counts: Value = sqlx::query_scalar("SELECT jsonb_object_agg(school_id,users) FROM (SELECT school_id,count(*) AS users FROM linjian_perf_accounts GROUP BY school_id) distribution")
         .fetch_one(pool).await?;
+    let structure = super::shape::inspect(pool).await?;
     private_json(
         &output.join("credentials.json"),
         &json!({"fixture_id": marker, "users": credentials}),
@@ -189,12 +199,13 @@ pub async fn prepare(
     private_json(
         &output.join("target.json"),
         &json!({
+            "schema_version": 2, "structure": structure,
             "fixture_id": marker, "database_name": database, "approved_base_url": base_url.trim_end_matches('/'),
             "samples": samples, "users": users, "posts": posts, "comments": comments,
             "school_distribution": school_distribution,
             "school_user_counts": school_user_counts,
             "created_at": chrono::Utc::now(), "session_window_seconds": 7200,
-            "limitations": ["baseline comments are roots only", "no source binding; manual moderation", "no follow/reaction history"],
+            "limitations": ["synthetic distribution, not anonymized production data", "source binding and fault recovery require explicit source-profile setup and separate verification", "manual moderation; ordinary writes alone do not verify source delivery", "privacy and cache lifecycle require separate verification"],
         }),
     )?;
     eprintln!("performance fixture: {posts} posts / {comments} comments prepared");
