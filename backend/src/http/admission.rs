@@ -112,6 +112,7 @@ impl Attempt {
         self.finished = true;
         let mut response = error.into_response();
         if response.status() == axum::http::StatusCode::TOO_MANY_REQUESTS {
+            crate::observability::rejections::admission(self.class, reason);
             response
                 .extensions_mut()
                 .insert(super::error::ResourceOverload);
@@ -127,14 +128,6 @@ impl Attempt {
             response.status().as_u16(),
             reason,
             self.started.elapsed(),
-        );
-        tracing::debug!(
-            class = self.class,
-            route = self.route,
-            reason,
-            status = response.status().as_u16(),
-            elapsed_ms = self.started.elapsed().as_millis() as u64,
-            "http admission rejected"
         );
         response
     }

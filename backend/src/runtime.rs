@@ -355,6 +355,7 @@ async fn serve_inner(
             metrics::gauge!("linjian_database_pool_idle").set(metrics_pool.num_idle() as f64);
         }
     });
+    let rejection_worker = crate::observability::rejections::start();
     let result = axum::serve(
         listener,
         http::app_router(application).into_make_service_with_connect_info::<SocketAddr>(),
@@ -377,6 +378,11 @@ async fn serve_inner(
     let _ = artwork_worker.await;
     for task in publication_tasks {
         task.abort();
+    }
+    if let Some(worker) = rejection_worker
+        && let Err(error) = worker.shutdown().await
+    {
+        tracing::error!(%error, "resource rejection summary worker failed");
     }
     result?;
     Ok(())

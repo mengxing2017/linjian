@@ -24,6 +24,7 @@ pub enum Error {
     Conflict,
     BannerLimitExceeded,
     RateLimited,
+    ResourceLimited,
     DirectMessage(&'static str),
     Policy(&'static str),
     Phone(&'static str),

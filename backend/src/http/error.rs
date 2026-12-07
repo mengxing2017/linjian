@@ -41,9 +41,9 @@ pub async fn log_errors(request: axum::extract::Request, next: axum::middleware:
     }
     if response.status().is_server_error() {
         tracing::error!(%method, route, request_id, status, code, elapsed_ms, "HTTP request failed");
-    } else if response.extensions().get::<ResourceOverload>().is_some() {
-        tracing::debug!(%method, route, request_id, status, code, elapsed_ms, "HTTP resource admission rejected");
-    } else if response.status().is_client_error() {
+    } else if response.status().is_client_error()
+        && response.extensions().get::<ResourceOverload>().is_none()
+    {
         tracing::warn!(%method, route, request_id, status, code, elapsed_ms, "HTTP request rejected");
     }
     response
@@ -108,9 +108,10 @@ pub async fn normalize_errors(
 }
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        let resource_overload = matches!(&self, Self::ResourceLimited);
         let retry_after = match &self {
             Self::CaptchaRateLimited(seconds) => Some(*seconds),
-            Self::RateLimited => Some(1),
+            Self::RateLimited | Self::ResourceLimited => Some(1),
             Self::DirectMessage("message_rate_limited") => Some(60),
             _ => None,
         };
@@ -192,7 +193,7 @@ impl IntoResponse for Error {
                 "赞同列表仅本人可见".into(),
             ),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "记录不存在".into()),
-            Self::RateLimited => (
+            Self::RateLimited | Self::ResourceLimited => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",
                 "请求过于频繁，请稍后重试".into(),
@@ -315,6 +316,9 @@ impl IntoResponse for Error {
             }
         };
         let mut response = response(status, code, &message);
+        if resource_overload {
+            response.extensions_mut().insert(ResourceOverload);
+        }
         if let Some(seconds) = retry_after {
             response.headers_mut().insert(
                 axum::http::header::RETRY_AFTER,
@@ -369,12 +373,20 @@ mod logging_tests {
     }
 
     async fn send(router: Router, method: &str) -> (Response, Vec<serde_json::Value>) {
+        send_at_level(router, method, tracing::Level::INFO).await
+    }
+
+    async fn send_at_level(
+        router: Router,
+        method: &str,
+        level: tracing::Level,
+    ) -> (Response, Vec<serde_json::Value>) {
         let logs = Logs::default();
         let writer = logs.clone();
         let subscriber = tracing_subscriber::fmt()
             .json()
             .without_time()
-            .with_max_level(tracing::Level::INFO)
+            .with_max_level(level)
             .with_writer(move || writer.clone())
             .finish();
         let response = router
@@ -483,5 +495,48 @@ mod logging_tests {
             assert_eq!(events[0]["level"], "WARN");
             assert_eq!(events[0]["fields"]["code"], "rate_limited");
         }
+    }
+
+    #[tokio::test]
+    async fn internal_resource_rejections_preserve_the_contract_without_debug_floods() {
+        for level in [tracing::Level::WARN, tracing::Level::DEBUG] {
+            let budget = crate::resources::Budget::new("file_io", 1);
+            let _held = budget.enter().unwrap();
+            let router = Router::new().route(
+                "/api/v1/test",
+                get(move || {
+                    let budget = budget.clone();
+                    async move { budget.enter().unwrap_err() }
+                }),
+            );
+            let (response, events) = send_at_level(router, "GET", level).await;
+            assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(response.headers()["retry-after"], "1");
+            assert!(events.is_empty(), "{events:?}");
+            let actual = axum::body::to_bytes(response.into_body(), 8192)
+                .await
+                .unwrap();
+            let expected =
+                axum::body::to_bytes(Error::RateLimited.into_response().into_body(), 8192)
+                    .await
+                    .unwrap();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn resource_marker_never_silences_server_errors() {
+        let router = Router::new().route(
+            "/api/v1/test",
+            get(|| async {
+                let mut response = Error::Unavailable.into_response();
+                response.extensions_mut().insert(ResourceOverload);
+                response
+            }),
+        );
+        let (response, events) = send(router, "GET").await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["level"], "ERROR");
     }
 }
