@@ -42,6 +42,7 @@ def aggregate(output, config):
     completion_windows = defaultdict(lambda: {'finished': 0, 'successful': 0})
     cohort_complete = True
     users = defaultdict(set)
+    minute_users = defaultdict(set)
     completions_in_plateau = defaultdict(int)
     inflight_events = []
     image_events = []
@@ -78,6 +79,8 @@ def aggregate(output, config):
                 vu_max = max(vu_max, value)
             if metric == 'user_seen':
                 users[f'{tags["kind"]}/{tags["phase"]}'].add(tags['user_slot'])
+                minute = datetime.datetime.fromisoformat(data['time'].replace('Z', '+00:00')).strftime('%Y-%m-%dT%H:%M')
+                minute_users[f'{tags["kind"]}/{tags["phase"]}/{minute}'].add(tags['user_slot'])
             if metric == 'business_completed' and tags.get('completed_in_plateau') == 'true':
                 completions_in_plateau[tags['kind']] += value
             if metric not in ('business_attempts', 'business_completed', 'business_e2e_ms', 'business_success_e2e_ms', 'response_status'):
@@ -135,6 +138,7 @@ def aggregate(output, config):
         image_phase_outstanding[phase] += delta
         image_phase_peak[phase] = max(image_phase_peak[phase], image_phase_outstanding[phase])
     (output/'aggregate.json').write_text(json.dumps({'groups': result, 'distinct_users_by_phase': {key: len(value) for key, value in users.items()},
+        'distinct_users_by_minute': {key: len(value) for key, value in minute_users.items()},
         'minute_cohorts_complete': cohort_complete,
         'dropped_iterations': dropped_iterations,
         'completion_windows': dict(completion_windows),

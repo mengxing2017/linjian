@@ -20,6 +20,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from results import aggregate, extract_ledger
 from observe import observe
 from fd_probe import latest_snapshot, limit_value, service_roots, validate_snapshot
+from resource_probe import Continuity, require_run_id, validate as validate_resources
+from assess import validate_fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = ('read-5000', 'write-300', 'write-posts-300', 'write-comments-300',
@@ -250,6 +252,9 @@ def main():
     parser.add_argument('--environment-evidence', type=Path)
     parser.add_argument('--server-fd-snapshot', type=Path)
     parser.add_argument('--server-fd-observations', type=Path)
+    parser.add_argument('--server-resource-observations', type=Path)
+    parser.add_argument('--run-id')
+    parser.add_argument('--cache-state', choices=('cold', 'warm', 'uncontrolled'), default='uncontrolled')
     args = parser.parse_args()
     if args.arrival_rate is not None and args.mode != 'diagnostic':
         parser.error('arrival-rate is supplemental diagnostic-only and cannot replace VU acceptance')
@@ -263,6 +268,7 @@ def main():
     target = json.loads(args.target_file.read_text())
     credentials = json.loads(args.credentials_file.read_text())
     environment = os.environ.copy()
+    run_id = require_run_id(args.run_id or datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+uuid.uuid4().hex[:8])
     base = validate_target(target, credentials, environment, args.mode)
     config = make_config(args.scenario, args.mode, args.duration_seconds, args.read_vus, args.image_vus if images else args.write_vus)
     if args.arrival_rate is not None:
@@ -300,11 +306,19 @@ def main():
         except (OSError, ValueError, TypeError) as error:
             parser.error(f'invalid server FD evidence: {error}')
     if args.mode == 'acceptance':
+        if not args.run_id or not args.server_resource_observations:
+            parser.error('acceptance requires --run-id and --server-resource-observations from the target host')
+        try:
+            validate_resources(latest_snapshot(args.server_resource_observations), run_id,
+                               evidence['server_identity'], fd=live_sample, target=True)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(f'invalid target resource evidence: {error}')
         if target['users'] < 10000 or target['posts'] < 1000000 or target['comments'] < 5000000:
             parser.error('acceptance requires the baseline data scale from the performance plan')
     before = helper_json(helper_command(args.helper, target['fixture_id'], 'inspect'), environment)
+    if args.mode == 'acceptance':
+        validate_fixture(before)
     preflight = api_preflight(base, credentials['users'], target['samples'])
-    run_id = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+uuid.uuid4().hex[:8]
     output = args.output.resolve()/run_id
     output.mkdir(parents=True, mode=0o700)
     output.chmod(0o700)
@@ -315,7 +329,7 @@ def main():
         private_json(output/'environment-evidence.json', json.loads(args.environment_evidence.read_text()))
     if fd_snapshot:
         private_json(output/'server-fd-snapshot.json', fd_snapshot)
-    metadata = {'run_id': run_id, 'scenario': args.scenario, 'mode': args.mode, 'base_url': base,
+    metadata = {'schema_version': 2, 'run_id': run_id, 'scenario': args.scenario, 'mode': args.mode, 'base_url': base,
                 'fixture_id': target['fixture_id'], 'data': {key: target[key] for key in ('users', 'posts', 'comments', 'limitations')},
                 'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                 'dirty_files': subprocess.check_output(['git', 'status', '--short'], cwd=ROOT, text=True).splitlines(),
@@ -324,12 +338,16 @@ def main():
                 'remote_fd_monitoring': remote_fd is not None,
                 'source_sha256': {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
                                   for folder in (ROOT/'tools/performance', ROOT/'backend/examples/performance')
-                                  for path in sorted(folder.rglob('*')) if path.is_file() and path.suffix in ('.py', '.mjs', '.js', '.rs')},
+                                  for path in sorted(folder.rglob('*')) if path.is_file() and path.suffix in ('.py', '.mjs', '.js', '.rs', '.sql')},
                 'helper_sha256': hashlib.sha256(args.helper.read_bytes()).hexdigest(),
+                'fixture_sha256': hashlib.sha256(args.target_file.read_bytes()).hexdigest(),
+                'working_patch_sha256': hashlib.sha256(subprocess.check_output(['git', 'diff', '--binary', 'HEAD'], cwd=ROOT)).hexdigest(),
                 'started_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 'capacity_verdict': 'NOT_VERIFIED', 'required_distinct_vus': required}
     metadata['server_admission_mode_declared'] = environment.get('LINJIAN_PERF_SERVER_ADMISSION_MODE', 'unverified')
     metadata['load_model'] = config.get('load_model', 'closed-vus')
+    metadata['cache_state_declared'] = args.cache_state
+    metadata['cache_state_verified'] = False
     metadata['required_distinct_vus_semantics'] = 'credential_capacity' if args.arrival_rate is not None else 'active_users'
     metadata['server_settings_declared'] = json.loads(environment.get('LINJIAN_PERF_SERVER_SETTINGS', 'null'))
     private_json(output/'manifest.json', metadata)
@@ -352,8 +370,12 @@ def main():
                    '--log-format', 'json', str(ROOT/'tools/performance/scenarios'/('images.js' if images else 'forum.js'))]
         with (output/'k6.log').open('w') as log:
             process = subprocess.Popen(command, cwd=ROOT, env=child_environment, stdout=log, stderr=subprocess.STDOUT)
+            metadata['load_started_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            resources = ({'path': args.server_resource_observations, 'identity': evidence['server_identity'],
+                          'run_id': run_id, 'sequence': 0, 'target_tracker': Continuity(), 'generator_tracker': Continuity()}
+                         if args.mode == 'acceptance' else None)
             monitor = threading.Thread(target=observe, args=(stop, output/'observations.ndjson', process.pid, args.server_pid,
-                                       helper_command(args.helper, target['fixture_id'], 'sample'), environment, remote_fd), daemon=True)
+                                       helper_command(args.helper, target['fixture_id'], 'sample'), environment, remote_fd, resources), daemon=True)
             monitor.start()
             try:
                 code = process.wait()
@@ -361,6 +383,7 @@ def main():
                 process.terminate()
                 code = process.wait()
             finally:
+                metadata['load_finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
                 stop.set()
                 monitor.join(timeout=20)
                 monitor_complete = not monitor.is_alive()
@@ -397,6 +420,10 @@ def main():
                      'fd_evidence_valid': fd_evidence_valid,
                      'monitor_complete': monitor_complete,
                      'outbox_count_delta': after['outbox']-before['outbox']})
+    metadata['resource_evidence_valid'] = (args.mode == 'acceptance' and monitor_complete and bool(observations)
+                                         and all('target_resources' in row and 'generator_resources' in row and 'database' in row
+                                                 and 'safety_stop' not in row for row in observations))
+    metadata['resource_validity_scope'] = 'sampled Linux counters; operator attestation and raw external deployment evidence still required'
     (output/'manifest.json').write_text(json.dumps(metadata, indent=2)+'\n')
     print(json.dumps({'output': str(output), 'k6_exit_code': code, 'capacity_verdict': 'NOT_VERIFIED',
                       'reason': 'diagnostic run' if args.mode == 'diagnostic' else 'manual audit of resource evidence, windows, integrity, source atomicity and repetitions required'}, ensure_ascii=False))

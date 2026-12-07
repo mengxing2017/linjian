@@ -87,9 +87,10 @@ function perform(kind, data) {
     phase = `wave-${exec.vu.iterationInScenario + 1}`
   }
   const tags = { operation, kind, phase }
-  if (!seenPhases.has(phase)) {
+  const userWindow = `${phase}/${Math.floor(Date.now() / 60000)}`
+  if (!seenPhases.has(userWindow)) {
     seenUsers.add(1, { user_slot: String(slot), kind, phase })
-    seenPhases.add(phase)
+    seenPhases.add(userWindow)
   }
   const started = Date.now()
   tags.start_minute = new Date(started).toISOString().slice(0, 16)

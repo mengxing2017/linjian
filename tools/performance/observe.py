@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler
 
 from fd_probe import fd_pressure, latest_snapshot, process_snapshot, service_roots, validate_snapshot
+from resource_probe import cgroup_path, collect as collect_resources, validate as validate_resources
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -50,7 +51,7 @@ def process_tree(root):
     return found
 
 
-def collect_observation(generator_pid, server_pid, database_command, environment, remote_fd=None):
+def collect_observation(generator_pid, server_pid, database_command, environment, remote_fd=None, resources=None):
     row = {'time': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'generator': process_tree(generator_pid),
            'server': process_tree(server_pid), 'cpu_scope': 'local host; not a remote target',
            'host': {name: Path('/proc', name).read_text() for name in ('stat', 'meminfo', 'loadavg', 'diskstats')},
@@ -77,6 +78,22 @@ def collect_observation(generator_pid, server_pid, database_command, environment
         except (OSError, ValueError, TypeError) as error:
             row['remote_fd_error'] = type(error).__name__
             row['safety_stop'] = 'remote FD evidence missing, stale or invalid; INVALID RUN'
+    if resources:
+        try:
+            sample = validate_resources(latest_snapshot(resources['path']), resources['run_id'],
+                                        resources['identity'], fd=row.get('remote_server'), target=True)
+            resources['target_tracker'].update(sample)
+            generator = collect_resources(resources['run_id'], 'generator', resources['sequence'],
+                                          scope=cgroup_path(generator_pid))
+            resources['sequence'] += 1
+            validate_resources(generator, resources['run_id'], 'generator')
+            resources['generator_tracker'].update(generator, generator=True)
+            if sample['host_id'] == generator['host_id'] or sample['host_boot_id'] == generator['host_boot_id']:
+                raise ValueError('generator and target share the same host')
+            row['target_resources'], row['generator_resources'] = sample, generator
+        except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:
+            row['resource_evidence_error'] = str(error)
+            row['safety_stop'] = 'target/generator resource evidence invalid; INVALID RUN'
     row['fd_warnings'], exhausted = fd_pressure(processes)
     if exhausted:
         row['safety_stop'] = 'process FD use reached 85% of soft limit; INVALID RUN'
@@ -92,12 +109,12 @@ def collect_observation(generator_pid, server_pid, database_command, environment
     return row
 
 
-def observe(stop, output, generator_pid, server_pid, database_command, environment, remote_fd=None):
+def observe(stop, output, generator_pid, server_pid, database_command, environment, remote_fd=None, resources=None):
     stop_requested_at = None
     with open(os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
         while not stop.is_set():
             try:
-                row = collect_observation(generator_pid, server_pid, database_command, environment, remote_fd)
+                row = collect_observation(generator_pid, server_pid, database_command, environment, remote_fd, resources)
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 row = {'time': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'monitor_error': type(error).__name__,
                        'safety_stop': 'resource monitoring failed; INVALID RUN'}
