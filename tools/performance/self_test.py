@@ -4,12 +4,26 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import subprocess
+import sys
 
 from run import make_config, validate_target
 from results import aggregate, extract_ledger, percentile
 
 
 class GuardTests(unittest.TestCase):
+    def test_local_admission_options_are_explicit_and_invalid_modes_fail_without_starting_services(self):
+        probe = Path(__file__).with_name('local_probe.py')
+        help_result = subprocess.run([sys.executable, str(probe), '--help'], capture_output=True, text=True)
+        self.assertEqual(help_result.returncode, 0)
+        self.assertIn('--admission-mode {bounded,immediate,legacy}', help_result.stdout)
+        self.assertIn('--admission-trace', help_result.stdout)
+        invalid = subprocess.run([sys.executable, str(probe), '--scenario', 'read-5000',
+                                  '--output', '/tmp/linjian-invalid-admission-unused',
+                                  '--admission-mode', 'unlimited'], capture_output=True, text=True)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn('invalid choice', invalid.stderr)
+
     def test_image_baseline_uses_100_distinct_slots_and_three_synchronized_waves(self):
         for scenario in ('image-100', 'image-single-school'):
             config = make_config(scenario, 'diagnostic', 30, 5000, 100)
