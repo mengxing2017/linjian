@@ -9,7 +9,7 @@ use crate::{
     },
 };
 use serde_json::{Value, json};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{Connection, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 const DAILY_DECODE_LIMIT: i64 = 10;
@@ -159,8 +159,9 @@ impl Repository {
         let id = Uuid::now_v7();
         // Keep GC/backup coordination over both durable staging and filesystem
         // I/O. No account or attempt transaction stays open during file I/O.
-        let file_lock = FileLock::shared(&self.0).await?;
-        let mut tx = lifecycle::begin(&self.0).await?;
+        let mut file_lock = FileLock::shared(&self.0).await?;
+        let mut tx = file_lock.connection.begin().await?;
+        lifecycle::configure(&mut tx, files.config.lifecycle.orphan_grace_hours).await?;
         require(
             authorize(&mut tx, ticket_hash).await? == account,
             "入驻身份已变化",
@@ -180,7 +181,8 @@ impl Repository {
         tx.commit().await?;
         files.write(id, bytes).await?;
 
-        let mut tx = lifecycle::begin(&self.0).await?;
+        let mut tx = file_lock.connection.begin().await?;
+        lifecycle::configure(&mut tx, files.config.lifecycle.orphan_grace_hours).await?;
         require(
             authorize(&mut tx, ticket_hash).await? == account,
             "入驻身份已变化",
