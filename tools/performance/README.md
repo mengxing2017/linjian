@@ -63,6 +63,25 @@ python3 tools/performance/local_probe.py --scenario write-300 \
 
 正式 8G4C 目标未通过前不得只按 429 降低宣布成功；后台、专用会话锁和观察连接同样计入数据库预算。本次不透明接入 PgBouncer 事务池，不引入普遍写重试或新幂等协议。
 
+### P03 主池与后台工作观测
+
+不新增必填配置。默认仍为 SQLx 单主池 10 连接、全局后台 2 个任务/阶段；统计采集也经过同一后台预算。它限制任务，不承诺严格预留 8 个前台连接。正式比较 10 / 20 / 30 连接时，仍需先证明连接获取是主要瓶颈，并核算实例数、观察器和池外连接，总预算不超过 50。
+
+沿用显式开启的回环指标出口，新增以下有限标签指标；不暴露账号、学校、正文、Token 或 SQL 参数：
+
+| 指标 | 用途与边界 |
+| --- | --- |
+| `linjian_database_acquire_workload_seconds{workload}` | SQLx 成功获取事件；包含建连/探活，并非纯队列等待 |
+| `linjian_database_pool_requests_total{operation,workload,result}`、`linjian_database_pool_request_seconds` | 显式 `database::acquire/begin` 的成功、timeout、deadline、closed、failed、cancelled；不覆盖所有隐式 pool 查询失败；begin 包含开启事务 |
+| `linjian_database_observed_leases{kind,workload}`、`linjian_database_observed_hold_seconds` | 鉴权、发帖、评论、统计 flush、文件锁的关键 Rust 借出作用域；不是全池精确借出计数，也不包含 SQLx 异步归还/回滚/关闭的尾部耗时 |
+| `linjian_database_stage_workload_seconds{stage,workload}` | 既有事务阶段按 auth/read/write/background/collector 等分类；独立分位数不能相减或相除当耗时占比 |
+| `linjian_background_jobs{job,state}`、`linjian_background_wait_seconds{job}` | 同一后台预算下等待/执行数量、已获准任务的等待耗时；取消等待另见结果计数 |
+| `linjian_background_execution_seconds{job,result}`、`linjian_background_results_total{job,result}` | 执行阶段耗时及 success/failed/cancelled；外部调用仍可能占任务许可，不代表期间一直持有数据库事务 |
+| `linjian_statistics_activity_queue{state}`、`linjian_statistics_activity_queued_oldest_seconds` | queued / in_flight 同计容量，最老年龄只计算 queued；每秒采样，等待预算时也能观察 |
+| `linjian_statistics_activity_batch_events`、`linjian_statistics_activity_flush_failures_total`、`linjian_statistics_activity_dropped_total{reason}`、`linjian_statistics_activity_failure_sequence` | 批次规模、失败尝试、容量溢出/重试耗尽丢弃及覆盖缺口序号；不是完整性已恢复的证明 |
+
+统计采集等待许可前不 drain、不借连接；重试间隔释放许可，取消时将未结算批次恢复到队首。重试耗尽仍按原语义记录覆盖缺口，不无限重试。队列依然是内存队列，不承诺进程退出后的持久性。PG active/idle/lock wait、事务年龄和池 size/idle 仍需同时观察，单个新指标不足以宣布瓶颈消除。
+
 推荐默认档位在本机 Release 的 300 独立用户、单校发帖 15 秒诊断中，3608 次均成功，成功 p95 1440ms / p99 1496ms，账本一致；不是 8G4C 容量验收。不需要启用容量覆盖文件才能获得这些默认值。若复现本轮原保守配置失败基线，必须显式传 `--write-queue-capacity 64 --write-queue-wait-ms 250`，不能将历史默认与现在默认混淆。对比与剩余风险见 `report/429框架化修复实施与验证记录.md`。
 
 在独立测试实例上创建一个空库，人工核对数据库实例、权限和 API 实际配置。以下均为示例，目标需明确替换。
