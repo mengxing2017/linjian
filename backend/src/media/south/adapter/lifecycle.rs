@@ -26,13 +26,15 @@ pub struct FileLock {
     pub connection: sqlx::pool::PoolConnection<Postgres>,
     shared: bool,
     key: i64,
+    _checkout: crate::observability::database::Checkout,
 }
 impl FileLock {
     pub async fn shared(pool: &PgPool) -> Result<Self> {
         Self::shared_key(pool, FILE_LOCK).await
     }
     pub(crate) async fn shared_key(pool: &PgPool, key: i64) -> Result<Self> {
-        let mut connection = pool.acquire().await?;
+        let mut connection = crate::observability::database::acquire(pool).await?;
+        let checkout = crate::observability::database::Checkout::new("file_lock");
         connection.close_on_drop();
         sqlx::query("SELECT pg_advisory_lock_shared($1)")
             .bind(key)
@@ -42,13 +44,15 @@ impl FileLock {
             connection,
             shared: true,
             key,
+            _checkout: checkout,
         })
     }
     pub async fn try_exclusive(pool: &PgPool) -> Result<Option<Self>> {
         Self::try_exclusive_key(pool, FILE_LOCK).await
     }
     pub(crate) async fn try_exclusive_key(pool: &PgPool, key: i64) -> Result<Option<Self>> {
-        let mut connection = pool.acquire().await?;
+        let mut connection = crate::observability::database::acquire(pool).await?;
+        let checkout = crate::observability::database::Checkout::new("file_lock");
         connection.close_on_drop();
         let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
             .bind(key)
@@ -58,6 +62,7 @@ impl FileLock {
             connection,
             shared: false,
             key,
+            _checkout: checkout,
         }))
     }
     pub async fn release(mut self) -> Result<()> {

@@ -87,6 +87,16 @@ impl Repository {
         Ok(token)
     }
     pub async fn authenticate(&self, token: &str, kind: SessionKind) -> Result<Actor> {
+        crate::observability::database::with_workload(
+            crate::observability::database::Workload::Auth,
+            self.authenticate_actor(token, kind),
+        )
+        .await
+    }
+    async fn authenticate_actor(&self, token: &str, kind: SessionKind) -> Result<Actor> {
+        let mut connection = crate::observability::database::acquire(&self.0).await?;
+        let _checkout = crate::observability::database::Checkout::new("authentication");
+        let _stage = crate::observability::performance::Stage::new("authentication");
         let h = hash(token);
         // Miniapp idle/absolute expiry is governed by the session family and
         // renewed explicitly. Updating the shared access-token row on every read
@@ -101,13 +111,13 @@ impl Repository {
             .bind(&h)
             .bind(kind.as_str())
             .bind(kind == SessionKind::AdminBrowser)
-            .fetch_optional(&self.0)
+            .fetch_optional(&mut *connection)
             .await?;
         let row = match row {
             Some(row) => row,
             None if kind == SessionKind::Miniapp => {
                 let expired: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.id=s.account_id JOIN miniapp_users u ON u.account_id=a.id WHERE s.token_hash=$1 AND s.kind='miniapp' AND a.active AND u.status='normal' AND s.expires_at<=now() AND EXISTS(SELECT 1 FROM miniapp_session_families f WHERE f.id=s.family_id AND f.revoked_at IS NULL))")
-                    .bind(&h).fetch_one(&self.0).await?;
+                    .bind(&h).fetch_one(&mut *connection).await?;
                 return Err(if expired {
                     Error::SessionExpired
                 } else {
@@ -118,12 +128,12 @@ impl Repository {
         };
         let id: Uuid = row.get("id");
         let permissions = if kind == SessionKind::AdminBrowser {
-            let value: Value = sqlx::query_scalar("SELECT coalesce(jsonb_object_agg(school_id::text,permissions),'{}'::jsonb) FROM (SELECT m.school_id,coalesce(jsonb_agg(p->>'key') FILTER (WHERE a.platform_admin OR ((p->'applicable_roles') ? m.role AND CASE WHEN o.effect='deny' THEN false WHEN o.effect='allow' THEN true ELSE coalesce((p->'default_by_role'->>m.role)::boolean,false) END)),'[]'::jsonb) AS permissions FROM school_memberships m JOIN schools s ON s.id=m.school_id JOIN accounts a ON a.id=m.account_id CROSS JOIN LATERAL jsonb_array_elements(forum_permission_catalog()) p LEFT JOIN school_member_permission_overrides o ON o.school_id=m.school_id AND o.account_id=m.account_id AND o.permission_key=p->>'key' WHERE m.account_id=$1 AND a.active AND s.active AND m.role IN ('admin','operator') GROUP BY m.school_id) scopes").bind(id).fetch_one(&self.0).await?;
+            let value: Value = sqlx::query_scalar("SELECT coalesce(jsonb_object_agg(school_id::text,permissions),'{}'::jsonb) FROM (SELECT m.school_id,coalesce(jsonb_agg(p->>'key') FILTER (WHERE a.platform_admin OR ((p->'applicable_roles') ? m.role AND CASE WHEN o.effect='deny' THEN false WHEN o.effect='allow' THEN true ELSE coalesce((p->'default_by_role'->>m.role)::boolean,false) END)),'[]'::jsonb) AS permissions FROM school_memberships m JOIN schools s ON s.id=m.school_id JOIN accounts a ON a.id=m.account_id CROSS JOIN LATERAL jsonb_array_elements(forum_permission_catalog()) p LEFT JOIN school_member_permission_overrides o ON o.school_id=m.school_id AND o.account_id=m.account_id AND o.permission_key=p->>'key' WHERE m.account_id=$1 AND a.active AND s.active AND m.role IN ('admin','operator') GROUP BY m.school_id) scopes").bind(id).fetch_one(&mut *connection).await?;
             serde_json::from_value(value).map_err(|_| Error::Unavailable)?
         } else {
             Default::default()
         };
-        let grants=sqlx::query("SELECT m.school_id,m.role FROM school_memberships m JOIN schools s ON s.id=m.school_id WHERE m.account_id=$1 AND s.active AND m.role<>'revoked'").bind(id).fetch_all(&self.0).await?.into_iter().map(|r|Grant{school_id:r.get("school_id"),role:if kind == SessionKind::AdminBrowser{r.get("role")}else{"member".into()}}).collect();
+        let grants=sqlx::query("SELECT m.school_id,m.role FROM school_memberships m JOIN schools s ON s.id=m.school_id WHERE m.account_id=$1 AND s.active AND m.role<>'revoked'").bind(id).fetch_all(&mut *connection).await?.into_iter().map(|r|Grant{school_id:r.get("school_id"),role:if kind == SessionKind::AdminBrowser{r.get("role")}else{"member".into()}}).collect();
         Ok(Actor {
             id,
             username: row.get("username"),

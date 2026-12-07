@@ -20,6 +20,7 @@ pub fn install() -> Result<(), Box<dyn std::error::Error>> {
 pub struct Stage {
     name: &'static str,
     started: Instant,
+    workload: super::database::Workload,
 }
 
 pub fn http_finished(
@@ -41,6 +42,7 @@ impl Stage {
         Self {
             name,
             started: Instant::now(),
+            workload: super::database::workload(),
         }
     }
 }
@@ -48,6 +50,8 @@ impl Stage {
 impl Drop for Stage {
     fn drop(&mut self) {
         metrics::histogram!("linjian_database_stage_seconds", "stage" => self.name)
+            .record(self.started.elapsed().as_secs_f64());
+        metrics::histogram!("linjian_database_stage_workload_seconds", "stage" => self.name, "workload" => self.workload.name())
             .record(self.started.elapsed().as_secs_f64());
     }
 }

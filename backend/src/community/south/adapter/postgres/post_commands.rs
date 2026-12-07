@@ -66,6 +66,7 @@ impl Repository {
         }
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
         let held = crate::observability::performance::Stage::new("post_create_hold");
+        let checkout = crate::observability::database::Checkout::new("post_transaction");
         let guard = crate::observability::performance::Stage::new("post_create_permissions");
         if a.has_permission(s, "content.post.edit") {
             post_management::guard(&mut tx, a, s, false).await?;
@@ -78,6 +79,7 @@ impl Repository {
         let item = post_content::create(&mut tx, a, s, v).await?;
         drop(content);
         crate::observability::database::commit(tx).await?;
+        drop(checkout);
         drop(held);
         let _response = crate::observability::performance::Stage::new("post_create_response");
         self.with_author_avatar(item, s).await

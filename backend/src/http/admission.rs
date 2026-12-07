@@ -259,7 +259,10 @@ pub async fn admit(State(admission): State<Admission>, request: Request, next: N
     }
     let response = match tokio::time::timeout_at(
         deadline,
-        crate::observability::database::with_deadline(deadline, next.run(request)),
+        crate::observability::database::with_workload(
+            crate::observability::database::Workload::for_class(policy.class),
+            crate::observability::database::with_deadline(deadline, next.run(request)),
+        ),
     )
     .await
     {

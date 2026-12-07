@@ -25,6 +25,7 @@ impl<Subscriber: tracing::Subscriber> Layer<Subscriber> for PoolTiming {
         event.record(&mut timing);
         if let Some(seconds) = timing.0 {
             metrics::histogram!("linjian_database_acquire_seconds").record(seconds);
+            metrics::histogram!("linjian_database_acquire_workload_seconds", "workload" => super::database::workload().name()).record(seconds);
         }
     }
 }
