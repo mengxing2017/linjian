@@ -115,6 +115,30 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         .await
         .unwrap();
     let foreign_id: Uuid = foreign["id"].as_str().unwrap().parse().unwrap();
+    let second = repository
+        .home_menu_save(
+            &actor,
+            school,
+            None,
+            serde_json::from_value(
+                json!({"name":"生活","menu_status":"shown","enable_status":"enabled"}),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let second_id: Uuid = second["id"].as_str().unwrap().parse().unwrap();
+    let multiple = app
+        .community
+        .post(
+            &mini,
+            school,
+            None,
+            input(&["生活", "校园"], &[second_id, tag_id], None),
+        )
+        .await
+        .unwrap();
+    assert_eq!(multiple["tags"], json!(["生活", "校园"]));
 
     app.community
         .post(&mini, school, None, input(&[], &[], None))
@@ -134,6 +158,8 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         input(&["校园"], &[tag_id, tag_id], None),
         input(&["外校"], &[foreign_id], None),
         input(&["不匹配"], &[tag_id], None),
+        input(&["校园", "外校"], &[tag_id, foreign_id], None),
+        input(&["校园"], &[tag_id, Uuid::new_v4()], None),
     ] {
         assert!(matches!(
             app.community.post(&mini, school, None, invalid).await,

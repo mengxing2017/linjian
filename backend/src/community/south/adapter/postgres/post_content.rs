@@ -30,8 +30,19 @@ async fn validate_content(
     let mut candidate_names = Vec::new();
     for id in &input.candidate_tag_ids {
         require(selected.insert(id), "候选标签重复")?;
-        let name: String = sqlx::query_scalar("SELECT name FROM home_menu_tags WHERE school_id=$1 AND id=$2 AND deleted_at IS NULL AND source_type='admin' AND enable_status='enabled' AND menu_status IN ('shown','hot') FOR SHARE")
-            .bind(school).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(|| Error::Invalid("候选标签已失效，请重新选择".into()))?;
+    }
+    let candidates: Vec<(Uuid, String)> = if input.candidate_tag_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as("SELECT id,name FROM home_menu_tags WHERE school_id=$1 AND id=ANY($2) AND deleted_at IS NULL AND source_type='admin' AND enable_status='enabled' AND menu_status IN ('shown','hot') ORDER BY id FOR SHARE")
+            .bind(school).bind(&input.candidate_tag_ids).fetch_all(&mut **tx).await?
+    };
+    for id in &input.candidate_tag_ids {
+        let name = candidates
+            .iter()
+            .find(|(candidate, _)| candidate == id)
+            .map(|(_, name)| name.clone())
+            .ok_or_else(|| Error::Invalid("候选标签已失效，请重新选择".into()))?;
         require(
             input.tags.iter().any(|tag| tag.trim() == name),
             "候选标签与提交名称不一致",
@@ -40,8 +51,10 @@ async fn validate_content(
     }
     let mut assets = input.image_asset_ids.clone();
     assets.sort();
-    sqlx::query("SELECT id FROM file_assets WHERE id=ANY($1) OR id IN (SELECT asset_id FROM post_images WHERE post_id=$2) ORDER BY id FOR UPDATE")
-        .bind(&assets).bind(current_post).fetch_all(&mut **tx).await?;
+    if !assets.is_empty() || current_post.is_some() {
+        sqlx::query("SELECT id FROM file_assets WHERE id=ANY($1) OR id IN (SELECT asset_id FROM post_images WHERE post_id=$2) ORDER BY id FOR UPDATE")
+            .bind(&assets).bind(current_post).fetch_all(&mut **tx).await?;
+    }
     for id in &input.image_asset_ids {
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM file_assets f WHERE f.id=$2 AND f.school_id=$1 AND f.purpose='post_image' AND f.state='ready' AND (f.owner_id=$3 OR EXISTS(SELECT 1 FROM file_asset_references r WHERE r.asset_id=f.id AND r.object_type='posts' AND r.object_id=$4)) AND ((NOT f.ever_bound AND f.expires_at>now()) OR EXISTS(SELECT 1 FROM file_asset_references r WHERE r.asset_id=f.id) OR EXISTS(SELECT 1 FROM file_asset_leases l WHERE l.asset_id=f.id AND l.owner_id=$3 AND l.expires_at>now())))"
