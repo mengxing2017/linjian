@@ -305,6 +305,7 @@ def main():
                 'helper_sha256': hashlib.sha256(args.helper.read_bytes()).hexdigest(),
                 'started_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 'capacity_verdict': 'NOT_VERIFIED', 'required_distinct_vus': required}
+    metadata['server_admission_mode_declared'] = environment.get('LINJIAN_PERF_SERVER_ADMISSION_MODE', 'unverified')
     private_json(output/'manifest.json', metadata)
     stop = threading.Event()
     with tempfile.TemporaryDirectory(prefix='linjian-perf-run-') as temporary:

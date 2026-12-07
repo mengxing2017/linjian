@@ -29,6 +29,8 @@ def main():
     parser.add_argument('--comments', type=int, default=10000)
     parser.add_argument('--port', type=int, default=18091)
     parser.add_argument('--nofile', type=int)
+    parser.add_argument('--admission-mode', choices=('bounded', 'immediate', 'legacy'), default='bounded')
+    parser.add_argument('--admission-trace', action='store_true')
     parser.add_argument('--k6', default='k6')
     parser.add_argument('--helper', type=Path, default=ROOT/'backend/target/release/examples/performance_fixture')
     parser.add_argument('--output', type=Path, required=True)
@@ -48,7 +50,11 @@ def main():
         environment = {key: value for key, value in os.environ.items() if key in ('PATH', 'HOME', 'TMPDIR', 'LD_LIBRARY_PATH', 'SSL_CERT_FILE', 'SSL_CERT_DIR')}
         environment.update({'LINJIAN_PERF_ENABLED': '1', 'LINJIAN_PERF_CONFIRM_TARGET': 'linjian_perf_local',
                             'LINJIAN_MEDIA_ROOT': str(temporary/'media'), 'RUST_LOG': 'warn',
+                            'LINJIAN_HTTP_ADMISSION_MODE': args.admission_mode,
+                            'LINJIAN_PERF_SERVER_ADMISSION_MODE': args.admission_mode,
                             'LINJIAN_IDENTITY_FINGERPRINT_KEYS': secrets.token_hex(32)})
+        if args.admission_trace:
+            environment['RUST_LOG'] = 'warn,linjian_api::http::admission=debug'
         command = [str(args.helper.resolve()), 'local', '--output', str(fixture), '--bind', f'127.0.0.1:{args.port}',
                    '--users', str(args.users), '--posts', str(args.posts), '--comments', str(args.comments)]
         args.output.mkdir(parents=True, exist_ok=True, mode=0o700)
