@@ -43,8 +43,7 @@ impl Policy {
                 !school.is_empty()
                     && (resource.starts_with("media/")
                         || (upload && resource == "media")
-                        || resource.starts_with("media-draft-leases/")
-                        || (request.method() == Method::POST && resource == "posts"))
+                        || resource.starts_with("media-draft-leases/"))
             });
         let class = if route.starts_with("/api/v1/auth/") {
             "login"
