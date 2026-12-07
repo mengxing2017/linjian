@@ -25,24 +25,32 @@ pub async fn inspect(pool: &PgPool, plans: bool) -> Result<Value, Failure> {
         )
         .fetch_one(pool)
         .await?;
-        let query = format!(
-            "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {}",
-            include_str!("../../src/community/south/adapter/postgres/post_list.sql")
-        );
-        let plan: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
-            .bind(school)
-            .bind(false)
-            .bind(account)
-            .bind(None::<String>)
-            .bind(false)
-            .bind("%%")
-            .bind(21_i64)
-            .bind(0_i64)
-            .bind(None::<String>)
-            .bind(None::<String>)
-            .fetch_one(pool)
-            .await?;
-        result["post_list_plan"] = plan;
+        for (name, query) in [
+            (
+                "post_list_plan",
+                include_str!("../../src/community/south/adapter/postgres/post_list.sql"),
+            ),
+            (
+                "post_summaries_plan",
+                include_str!("../../src/community/south/adapter/postgres/post_summaries.sql"),
+            ),
+        ] {
+            let query = format!("EXPLAIN (ANALYZE,BUFFERS,VERBOSE,FORMAT JSON) {query}");
+            let plan: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+                .bind(school)
+                .bind(false)
+                .bind(account)
+                .bind(None::<String>)
+                .bind(false)
+                .bind("%%")
+                .bind(21_i64)
+                .bind(0_i64)
+                .bind(None::<String>)
+                .bind(None::<String>)
+                .fetch_one(pool)
+                .await?;
+            result[name] = plan;
+        }
     }
     Ok(result)
 }
