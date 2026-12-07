@@ -124,6 +124,19 @@ struct Waiting(Arc<Inner>);
 
 impl Inner {
     fn record(&self, event: &'static str) {
+        for (state, count) in [
+            (
+                "active",
+                self.active_limit - self.active.available_permits(),
+            ),
+            (
+                "resident",
+                self.resident_limit - self.resident.available_permits(),
+            ),
+            ("waiting", self.waiting.load(Ordering::Relaxed)),
+        ] {
+            metrics::gauge!("linjian_http_admission_occupancy", "class" => self.class, "state" => state).set(count as f64);
+        }
         tracing::debug!(
             class = self.class,
             event,
@@ -148,10 +161,15 @@ impl Queue {
     #[cfg(test)]
     pub(super) fn close(&self) {
         self.0.active.close();
+        self.0.wake.wake();
     }
 
     pub(super) fn new(class: &'static str, active: usize, extra: usize, wait: Duration) -> Self {
         assert!(active > 0);
+        metrics::gauge!("linjian_http_admission_limit", "class" => class, "state" => "active")
+            .set(active as f64);
+        metrics::gauge!("linjian_http_admission_limit", "class" => class, "state" => "resident")
+            .set((active + extra) as f64);
         Self(Arc::new(Inner {
             class,
             active: Arc::new(Semaphore::new(active)),

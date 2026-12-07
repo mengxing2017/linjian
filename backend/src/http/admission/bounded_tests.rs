@@ -47,6 +47,92 @@ fn app(admission: Admission) -> Router {
 }
 
 #[tokio::test(start_paused = true)]
+async fn text_and_image_posts_share_write_queue_without_consuming_upload_workflow_slots() {
+    let writes = Queue::new("write", 1, 1, Duration::from_secs(1));
+    let admission = Admission {
+        writes: writes.clone(),
+        ..Default::default()
+    };
+    let media = admission.media_workflow.enter().unwrap();
+    let router = Router::new()
+        .route("/api/v1/schools/{school}/posts", post(|| async { "post" }))
+        .layer(axum::middleware::from_fn_with_state(admission, admit));
+    let first = router
+        .clone()
+        .oneshot(request(Method::POST, "/api/v1/schools/test/posts"))
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(writes.counts(), (1, 1, 0));
+    let queued_router = router.clone();
+    let image = tokio::spawn(async move {
+        let mut image = request(Method::POST, "/api/v1/schools/test/posts");
+        *image.body_mut() =
+            Body::from(r#"{"data":{"attributes":{"image_asset_ids":["fixture"]}}}"#);
+        queued_router.oneshot(image).await.unwrap()
+    });
+    waiting(&writes, 1).await;
+    let rejected = router
+        .oneshot(request(Method::POST, "/api/v1/schools/test/posts"))
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::TOO_MANY_REQUESTS);
+    drop(first);
+    let response = image.await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    drop(response);
+    drop(media);
+    assert_eq!(writes.counts(), (0, 0, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelled_buffer_messages_never_invoke_the_business_handler() {
+    let writes = Queue::new("write", 1, 2, Duration::from_secs(1));
+    let held = writes
+        .enter(Instant::now() + Duration::from_secs(5))
+        .await
+        .unwrap();
+    let invoked = Arc::new(AtomicBool::new(false));
+    let observed = invoked.clone();
+    let router = Router::new()
+        .route(
+            "/api/v1/comments",
+            post(move || {
+                let invoked = invoked.clone();
+                async move {
+                    invoked.store(true, Ordering::SeqCst);
+                    "unexpected"
+                }
+            }),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            Admission {
+                writes: writes.clone(),
+                ..Default::default()
+            },
+            admit,
+        ));
+    let cancelled = tokio::spawn(async move {
+        router
+            .oneshot(request(Method::POST, "/api/v1/comments"))
+            .await
+            .unwrap()
+    });
+    waiting(&writes, 1).await;
+    cancelled.abort();
+    assert!(cancelled.await.unwrap_err().is_cancelled());
+    drop(held);
+    drop(
+        writes
+            .enter(Instant::now() + Duration::from_secs(5))
+            .await
+            .unwrap(),
+    );
+    assert!(!observed.load(Ordering::SeqCst));
+    assert_eq!(writes.counts(), (0, 0, 0));
+}
+
+#[tokio::test(start_paused = true)]
 async fn residence_and_execution_are_bounded_and_router_clones_share_capacity() {
     let reads = Queue::new("read", 1, 1, Duration::from_secs(1));
     let admission = Admission {
@@ -362,7 +448,7 @@ fn method_and_template_route_select_workload_not_user_controlled_ids() {
             "/api/v1/schools/{school}/posts/{id}/reactions/{kind}",
             "write",
         ),
-        (Method::POST, "/api/v1/schools/{school}/posts", "media"),
+        (Method::POST, "/api/v1/schools/{school}/posts", "write"),
         (Method::GET, "/api/v1/schools/{school}/media/{id}", "media"),
         (
             Method::PUT,
@@ -415,7 +501,6 @@ async fn default_media_pool_remains_shared_and_independent_of_full_ordinary_exec
         (Method::POST, "/api/v1/schools/test/media"),
         (Method::GET, "/api/v1/schools/test/media/id"),
         (Method::PUT, "/api/v1/schools/test/media-draft-leases/draft"),
-        (Method::POST, "/api/v1/schools/test/posts"),
     ];
     let mut responses = Vec::new();
     for index in 0..100 {
@@ -430,13 +515,13 @@ async fn default_media_pool_remains_shared_and_independent_of_full_ordinary_exec
     }
     let rejected = router
         .clone()
-        .oneshot(request(Method::POST, "/api/v1/schools/test/posts"))
+        .oneshot(request(Method::POST, "/api/v1/schools/test/media"))
         .await
         .unwrap();
     assert_eq!(rejected.status(), StatusCode::TOO_MANY_REQUESTS);
     drop(responses);
     let recovered = router
-        .oneshot(request(Method::POST, "/api/v1/schools/test/posts"))
+        .oneshot(request(Method::POST, "/api/v1/schools/test/media"))
         .await
         .unwrap();
     assert_eq!(recovered.status(), StatusCode::OK);
