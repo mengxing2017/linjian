@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import EmojiEditor from '../../../../shared/emoji/EmojiEditor.vue'
+import CommentComposer from './CommentComposer.vue'
 import EmojiText from '../../../../shared/emoji/EmojiText.vue'
 import { formatContentTime, formatContentTimestamp } from '../../../../shared/content-date'
 import { provideContentClock } from '../../../../shared/use-content-clock'
@@ -29,7 +29,7 @@ import PhoneBindingPanel from '../../../../features/miniapp-users/PhoneBindingPa
 const props = defineProps<{ id: string; school: string; intent?: string; comment?: string }>()
 const approvedReplies = (items: CommentListItem[]) => items.filter(item => isPersonallyHidden(item) || item.audit_status === 'approved').length
 const hasPendingReplies = (items: CommentListItem[]) => items.some(item => !isPersonallyHidden(item) && item.audit_status !== 'approved')
-const emojiEditor = ref<InstanceType<typeof EmojiEditor>>()
+const composer = ref<InstanceType<typeof CommentComposer>>()
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const invalidationScope = () => `${scopeKey()}:${session.user?.id ?? ''}`
 const key = () => `${invalidationScope()}:${props.school}:${props.id}`
@@ -39,7 +39,7 @@ const detail = createPostDetail({
   scope: invalidationScope,
   invalidate: kind => invalidatePost(invalidationScope(), props.school, props.id, false, kind === 'follow' ? post.value?.author_id ?? undefined : undefined),
   failure: cause => {
-    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
+    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') { closeEditor(); void phone.value?.open() }
     return handlePageError(cause)
   }, notify, confirm,
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
@@ -51,9 +51,9 @@ watch(post, (current, previous) => {
     invalidateImage(props.school, source, 'feed')
   }
 }, { flush: 'sync' })
-const focused = ref(false)
 const editorOpen = ref(false)
 const keyboardHeight = ref(0)
+watch(() => phone.value?.visible, visible => { if (visible) closeEditor() }, { flush: 'sync' })
 let commentsLocated = false
 const native = (globalThis as { wx?: { enableAlertBeforeUnload?: (options: { message: string }) => void; disableAlertBeforeUnload?: () => void } }).wx
 watch(content, draft => {
@@ -82,7 +82,6 @@ function clear() {
   reporting.value = false
   reportError.value = ''
   menuBusy.value = false
-  focused.value = false
   editorOpen.value = false
   keyboardHeight.value = 0
   commentsLocated = false
@@ -152,10 +151,7 @@ async function focusComment(item?: Comment) {
   if (item) detail.reply(item)
   else if (!content.value.trim()) detail.cancelReply()
   if (item && parent.value?.id !== item.id) { notify('回复对象已不可用，请重新选择'); return }
-  focused.value = false
   editorOpen.value = true
-  await nextTick()
-  if (target === key() && visible && canInteract.value) focused.value = true
 }
 function scrollComments(success?: () => void) {
   uni.pageScrollTo({ selector: targetComment.value ? `#comment-${targetComment.value}` : '#post-comments', duration: 200, success })
@@ -165,8 +161,7 @@ async function viewConversation(id: string) {
   if (await detail.locateComment(id) && target === key() && visible) { await nextTick(); if (target === key() && visible) scrollComments() }
 }
 function closeEditor() {
-  emojiEditor.value?.close()
-  focused.value = false
+  composer.value?.close()
   editorOpen.value = false
   uni.hideKeyboard?.()
 }
@@ -265,7 +260,7 @@ async function openMore() {
 function cancelReport() { reporting.value = false; reason.value = ''; reportError.value = '' }
 defineExpose({
   show: () => { contentClock.start(); visible = true; return load() },
-  hide: () => { contentClock.stop(); closeEditor(); visible = false; displayEpoch++; focused.value = false; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
+  hide: () => { contentClock.stop(); closeEditor(); visible = false; displayEpoch++; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
   refresh: () => load(true),
   loadMore: detail.next,
   share: () => postShare(interaction.value, props.school, props.id, canShare.value),
@@ -338,14 +333,10 @@ defineExpose({
         <button class="action-button lj-button--plain" :aria-label="`查看 ${post.comment_count} 条评论`" @tap="scrollComments()"><AppIcon name="comment" :size="28" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
         <button class="action-button lj-button--plain" v-if="canShare" open-type="share">分享</button><button class="action-button lj-button--plain" v-else disabled>暂不可分享</button>
       </view>
-      <page-container :show="editorOpen" position="bottom" :round="true" :duration="0" @clickoverlay="closeEditor" @beforeleave="closeEditor">
-        <view class="comment-editor">
-          <view class="row spread editor-context"><view v-if="parent" class="editor-quote"><text>回复 @{{ parent.authorName }} · </text><EmojiText :text="parent.excerpt" :segments="parent.excerptSegments" /></view><text v-else class="muted">评论帖子</text><button v-if="parent" class="mini-button lj-button--plain" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button><button class="mini-button lj-button--plain" size="mini" @tap="closeEditor">收起</button></view>
-          <text v-if="error && !commentUnconfirmed" class="error" role="alert">{{ error }}</text>
-          <EmojiEditor ref="emojiEditor" id="post-comment-input" :key="key()" v-model="content" mode="comment" :active="editorOpen" :school="props.school" :limit="2000" :focus="focused" :disabled="busy || !canInteract" :submit-disabled="commentUnconfirmed || !!(parent && !replyValid)" :submitting="operation === 'comment'" :placeholder="parent ? `回复 @${parent.authorName}` : '友善交流，留下你的评论'" @keyboard-height="keyboardHeight = $event" @submit="submitComment" @blur="focused = false" />
-          <view v-if="commentUnconfirmed" class="lj-control-stack"><text class="error" role="alert">{{ error || '发送结果待核对，暂不能重发。' }}</text><text class="muted">刷新后的空列表也可能是待审核，不能证明发送失败。</text><button size="mini" :disabled="busy" @tap="detail.resume()">刷新评论核对结果</button></view>
-        </view>
-      </page-container>
+      <CommentComposer ref="composer" :key="key()" v-model="content" :open="editorOpen" :school="props.school" :replying="!!parent" :disabled="busy || !canInteract" :submit-disabled="commentUnconfirmed || !!(parent && !replyValid)" :submitting="operation === 'comment'" :placeholder="parent ? `回复 @${parent.authorName}` : '友善交流，留下你的评论'" :message="!!error || commentUnconfirmed" :unconfirmed="commentUnconfirmed" @keyboard-height="keyboardHeight = $event" @submit="submitComment" @close="closeEditor">
+        <template #context><view v-if="parent" class="editor-quote"><text>回复 @{{ parent.authorName }} · </text><EmojiText :text="parent.excerpt" :segments="parent.excerptSegments" /></view><button class="mini-button lj-button--plain" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></template>
+        <template #message><text v-if="error && !commentUnconfirmed" class="error" role="alert">{{ error }}</text><view v-if="commentUnconfirmed" class="composer-unconfirmed"><text class="error" role="alert">{{ error || '发送结果待核对，暂不能重发。' }}</text><text class="muted">刷新后的空列表也可能是待审核，不能证明发送失败。</text><button class="mini-button lj-button--plain" size="mini" :disabled="busy" @tap="detail.resume()">刷新评论核对结果</button></view></template>
+      </CommentComposer>
     </template>
   </view>
 </template>
@@ -360,8 +351,6 @@ defineExpose({
 .post-actions .action-button { display: flex; align-items: center; justify-content: center; gap: 4rpx; min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; background: transparent; font-size: 14px; line-height: 20px; border: 0; }
 .post-actions .action-button::after { border: 0; }
 .post-actions .write-comment { min-width: 72px; flex: 1; background: transparent; }
-.comment-editor { padding: 24rpx; background: #fff; max-height: 100vh; box-sizing: border-box; overflow-y: auto; }
-.comment-editor .comment-input { width: 100%; min-height: 160rpx; box-sizing: border-box; margin: 16rpx 0; }
 .detail-page .mini-button { min-height: var(--linjian-button-height); min-width: 48px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 20px; }
 .detail-page .post-more-button { width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #6b7280; font-size: 40rpx; }
 .post-more-button::after { border: none; }
@@ -373,6 +362,7 @@ defineExpose({
 .thread-controls .mini-button::after, .text-action::after { border: 0; }
 .hidden-content { display: flex; flex-wrap: wrap; align-items: center; gap: 8rpx; }
 .unavailable-root { display: block; padding: 20rpx 0; }
-.editor-context { flex-wrap: nowrap; }
+.composer-unconfirmed { display: flex; flex-direction: column; align-items: flex-start; }
+.composer-unconfirmed .mini-button, .editor-quote + .mini-button { min-height: 44px; }
 .editor-quote { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 24rpx; color: #737780; }
 </style>

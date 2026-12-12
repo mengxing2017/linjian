@@ -6,7 +6,8 @@ const props = withDefaults(defineProps<{
   modelValue: string; school: string; limit: number; disabled?: boolean; focus?: boolean;
   placeholder?: string; active?: boolean; mode?: 'plain' | 'post' | 'comment';
   submitLabel?: string; submitDisabled?: boolean; submitting?: boolean; postCanvas?: boolean;
-}>(), { active: true, mode: 'plain', submitLabel: '发送' })
+  layout?: 'internal' | 'external'; inputMaxHeight?: number; emojiPanelHeight?: number;
+}>(), { active: true, mode: 'plain', submitLabel: '发送', layout: 'internal' })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; blur: []; submit: [value: string]; 'keyboard-height': [height: number]; 'panel-change': [open: boolean] }>()
 const open = ref(false), focused = ref(!!props.focus), keyboardHeight = ref(0)
 const draft = ref(props.modelValue), cursor = ref(-1), error = ref('')
@@ -19,6 +20,10 @@ let selected = { start: props.modelValue.length, end: props.modelValue.length }
 const count = computed(() => [...draft.value.trim()].length)
 const over = computed(() => count.value > props.limit)
 const bottom = computed(() => keyboardHeight.value && !open.value ? `${keyboardHeight.value}px` : '0px')
+const external = computed(() => props.layout === 'external' && props.mode === 'comment')
+const inputStyle = computed(() => external.value
+  ? { height: `${Math.min(lines.value * 26 + 28, props.inputMaxHeight ?? 158)}px` }
+  : { height: props.mode === 'comment' ? `${lines.value * 1.6 + 1.5}em` : undefined, maxHeight: !props.postCanvas && keyboardHeight.value ? `calc(100vh - ${keyboardHeight.value}px - 240rpx)` : undefined })
 watch(open, value => emit('panel-change', value), { flush: 'sync' })
 watch(() => props.modelValue, value => { draft.value = value })
 watch(() => props.focus, value => {
@@ -94,7 +99,7 @@ function submit(raw: unknown) {
 }
 function keyboardChanged(result: { height: number }) {
   if (!props.active || open.value) return
-  keyboardHeight.value = Math.max(0, result.height)
+  keyboardHeight.value = Number.isFinite(result.height) ? Math.max(0, result.height) : 0
   emit('keyboard-height', keyboardHeight.value)
 }
 function close() {
@@ -107,20 +112,20 @@ defineExpose({ close })
 onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
 </script>
 <template>
-  <form class="platform-emoji-editor" :class="[`composer-${mode}`, { 'composer-canvas': postCanvas }]" :style="mode === 'comment' ? { paddingBottom: keyboardHeight && !open ? bottom : 'env(safe-area-inset-bottom)' } : undefined" @submit="submit">
+  <form class="platform-emoji-editor" :class="[`composer-${mode}`, { 'composer-canvas': postCanvas, 'composer-external': external }]" :style="mode === 'comment' && !external ? { paddingBottom: keyboardHeight && !open ? bottom : 'env(safe-area-inset-bottom)' } : undefined" @submit="submit">
     <slot name="before-input" />
-    <textarea name="content" :value="draft" :disabled="disabled || !active" :focus="focused" :cursor="cursor" :selection-start="selectionStart" :selection-end="selectionEnd" :auto-height="postCanvas" :adjust-position="postCanvas" :cursor-spacing="postCanvas ? 80 : 0" :fixed="mode === 'comment'" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" class="input emoji-input" :style="{ height: mode === 'comment' ? `${lines * 1.6 + 1.5}em` : undefined, maxHeight: !postCanvas && keyboardHeight ? `calc(100vh - ${keyboardHeight}px - 240rpx)` : undefined }" :placeholder="placeholder" @linechange="lineChange" @input="input" @focus="focusInput" @blur="blur" />
+    <textarea name="content" :value="draft" :disabled="disabled || !active" :focus="focused" :cursor="cursor" :selection-start="selectionStart" :selection-end="selectionEnd" :auto-height="postCanvas" :adjust-position="postCanvas" :cursor-spacing="postCanvas ? 80 : 0" :fixed="mode === 'comment'" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" class="input emoji-input" :style="inputStyle" :placeholder="placeholder" @linechange="lineChange" @input="input" @focus="focusInput" @blur="blur" />
     <slot name="after-input" />
     <view class="composer-controls" :class="{ 'composer-controls-fixed': mode === 'post' }" :style="mode === 'post' ? { bottom, display: active ? undefined : 'none', paddingBottom: keyboardHeight && !open ? '0px' : 'env(safe-area-inset-bottom)' } : undefined">
       <view class="emoji-toolbar">
-        <button v-if="!postCanvas" size="mini" :disabled="disabled" :aria-label="open ? '返回键盘' : '选择表情'" @touchstart="captureSelection" @tap="toggle">{{ open ? '键盘' : '表情' }}</button>
+        <button v-if="!postCanvas" size="mini" :disabled="disabled || submitting" :aria-label="open ? '返回键盘' : '选择表情'" @touchstart="captureSelection" @tap="toggle">{{ open ? '键盘' : '表情' }}</button>
         <slot name="tools" />
-        <text v-if="!postCanvas && count > limit * .9" class="composer-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
+        <text v-if="!postCanvas && (external || count > limit * .9)" class="composer-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
         <button v-if="mode !== 'plain'" class="primary composer-submit" form-type="submit" :disabled="disabled || submitDisabled || submitting || !draft.trim() || over" :loading="submitting">{{ submitting ? (postCanvas ? `${submitLabel}中` : '发送中…') : submitLabel }}</button>
       </view>
       <text v-if="postCanvas && count > limit * .9" class="composer-canvas-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
       <text v-if="over || error" class="error">{{ over ? `最多 ${limit} 字，请删减后提交` : error }}</text>
-      <scroll-view v-if="open" scroll-y class="emoji-panel">
+      <scroll-view v-if="open" scroll-y class="emoji-panel" :style="external ? { height: `${emojiPanelHeight ?? 220}px`, maxHeight: 'none' } : undefined">
         <view class="emoji-grid"><button v-for="item in platformEmoji" :key="item.id" :aria-label="item.label" :disabled="disabled" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
         <text class="muted emoji-credits">Twemoji · CC BY 4.0 / Emojibase · MIT</text>
       </scroll-view>
@@ -148,4 +153,9 @@ onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
 .emoji-grid { display: grid; grid-template-columns: repeat(6, minmax(44px, 1fr)); gap: 4rpx; }
 .emoji-grid button { min-height: 44px; min-width: 0; border: 0; padding: 0; margin: 0; width: 100%; font-size: 20px; background: #f8fafc; overflow-wrap: anywhere; line-height: 1.3; }
 .emoji-grid button::after { border: 0; }
+.composer-external .emoji-input { margin: 0 0 4px; padding: 14px; border: 1px solid #d8e5db; border-radius: 12px; background: #f6f9f5; font-size: 16px; line-height: 26px; color: #182a29; }
+.composer-external .emoji-toolbar { min-height: 52px; font-size: 12px; }
+.composer-external .emoji-toolbar button { min-height: 44px; min-width: 44px; font-size: 14px; }
+.composer-external .composer-submit { min-width: 74px; padding: 0 18px; }
+.composer-external .composer-count { font-size: 12px; }
 </style>
