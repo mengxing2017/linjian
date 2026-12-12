@@ -3,7 +3,7 @@ import { contactEntries, createCustomerContacts } from '../src/features/operatio
 import type { Display } from '../src/features/operations/api'
 
 function display(customer: Display['customer'] = { enabled: true, note: '备注来意', service: '/service?revision=1', join: '/join?revision=1', business: null }): Display {
-  return { id: 'current', server_time: '', qrcode: null, banners: [], shortcuts: [], categories: [], config_token: '', customer }
+  return { id: 'current', server_time: '', qrcode: null, banners: [], shortcuts: [], config_token: '', customer }
 }
 function deferred<Value>() {
   let resolve!: (value: Value) => void

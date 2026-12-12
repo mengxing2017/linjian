@@ -15,7 +15,7 @@ function setup() {
   const observers: { callback?: (result: { intersectionRatio: number }) => void; disconnect: ReturnType<typeof vi.fn> }[] = []
   const metric = vi.fn().mockResolvedValue(undefined)
   const catalog = vi.fn(async (_school: string, query: { page: number }) => ({
-    server_time: new Date().toISOString(), categories: [], has_more: true,
+    server_time: new Date().toISOString(), has_more: true,
     items: [{ id: `service-${query.page}`, title: `服务${query.page}`, subtitle: '', badge: '', image_url: `image-${query.page}` }],
   }))
   const releaseImages = vi.fn()
@@ -87,20 +87,17 @@ it('replaces a full group, releases old resources and rejects stale exposure cal
   mounted.unmount()
 })
 
-it('downloads only the clicked service QR channel with interactive priority', async () => {
+it('downloads the service QR only after a click with interactive priority', async () => {
   const imagePath = vi.fn().mockResolvedValue('/local-qr')
   const executeServiceChannel = vi.fn((_channel, _id, _path, done) => done('qr_displayed'))
   const service = {
     id: 'service', title: '服务', subtitle: '', server_time: new Date().toISOString(),
-    action: { kind: 'target_channel', version_id: 'version' },
-    channels: [
-      { key: 'first', label: '查看第一张码', action: { kind: 'qr_code', image_url: '/first' } },
-      { key: 'second', label: '查看第二张码', action: { kind: 'qr_code', image_url: '/second' } },
-    ],
+    action: { kind: 'external', version_id: 'version' },
+    destination: { key: 'qr_code', label: '查看二维码', action: { kind: 'qr_code', image_url: '/qr' } },
   }
   vi.stubGlobal('uni', { showToast: vi.fn() })
   const screen = component(new URL('../src/pages/operations/features/operations/ServiceInfo.vue', import.meta.url), {
-    './api': { serviceApi: { resolve: vi.fn().mockResolvedValue(service) } },
+    './api': { serviceApi: { detail: vi.fn().mockResolvedValue(service) } },
     '../school-context/context': { schoolContext: { id: 'school' }, scopeKey: () => 'scope', requireSchool: vi.fn().mockResolvedValue(true), onScopeChange: () => vi.fn() },
     '../media/files': { imagePath, releaseImages: vi.fn() },
     './actions': { executeResourceAction: vi.fn() },
@@ -111,9 +108,9 @@ it('downloads only the clicked service QR channel with interactive priority', as
   const mounted = mount(screen, { id: 'service' })
   await mounted.exposed.value.show(); await settle()
   expect(imagePath).not.toHaveBeenCalled()
-  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '查看第二张码')[0])
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '查看二维码')[0])
   await settle()
-  expect(imagePath).toHaveBeenCalledExactlyOnceWith('school', '/second', expect.any(Object), undefined, 'interaction')
-  expect(executeServiceChannel).toHaveBeenCalledWith(service.channels[1], 'service', '/local-qr', expect.any(Function), expect.any(Object))
+  expect(imagePath).toHaveBeenCalledExactlyOnceWith('school', '/qr', expect.any(Object), undefined, 'interaction')
+  expect(executeServiceChannel).toHaveBeenCalledWith(service.destination, 'service', '/local-qr', expect.any(Function), expect.any(Object))
   mounted.unmount()
 })

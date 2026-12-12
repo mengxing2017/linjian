@@ -66,7 +66,7 @@ it('all feature APIs delegate to the same application client', async () => {
     images: [],
     submission_key: 'key',
   })
-  await serviceApi.options('school')
+  await serviceApi.catalog('school')
   await homeMenuApi.public('school')
   expect(request).toHaveBeenCalledTimes(11)
   expect(request.mock.calls.map((call) => call[0])).toEqual([
@@ -79,7 +79,7 @@ it('all feature APIs delegate to the same application client', async () => {
     '/api/v1/miniapp/profile',
     '/api/v1/miniapp/activity-events',
     '/api/v1/schools/school/feedback',
-    '/api/v1/schools/school/operation-service-target-options',
+    '/api/v1/schools/school/operation-services',
     '/api/v1/schools/school/home-menu',
   ])
 })
