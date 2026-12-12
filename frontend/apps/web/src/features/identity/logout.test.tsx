@@ -17,7 +17,7 @@ function mount(background?: ReactNode) {
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   cache.setQueryData(['session'], { csrf: 'csrf', user })
   cache.setQueryData(['private-data'], ['private school results'])
-  cache.setQueryData(['site-settings', 'public'], { site_name: '林间' })
+  cache.setQueryData(['site-settings', 'public'], { site_name: '邻间' })
   cache.getMutationCache().build(cache, {}, {
     context: undefined, data: 'private mutation result', error: null,
     failureCount: 0, failureReason: null, isPaused: false,
@@ -42,7 +42,7 @@ it('shows login after one successful logout without refetching the session', asy
   expect(cache.getQueryData(['session'])).toBeNull()
   expect(cache.getQueryData(['private-data'])).toBeUndefined()
   expect(cache.getMutationCache().getAll()).toHaveLength(0)
-  expect(cache.getQueryData(['site-settings', 'public'])).toEqual({ site_name: '林间' })
+  expect(cache.getQueryData(['site-settings', 'public'])).toEqual({ site_name: '邻间' })
 })
 
 it('cancels protected queries before submitting logout', async () => {

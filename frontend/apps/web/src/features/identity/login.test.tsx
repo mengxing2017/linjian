@@ -29,7 +29,7 @@ function mount(login: () => Promise<Response>, restored = false) {
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   caches.push(cache)
   cache.setQueryData(['session'], restored ? session : null)
-  cache.setQueryData(['site-settings', 'public'], { site_name: '林间' })
+  cache.setQueryData(['site-settings', 'public'], { site_name: '邻间' })
   const loginRequest = vi.fn(login)
   const fetcher = vi.fn((path: string, options?: RequestInit) => {
     if (path === '/api/v1/auth/admin-login-captchas') return Promise.resolve(json({ data: { type: 'admin-login-captchas', id: 'challenge', attributes: { image_data_url: 'data:image/png;base64,cG5n', expires_at: new Date(Date.now() + 120000).toISOString() } } }))

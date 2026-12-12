@@ -11,7 +11,7 @@ afterEach(() => { cleanup(); caches.splice(0).forEach(cache => cache.clear()); v
 function mount(fetcher = vi.fn().mockResolvedValue(captchaResponse()), onLogin = vi.fn().mockResolvedValue(undefined), busy = false) {
   vi.stubGlobal('fetch', fetcher)
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  cache.setQueryData(['site-settings', 'public'], { site_name: '林间' })
+  cache.setQueryData(['site-settings', 'public'], { site_name: '邻间' })
   caches.push(cache)
   const view = render(<QueryClientProvider client={cache}><SignIn error="" busy={busy} onLogin={onLogin} /></QueryClientProvider>)
   return { fetcher, onLogin, ...view }

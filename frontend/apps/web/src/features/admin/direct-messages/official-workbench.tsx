@@ -116,7 +116,7 @@ export function OfficialWorkbench({ adminId, targetAccount }: { adminId: string;
     const outgoing = retry && failed ? failed : draftKey.current?.text === text ? draftKey.current : { text, client_message_id: crypto.randomUUID() }
     draftKey.current = outgoing
     const turn = generation.current, id = selected.current, account = target
-    if (!id && !retry && !window.confirm(`以林间管理号发送给账号：${account}。请确认目标账号及联系依据。`)) return
+    if (!id && !retry && !window.confirm(`以邻间管理号发送给账号：${account}。请确认目标账号及联系依据。`)) return
     try {
       if (id) await directMessagesApi.officialSend(id, outgoing)
       else {
@@ -157,7 +157,7 @@ export function OfficialWorkbench({ adminId, targetAccount }: { adminId: string;
     setEvidence(undefined); await loadReports()
   }
   return <Space orientation="vertical" style={{ width: '100%' }}>
-    <Alert type="info" title="林间管理号 · 官方一对一纯文字私信" description="不支持群发、附件或读取普通用户私聊。首次联系需要事由和内部依据；详情读取、发送和授权均留审计。" />
+    <Alert type="info" title="邻间管理号 · 官方一对一纯文字私信" description="不支持群发、附件或读取普通用户私聊。首次联系需要事由和内部依据；详情读取、发送和授权均留审计。" />
     {error && <Alert type="error" title={error} showIcon />}
     <Card title="管理号操作授权（默认关闭）">
       <Space wrap><Input aria-label="授权管理员账号 ID" placeholder="平台管理员账号 ID" value={grantTarget} onChange={event => { setGrantTarget(event.target.value); setGrant(undefined) }} /><Button disabled={busy || !grantTarget} onClick={() => void run(async () => { const id = grantTarget; const result = await directMessagesApi.agent(id); if (id === currentGrantTarget.current) setGrant(result) })}>读取授权</Button></Space>
@@ -166,13 +166,13 @@ export function OfficialWorkbench({ adminId, targetAccount }: { adminId: string;
     {agent && !agent.can_contact && <Alert type="warning" title="当前账号未获管理号接待授权，无法读取或发送官方私信" />}
     {agent?.can_contact && <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1fr) minmax(0, 2fr)', gap: 16 }}>
       <Card title="官方会话队列"><Input.Search aria-label="搜索目标用户" placeholder="昵称或账号 ID" onSearch={setSearch} /><Checkbox checked={unanswered} onChange={event => setUnanswered(event.target.checked)}>仅未回复</Checkbox><List dataSource={conversations} renderItem={item => <List.Item><Button type="text" onClick={() => void run(() => open(item))}>{item.nickname} <Tag color="green">官方</Tag>{item.unread_count ? ` · ${item.unread_count}条未读` : ''}</Button></List.Item>} />{next && <Button disabled={busy} onClick={() => void run(async () => { const result = await directMessagesApi.officialList(next, search, unanswered); setConversations(previous => [...new Map([...previous, ...result.items].map(item => [item.id, item])).values()].slice(-60)); setNext(result.next_cursor) })}>加载更多</Button>}</Card>
-      <Card title={conversation ? `${conversation.nickname} · 林间管理号会话` : '首次联系'}>
+      <Card title={conversation ? `${conversation.nickname} · 邻间管理号会话` : '首次联系'}>
         <Input aria-label="目标用户账号 ID" placeholder="目标用户账号 ID，不使用昵称代替" disabled={busy} value={target} onChange={event => changeTarget(event.target.value)} />
         {conversation && <Descriptions size="small" column={1} items={[{ key: 'target', label: '目标账号', children: conversation.target_account_id }, { key: 'school', label: '当前学校 ID', children: conversation.school_id ?? '尚未绑定' }, { key: 'reason', label: '联系事由', children: conversation.contact_reason }, { key: 'basis', label: '内部依据（不向用户展示）', children: conversation.internal_basis }]} />}
         {!conversation && <Space orientation="vertical" style={{ width: '100%', marginTop: 12 }}><Select aria-label="首次联系事由" value={reason} options={[{ value: 'complaint', label: '投诉核实' }, { value: 'content', label: '内容处理沟通' }, { value: 'account', label: '账号问题' }]} onChange={setReason} /><Input.TextArea aria-label="首次联系内部依据" value={basis} maxLength={1000} onChange={event => setBasis(event.target.value)} placeholder="内部依据，仅后台及审计可见" /></Space>}
         {older && <Button disabled={busy} onClick={() => void run(history)}>加载更早消息</Button>}
         {readingHistory.current && <Button disabled={busy} onClick={() => void run(async () => { readingHistory.current = false; latest.current = 0; setHasNew(false); setMessages([]); await refresh() })}>{hasNew ? '有新消息 · 返回最新消息' : '返回最新消息'}</Button>}
-        <div role="log" aria-label="官方会话时间线" style={{ maxHeight: 420, overflow: 'auto', margin: '16px 0' }}><List dataSource={messages} renderItem={item => <List.Item><Space orientation="vertical"><Typography.Text strong>{item.operator_account_id ? '林间管理号 · 官方' : conversation?.nickname} · #{item.seq}</Typography.Text><Typography.Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.text ?? '消息正文已按保留规则清理'}</Typography.Text><Typography.Text type="secondary">{item.created_at}{item.operator_account_id ? ` · 操作员 ${item.operator_account_id}` : ''}</Typography.Text></Space></List.Item>} /></div>
+        <div role="log" aria-label="官方会话时间线" style={{ maxHeight: 420, overflow: 'auto', margin: '16px 0' }}><List dataSource={messages} renderItem={item => <List.Item><Space orientation="vertical"><Typography.Text strong>{item.operator_account_id ? '邻间管理号 · 官方' : conversation?.nickname} · #{item.seq}</Typography.Text><Typography.Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.text ?? '消息正文已按保留规则清理'}</Typography.Text><Typography.Text type="secondary">{item.created_at}{item.operator_account_id ? ` · 操作员 ${item.operator_account_id}` : ''}</Typography.Text></Space></List.Item>} /></div>
         {!!messages.length && <Button disabled={busy} onClick={() => void run(async () => { const last = messages[messages.length - 1]; if (selected.current) await directMessagesApi.officialRead(selected.current, last.seq); await refresh() })}>将已查看的消息标为已读</Button>}
         <Input.TextArea aria-label="官方私信正文" placeholder="只支持纯文字，最多1000个Unicode码点" value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} autoSize={{ minRows: 3, maxRows: 8 }} />
         <Typography.Text type="secondary">{Array.from(draft).length}/1000</Typography.Text>
