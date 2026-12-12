@@ -6,14 +6,12 @@ use serde_json::Value;
 
 mod catalog;
 mod management;
-mod marketing;
 mod metrics;
 mod reports;
 mod shortcut;
 
 use catalog::{catalog, detail, draft_preview, media, platform_draft_preview, preview, resolve};
 use management::{decision, list, manage_detail, remove, save};
-use marketing::{marketing, marketing_event, marketing_setting, marketing_settings};
 use metrics::{metric, outcome};
 use reports::{
     export, platform_export, platform_read_report, platform_report, read_report, report,
@@ -23,7 +21,7 @@ use shortcut::{batch, overlay, reset};
 fn entity(uri: &axum::http::Uri) -> Result<&str> {
     uri.path()
         .split('/')
-        .find(|part| matches!(*part, "home-shortcuts" | "marketing-slots"))
+        .find(|part| *part == "home-shortcuts")
         .ok_or(Error::NotFound)
 }
 async fn run(
@@ -43,14 +41,13 @@ async fn run(
 pub(super) fn router() -> Router<Application> {
     let mut router = Router::new();
     for root in ["/api/v1/platform", "/api/v1/schools/{school}"] {
-        for entity in ["home-shortcuts", "marketing-slots"] {
-            router = router
-                .route(&format!("{root}/{entity}"), get(list).post(save))
-                .route(
-                    &format!("{root}/{entity}/{{id}}"),
-                    get(manage_detail).patch(save).delete(remove),
-                );
-        }
+        let entity = "home-shortcuts";
+        router = router
+            .route(&format!("{root}/{entity}"), get(list).post(save))
+            .route(
+                &format!("{root}/{entity}/{{id}}"),
+                get(manage_detail).patch(save).delete(remove),
+            );
     }
     router
         .route(
@@ -109,18 +106,5 @@ pub(super) fn router() -> Router<Application> {
         .route(
             "/api/v1/schools/{school}/operation-reports/{id}/export",
             get(export),
-        )
-        .route("/api/v1/schools/{school}/marketing", get(marketing))
-        .route(
-            "/api/v1/schools/{school}/marketing-settings",
-            get(marketing_settings),
-        )
-        .route(
-            "/api/v1/schools/{school}/marketing-events",
-            post(marketing_event),
-        )
-        .route(
-            "/api/v1/schools/{school}/marketing/{id}",
-            axum::routing::patch(marketing_setting),
         )
 }

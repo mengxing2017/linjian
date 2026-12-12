@@ -16,8 +16,6 @@ pub use shortcut::{
 };
 mod catalog;
 pub use catalog::CatalogQuery;
-mod marketing;
-pub use marketing::{MarketingEvent, MarketingInput};
 mod metrics;
 pub use metrics::{MetricInput, OutcomeInput, ReportInput};
 mod command;

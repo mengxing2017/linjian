@@ -61,10 +61,7 @@ pub(super) async fn manage_auth(
     entity: &str,
     operation: &str,
 ) -> Result<()> {
-    if entity == "marketing-slots" {
-        require(scope.is_none(), "仅平台可管理此配置")?;
-        actor.platform()?;
-    }
+    table(entity)?;
     if operation == "read" {
         auth_read(tx, actor, scope, &permission(operation)).await
     } else {
@@ -75,7 +72,6 @@ pub(super) async fn manage_auth(
 pub(super) fn table(entity: &str) -> Result<&'static str> {
     match entity {
         "home-shortcuts" => Ok("operation_resources"),
-        "marketing-slots" => Ok("marketing_slots"),
         _ => Err(Error::NotFound),
     }
 }

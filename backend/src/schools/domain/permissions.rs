@@ -5,7 +5,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const CATALOG_VERSION: &str = "2026-12-03.2";
+pub const CATALOG_VERSION: &str = "2026-12-13.1";
 
 pub fn artwork_context(permission: &str, writing: bool) -> Result<&'static str> {
     match permission {
@@ -211,7 +211,7 @@ mod tests {
     }
     #[test]
     fn catalog_is_complete_unique_and_dependencies_are_known() {
-        assert_eq!(catalog().len(), 59);
+        assert_eq!(catalog().len(), 53);
         assert!(catalog().iter().all(|definition| !matches!(
             definition.key.as_str(),
             "audit.school.read"
@@ -220,7 +220,7 @@ mod tests {
                 | "resource.school.write"
         )));
         let keys: BTreeSet<_> = catalog().iter().map(|definition| &definition.key).collect();
-        assert_eq!(keys.len(), 59);
+        assert_eq!(keys.len(), 53);
         for definition in catalog() {
             assert!(
                 definition

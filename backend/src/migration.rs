@@ -58,9 +58,6 @@ pub const TABLES: &[&str] = &[
     "customer_config",
     "school_shortcut_overrides",
     "operation_config_revisions",
-    "marketing_slots",
-    "marketing_events",
-    "school_marketing_settings",
     "operation_metric_events",
     "operation_action_events",
     "operation_daily_metrics",
@@ -136,7 +133,7 @@ pub async fn export(
     tx.commit().await?;
     lock.release().await?;
     Ok(Snapshot {
-        schema_version: 15,
+        schema_version: 16,
         digest: digest(&tables),
         tables,
         files: payloads,
@@ -149,7 +146,7 @@ pub async fn import(
     files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<Value> {
     require(
-        snapshot.schema_version == 15 && snapshot.digest == digest(&snapshot.tables),
+        snapshot.schema_version == 16 && snapshot.digest == digest(&snapshot.tables),
         "快照版本或摘要不匹配",
     )?;
     require(

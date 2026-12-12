@@ -4,7 +4,6 @@ use crate::operations::domain::services::*;
 use chrono::{DateTime, Utc};
 mod catalog;
 mod management;
-mod marketing;
 mod metrics;
 mod reports;
 mod shared;
@@ -34,8 +33,6 @@ pub(super) fn read_command(command: &ServiceCommand) -> bool {
             | ServiceCommand::Resolve { .. }
             | ServiceCommand::Preview(_)
             | ServiceCommand::ReadReport { .. }
-            | ServiceCommand::Marketing
-            | ServiceCommand::MarketingSettings
     )
 }
 
@@ -132,13 +129,5 @@ pub(super) async fn execute(
         ServiceCommand::ReadReport { id, export, page } => {
             reports::read_report(context, id, export, page).await
         }
-        ServiceCommand::Marketing => marketing::catalog(context).await,
-        ServiceCommand::MarketingSettings => marketing::settings(context).await,
-        ServiceCommand::MarketingEvent(value) => marketing::record_event(context, value).await,
-        ServiceCommand::MarketingSetting {
-            id,
-            revision: expected,
-            enabled,
-        } => marketing::save_setting(context, id, expected, enabled).await,
     }
 }

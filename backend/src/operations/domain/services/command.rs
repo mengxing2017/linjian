@@ -52,14 +52,6 @@ pub enum ServiceCommand {
         export: bool,
         page: Page,
     },
-    Marketing,
-    MarketingSettings,
-    MarketingEvent(MarketingEvent),
-    MarketingSetting {
-        id: Uuid,
-        revision: i64,
-        enabled: bool,
-    },
 }
 impl ServiceCommand {
     pub fn validate(&self) -> Result<()> {
@@ -77,30 +69,6 @@ impl ServiceCommand {
             }
             Self::Save { entity, input, .. } => match entity.as_str() {
                 "home-shortcuts" => decode::<ShortcutInput>(input)?.validate()?,
-                "marketing-slots" => {
-                    let value: MarketingInput = decode(input)?;
-                    text(&value.name, 1, 100)?;
-                    text(&value.qualification, 1, 2000)?;
-                    require(
-                        value.revision >= 0
-                            && matches!(value.format.as_str(), "custom" | "rewarded")
-                            && value.ad_unit_id.starts_with("adunit-")
-                            && value.ad_unit_id.len() <= 80
-                            && value
-                                .ad_unit_id
-                                .bytes()
-                                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'),
-                        "官方单元配置无效",
-                    )?;
-                    require(
-                        if value.format == "rewarded" {
-                            value.reward_scene.as_deref() == Some("service_theme")
-                        } else {
-                            value.reward_scene.is_none()
-                        },
-                        "仅支持无资产价值的本次服务区主题权益",
-                    )?;
-                }
                 _ => return Err(crate::business::Error::NotFound),
             },
             Self::Metric(value) => {
@@ -120,20 +88,6 @@ impl ServiceCommand {
                     (value.event_type == "click") == value.attempt_id.is_some(),
                     "点击必须关联独立 attempt，曝光不得指定 attempt",
                 )?;
-            }
-            Self::MarketingEvent(value) => {
-                require(
-                    matches!(
-                        value.event_type.as_str(),
-                        "loaded"
-                            | "error"
-                            | "show_api_success"
-                            | "closed_early"
-                            | "client_completed"
-                    ),
-                    "营销事件类型无效",
-                )?;
-                timestamp(value.occurred_at)?;
             }
             Self::Outcome(value) => {
                 require(

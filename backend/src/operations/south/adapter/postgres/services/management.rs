@@ -132,10 +132,6 @@ pub(super) async fn save(
             .await?;
             sqlx::query("INSERT INTO operation_resource_publications(id,resource_id,school_id,actor_id,snapshot) VALUES($1,$2,$3,$4,$5)").bind(Uuid::now_v7()).bind(object).bind(scope).bind(actor.id).bind(snapshot).execute(&mut **tx).await?;
         }
-        "marketing-slots" => {
-            let value: MarketingInput = decode(&input)?;
-            sqlx::query("INSERT INTO marketing_slots(id,name,ad_unit_id,format,qualification,active,reward_scene) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO UPDATE SET name=$2,ad_unit_id=$3,format=$4,qualification=$5,active=$6,reward_scene=$7,revision=marketing_slots.revision+1").bind(object).bind(value.name).bind(value.ad_unit_id).bind(value.format).bind(value.qualification).bind(value.active).bind(value.reward_scene).execute(&mut **tx).await?;
-        }
         _ => return Err(Error::NotFound),
     }
     bump(tx, scope).await?;

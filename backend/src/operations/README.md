@@ -1,8 +1,8 @@
 # 运营能力
 
-`domain/services.rs` 是服务展示能力的显式导出门面，按 target、shortcut、catalog、cooperation、marketing、metrics、command 与公共校验组织模型和规则。管理与展示 JSON:API 协议保持不变，二进制素材读取独立使用 `south/port::MediaRequest` 与 `domain::Media`，不经过 JSON 数字数组中转。
+`domain/services.rs` 是服务展示能力的显式导出门面，按 target、shortcut、catalog、metrics、command 与公共校验组织模型和规则。管理与展示采用 JSON:API 协议，二进制素材读取独立使用 `south/port::MediaRequest` 与 `domain::Media`，不经过 JSON 数字数组中转。
 
-`north/remote/services` 对齐管理、展示目录、学校覆盖、指标、报表和营销协议。应用服务通过 `south/port` 编排，具体 PostgreSQL repository 由 `bootstrap` 装配，不在 HTTP handler 内构造。
+`north/remote/services` 对齐管理、展示目录、学校覆盖、指标和报表协议。应用服务通过 `south/port` 编排，具体 PostgreSQL repository 由 `bootstrap` 装配，不在 HTTP handler 内构造。
 
 `south/adapter/postgres/services.rs` 保留共享锁定顺序与穷尽命令分发；能力子模块接收同一事务上下文，分别实现目标审核、资源管理、目录与素材、学校覆盖、指标、报表和营销。拆分不会为命令创建额外事务或提交，不改变跨能力原子性、授权或审计。
 
