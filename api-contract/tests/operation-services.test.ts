@@ -24,18 +24,15 @@ it('uses strict JSON:API types for target decisions, school overrides and new ev
   expect(documents[4].attributes.resource_id).toBeNull()
   expect(documents[1].attributes.presentation).toEqual({subtitle:'',active:false})
   expect(resourceType('/api/v1/schools/school/operation-action-events')).toBe('operation-action-events')
-  expect(resourceType('/api/v1/schools/school/marketing-settings')).toBe('school-marketing')
   expect(transport.mock.calls[0][0].path).toBe('/api/v1/platform/home-shortcuts/target/review/approve')
   expect(documents[0].attributes).toEqual({revision:1,version_id:'version',version_revision:2,reason:'核验授权'})
   expect(transport.mock.calls[3][0].method).toBe('GET')
 })
-it('keeps phase results and official marketing independent from purchases and settlement', async () => {
+it('serializes service phase results as action events', async () => {
   const transport=vi.fn().mockResolvedValue({status:200,headers:{'content-type':'application/vnd.api+json'},body:{data:null}})
   const api=createServiceOperationsClient(createClient(transport))
   await api.outcome('school',{event_id:'outcome',click_id:'click',outcome:'copy_success',attempt_id:'click',stage:'clipboard_api',occurred_at:'2026-11-21T00:00:00Z'})
-  await api.marketingEvent('school',{event_id:'marketing',slot_id:'slot',event_type:'client_completed',occurred_at:'2026-11-21T00:00:00Z'})
   expect(JSON.parse(transport.mock.calls[0][0].body).data.type).toBe('operation-action-events')
-  expect(JSON.parse(transport.mock.calls[1][0].body).data.type).toBe('marketing-events')
 })
 it('binds wrapper resolution and report pagination to explicit identifiers',async()=>{
   const transport=vi.fn().mockResolvedValue({status:200,headers:{'content-type':'application/vnd.api+json'},body:{data:null}})
