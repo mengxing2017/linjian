@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import * as contentDate from '../src/shared/content-date'
 import * as postStatus from '../src/features/community/post-status'
 import * as postDetail from '../src/pages/index/features/community/use-post-detail'
 import * as sharing from '../src/features/community/sharing'
 import * as invalidations from '../src/features/community/post-invalidations'
+import * as composerLayout from '../src/pages/index/features/community/comment-composer-layout'
 import { isPersonallyHidden } from '../src/features/community/api'
 import { ContentHiddenError } from '../src/features/community/api/contract'
 import { component, findAll, mount, tap, text } from './support/vue-component'
@@ -45,9 +46,11 @@ async function setup(intent = '', comment = '') {
   vi.stubGlobal('document', { activeElement: null })
   const blank = defineComponent({ setup: () => () => h('view') })
   const ensure = vi.fn().mockResolvedValue(true)
-  const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: vi.fn(), ensure }); return () => h('view') } })
+  const phoneVisible = ref(false)
+  const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: () => { phoneVisible.value = false }, open: () => { phoneVisible.value = true }, visible: phoneVisible, ensure }); return () => h('view') } })
   const status = defineComponent({ props: ['error'], setup: props => () => h('text', props.error) })
   const screen = component(new URL('../src/pages/index/features/community/Detail.vue', import.meta.url), {
+    './CommentComposer.vue': { default: component(new URL('../src/pages/index/features/community/CommentComposer.vue', import.meta.url), { './comment-composer-layout': composerLayout }) },
     './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/content-date': contentDate,
     '../../shared/PageWindow.vue': { default: blank },
@@ -82,7 +85,7 @@ async function setup(intent = '', comment = '') {
     const input = findAll(mounted.root, target => target.type === 'input')[0]
     ;(input.props['onUpdate:modelValue'] as (value: string) => void)(value)
   }
-  return { mounted, api, uni, button, openReport, reason, ensure }
+  return { mounted, api, uni, button, openReport, reason, ensure, phoneVisible }
 }
 
 it('offers recovery only in a hidden posts original detail without showing its content', async () => {
@@ -236,7 +239,7 @@ it('retains a failed comment draft in the editor and closes it after successful 
   tap(button('发送'))
   await vi.waitFor(() => expect(text(mounted.root)).toContain('提交失败'))
   expect(input().props.value).toBe('评论草稿')
-  expect(text(mounted.root)).not.toContain('4/2000')
+  expect(text(mounted.root)).toContain('4/2000')
   expect(ensure).toHaveBeenCalledOnce()
   expect(container().props.show).toBe(true)
   tap(button('发送'))
@@ -260,6 +263,36 @@ it('refreshes uncertain results without enabling a blind second send', async () 
   expect(input().props.value).toBe('待核对正文')
   tap(button('发送')); await nextTick()
   expect(api.comment).toHaveBeenCalledOnce()
+  mounted.unmount()
+})
+
+it('retains an unsent draft after native back and reopening the comment panel', async () => {
+  const { mounted, button, api } = await setup()
+  tap(button('写评论……')); await nextTick(); await nextTick()
+  const input = () => findAll(mounted.root, node => node.type === 'textarea')[0]
+  const container = () => findAll(mounted.root, node => node.type === 'page-container')[0]
+  ;(input().props.onInput as (event: unknown) => void)({ detail: { value: '收起也保留' } }); await nextTick()
+  ;(container().props.onBeforeleave as () => void)(); await nextTick()
+  expect(container().props.show).toBe(false)
+  tap(button('写评论……')); await nextTick(); await nextTick()
+  expect(container().props.show).toBe(true)
+  expect(input().props.value).toBe('收起也保留')
+  expect(api.comment).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('closes the comment panel without losing its draft when phone verification takes over', async () => {
+  const { mounted, button, api, ensure, phoneVisible } = await setup()
+  tap(button('写评论……')); await nextTick(); await nextTick()
+  const input = () => findAll(mounted.root, node => node.type === 'textarea')[0]
+  const container = () => findAll(mounted.root, node => node.type === 'page-container')[0]
+  ;(input().props.onInput as (event: unknown) => void)({ detail: { value: '验证后再确认' } }); await nextTick()
+  ensure.mockImplementationOnce(async () => { phoneVisible.value = true; return false })
+  tap(button('发送'))
+  await vi.waitFor(() => expect(container().props.show).toBe(false))
+  expect(phoneVisible.value).toBe(true)
+  expect(input().props.value).toBe('验证后再确认')
+  expect(api.comment).not.toHaveBeenCalled()
   mounted.unmount()
 })
 

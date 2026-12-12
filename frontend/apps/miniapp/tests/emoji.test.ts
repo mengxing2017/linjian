@@ -175,3 +175,22 @@ it('grows comment input from two to five lines without growing the toolbar', asy
   expect(findAll(view.root, node => node.props['form-type'] === 'submit')).toHaveLength(1)
   view.unmount(); vi.unstubAllGlobals()
 })
+
+it('delegates keyboard and safe-area layout to the external comment composer without changing native submission', async () => {
+  let keyboard!: (event: { height: number }) => void
+  vi.stubGlobal('uni', { onKeyboardHeightChange: (callback: typeof keyboard) => { keyboard = callback }, offKeyboardHeightChange: vi.fn() })
+  const submit = vi.fn()
+  const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
+  const view = mount(screen, { modelValue: '正文', school: 'school', limit: 2000, mode: 'comment', layout: 'external', inputMaxHeight: 100, onSubmit: submit })
+  const form = findAll(view.root, node => node.type === 'form')[0]
+  const textarea = findAll(view.root, node => node.type === 'textarea')[0]
+  keyboard({ height: 390 }); await nextTick()
+  expect(form.props.style).toBeUndefined()
+  expect(textarea.props.style).toEqual({ height: '80px' })
+  expect(text(view.root)).toContain('2/2000')
+  ;(textarea.props.onLinechange as (event: unknown) => void)({ detail: { lineCount: 10 } }); await nextTick()
+  expect(textarea.props.style).toEqual({ height: '100px' })
+  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '输入法最后的文字' } } })
+  expect(submit).toHaveBeenCalledExactlyOnceWith('输入法最后的文字')
+  view.unmount(); vi.unstubAllGlobals()
+})
