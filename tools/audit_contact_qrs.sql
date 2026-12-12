@@ -44,13 +44,13 @@ LEFT JOIN file_assets f ON f.id::text = r.image_ref->>'id'
 WHERE r.kind = 'qrcode' AND r.deleted_at IS NULL
 ORDER BY r.school_id NULLS FIRST, r.id;
 
-SELECT v.target_id, v.id AS version_id, v.state, v.revision,
-       channel->>'key' AS channel_key, f.id AS asset_id,
+SELECT v.entry_id, v.id AS version_id, v.state, v.revision,
+       f.id AS asset_id,
        f.size_bytes, f.width, f.height, f.mime_type, f.state AS asset_state
-FROM operation_target_versions v
-CROSS JOIN LATERAL jsonb_array_elements(v.config->'channels') AS channel
-LEFT JOIN file_assets f ON f.id::text = channel->'action'->>'asset_id'
-WHERE v.state IN ('approved', 'pending', 'draft') AND channel->'action'->>'kind' = 'qr_code'
-ORDER BY v.target_id, v.id, channel_key;
+FROM operation_entry_versions v
+CROSS JOIN LATERAL (SELECT v.config->'action' AS action) AS item
+LEFT JOIN file_assets f ON f.id::text = item.action->>'asset_id'
+WHERE v.state IN ('approved', 'pending', 'draft') AND item.action->>'kind' = 'qr_code'
+ORDER BY v.entry_id, v.id;
 
 ROLLBACK;
