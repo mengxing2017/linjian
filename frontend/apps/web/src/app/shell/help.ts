@@ -19,7 +19,6 @@ export const pageHelp: Record<string, string> = {
   'group-qrcodes': 'operator/moderation#display-resources',
   'home-banners': 'operator/moderation#display-resources',
   'home-shortcuts': 'operation-services',
-  'service-targets': 'operation-services',
   'operation-reports': 'operation-services',
   'marketing-slots': 'operation-services',
   'school-marketing': 'operation-services',

@@ -99,7 +99,6 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     if (isStatistics) return <StatisticsPage key={tab} view={statisticsView as 'overview' | 'content' | 'registration' | 'activity' | 'schools'} user={user} schools={q.data ?? []} />
     if (tab === 'customer-config' && user.platform_admin) return <CustomerConfiguration />
     if (tab === 'home-shortcuts') return <OperationServices key={school?.id ?? 'platform'} school={school?.id} />
-    if (tab === 'service-targets' && user.platform_admin) return <OperationServices mode="targets" />
     if (tab === 'marketing-slots' && user.platform_admin) return <OperationServices mode="marketing" />
     if (tab === 'operation-reports') return <OperationReports key={school?.id??'platform'} school={school?.id} />
     if (tab === 'school-marketing' && school) return <SchoolMarketing key={school.id} school={school.id} />

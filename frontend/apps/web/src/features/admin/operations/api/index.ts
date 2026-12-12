@@ -1,9 +1,8 @@
-export type { ServiceOptions, TargetChannel } from '@linjian/api-contract/operations'
 export type {
   ServiceEntity,
   EntityInputs,
   EntityRecord,
-  ServiceTarget,
+  TargetAction,
   TargetInput,
   TargetVersion,
   ShortcutInput,
