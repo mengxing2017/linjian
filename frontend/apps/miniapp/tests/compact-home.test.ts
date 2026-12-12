@@ -3,6 +3,10 @@ import { defineComponent, h, nextTick } from 'vue'
 import { createHotPosts } from '../src/features/community/use-hot-posts'
 import * as concurrency from '../src/shared/concurrency'
 import * as icons from '../src/shared/icons'
+import { isPersonallyHidden } from '../src/features/community/api'
+import * as feedCopy from '../src/features/community/post-feed-card'
+import * as contentDate from '../src/shared/content-date'
+import * as sharing from '../src/features/community/sharing'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => {
@@ -86,8 +90,17 @@ it('shows graded flame icons and auto-scrolls every hot post without playback co
       })),
       meta: {},
     })
+  const cardIcon = component(new URL('../src/shared/AppIcon.vue', import.meta.url), { './icons': icons })
+  const actions = component(new URL('../src/features/community/post-presentation/PostActions.vue', import.meta.url), {
+    '../../../shared/AppIcon.vue': { default: cardIcon }, '../sharing': sharing,
+  })
+  const card = component(new URL('../src/features/community/post-presentation/PostCard.vue', import.meta.url), {
+    '../api': { isPersonallyHidden }, '../post-feed-card': feedCopy, '../../../shared/content-date': contentDate,
+    '../AuthorAvatar.vue': { default: empty }, '../../media/PostGallery.vue': { default: empty },
+    '../../../shared/AppIcon.vue': { default: cardIcon }, './PostActions.vue': { default: actions },
+  })
   const hotPosts = component(new URL('../src/features/community/HotPosts.vue', import.meta.url), {
-    '../../shared/AppIcon.vue': { default: component(new URL('../src/shared/AppIcon.vue', import.meta.url), { './icons': icons }) },
+    './post-presentation': { PostCard: card },
     './api': { communityApi: { hotPosts: read } },
     './use-hot-posts': {
       createHotPosts: (env: Parameters<typeof createHotPosts>[0]) => {
@@ -106,11 +119,13 @@ it('shows graded flame icons and auto-scrolls every hot post without playback co
   expect(findAll(mounted.root, (target) => target.type === 'swiper')[0].props.style).toEqual({
     height: '44px',
   })
-  const flames = findAll(mounted.root, target => target.type === 'image')
+  const flames = findAll(mounted.root, target => target.type === 'image' && String(target.props.src).includes('hotfill'))
   expect(flames.map(flame => flame.props.src)).toEqual([
     '/static/icons/hotfill-first.png', '/static/icons/hotfill-second.png', '/static/icons/hotfill-third.png',
     ...Array(7).fill('/static/icons/hotfill-neutral.png'),
   ])
+  expect(text(mounted.root)).toContain('赞 3评论')
+  expect(text(mounted.root)).not.toContain('评论 0')
   expect(text(mounted.root)).not.toMatch(/暂停播放|继续播放/)
   expect(board.autoplay.value).toBe(true)
   expect(findAll(mounted.root, target => target.type === 'swiper')[0].props.autoplay).toBe(true)

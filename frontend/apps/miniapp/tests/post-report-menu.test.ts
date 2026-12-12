@@ -50,6 +50,7 @@ async function setup(intent = '', comment = '') {
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: () => { phoneVisible.value = false }, open: () => { phoneVisible.value = true }, visible: phoneVisible, ensure }); return () => h('view') } })
   const status = defineComponent({ props: ['error'], setup: props => () => h('text', props.error) })
   const screen = component(new URL('../src/pages/index/features/community/Detail.vue', import.meta.url), {
+    './post-presentation': { PostActions: blank },
     './CommentComposer.vue': { default: component(new URL('../src/pages/index/features/community/CommentComposer.vue', import.meta.url), { './comment-composer-layout': composerLayout }) },
     './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/content-date': contentDate,

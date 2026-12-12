@@ -3,7 +3,6 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { isPersonallyHidden, foldedPost, type CommunityPost, type Comment } from '../src/features/community/api'
 import * as contentDate from '../src/shared/content-date'
 import * as feedCopy from '../src/features/community/post-feed-card'
-import * as sharing from '../src/features/community/sharing'
 import { provideContentClock } from '../src/shared/use-content-clock'
 import { component, findAll, mount, text } from './support/vue-component'
 
@@ -23,8 +22,8 @@ const dependencies = {
   './AuthorAvatar.vue': { default: blank },
   '../../shared/AppIcon.vue': { default: blank },
 }
-const card = component(new URL('../src/features/community/PostFeedCard.vue', import.meta.url), {
-  ...dependencies, './post-feed-card': feedCopy, './sharing': sharing, '../media/PostGallery.vue': { default: gallery },
+const card = component(new URL('../src/features/community/post-presentation/PostCard.vue', import.meta.url), {
+  ...dependencies, '../post-feed-card': feedCopy, './PostActions.vue': { default: blank }, '../../media/PostGallery.vue': { default: gallery },
 })
 const comment = component(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), {
   ...dependencies, './user-home-navigation': { openUserHome: vi.fn() },

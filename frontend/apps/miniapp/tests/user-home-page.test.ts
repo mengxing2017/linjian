@@ -34,7 +34,7 @@ function setup(own = false) {
     './use-user-home': { createUserHome }, './user-follow': { setUserFollow }, './post-invalidations': { invalidateFollow: vi.fn() },
     './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': { formatContentTime: () => '', formatContentTimestamp: () => '' },
     './use-post-list-actions': { createPostListActions: () => ({ reset: vi.fn(), pending: ref([]), errors: ref({}), unconfirmed: ref([]) }) },
-    './CommunityUserAvatar.vue': { default: blank }, './AuthorAvatar.vue': { default: blank }, './PostFeedCard.vue': { default: blank },
+    './CommunityUserAvatar.vue': { default: blank }, './AuthorAvatar.vue': { default: blank }, './post-presentation': { PostCard: blank },
     '../../shared/PageStatus.vue': { default: blank }, '../../shared/PageWindow.vue': { default: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: blank },
   })

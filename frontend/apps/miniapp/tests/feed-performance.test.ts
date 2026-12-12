@@ -75,7 +75,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     } },
     '../../shared/PageStatus.vue': { default: component(new URL('../src/shared/PageStatus.vue', import.meta.url)) },
     '../../shared/AppIcon.vue': { default: blank },
-    './PostFeedCard.vue': { default: card },
+    './post-presentation': { PostCard: card },
   })
   invalidations.clearPostInvalidations()
   const mounted = mount(screen, props)
@@ -336,6 +336,9 @@ it('keeps following management and scoped search without a duplicate page headin
   expect(manage).toHaveLength(1)
   expect(text(mounted.root)).not.toContain('管理关注')
   expect(String(manage[0].parent?.props.class)).toContain('search-control-inline')
+  expect(String(manage[0].parent?.props.class)).toContain('search-control-following')
+  expect(text(mounted.root)).toContain('关注更新')
+  expect(text(mounted.root)).not.toContain('最新在前')
   tap(manage[0])
   expect(navigate).toHaveBeenCalledWith('/pages/user/attentions')
   expect(findAll(mounted.root, target => target.props.placeholder === '搜索关注内容')).toHaveLength(1)

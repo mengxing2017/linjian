@@ -33,13 +33,13 @@ const post: CommunityPost = {
 const preview = vi.fn()
 
 it.each([
-  ['../src/features/community/PostFeedCard.vue', 'author-name-button'],
+  ['../src/features/community/post-presentation/PostCard.vue', 'author-name-button'],
   ['../src/pages/index/features/community/Detail.vue', 'post-author-name'],
   ['../src/pages/index/features/community/CommentItem.vue', 'comment-name'],
 ])('left-aligns author names in %s instead of inheriting centered button content', (path, selector) => {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8')
   const rule = source.match(new RegExp(`\\.${selector}\\s*\\{([^}]+)\\}`))?.[1]
-  expect(rule).toMatch(/justify-content:\s*flex-start/)
+  expect(rule).toMatch(/justify-content:\s*flex-start|text-align:\s*left/)
 })
 
 it('normalizes real tags in server order and caps the visible set at two', () => {
@@ -66,7 +66,7 @@ it('opts into informational tags without adding nested navigation or changing po
   expect(tags()).toHaveLength(0)
   mounted.unmount()
 })
-const icon = defineComponent({ setup: () => () => h('text') })
+const icon = defineComponent({ props: ['name'], setup: props => () => h('text', { 'data-icon': props.name }) })
 const image = defineComponent({
   props: ['school', 'source', 'variant'],
   setup: (props) => () =>
@@ -78,12 +78,15 @@ const image = defineComponent({
       },
     }),
 })
-const card = component(new URL('../src/features/community/PostFeedCard.vue', import.meta.url), {
+const actions = component(new URL('../src/features/community/post-presentation/PostActions.vue', import.meta.url), {
+  '../sharing': sharing, '../../../shared/AppIcon.vue': { default: icon },
+})
+const card = component(new URL('../src/features/community/post-presentation/PostCard.vue', import.meta.url), {
   './api': { isPersonallyHidden },
   './AuthorAvatar.vue': { default: defineComponent({ props: ['source', 'author', 'version'], setup: props => () => h('view', { class: 'test-avatar', ...props }) }) },
   './post-feed-card': copy,
   '../../shared/content-date': contentDate,
-  './sharing': sharing,
+  './PostActions.vue': { default: actions },
   '../../shared/AppIcon.vue': { default: icon },
   '../media/PostGallery.vue': { default: component(new URL('../src/features/media/PostGallery.vue', import.meta.url), {
     './PrivateImage.vue': { default: image },
@@ -202,10 +205,27 @@ it('keeps list actions separate from card navigation and carries the native shar
   expect(comment).toHaveBeenCalledExactlyOnceWith(item)
   expect(open).not.toHaveBeenCalled()
   expect(buttons[2].props).toMatchObject({ 'open-type': 'share', 'data-post-id': 'post', 'data-school': 'school' })
+  expect(findAll(buttons[2], node => node.props['data-icon'] === 'share')).toHaveLength(1)
   mounted.props.post = { ...item, liked: true, like_count: 12000, can_share: false }
   await nextTick()
   expect(text(mounted.root)).toContain('已赞 1.2万')
   expect(findAll(mounted.root, target => target.props['open-type'] === 'share')).toHaveLength(0)
+  mounted.unmount()
+})
+
+it('keeps zero counts out of the action labels and shows the first like', async () => {
+  const mounted = mount(actions, { likeCount: 0, commentCount: 0, canLike: true })
+  const labels = () => findAll(mounted.root, node => node.type === 'button').map(text)
+  expect(labels()).toEqual(['赞', '评论', '暂不可分享'])
+  mounted.props.likeCount = 1
+  mounted.props.liked = true
+  await nextTick()
+  expect(labels()).toEqual(['已赞 1', '评论', '暂不可分享'])
+  mounted.props.likeCount = 0
+  mounted.props.liked = false
+  mounted.props.commentCount = 3
+  await nextTick()
+  expect(labels()).toEqual(['赞', '评论 3', '暂不可分享'])
   mounted.unmount()
 })
 

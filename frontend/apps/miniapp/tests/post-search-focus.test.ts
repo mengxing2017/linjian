@@ -15,7 +15,7 @@ function setup() {
     './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/PageWindow.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
-    './PostFeedCard.vue': { default: blank },
+    './post-presentation': { PostCard: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: phone },
     './api': { communityApi: {} },
     './use-post-search': postSearch,
