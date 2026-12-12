@@ -149,16 +149,15 @@ fn operation_queries_accept_defaults_and_time_filters() {
 }
 
 #[test]
-fn operation_service_catalog_queries_accept_uuid_and_time_filters() {
+fn operation_service_catalog_queries_accept_search_and_time_without_categories() {
     use operations::domain::services::CatalogQuery;
-    let filters: CatalogQuery = query(
-        "page[number]=2&page[size]=10&search=test&category_id=01a201bc-0058-7006-9181-9e875955c7e4&at=2026-11-23T00%3A00%3A00%2B08%3A00",
-    );
+    let filters: CatalogQuery =
+        query("page[number]=2&page[size]=10&search=test&at=2026-11-23T00%3A00%3A00%2B08%3A00");
     assert_eq!(filters.page().bounds().unwrap(), (10, 10));
-    assert!(filters.category_id.is_some());
+    assert_eq!(filters.search.as_deref(), Some("test"));
     assert!(filters.at.is_some());
     assert_eq!(query::<CatalogQuery>("").page().bounds().unwrap(), (30, 0));
-    rejects::<CatalogQuery>("category_id=invalid");
+    rejects::<CatalogQuery>("category_id=01a201bc-0058-7006-9181-9e875955c7e4");
 }
 
 #[test]

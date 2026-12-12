@@ -1,7 +1,7 @@
 use super::workflow::{actor, save};
 use crate::{PgPool, Uuid, Value, bootstrap, database, isolated, json};
 use linjian_api::{
-    business::{Actor, Error},
+    business::Actor,
     operations::{
         domain::services::{CatalogQuery, OverrideInput, Presentation, ServiceCommand},
         north::local::Service,
@@ -70,26 +70,8 @@ async fn finish(admin: PgPool, pool: PgPool, schema: String) {
     admin.close().await;
 }
 
-fn shortcut(image: Value, category: Option<Uuid>) -> Value {
-    json!({"revision":0,"title":"删除测试入口","subtitle":"","badge":"","image_ref":image,"category_id":category,"cooperation_id":null,"action":{"kind":"none"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null})
-}
-
-async fn category(ops: &Service<Repository>, actor: &Actor, school: Uuid) -> Uuid {
-    ops.execute(
-        actor,
-        Some(school),
-        save(
-            "operation-service-categories",
-            json!({"revision":0,"name":"本校分类","active":true,"sort_order":0}),
-            None,
-        ),
-    )
-    .await
-    .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap()
+fn shortcut(image: Value) -> Value {
+    json!({"revision":0,"title":"删除测试入口","subtitle":"","badge":"","image_ref":image,"note":null,"action":{"kind":"none"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null})
 }
 
 fn delete(entity: &str, id: Uuid, revision: i64) -> Command {
@@ -102,36 +84,22 @@ fn delete(entity: &str, id: Uuid, revision: i64) -> Command {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn category_deletion_rejects_live_base_and_override_references_and_releases_deleted_ones() {
+async fn shortcut_deletion_releases_live_overrides_and_preserves_publications() {
     let (admin, pool, schema, root, school, platform, local) = setup().await;
     let ops = Service(Repository(pool.clone(), Default::default()));
-    let category = category(&ops, &root, school).await;
     let local_entry = ops
         .execute(
             &root,
             Some(school),
-            save(
-                "home-shortcuts",
-                shortcut(local.clone(), Some(category)),
-                None,
-            ),
+            save("home-shortcuts", shortcut(local.clone()), None),
         )
         .await
         .unwrap();
-    assert!(matches!(
-        ops.execute(
-            &root,
-            Some(school),
-            delete("operation-service-categories", category, 1)
-        )
-        .await,
-        Err(Error::Invalid(_))
-    ));
     let global_entry = ops
         .execute(
             &root,
             None,
-            save("home-shortcuts", shortcut(platform, None), None),
+            save("home-shortcuts", shortcut(platform), None),
         )
         .await
         .unwrap();
@@ -153,7 +121,6 @@ async fn category_deletion_rejects_live_base_and_override_references_and_release
                 revision: 0,
                 token: catalog["token"].as_str().unwrap().into(),
                 presentation: Presentation {
-                    category_id: Some(Some(category)),
                     image_ref: Some(serde_json::from_value(local.clone()).unwrap()),
                     ..Default::default()
                 },
@@ -166,25 +133,6 @@ async fn category_deletion_rejects_live_base_and_override_references_and_release
     ops.execute(&root, Some(school), delete("home-shortcuts", local_id, 1))
         .await
         .unwrap();
-    assert_eq!(
-        sqlx::query_scalar::<_, Option<Uuid>>(
-            "SELECT category_id FROM operation_resources WHERE id=$1"
-        )
-        .bind(local_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap(),
-        None
-    );
-    assert!(matches!(
-        ops.execute(
-            &root,
-            Some(school),
-            delete("operation-service-categories", category, 1)
-        )
-        .await,
-        Err(Error::Invalid(_))
-    ));
     let before = ops
         .execute(
             &root,
@@ -286,76 +234,12 @@ async fn category_deletion_rejects_live_base_and_override_references_and_release
         .unwrap();
     assert_ne!(before["token"], after["token"]);
     assert!(after["items"].as_array().unwrap().is_empty());
-    ops.execute(
-        &root,
-        Some(school),
-        delete("operation-service-categories", category, 1),
-    )
-    .await
-    .unwrap();
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM operation_resource_publications")
             .fetch_one(&pool)
             .await
             .unwrap(),
         2
-    );
-    finish(admin, pool, schema).await;
-}
-
-#[tokio::test]
-#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn category_json_reference_serializes_with_concurrent_category_delete() {
-    let (admin, pool, schema, root, school, platform, _) = setup().await;
-    let ops = Service(Repository(pool.clone(), Default::default()));
-    let category = category(&ops, &root, school).await;
-    let entry = ops
-        .execute(
-            &root,
-            None,
-            save("home-shortcuts", shortcut(platform, None), None),
-        )
-        .await
-        .unwrap();
-    let id: Uuid = entry["id"].as_str().unwrap().parse().unwrap();
-    let mut insert = pool.begin().await.unwrap();
-    sqlx::query("INSERT INTO school_shortcut_overrides(id,school_id,resource_id,presentation) VALUES($1,$2,$3,$4)").bind(Uuid::new_v4()).bind(school).bind(id).bind(json!({"category_id":category})).execute(&mut *insert).await.unwrap();
-    let deleting_pool = pool.clone();
-    let mut deletion = tokio::spawn(async move {
-        sqlx::query("DELETE FROM operation_service_categories WHERE id=$1")
-            .bind(category)
-            .execute(&deleting_pool)
-            .await
-    });
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(100), &mut deletion)
-            .await
-            .is_err(),
-        "category deletion must wait for the JSON reference transaction"
-    );
-    insert.commit().await.unwrap();
-    let error = deletion.await.unwrap().unwrap_err();
-    assert_eq!(
-        error.as_database_error().unwrap().constraint(),
-        Some("shortcut_override_category")
-    );
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM operation_service_categories WHERE id=$1"
-        )
-        .bind(category)
-        .fetch_one(&pool)
-        .await
-        .unwrap(),
-        1
-    );
-    ops.execute(&root, None, delete("home-shortcuts", id, 1))
-        .await
-        .unwrap();
-    let error = sqlx::query("INSERT INTO school_shortcut_overrides(id,school_id,resource_id,presentation) VALUES($1,$2,$3,'{}')").bind(Uuid::new_v4()).bind(school).bind(id).execute(&pool).await.unwrap_err();
-    assert_eq!(
-        error.as_database_error().unwrap().constraint(),
-        Some("shortcut_override_live_resource")
     );
     finish(admin, pool, schema).await;
 }

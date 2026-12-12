@@ -17,12 +17,18 @@ pub(super) fn save(entity: &str, input: Value, id: Option<Uuid>) -> Command {
         input,
     })
 }
-fn decision(id: Uuid, revision: i64, decision: &str) -> Command {
+fn decision(
+    entry_id: Uuid,
+    entry_revision: i64,
+    id: Uuid,
+    revision: i64,
+    decision: &str,
+) -> Command {
     Command::Services(ServiceCommand::TargetDecision {
         id,
         input: DecisionInput {
-            target_id: None,
-            target_revision: None,
+            entry_id,
+            entry_revision,
             revision,
             decision: decision.into(),
             reason: "隔离测试审核".into(),
@@ -117,29 +123,46 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .unwrap();
     let ops = Service(Repository(pool.clone(), Default::default()));
-    let target=ops.execute(&root,None,save("operation-service-targets",json!({"school_ids":[school,other],"revision":0,"name":"校园图书服务","provider":"示例合作方","purpose":"查询图书","disclosure":"访问第三方提供的服务","contact":"站内客服","complaint":"学校投诉入口","authorization":"内部授权材料，不可下发","qualification":"隔离测试资料，不代表正式许可","channels":[{"key":"copy","label":"复制服务链接","action":{"kind":"copy_link","url":"https://library.example.com/service"}},{"key":"qr","label":"服务二维码","action":{"kind":"qr_code","asset_id":asset["image_ref"]["id"]}}]}),None)).await.unwrap();
-    let version: Uuid = target["versions"][0]["id"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
-    ops.execute(&root, None, decision(version, 1, "submit"))
-        .await
-        .unwrap();
-    assert!(
-        ops.execute(&root, None, decision(version, 2, "approve"))
-            .await
-            .is_err()
-    );
-    ops.execute(&reviewer, None, decision(version, 2, "approve"))
-        .await
-        .unwrap();
-    let input = json!({"revision":0,"title":"图书服务","subtitle":"图书查询","badge":"合作","image_ref":asset["image_ref"],"category_id":null,"cooperation_id":null,"action":{"kind":"target_channel","version_id":version,"channel":"copy"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
+    let input = json!({"revision":0,"title":"图书服务","subtitle":"图书查询","badge":"免费","image_ref":asset["image_ref"],"note":"仅平台联系人","action":{"kind":"external","config":{"school_ids":[school,other],"promoted":true,"provider":"示例提供方","purpose":"查询图书","disclosure":"访问第三方服务","contact":"站内客服","complaint":"学校投诉入口","action":{"kind":"copy_link","url":"https://library.example.com/service"}}},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
     let shortcut = ops
         .execute(&root, None, save("home-shortcuts", input.clone(), None))
         .await
         .unwrap();
     let id: Uuid = shortcut["id"].as_str().unwrap().parse().unwrap();
+    let version: Uuid = shortcut["versions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        ops.execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::Detail(id))
+        )
+        .await
+        .is_err()
+    );
+    ops.execute(&root, None, decision(id, 1, version, 1, "submit"))
+        .await
+        .unwrap();
+    assert!(
+        ops.execute(&root, None, decision(id, 2, version, 2, "approve"))
+            .await
+            .is_err()
+    );
+    ops.execute(&reviewer, None, decision(id, 2, version, 2, "approve"))
+        .await
+        .unwrap();
+    let mut note_edit = input.clone();
+    note_edit["revision"] = json!(3);
+    note_edit["note"] = json!("更新后台备注");
+    let saved = ops
+        .execute(&root, None, save("home-shortcuts", note_edit, Some(id)))
+        .await
+        .unwrap();
+    assert_eq!(saved["versions"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["versions"][0]["state"], "approved");
     let other_catalog = ops
         .execute(
             &root,
@@ -156,7 +179,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
             Command::Services(ServiceCommand::Resolve {
                 id,
                 version: Some(Uuid::new_v4()),
-                channel: Some("copy".into())
+                channel: Some("copy_link".into())
             })
         )
         .await
@@ -182,40 +205,11 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
             Command::Services(ServiceCommand::Resolve {
                 id,
                 version: Some(version),
-                channel: Some("copy".into())
+                channel: Some("copy_link".into())
             })
         )
         .await
         .is_ok()
-    );
-    let qr_asset: Uuid = asset["image_ref"]["id"].as_str().unwrap().parse().unwrap();
-    assert!(
-        ops.download(
-            &root,
-            school,
-            linjian_api::operations::south::port::MediaRequest::Service {
-                id,
-                asset: qr_asset,
-                version: Some(version),
-                channel: Some("qr".into())
-            }
-        )
-        .await
-        .is_ok()
-    );
-    assert!(
-        ops.download(
-            &root,
-            school,
-            linjian_api::operations::south::port::MediaRequest::Service {
-                id,
-                asset: Uuid::new_v4(),
-                version: Some(version),
-                channel: Some("qr".into())
-            }
-        )
-        .await
-        .is_err()
     );
     let catalog = ops
         .execute(
@@ -226,17 +220,17 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .unwrap();
     assert_eq!(catalog["featured"][0]["id"], shortcut["id"]);
-    assert!(!catalog.to_string().contains("内部授权材料"));
+    assert_eq!(catalog["items"][0]["badge"], "合作推广");
+    assert!(!catalog.to_string().contains("更新后台备注"));
+    assert!(catalog["items"][0]["destination"].is_null());
     assert!(
-        catalog["items"][0]["channels"][1]["action"]["image_url"]
-            .as_str()
-            .unwrap()
-            .contains(&school.to_string())
-    );
-    assert!(
-        ops.execute(&root, Some(other), save("home-shortcuts", input, None))
-            .await
-            .is_err()
+        ops.execute(
+            &root,
+            Some(other),
+            save("home-shortcuts", input.clone(), None)
+        )
+        .await
+        .is_err()
     );
     let overlay = OverrideInput {
         revision: 0,
@@ -286,7 +280,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         attempt_id: Some(Uuid::new_v4()),
         display_cycle: Uuid::new_v4(),
         occurred_at: chrono::Utc::now(),
-        channel: Some("copy".into()),
+        channel: Some("copy_link".into()),
         target_version_id: Some(version),
     };
     let result = OutcomeInput {
@@ -321,7 +315,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     .await
     .unwrap();
     let mut mismatch = click.clone();
-    mismatch.channel = Some("qr".into());
+    mismatch.channel = Some("qr_code".into());
     assert!(matches!(
         ops.execute(
             &root,
@@ -331,7 +325,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await,
         Err(Error::Conflict)
     ));
-    ops.execute(&reviewer, None, decision(version, 3, "withdraw"))
+    ops.execute(&reviewer, None, decision(id, 4, version, 3, "withdraw"))
         .await
         .unwrap();
     assert!(
@@ -351,7 +345,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
                 asset: asset["image_ref"]["id"].as_str().unwrap().parse().unwrap(),
                 version: None,
                 id,
-                channel: Some("qr".into())
+                channel: Some("qr_code".into())
             }
         )
         .await
@@ -384,104 +378,40 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     );
     let counts:(i64,i64)=sqlx::query_as("SELECT clicks,copy_success FROM operation_daily_metrics WHERE school_id=$1 AND resource_id=$2").bind(school).bind(id).fetch_one(&pool).await.unwrap();
     assert_eq!(counts, (1, 1));
-    let partner = ops
-        .execute(
-            &root,
-            None,
-            save(
-                "operation-partners",
-                json!({"revision":0,"name":"图书合作方","contact":"仅平台联系人","active":true}),
-                None,
-            ),
-        )
+    let mut changed = input;
+    changed["revision"] = json!(5);
+    changed["action"]["config"]["action"]["url"] = json!("https://library.example.com/updated");
+    let changed = ops
+        .execute(&root, None, save("home-shortcuts", changed, Some(id)))
         .await
         .unwrap();
-    let cooperation_input = json!({"revision":0,"partner_id":partner["id"],"name":"校园图书赞助","model":"sponsor","disclosure":"本入口为合作推广","channel_code":"library_school","school_ids":[school],"active":true,"starts_at":null,"ends_at":null});
-    let cooperation = ops
-        .execute(
-            &root,
-            None,
-            save("operation-cooperations", cooperation_input.clone(), None),
-        )
-        .await
-        .unwrap();
-    let mut target_input = target["versions"][0]["config"].clone();
-    target_input["school_ids"] = json!([school]);
-    target_input["partner_id"] = partner["id"].clone();
-    target_input["cooperation_id"] = cooperation["id"].clone();
-    let sponsored = ops
-        .execute(
-            &root,
-            None,
-            save("operation-service-targets", target_input, None),
-        )
-        .await
-        .unwrap();
-    let sponsored_version: Uuid = sponsored["versions"][0]["id"]
+    let new_version = changed["versions"][0]["id"]
         .as_str()
         .unwrap()
         .parse()
         .unwrap();
-    ops.execute(&root, None, decision(sponsored_version, 1, "submit"))
+    assert_ne!(new_version, version);
+    assert_eq!(changed["versions"][0]["state"], "draft");
+    assert_eq!(changed["versions"][1]["state"], "withdrawn");
+    ops.execute(&root, None, decision(id, 6, new_version, 1, "submit"))
         .await
         .unwrap();
-    ops.execute(&reviewer, None, decision(sponsored_version, 2, "approve"))
+    ops.execute(&reviewer, None, decision(id, 7, new_version, 2, "approve"))
         .await
         .unwrap();
-    let entry=ops.execute(&root,None,save("home-shortcuts",json!({"revision":0,"title":"赞助图书服务","subtitle":"","badge":"免费","image_ref":asset["image_ref"],"category_id":null,"cooperation_id":cooperation["id"],"action":{"kind":"target_channel","version_id":sponsored_version,"channel":"copy"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null}),None)).await.unwrap();
-    let entry_id: Uuid = entry["id"].as_str().unwrap().parse().unwrap();
-    let resolved = ops
-        .execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::Detail(entry_id)),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resolved["badge"], "合作推广");
-    let link = resolved["channels"][0]["action"]["url"].as_str().unwrap();
-    assert!(link.contains("linjian_channel=library_school"));
-    assert!(link.contains(&format!("linjian_school={school}")));
-    assert!(!resolved.to_string().contains("仅平台联系人"));
-    assert!(
-        ops.execute(
-            &root,
-            Some(other),
-            Command::Services(ServiceCommand::Detail(entry_id))
-        )
-        .await
-        .is_err()
-    );
-    let mut paused = cooperation_input;
-    paused["revision"] = json!(1);
-    paused["active"] = json!(false);
-    ops.execute(
-        &root,
-        None,
-        save(
-            "operation-cooperations",
-            paused,
-            Some(cooperation["id"].as_str().unwrap().parse().unwrap()),
-        ),
-    )
-    .await
-    .unwrap();
     assert!(
         ops.execute(
             &root,
             Some(school),
-            Command::Services(ServiceCommand::Detail(entry_id))
+            Command::Services(ServiceCommand::Resolve {
+                id,
+                version: Some(version),
+                channel: None
+            })
         )
         .await
         .is_err()
     );
-    let state: String =
-        sqlx::query_scalar("SELECT state FROM operation_target_versions WHERE id=$1")
-            .bind(sponsored_version)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(state, "withdrawn");
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
             .fetch_one(&pool)
@@ -608,7 +538,7 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
         .await
         .unwrap();
     let ops = Service(Repository(pool.clone(), Default::default()));
-    let input = |image: Value, title: &str| json!({"revision":0,"title":title,"subtitle":"","badge":"","image_ref":image,"category_id":null,"cooperation_id":null,"action":{"kind":"none"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
+    let input = |image: Value, title: &str| json!({"revision":0,"title":title,"subtitle":"","badge":"","image_ref":image,"note":null,"action":{"kind":"none"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
     let global = ops
         .execute(
             &root,
