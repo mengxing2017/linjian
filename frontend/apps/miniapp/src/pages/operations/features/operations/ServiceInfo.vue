@@ -19,7 +19,7 @@ async function show() {
   if (!(await requireSchool())) return
   const scope = scopeKey(), turn = generation, school = schoolContext.id
   try {
-    const value = await serviceApi.resolve(school, props.id)
+    const value = await serviceApi.detail(school, props.id)
     if (!active || scope !== scopeKey() || turn !== generation) return
     offset = Date.parse(value.server_time ?? '') - Date.now(); if (!Number.isFinite(offset)) offset = 0
     service.value = value; expires = Math.min(Date.now() + 60000, value.ends_at ? Date.parse(value.ends_at) - offset : Infinity)
@@ -30,7 +30,7 @@ async function show() {
 }
 function event(value: EffectiveService, channel: EffectiveChannel | undefined) {
   const event_id = uuid()
-  const target = value.action.kind === 'target_channel' ? value.action.version_id : null
+  const target = value.action.kind === 'external' ? value.action.version_id : null
   return { event_id, accepted: sendServiceEvent(schoolContext.id, { event_id, resource_id: value.id, event_type: 'click', display_cycle: cycle, occurred_at: new Date(Date.now() + offset).toISOString(), channel: channel?.key ?? null, target_version_id: target, placement:'service_detail',attempt_id:event_id }) }
 }
 async function access(channel?: EffectiveChannel) {
@@ -63,8 +63,8 @@ async function access(channel?: EffectiveChannel) {
     sendServiceOutcome(school, scope, click.accepted, { event_id: uuid(), click_id: click.event_id, attempt_id:click.event_id,stage:channel.action.kind==='copy_link'?'clipboard_api':channel.action.kind==='qr_code'?'qr_display':'navigation_api',outcome, occurred_at: new Date(Date.now() + clockOffset).toISOString() })
     if (turn !== generation) return
     busy.value = false
-    if (outcome === 'fail') uni.showToast({ title: '服务打开失败，可重试或选择其他渠道', icon: 'none' })
-  },{version_id:value.action.kind==='target_channel'?value.action.version_id:'',click_id:click.event_id})
+    if (outcome === 'fail') uni.showToast({ title: '服务打开失败，可重试', icon: 'none' })
+  },{version_id:value.action.kind==='external'?value.action.version_id:'',click_id:click.event_id})
 }
 function complaint() { const value=service.value; if(value) uni.navigateTo({url:`/pages/user/feedback?service_id=${encodeURIComponent(value.id)}&service_title=${encodeURIComponent(value.title)}`}) }
 function contact() { if(service.value?.disclosure) uni.setClipboardData({data:service.value.disclosure.contact}) }
@@ -72,12 +72,11 @@ defineExpose({ show, hide, refresh: show })
 </script>
 <template><view class="page">
   <view v-if="error" @tap="show">{{ error }}，点击重试</view>
-  <view v-if="service" class="service-info"><text class="heading">{{ service.title }}</text><text>{{ service.subtitle }}</text>
+  <view v-if="service" class="service-info"><text class="heading">{{ service.title }}</text><text>{{ service.subtitle }}</text><text v-if="service.promoted">合作推广</text>
     <view v-if="service.disclosure"><view>服务提供方：{{ service.disclosure.provider }}</view><view>用途：{{ service.disclosure.purpose }}</view><view>{{ service.disclosure.disclosure }}</view><view>联系：{{ service.disclosure.contact }}</view><view>投诉：{{ service.disclosure.complaint }}</view></view>
-    <view v-if="service.cooperation">合作披露：{{ service.cooperation.disclosure }}</view>
     <button v-if="service.disclosure" size="mini" @tap="contact">复制服务联系方式</button><button size="mini" @tap="complaint">反馈此服务</button>
-    <view v-if="service.channels.length">以下按钮将由你主动访问第三方服务；复制成功不代表已打开，展示二维码不代表已扫码。</view>
-    <button class="lj-button--multiline" v-for="channel in service.channels" :key="channel.key" :disabled="busy" @tap="access(channel)">{{ channel.label }}</button>
+    <view v-if="service.destination">以下按钮将由你主动访问第三方服务；复制成功不代表已打开，展示二维码不代表已扫码。</view>
+    <button v-if="service.destination" class="lj-button--multiline" :disabled="busy" @tap="access(service.destination)">{{ service.destination.label }}</button>
     <button v-if="service.action.kind === 'internal_page'" @tap="access()">打开站内页面</button>
   </view>
 </view></template>

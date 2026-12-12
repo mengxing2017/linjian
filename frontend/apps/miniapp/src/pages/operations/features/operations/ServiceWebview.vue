@@ -17,9 +17,9 @@ async function show() {
   try {
     const value = await serviceApi.resolve(schoolContext.id, props.id,props.version,props.channel)
     if (scope !== scopeKey() || turn !== generation) return
-    const action = value.channels.find(channel => channel.key === props.channel)?.action
+    const action = value.destination?.action
     if (action?.kind !== 'web_view' || !action.url.startsWith('https://')) throw new Error('服务渠道不可用')
-    if(value.action.kind!=='target_channel'||value.action.version_id!==props.version)throw new Error('服务版本已变化，请返回重新选择')
+    if(value.action.kind!=='external'||value.action.version_id!==props.version)throw new Error('服务版本已变化，请返回重新选择')
     clockOffset=Date.parse(value.server_time??'')-Date.now();if(!Number.isFinite(clockOffset))clockOffset=0
     url.value = action.url
   } catch (cause) { if (turn === generation) error.value = cause instanceof Error ? cause.message : '网页暂不可用' }
