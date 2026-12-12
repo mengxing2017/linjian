@@ -20,8 +20,6 @@ export const pageHelp: Record<string, string> = {
   'home-banners': 'operator/moderation#display-resources',
   'home-shortcuts': 'operation-services',
   'operation-reports': 'operation-services',
-  'marketing-slots': 'operation-services',
-  'school-marketing': 'operation-services',
   'customer-config': 'operator/moderation#display-resources',
   feedback: 'operator/moderation',
   'blocked-words': 'operator/moderation#blocked-words',

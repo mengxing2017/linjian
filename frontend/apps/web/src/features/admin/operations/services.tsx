@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, InputNumber, Select, Space, Switch, Table } from 'antd'
-import { serviceApi, type ServiceEntity, type EntityInputs, type TargetVersion, type TargetInput, type TargetAction, type ShortcutInput, type EffectiveService, type Presentation } from './api'
+import { serviceApi, type TargetVersion, type TargetInput, type TargetAction, type ShortcutInput, type EffectiveService, type Presentation } from './api'
 import { MediaPicker } from './media-picker'
 import { useSchoolPermission } from '../workspace/permissions-context'
 import { LocalDateTimePicker } from '../../../shared/date-picker'
@@ -12,14 +12,12 @@ import { notifySuccess } from '../../../shared/notify'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 type RecordValue = Record<string, unknown> & { id?: string; revision?: number }
-const names: Record<ServiceEntity, string> = { 'home-shortcuts': '服务入口', 'marketing-slots': '官方营销位' }
 const message = (error: unknown) => error instanceof Error ? error.message : '操作失败'
-export function OperationServices({ school, mode = 'shortcuts' }: { school?: string; mode?: 'shortcuts' | 'marketing' }) {
-  const entity: ServiceEntity = mode === 'marketing' ? 'marketing-slots' : 'home-shortcuts'
+const entity = 'home-shortcuts'
+export function OperationServices({ school }: { school?: string }) {
   const [page, setPage] = useState(1), [search, setSearch] = useState(''), [editing, setEditing] = useState<RecordValue>(), [open, setOpen] = useState(false), [error, setError] = useState('')
-  const can = useSchoolPermission(), group = 'shortcut'
-  const platformEntity = !['home-shortcuts'].includes(entity)
-  const writable = platformEntity || can(`operation.${group}.${editing?.id ? 'update' : 'create'}`)
+  const can = useSchoolPermission()
+  const writable = can(`operation.shortcut.${editing?.id ? 'update' : 'create'}`)
   const query = useQuery({ queryKey: ['linjian', 'operation-services', school, entity, page, search], queryFn: ({ signal }) => serviceApi.list(school, entity, { page, size: 20, search }, signal) })
   const rows = (query.data?.items ?? []) as unknown as RecordValue[]
   const capture = useOperationScope(`${school}:${entity}`)
@@ -30,7 +28,7 @@ export function OperationServices({ school, mode = 'shortcuts' }: { school?: str
     const refreshed = await refreshAfterWrite(() => query.refetch(), () => { if (active()) setError('列表刷新失败，请刷新查看') })
     if (active() && refreshed) { setNeedsRefresh(false); setError('') }
   }
-  useEffect(() => { setNeedsRefresh(false); setError('') }, [school, entity])
+  useEffect(() => { setNeedsRefresh(false); setError('') }, [school])
   async function decide(row: RecordValue,version: TargetVersion, decision: 'submit' | 'approve' | 'reject' | 'withdraw') {
     if (decisionPending.current || needsRefresh) return
     const reason = globalThis.prompt('填写审核或撤回理由')
@@ -46,48 +44,38 @@ export function OperationServices({ school, mode = 'shortcuts' }: { school?: str
     } catch (cause) { if (active()) setError(message(cause)) }
     finally { decisionPending.current = false }
   }
-  return <section><h2>{mode === 'marketing' ? '官方营销位' : '首页与更多服务'}</h2>
+  return <section><h2>首页与更多服务</h2>
     <Space wrap><Input.Search aria-label="搜索服务配置" placeholder="搜索" value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} />
-      {(platformEntity || can(`operation.${group}.create`)) && <Button type="primary" onClick={() => { setEditing(undefined); setOpen(true) }}>新增{names[entity]}</Button>}
+      {(can(`operation.shortcut.create`)) && <Button type="primary" onClick={() => { setEditing(undefined); setOpen(true) }}>新增服务入口</Button>}
       <Button onClick={() => void reload()}>刷新</Button>
     </Space>
     {(error || query.error) && <Alert type="error" title={error || query.error?.message} />}
-    <Table<RecordValue> rowKey={row => String(row.id)} dataSource={rows.slice(0, 20)} loading={query.isFetching} pagination={false} expandable={(!school && entity==='home-shortcuts')?{expandedRowRender:row=><TargetHistory versions={(row.versions as TargetVersion[] | undefined) ?? []}/>} : undefined} columns={[
+    <Table<RecordValue> rowKey={row => String(row.id)} dataSource={rows.slice(0, 20)} loading={query.isFetching} pagination={false} expandable={(!school)?{expandedRowRender:row=><TargetHistory versions={(row.versions as TargetVersion[] | undefined) ?? []}/>} : undefined} columns={[
       { title: '名称', render: (_, row) => String(row.title ?? row.name ?? '') },
       { title: '状态', render: (_, row) => row.target_version_id ? (row.versions as TargetVersion[] | undefined)?.find(version => version.id === row.target_version_id)?.state : row.active ? '已启用' : '已停用' },
       { title: '操作', fixed: 'right', render: (_, row) => <Space wrap>
-        <Button onClick={() => { setEditing(row); setOpen(true) }}>{platformEntity || can(`operation.${group}.update`) ? '编辑' : '查看'}</Button>
-        {!school && entity === 'home-shortcuts' && ((row.versions as TargetVersion[] | undefined) ?? []).filter(version => version.id === row.target_version_id).map(version => <Space key={version.id}>
+        <Button onClick={() => { setEditing(row); setOpen(true) }}>{can(`operation.shortcut.update`) ? '编辑' : '查看'}</Button>
+        {!school && ((row.versions as TargetVersion[] | undefined) ?? []).filter(version => version.id === row.target_version_id).map(version => <Space key={version.id}>
           {version.state === 'draft' && <Button onClick={() => void decide(row, version, 'submit')}>提交审核</Button>}
           {version.state === 'pending' && <><Button onClick={() => void decide(row, version, 'approve')}>批准</Button><Button danger onClick={() => void decide(row, version, 'reject')}>驳回</Button></>}
           {['approved', 'pending'].includes(version.state) && <Button danger onClick={() => void decide(row, version, 'withdraw')}>撤回</Button>}
         </Space>)}
-        {!platformEntity && can(`operation.${group}.delete`) && <Button danger onClick={() => { if (!globalThis.confirm('确认删除此配置？')) return; void serviceApi.remove(school, entity, String(row.id), Number(row.revision)).then(() => query.refetch()).catch(cause => setError(message(cause))) }}>删除</Button>}
+        {can(`operation.shortcut.delete`) && <Button danger onClick={() => { if (!globalThis.confirm('确认删除此配置？')) return; void serviceApi.remove(school, entity, String(row.id), Number(row.revision)).then(() => query.refetch()).catch(cause => setError(message(cause))) }}>删除</Button>}
       </Space> },
     ]} />
     <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={rows.length <= 20} onClick={() => setPage(page + 1)}>下一页</Button></Space>
-    {school && mode === 'shortcuts' && can('operation.shortcut.preview') && <SchoolServices school={school} />}
-    {open && <Drawer open size="large" title={names[entity]} onClose={() => setOpen(false)}><ServiceEditor key={`${school}:${entity}:${editing?.id ?? 'new'}`} school={school} entity={entity} item={editing} readOnly={!writable} saved={async () => { const active = capture(); setOpen(false); const result = await query.refetch(); if (active() && result.error) setError('操作已完成，列表刷新失败，请刷新查看') }} /></Drawer>}
-    {mode === 'marketing' && <Alert type="info" title="官方单元只使用官方组件，不配置第三方链接。学校需单独启用；资格材料不能代替真实接入验收。" />}
+    {school && can('operation.shortcut.preview') && <SchoolServices school={school} />}
+    {open && <Drawer open size="large" title="服务入口" onClose={() => setOpen(false)}><ServiceEditor key={`${school}:${entity}:${editing?.id ?? 'new'}`} school={school} item={editing} readOnly={!writable} saved={async () => { const active = capture(); setOpen(false); const result = await query.refetch(); if (active() && result.error) setError('操作已完成，列表刷新失败，请刷新查看') }} /></Drawer>}
   </section>
 }
-function initial(entity: ServiceEntity, item?: RecordValue): RecordValue {
-  if (item) {
-    const keys: Record<ServiceEntity, string[]> = {
-      'home-shortcuts': ['revision','title','subtitle','badge','image_ref','note','action','active','featured','sort_order','starts_at','ends_at'],
-      'marketing-slots': ['revision','name','ad_unit_id','format','reward_scene','qualification','active'],
-    }
-    return Object.fromEntries(keys[entity].map(key => [key, item[key]]))
-  }
-  switch (entity) {
-    case 'home-shortcuts': return { revision: 0, title: '', subtitle: '', badge: '', image_ref: { kind: 'asset', id: '' }, note: null, action: { kind: 'none' }, active: true, featured: true, sort_order: 0, starts_at: null, ends_at: null }
-    case 'marketing-slots': return { revision: 0, name: '', ad_unit_id: '', format: 'custom', reward_scene: null, qualification: '', active: false }
-  }
+function initial(item?: RecordValue): RecordValue {
+  if (item) return Object.fromEntries(['revision','title','subtitle','badge','image_ref','note','action','active','featured','sort_order','starts_at','ends_at'].map(key => [key, item[key]]))
+  return { revision: 0, title: '', subtitle: '', badge: '', image_ref: { kind: 'asset', id: '' }, note: null, action: { kind: 'none' }, active: true, featured: true, sort_order: 0, starts_at: null, ends_at: null }
 }
-function ServiceEditor({ school, entity, item, readOnly, saved }: { school?: string; entity: ServiceEntity; item?: RecordValue; readOnly: boolean; saved: () => Promise<void> }) {
+function ServiceEditor({ school, item, readOnly, saved }: { school?: string; item?: RecordValue; readOnly: boolean; saved: () => Promise<void> }) {
   const [written, setWritten] = useState(false)
   const can=useSchoolPermission()
-  const [form, setForm] = useState<RecordValue>(() => initial(entity, item)), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [form, setForm] = useState<RecordValue>(() => initial(item)), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [previewSchool,setPreviewSchool]=useState(school??''),[previewAt,setPreviewAt]=useState(''),[previewRows,setPreviewRows]=useState<EffectiveService[]>(),[uploading,setUploading]=useState(false)
   const schools=useSchools(), setDirty=useUnsavedChanges()
   const pending = useRef(false)
@@ -100,29 +88,26 @@ function ServiceEditor({ school, entity, item, readOnly, saved }: { school?: str
     const active = capture()
     pending.current = true; setBusy(true); setError('')
     try {
-      await serviceApi.save(school, entity, form as unknown as EntityInputs[ServiceEntity], item?.id)
+      await serviceApi.save(school, entity, form as unknown as ShortcutInput, item?.id)
       if (!active()) return
       setWritten(true)
       setDirty(false)
-      notifySuccess(`${names[entity]}${item?.id ? '已保存' : '已创建'}`)
+      notifySuccess(`服务入口${item?.id ? '已保存' : '已创建'}`)
       await refreshAfterWrite(saved, () => { if (active()) setError('配置已保存，列表刷新失败，请关闭编辑并刷新查看') })
     } catch (cause) { if (active()) setError(message(cause)) }
     finally { if (active()) { pending.current = false; setBusy(false) } }
   }
   async function preview() {if(!previewSchool)return;setBusy(true);setError('');try{const config=await serviceApi.preview(previewSchool);const result=await serviceApi.draftPreview(previewSchool,{token:config.token,at:previewAt?new Date(previewAt).toISOString():new Date().toISOString(),resource_id:item?.id??null,platform_default:!school,draft:form as unknown as ShortcutInput});setPreviewRows(result.items)}catch(cause){setError(message(cause))}finally{setBusy(false)}}
   return <Space orientation="vertical" className="full-width"><fieldset disabled={readOnly || busy || uploading} style={{ border: 0 }}><div className="form-grid">
-    {entity === 'home-shortcuts' ? <>
       {text('title','入口名称')}{text('note','后台备注',true)}{text('subtitle','副标题')}{text('badge','角标')}
       <MediaPicker school={school} context={item ? 'operation.shortcut.update' : 'operation.shortcut.create'} label="服务图标" onBusyChange={setUploading} value={(form.image_ref as ShortcutInput['image_ref']).id || null} onChange={id => patch({ image_ref: { kind:'asset', id: id ?? '' } })} />
       <ShortcutActionEditor action={form.action as ShortcutInput['action']} schools={schools.data ?? []} platform={!school} onBusyChange={setUploading} change={action => patch({ action })} />
       <label>首页精选<Switch checked={Boolean(form.featured)} onChange={value => patch({featured:value})} /></label>
-    </> : text('name','名称')}
-    {entity === 'marketing-slots' && <>{text('ad_unit_id','官方广告单元 ID')}<label>官方形态<Select value={String(form.format)} options={[{value:'custom',label:'原生模板'},{value:'rewarded',label:'自愿激励视频：本次服务区配色'}]} onChange={format=>patch({format,reward_scene:format==='rewarded'?'service_theme':null})}/></label>{text('qualification','官方资格与核验说明',true)}</>}
     {'active' in form && <label>启用<Switch checked={Boolean(form.active)} onChange={value=>patch({active:value})} /></label>}
     {'sort_order' in form && <label>排序<InputNumber value={Number(form.sort_order)} precision={0} onChange={value=>patch({sort_order:value ?? 0})} /></label>}
     {['starts_at','ends_at'].filter(key=>key in form).map(key=><label key={key}>{key==='starts_at'?'开始时间':'结束时间'}<LocalDateTimePicker value={form[key] ? localTime(String(form[key])) : ''} onChange={value=>patch({[key]:value?new Date(value).toISOString():null})} /></label>)}
   </div></fieldset>{error && <Alert type={written ? 'warning' : 'error'} title={error} />}
-    {!readOnly && can('operation.shortcut.preview') && entity==='home-shortcuts'&&<Space wrap><label>预览学校<Select style={{minWidth:180}} value={previewSchool||undefined} disabled={!!school} options={schools.data?.map(value=>({value:value.id,label:value.name}))} onChange={setPreviewSchool}/></label><LocalDateTimePicker value={previewAt} onChange={setPreviewAt}/><Button disabled={!previewSchool||busy||uploading} onClick={()=>void preview()}>预览未保存配置</Button></Space>}
+    {!readOnly && can('operation.shortcut.preview')&&<Space wrap><label>预览学校<Select style={{minWidth:180}} value={previewSchool||undefined} disabled={!!school} options={schools.data?.map(value=>({value:value.id,label:value.name}))} onChange={setPreviewSchool}/></label><LocalDateTimePicker value={previewAt} onChange={setPreviewAt}/><Button disabled={!previewSchool||busy||uploading} onClick={()=>void preview()}>预览未保存配置</Button></Space>}
     {previewRows&&<Table<EffectiveService> rowKey="id" dataSource={previewRows} pagination={false} columns={[{title:'预览顺序',dataIndex:'title'},{title:'状态',render:(_,row)=>row.hidden_reason??'有效'}]}/>}
     {!readOnly && <Button type="primary" loading={busy} disabled={written || uploading} onClick={()=>void save()}>保存</Button>}
     {written && error && <Button onClick={() => void refreshAfterWrite(saved, () => setError('配置已保存，列表刷新失败，请关闭编辑并刷新查看'))}>重试刷新</Button>}</Space>
