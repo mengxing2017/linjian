@@ -6,7 +6,7 @@ import { provideContentClock } from '../../../../shared/use-content-clock'
 const contentClock = provideContentClock()
 const now = contentClock.now
 import PageWindow from '../../../../shared/PageWindow.vue'
-import AppIcon from '../../../../shared/AppIcon.vue'
+import { PostActions } from '../../../../features/community/post-presentation'
 import CommentItem from './CommentItem.vue'
 import AuthorAvatar from '../../../../features/community/AuthorAvatar.vue'
 import { openUserHome } from '../../../../features/community/user-home-navigation'
@@ -303,7 +303,7 @@ defineExpose({
         </view>
       </view>
       <view id="post-comments" class="card">
-        <text class="title">评论 {{ post.comment_count }}</text>
+        <text class="title">评论{{ post.comment_count > 0 ? ` ${formatPostCount(post.comment_count)}` : '' }}</text>
         <view v-if="!threads.length && !busy"><text class="muted">还没有评论，来说两句</text><button class="mini-button lj-button--plain" size="mini" :disabled="!canInteract" @tap="focusComment()">写评论</button></view>
         <view id="post-comments-anchor" />
         <PageWindow :page="page" :busy="busy || loadingMore" anchor="#post-comments-anchor" @previous="detail.loadComments" />
@@ -329,9 +329,7 @@ defineExpose({
       </view>
       <view v-if="!editorOpen && !keyboardHeight" class="post-actions">
         <button class="write-comment action-button lj-button--plain" :disabled="busy || !canInteract" @tap="focusComment()">写评论……</button>
-        <button class="action-button lj-button--plain" :disabled="busy || !canInteract" :loading="operation === 'reaction'" :aria-label="`${interaction?.liked ? '取消点赞' : '点赞'}，${post.like_count} 个赞`" @tap="detail.react('like')"><AppIcon name="like" :selected="!!interaction?.liked" :size="28" />{{ interaction?.liked ? '已赞' : '赞' }}{{ post.like_count ? ` ${formatPostCount(post.like_count)}` : '' }}</button>
-        <button class="action-button lj-button--plain" :aria-label="`查看 ${post.comment_count} 条评论`" @tap="scrollComments()"><AppIcon name="comment" :size="28" />评论{{ post.comment_count ? ` ${formatPostCount(post.comment_count)}` : '' }}</button>
-        <button class="action-button lj-button--plain" v-if="canShare" open-type="share">分享</button><button class="action-button lj-button--plain" v-else disabled>暂不可分享</button>
+        <PostActions mode="detail" :like-count="post.like_count" :comment-count="post.comment_count" :liked="!!interaction?.liked" :busy="operation === 'reaction'" :can-like="!busy && canInteract" :can-share="canShare" @like="detail.react('like')" @comment="scrollComments()" />
       </view>
       <CommentComposer ref="composer" :key="key()" v-model="content" :open="editorOpen" :school="props.school" :replying="!!parent" :disabled="busy || !canInteract" :submit-disabled="commentUnconfirmed || !!(parent && !replyValid)" :submitting="operation === 'comment'" :placeholder="parent ? `回复 @${parent.authorName}` : '友善交流，留下你的评论'" :message="!!error || commentUnconfirmed" :unconfirmed="commentUnconfirmed" @keyboard-height="keyboardHeight = $event" @submit="submitComment" @close="closeEditor">
         <template #context><view v-if="parent" class="editor-quote"><text>回复 @{{ parent.authorName }} · </text><EmojiText :text="parent.excerpt" :segments="parent.excerptSegments" /></view><button class="mini-button lj-button--plain" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></template>

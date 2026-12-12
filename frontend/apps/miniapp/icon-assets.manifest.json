@@ -3,8 +3,8 @@
   "source": "wxrobot/uniapp/static/iconpark",
   "tool": "compress_miniapp_icons v1 / image 0.25.10 (backend/Cargo.lock)",
   "parameters": "PNG Best; smallest of Adaptive/NoFilter/Sub/Up/Avg/Paeth; RGBA8; no resize or quantization",
-  "original_bytes": 319779,
-  "compressed_bytes": 36378,
+  "original_bytes": 356807,
+  "compressed_bytes": 36843,
   "assets": [
     {
       "file": "home-neutral.png",
@@ -477,6 +477,23 @@
         "tool": "generate-school-icon.mjs",
         "source": "Linjian original school building with flag outline",
         "color": "#9ca3af",
+        "antialias": "4x4 coverage"
+      }
+    },
+    {
+      "file": "share-neutral.png",
+      "source_sha256": "dd43e65121bf9a9a137e10452a59d72b41ba35057df51fb47a41d46ac89cdc50",
+      "sha256": "390ca75c56c0e72f3b880f4a92d870039c4617ff6ee12c57d240a7a6b73913e3",
+      "original_bytes": 37028,
+      "compressed_bytes": 465,
+      "width": 96,
+      "height": 96,
+      "rgba_identical": true,
+      "filter": "NoFilter",
+      "derivation": {
+        "tool": "Linjian icon rasterizer",
+        "source": "Original arrow-out-of-tray outline (24px grid)",
+        "color": "#737780",
         "antialias": "4x4 coverage"
       }
     }

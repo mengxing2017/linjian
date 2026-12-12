@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { getCurrentInstance, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import PrivateImage from './PrivateImage.vue'
 const props = defineProps<{ school: string; sources: string[]; feed?: boolean }>()
+const wide = computed(() => props.feed && props.sources.length === 2)
 // Defer image component setup (watchers, scope listeners and observers), not just downloads.
 const ready = ref(!props.feed)
 const instance = getCurrentInstance()
@@ -29,13 +30,15 @@ onShow(() => { visible = true; observe() })
 onUnmounted(() => { mounted = false; disconnect() })
 </script>
 <template>
-  <view v-if="sources.length" class="post-gallery" :class="{ single: sources.length === 1 }">
-    <template v-if="ready"><PrivateImage v-for="source in sources" :key="source" :school="school" :source="source" :sources="sources" :variant="feed ? 'feed' : 'detail'" gallery /></template>
+  <view v-if="sources.length" class="post-gallery" :class="{ single: sources.length === 1, wide }">
+    <template v-if="ready"><PrivateImage v-for="source in sources" :key="source" :school="school" :source="source" :sources="sources" :variant="feed ? 'feed' : 'detail'" :wide="wide" gallery /></template>
     <view v-else v-for="source in sources" :key="source" class="gallery-placeholder" aria-label="图片待加载" />
   </view>
 </template>
 <style scoped>
 .post-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12rpx; margin-top: 20rpx; }
 .post-gallery.single { grid-template-columns: minmax(0, 360rpx); }
+.post-gallery.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .gallery-placeholder { width: 100%; height: 0; padding-bottom: 100%; background: #eef1f5; border-radius: 12rpx; }
+.wide .gallery-placeholder { padding-bottom: 50%; }
 </style>

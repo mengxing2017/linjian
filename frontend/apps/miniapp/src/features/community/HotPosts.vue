@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import EmojiText from '../../shared/emoji/EmojiText.vue'
 import { onUnmounted, watch } from 'vue'
 import { communityApi } from './api'
 import { createHotPosts } from './use-hot-posts'
@@ -7,7 +6,7 @@ import { onPostInvalidated } from './post-invalidations'
 import { schoolContext, scopeKey } from '../school-context/context'
 import { session } from '../identity/session'
 import { handlePageError, navigate } from '../../shared/use-page'
-import AppIcon from '../../shared/AppIcon.vue'
+import { PostCard } from './post-presentation'
 
 const props = defineProps<{ active: boolean }>()
 const board = createHotPosts({
@@ -20,7 +19,6 @@ const board = createHotPosts({
   reducedMotion: typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches,
 })
 const { items, pages, page, rowsPerPage, touching, autoplay } = board
-const rankIcon = (rank: number) => rank === 1 ? 'hot-first' : rank === 2 ? 'hot-second' : rank === 3 ? 'hot-third' : 'following'
 const stopInvalidations = onPostInvalidated(board.invalidate)
 watch(() => [props.active, scopeKey(), session.user?.id], (_next, previous) => {
   if (props.active) void board.show(!previous?.[0])
@@ -53,14 +51,7 @@ defineExpose({
       @touchcancel="touching = false"
     >
       <swiper-item v-for="(group, index) in pages" :key="index">
-        <view v-for="item in group" :key="item.id" class="hot-post-row" role="button" :aria-label="`第${item.rank}名 ${item.display_label}`" @tap="board.open(item)">
-          <AppIcon :name="rankIcon(item.rank)" :size="32" />
-          <text class="hot-post-rank">{{ item.rank }}</text>
-          <view class="hot-post-body">
-            <view class="hot-post-title"><EmojiText :text="item.display_label" :segments="item.display_label_segments" /></view>
-            <text class="hot-post-counts">赞 {{ item.like_count }} · 评论 {{ item.comment_count }}</text>
-          </view>
-        </view>
+        <PostCard v-for="item in group" :key="item.id" :compact="item" @open-compact="board.open" />
       </swiper-item>
     </swiper>
   </view>
@@ -71,9 +62,4 @@ defineExpose({
 .hot-posts-label { flex: 1; min-width: 0; font-size: var(--linjian-font-body); font-weight: 600; }
 .hot-posts-header .header-button { flex-shrink: 0; min-height: 44px; min-width: 44px; margin: 0; padding: 0 12rpx; line-height: 1.4; display: flex; align-items: center; justify-content: center; border: 0; font-size: 14px; line-height: 20px; background: transparent; }
 .hot-posts-header .header-button::after { border: 0; }
-.hot-post-row { display: flex; align-items: center; gap: 12rpx; height: 44px; }
-.hot-post-rank { width: 36rpx; font-weight: 700; text-align: center; }
-.hot-post-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12rpx; }
-.hot-post-counts { max-width: 45%; font-size: var(--linjian-font-caption); color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hot-post-title { display: block; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

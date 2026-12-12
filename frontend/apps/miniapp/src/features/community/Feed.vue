@@ -27,7 +27,7 @@ import { session } from '../identity/session'
 import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import AppIcon from '../../shared/AppIcon.vue'
-import PostFeedCard from './PostFeedCard.vue'
+import { PostCard } from './post-presentation'
 import { openUserHome } from './user-home-navigation'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 import { createPostListActions } from './use-post-list-actions'
@@ -335,7 +335,7 @@ defineExpose({
 </script>
 <template>
   <PhoneBindingPanel ref="phone" />
-  <view class="page compact-page feed-page">
+  <view class="page compact-page feed-page" :class="{ 'following-feed': followingPage }">
     <HomeOperations v-if="homePage && !searchPage" ref="operations" />
     <HomeShortcuts v-if="homePage && !searchPage" ref="shortcuts" />
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
@@ -352,18 +352,19 @@ defineExpose({
       </view>
     </scroll-view>
     </view>
-    <SearchControls v-if="!homePage" v-model="search" :disabled="busy" :appearance="followingPage ? 'inline' : 'default'"
+    <SearchControls v-if="!homePage" v-model="search" :disabled="busy" :appearance="followingPage ? 'following' : 'default'"
       :placeholder="personalPostsPage ? (ownPostsPage ? '搜索我的帖子' : '搜索我的收藏') : (followingPage ? '搜索关注内容' : '搜索校园内容')"
       :show-clear="followingPage && !!(search || submittedSearch)" @submit="submitSearch" @clear="clearFollowingSearch">
       <template #search-icon><AppIcon name="search" :size="28" /></template>
-      <template #suffix><button v-if="followingPage" class="following-people-link" aria-label="查看关注的人" hover-class="following-people-pressed" @tap="navigate('/pages/user/attentions')"><text>关注的人</text><AppIcon name="next" :size="24" /></button></template>
+      <template #suffix><button v-if="followingPage" class="following-people-link" aria-label="查看关注的人" hover-class="following-people-pressed" @tap="navigate('/pages/user/attentions')"><AppIcon name="person" :size="30" /><text>关注的人</text><AppIcon name="next" :size="24" /></button></template>
     </SearchControls>
+    <text v-if="followingPage" class="following-section">{{ submittedSearch ? '搜索结果' : '关注更新' }}</text>
     <view class="feed-list">
       <PageWindow :page="page" :busy="busy" :custom-position="homePage" @position="positionFeed" @previous="target => load(false, true, target)" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :show-tags="homePage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
+      <PostCard v-for="post in posts" :key="post.id" :post="post" :show-tags="homePage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
     </view>
     <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
-    <view v-if="loaded && followingPage && !busy && !error && !posts.length && pageVisible" class="following-empty">
+    <view v-if="loaded && followingPage && !busy && !preparing && !error && !preparationError && !posts.length && pageVisible" class="following-empty">
       <template v-if="submittedSearch">
         <text>没有匹配的关注内容</text>
         <button class="following-empty-action" @tap="clearFollowingSearch">清除搜索</button>
@@ -378,12 +379,16 @@ defineExpose({
   </view>
 </template>
 <style scoped>
-button.following-people-link { display: flex; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 4rpx; min-height: 44px; min-width: 44px; max-width: 100%; margin: 0; padding: 0 4rpx; border: 0; border-radius: 0; background: transparent; color: var(--primary); font-size: 14px; line-height: 1.5; white-space: nowrap; }
+.following-feed { background: #f6f5f9; }
+.following-section { display: flex; align-items: center; gap: 12rpx; padding: 8rpx 4rpx; color: #4b5263; font-size: var(--linjian-font-meta); font-weight: 700; }
+.following-section::before { content: ''; width: 12rpx; height: 12rpx; border-radius: 50%; background: var(--primary); }
+button.following-people-link { position: relative; display: flex; align-items: center; flex: 0 0 auto; gap: 6rpx; min-height: 44px; min-width: 44px; max-width: 100%; margin: 0; padding: 0 16rpx; border: 0; border-radius: 24rpx; background: #f4f3f7; color: #273043; font-size: 14px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.following-people-link::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--primary); opacity: .08; pointer-events: none; }
 .following-people-link::after { border: 0; }
 .following-people-pressed { opacity: .6; }
 button.following-empty-action { min-height: 44px; margin: 0; border: 0; background: transparent; color: var(--primary); font-size: 14px; }
 .following-empty-action::after { border: 0; }
-.following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx 0; color: var(--linjian-color-muted, #6b7280); }
+.following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx var(--linjian-space-card); background: #fff; border-radius: var(--linjian-radius-card); text-align: center; color: var(--linjian-color-muted, #6b7280); }
 .feed-list { display: flex; flex-direction: column; gap: var(--linjian-space-list); margin-top: 12rpx; }
 .feed-filters { width: 100%; }
 .home-filter-dock { position: sticky; z-index: 15; margin: 0 calc(0px - var(--linjian-space-page)); padding: 0 var(--linjian-space-page); background: #fff; border-bottom: 1px solid #e5ebf3; box-shadow: 0 3px 6px rgba(36, 60, 92, .04); }

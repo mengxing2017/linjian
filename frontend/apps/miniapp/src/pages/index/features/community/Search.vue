@@ -8,7 +8,7 @@ import { createPostSearch } from './use-post-search'
 import { requireSchool, schoolContext, scopeKey, onScopeChange } from '../../../../features/school-context/context'
 import { session } from '../../../../features/identity/session'
 import { handlePageError, navigate } from '../../../../shared/use-page'
-import PostFeedCard from '../../../../features/community/PostFeedCard.vue'
+import { PostCard } from '../../../../features/community/post-presentation'
 import { openUserHome } from '../../../../features/community/user-home-navigation'
 import PhoneBindingPanel from '../../../../features/miniapp-users/PhoneBindingPanel.vue'
 import { createPostListActions } from '../../../../features/community/use-post-list-actions'
@@ -125,7 +125,7 @@ defineExpose({
     </text>
     <view class="search-results">
       <PageWindow :page="page" :busy="loading || loadingMore" @previous="search.loadPage" />
-      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :user-id="session.user?.id" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
+      <PostCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :user-id="session.user?.id" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
     </view>
     <text v-if="loadingMore" class="search-status">加载中…</text>
     <view v-else-if="moreError" class="search-status">

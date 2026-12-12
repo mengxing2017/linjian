@@ -31,5 +31,6 @@
   "hot-third": ["hotfill-third.png", "hotfill-third.png"],
   "school-change": ["school-change-neutral.png", "school-change-neutral.png"],
   "school-group": ["school-group-neutral.png", "school-group-neutral.png"],
-  "location": ["locationfill-neutral.png", "locationfill-neutral.png"]
+  "location": ["locationfill-neutral.png", "locationfill-neutral.png"],
+  "share": ["share-neutral.png", "share-neutral.png"]
 }

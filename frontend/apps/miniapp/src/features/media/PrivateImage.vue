@@ -3,7 +3,7 @@ import { computed, ref, watch, onMounted, onUnmounted, getCurrentInstance } from
 import { onHide, onShow } from '@dcloudio/uni-app'
 import { imagePath, releaseImages, invalidateImage } from './files'
 import { onScopeChange } from '../school-context/context'
-const props = withDefaults(defineProps<{ school: string; source: string; sources?: string[]; gallery?: boolean; thumbnail?: boolean; crop?: boolean; variant?: 'detail' | 'feed' }>(), { variant: 'detail' })
+const props = withDefaults(defineProps<{ school: string; source: string; sources?: string[]; gallery?: boolean; thumbnail?: boolean; crop?: boolean; wide?: boolean; variant?: 'detail' | 'feed' }>(), { variant: 'detail' })
 const previewSources = computed(() => props.gallery && !props.thumbnail && props.sources?.includes(props.source) ? props.sources : [props.source])
 const previewLabel = computed(() => previewSources.value.length > 1 ? `查看第 ${previewSources.value.indexOf(props.source) + 1} 张图片，共 ${previewSources.value.length} 张` : '查看图片')
 const local = ref(''),
@@ -122,7 +122,7 @@ async function preview() {
 }
 </script>
 <template>
-  <view class="private-image-slot" :class="{ 'gallery-slot': gallery || thumbnail, 'upload-image-slot': thumbnail }">
+  <view class="private-image-slot" :class="{ 'gallery-slot': gallery || thumbnail, 'upload-image-slot': thumbnail, 'wide-slot': wide && gallery }">
   <image v-if="local && !error" class="post-image" :class="{ 'feed-image': variant === 'feed' }" :src="local" :aria-label="previewLabel" :mode="crop ? 'aspectFill' : thumbnail ? 'aspectFit' : variant === 'feed' || gallery ? 'aspectFill' : 'widthFix'" @error="failed" @tap.stop="preview" />
   <view v-else class="image-placeholder" :class="{ 'feed-placeholder': variant === 'feed' }" :role="error ? 'button' : undefined" :aria-label="error ? '图片加载失败，点击重试' : '图片加载中'" @tap.stop="error && load()">
     {{ error ? '图片加载失败，点击重试' : '图片加载中…' }}
@@ -131,6 +131,7 @@ async function preview() {
 </template>
 <style scoped>
 .gallery-slot { position: relative; width: 100%; height: 0; padding-bottom: 100%; min-width: 0; overflow: hidden; border-radius: 12rpx; }
+.gallery-slot.wide-slot { padding-bottom: 50%; }
 .gallery-slot .post-image, .gallery-slot .image-placeholder { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; box-sizing: border-box; }
 .upload-image-slot .image-placeholder { display: flex; align-items: center; justify-content: center; padding: 8rpx; font-size: var(--linjian-font-caption); }
 .feed-image, .feed-placeholder {

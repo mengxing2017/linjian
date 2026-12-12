@@ -8,7 +8,7 @@ const props = withDefaults(defineProps<{
   showClear?: boolean
   focus?: boolean
   searchLabel?: string
-  appearance?: 'default' | 'inline'
+  appearance?: 'default' | 'inline' | 'following'
 }>(), { maxlength: -1, disabled: undefined, submitDisabled: undefined, showClear: false, focus: false, searchLabel: '搜索', appearance: 'default' })
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -24,9 +24,9 @@ function submit() { if (!props.disabled && !props.submitDisabled) emit('submit')
 function clear() { if (!props.disabled) emit('clear') }
 </script>
 <template>
-  <view class="search-control" :class="{ 'search-control-inline': appearance === 'inline' }">
+  <view class="search-control" :class="{ 'search-control-inline': appearance !== 'default', 'search-control-following': appearance === 'following' }">
     <view class="search-field">
-      <button v-if="appearance === 'inline'" class="search-icon-action" :aria-label="searchLabel" :disabled="disabled || submitDisabled" hover-class="search-icon-pressed" @tap="submit"><slot name="search-icon"><view class="search-symbol" aria-hidden="true" /></slot></button>
+      <button v-if="appearance !== 'default'" class="search-icon-action" :aria-label="searchLabel" :disabled="disabled || submitDisabled" hover-class="search-icon-pressed" @tap="submit"><slot name="search-icon"><view class="search-symbol" aria-hidden="true" /></slot></button>
       <input
         class="search-input"
         :value="modelValue"
@@ -42,7 +42,7 @@ function clear() { if (!props.disabled) emit('clear') }
         @focus="emit('focus', $event)"
         @blur="emit('blur', $event)"
       />
-      <button v-if="appearance === 'inline' && showClear" class="search-icon-action" aria-label="清除搜索" :disabled="disabled" hover-class="search-icon-pressed" @tap="clear"><text aria-hidden="true">×</text></button>
+      <button v-if="appearance !== 'default' && showClear" class="search-icon-action" aria-label="清除搜索" :disabled="disabled" hover-class="search-icon-pressed" @tap="clear"><text aria-hidden="true">×</text></button>
     </view>
     <template v-if="appearance === 'default'">
       <button class="search-action" :disabled="disabled || submitDisabled" @tap="submit"><slot name="search-icon" />{{ searchLabel }}</button>
@@ -62,6 +62,8 @@ function clear() { if (!props.disabled) emit('clear') }
 .search-control-inline { align-items: center; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 12px; }
 .search-control-inline .search-field { flex: 1 1 144px; min-height: 44px; padding: 0; border: 0; border-radius: 16rpx; }
 .search-control-inline .search-input { flex: 1; width: 0; height: auto; min-height: 44px; line-height: 1.5; padding: 10px 8px 10px 0; }
+.search-control-following { padding: 8rpx; border-radius: 28rpx; background: #fff; }
+.search-control-following .search-field { flex-basis: 164px; border-radius: 24rpx; background: #f4f3f7; }
 button.search-icon-action { display: flex; align-items: center; justify-content: center; align-self: stretch; flex: 0 0 44px; width: 44px; min-width: 44px; min-height: 44px; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 16rpx; background: transparent; color: var(--linjian-color-muted, #6b7280); font-size: 22px; line-height: 1.5; }
 .search-icon-action::after { border: 0; }
 button.search-icon-action[disabled] { border: 0; background: transparent; opacity: .5; }
