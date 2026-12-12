@@ -5,37 +5,121 @@ import { normalizeMessageText } from '../src/features/direct-messages/api/contra
 import { createSubmissionKeys } from '../src/pages/user/features/school-changes/submission'
 const account = '00000000-0000-4000-8000-000000000103'
 const conversation = '00000000-0000-4000-8000-000000000102'
+const message = (seq: number, content = `消息 ${seq}`, sender = 'other') => ({ id: `message-${seq}`, seq, text: content, sender_principal_id: sender, created_at: '2026-12-05T00:00:00Z' })
+const snapshot = (items = [message(1, '<img src=https://example.test/a.png>')], last_seq = items.at(-1)?.seq ?? 0, has_more = false) => ({ conversation: { id: conversation, nickname: '同学', kind: 'peer', school_id: 'school', can_message: true, is_mutual: true, muted: false, last_seq, last_read_seq: 0, unread_count: last_seq ? 1 : 0 }, items, has_more })
+const folder = new URL('../src/pages/user/features/direct-messages/', import.meta.url)
 afterEach(() => vi.unstubAllGlobals())
 async function settle() { for (let pass = 0; pass < 12; pass++) await Promise.resolve(); await nextTick() }
 function setup() {
   const session = reactive({ user: { id: account } })
   const api = {
-    messages: vi.fn().mockResolvedValue({ conversation: { id: conversation, nickname: '同学', kind: 'peer', school_id: 'school', can_message: true, is_mutual: true, muted: false }, items: [{ id: 'message', seq: 1, text: '<img src=https://example.test/a.png>', sender_principal_id: 'other', created_at: '2026-12-05T00:00:00Z' }], has_more: false }),
+    messages: vi.fn().mockResolvedValue(snapshot()),
     send: vi.fn(), read: vi.fn().mockResolvedValue({}), preferences: vi.fn(), block: vi.fn(), report: vi.fn(),
   }
   const refresh = vi.fn(), stop = vi.fn(), summary = { invalidate: vi.fn() }
   let callback: () => Promise<void>
-  const screen = component(new URL('../src/pages/user/features/direct-messages/Conversation.vue', import.meta.url), {
+  const screen = component(new URL('Conversation.vue', folder), {
     './api': { directMessagesApi: api, normalizeMessageText },
     '../identity/session': { session }, '../../app/credentials': { credentials: { revision: 1 } }, '../school-context/context': { scopeKey: () => 'school' },
     '../../shared/use-page': { handlePageError: (cause: Error) => cause.message, confirm: vi.fn().mockResolvedValue(true) },
     '../school-changes/submission': { createSubmissionKeys },
     './poll': { createVisiblePoll: (read: () => Promise<void>) => { callback = read; refresh.mockImplementation(read); return { start: refresh, refresh, stop } } },
     './summary': { directMessageSummary: summary },
-    '../../shared/PageStatus.vue': { default: { render: () => null } },
+    '../../../../features/miniapp-users/api': { miniappUserApi: { profile: vi.fn().mockResolvedValue({ avatar_url: null }) } },
+    './MessageComposer.vue': { default: component(new URL('MessageComposer.vue', folder), { '../../../../features/direct-messages/api': { normalizeMessageText } }) },
+    './MessageAvatar.vue': { default: component(new URL('MessageAvatar.vue', folder), { '../../../../features/miniapp-users/avatar-files': { releaseAvatars: vi.fn(), avatarFile: vi.fn() } }) },
   })
-  vi.stubGlobal('uni', { showToast: vi.fn(), showModal: vi.fn() })
+  const query = { in: () => query, select: () => query, selectAll: () => query, boundingClientRect: () => query, exec: (callback: (result: unknown[]) => void) => callback([{ top: 0, bottom: 400, height: 400 }, { top: 0, bottom: 390, height: 390 }, []]) }
+  const platform = { showToast: vi.fn(), showModal: vi.fn(), hideKeyboard: vi.fn(), getWindowInfo: () => ({ windowHeight: 650 }), createSelectorQuery: () => query, getSelectedTextRange: vi.fn().mockImplementation(({ success }) => success({ start: 1, end: 2 })) }
+  vi.stubGlobal('uni', platform)
   const page = mount(screen, { id: conversation })
-  return { ...page, api, session, summary, poll: () => callback(), stop }
+  const button = (label: string) => findAll(page.root, node => node.type === 'button' && text(node).includes(label))[0]
+  const field = () => findAll(page.root, node => node.type === 'textarea')[0].props as Record<string, (...args: unknown[]) => void>
+  const scroll = () => findAll(page.root, node => node.type === 'scroll-view')[0].props as Record<string, (...args: unknown[]) => void>
+  return { ...page, api, session, summary, poll: () => callback(), stop, button, field, scroll }
 }
 it('renders private messages as text only, and does not mark a mere load as read', async () => {
   const page = setup()
   await page.exposed.value.show(); await settle()
   expect(text(page.root)).toContain('<img src=https://example.test/a.png>')
   expect(findAll(page.root, node => node.type === 'img' || node.type === 'image')).toHaveLength(0)
+  page.scroll().onScrolltolower()
   expect(page.api.read).not.toHaveBeenCalled()
   tap(findAll(page.root, node => node.type === 'button' && text(node).includes('查看最新并标为已读'))[0]); await settle()
   expect(page.api.read).toHaveBeenCalledWith(conversation, 1)
+  page.unmount()
+})
+it('keeps history in place during probes and reloads the latest snapshot before marking it', async () => {
+  const page = setup()
+  page.api.messages.mockResolvedValueOnce(snapshot([message(31)], 31, true))
+  await page.exposed.value.show(); await settle()
+  page.api.messages.mockResolvedValueOnce(snapshot([message(30)], 31, false))
+  tap(page.button('加载更早消息')); await settle()
+  expect(page.api.messages).toHaveBeenLastCalledWith(conversation, { before: 31 })
+  page.api.messages.mockResolvedValueOnce(snapshot([message(32)], 32))
+  await page.poll(); await settle()
+  expect(text(page.root)).toContain('消息 30')
+  expect(text(page.root)).not.toContain('消息 32')
+  page.api.messages.mockRejectedValueOnce(new Error('暂时无法刷新'))
+  tap(page.button('查看最新并标为已读')); await settle()
+  expect(text(page.root)).toContain('消息 30')
+  expect(page.api.read).not.toHaveBeenCalled()
+  page.api.messages.mockResolvedValueOnce(snapshot([message(32)], 32))
+  tap(page.button('查看最新并标为已读')); await settle()
+  expect(page.api.messages).toHaveBeenLastCalledWith(conversation, undefined)
+  expect(page.api.read).toHaveBeenLastCalledWith(conversation, 32)
+  expect(text(page.root)).not.toContain('消息 30')
+  page.unmount()
+})
+it('does not read a partially caught-up increment on user scroll', async () => {
+  const page = setup()
+  await page.exposed.value.show(); await settle()
+  page.api.messages.mockResolvedValueOnce(snapshot([message(2)], 3, true))
+  await page.poll(); await settle()
+  expect(page.api.messages).toHaveBeenLastCalledWith(conversation, { after: 1 })
+  page.scroll().onTouchmove(); page.scroll().onScrolltolower()
+  expect(page.api.read).not.toHaveBeenCalled()
+  page.api.messages.mockResolvedValueOnce(snapshot([message(3)], 3))
+  await page.poll(); await settle()
+  expect(page.api.messages).toHaveBeenLastCalledWith(conversation, { after: 2 })
+  page.scroll().onTouchmove(); page.scroll().onScrolltolower()
+  await settle()
+  expect(page.api.read).toHaveBeenCalledWith(conversation, 3)
+  page.unmount()
+})
+it('preserves the draft across collapse, inserts a platform emoji at the selection and restores the keyboard', async () => {
+  const page = setup()
+  await page.exposed.value.show(); await settle()
+  page.field().onFocus(); page.field().onInput({ detail: { value: '甲乙丙', cursor: 2 } }); await settle()
+  const toggle = findAll(page.root, node => node.props['aria-label'] === '选择表情')[0]
+  ;(toggle.props.onTouchstart as () => void)(); tap(toggle); await settle()
+  tap(findAll(page.root, node => node.props['aria-label'] === '露齿笑')[0]); await settle()
+  expect(page.field().value).toBe('甲😀丙')
+  tap(findAll(page.root, node => node.props['aria-label'] === '返回键盘')[0]); await settle()
+  expect(page.field()['selection-start']).toBe(3)
+  tap(page.button('收起')); await settle()
+  expect(page.field().value).toBe('甲😀丙')
+  expect(text(page.root)).toContain('草稿 · 点输入框继续')
+  page.unmount()
+})
+it('retries the original payload without clearing a newer draft and renders a right-side own avatar', async () => {
+  const page = setup()
+  await page.exposed.value.show(); await settle()
+  page.field().onInput({ detail: { value: '原文😀' } }); await settle()
+  page.api.send.mockRejectedValueOnce(new Error('网络中断'))
+  tap(page.button('发送')); await settle()
+  const payload = page.api.send.mock.calls[0][1]
+  expect(payload.text).toBe('原文😀')
+  page.field().onInput({ detail: { value: '新草稿' } }); await settle()
+  const sent = message(2, '原文😀', account)
+  page.api.send.mockResolvedValueOnce(sent)
+  page.api.messages.mockResolvedValueOnce(snapshot([message(1), sent]))
+  tap(page.button('重试')); await settle()
+  expect(page.api.send).toHaveBeenLastCalledWith(conversation, payload)
+  expect(page.field().value).toBe('新草稿')
+  const own = findAll(page.root, node => node.props['aria-label'] === '我发送的消息')[0]
+  expect(text(own.children.at(-1)!)).toBe('我')
+  expect(page.api.read).not.toHaveBeenCalled()
   page.unmount()
 })
 it('clears private history and drafts synchronously on identity changes, ignoring late requests', async () => {
