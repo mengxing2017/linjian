@@ -50,15 +50,8 @@ pub(super) async fn bump(tx: &mut Transaction<'_, Postgres>, scope: Option<Uuid>
     Ok(())
 }
 
-pub(super) fn permission(entity: &str, operation: &str) -> String {
-    format!(
-        "operation.{}.{operation}",
-        if entity == "operation-service-categories" {
-            "category"
-        } else {
-            "shortcut"
-        }
-    )
+pub(super) fn permission(operation: &str) -> String {
+    format!("operation.shortcut.{operation}")
 }
 
 pub(super) async fn manage_auth(
@@ -68,30 +61,20 @@ pub(super) async fn manage_auth(
     entity: &str,
     operation: &str,
 ) -> Result<()> {
-    if matches!(
-        entity,
-        "operation-service-targets"
-            | "operation-partners"
-            | "operation-cooperations"
-            | "marketing-slots"
-    ) {
+    if entity == "marketing-slots" {
         require(scope.is_none(), "仅平台可管理此配置")?;
         actor.platform()?;
     }
     if operation == "read" {
-        auth_read(tx, actor, scope, &permission(entity, operation)).await
+        auth_read(tx, actor, scope, &permission(operation)).await
     } else {
-        auth(tx, actor, scope, &permission(entity, operation)).await
+        auth(tx, actor, scope, &permission(operation)).await
     }
 }
 
 pub(super) fn table(entity: &str) -> Result<&'static str> {
     match entity {
         "home-shortcuts" => Ok("operation_resources"),
-        "operation-service-categories" => Ok("operation_service_categories"),
-        "operation-service-targets" => Ok("operation_service_targets"),
-        "operation-partners" => Ok("operation_partners"),
-        "operation-cooperations" => Ok("operation_cooperations"),
         "marketing-slots" => Ok("marketing_slots"),
         _ => Err(Error::NotFound),
     }

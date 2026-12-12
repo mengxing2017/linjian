@@ -12,7 +12,7 @@ mod reports;
 mod shortcut;
 
 use catalog::{catalog, detail, draft_preview, media, platform_draft_preview, preview, resolve};
-use management::{decision, list, manage_detail, options, remove, save};
+use management::{decision, list, manage_detail, remove, save};
 use marketing::{marketing, marketing_event, marketing_setting, marketing_settings};
 use metrics::{metric, outcome};
 use reports::{
@@ -23,17 +23,7 @@ use shortcut::{batch, overlay, reset};
 fn entity(uri: &axum::http::Uri) -> Result<&str> {
     uri.path()
         .split('/')
-        .find(|part| {
-            matches!(
-                *part,
-                "home-shortcuts"
-                    | "operation-service-categories"
-                    | "operation-service-targets"
-                    | "operation-partners"
-                    | "operation-cooperations"
-                    | "marketing-slots"
-            )
-        })
+        .find(|part| matches!(*part, "home-shortcuts" | "marketing-slots"))
         .ok_or(Error::NotFound)
 }
 async fn run(
@@ -53,18 +43,7 @@ async fn run(
 pub(super) fn router() -> Router<Application> {
     let mut router = Router::new();
     for root in ["/api/v1/platform", "/api/v1/schools/{school}"] {
-        router = router.route(
-            &format!("{root}/operation-service-target-options"),
-            get(options),
-        );
-        for entity in [
-            "home-shortcuts",
-            "operation-service-categories",
-            "operation-service-targets",
-            "operation-partners",
-            "operation-cooperations",
-            "marketing-slots",
-        ] {
+        for entity in ["home-shortcuts", "marketing-slots"] {
             router = router
                 .route(&format!("{root}/{entity}"), get(list).post(save))
                 .route(
@@ -88,7 +67,7 @@ pub(super) fn router() -> Router<Application> {
             get(platform_export),
         )
         .route(
-            "/api/v1/platform/operation-service-targets/{target}/{action}",
+            "/api/v1/platform/home-shortcuts/{target}/review/{action}",
             post(decision),
         )
         .route("/api/v1/schools/{school}/operation-services", get(catalog))

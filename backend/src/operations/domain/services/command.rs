@@ -1,7 +1,6 @@
 use super::*;
 
 pub enum ServiceCommand {
-    Options,
     ManageDetail {
         entity: String,
         id: Uuid,
@@ -78,40 +77,6 @@ impl ServiceCommand {
             }
             Self::Save { entity, input, .. } => match entity.as_str() {
                 "home-shortcuts" => decode::<ShortcutInput>(input)?.validate()?,
-                "operation-service-targets" => decode::<TargetInput>(input)?.validate()?,
-                "operation-service-categories" => {
-                    let value: CategoryInput = decode(input)?;
-                    text(&value.name, 1, 40)?;
-                    require(value.revision >= 0, "版本无效")?;
-                }
-                "operation-partners" => {
-                    let value: PartnerInput = decode(input)?;
-                    text(&value.name, 1, 100)?;
-                    text(&value.contact, 1, 200)?;
-                    require(value.revision >= 0, "版本无效")?;
-                }
-                "operation-cooperations" => {
-                    let value: CooperationInput = decode(input)?;
-                    require(value.school_ids.len() <= 200, "合作学校范围过多")?;
-                    text(&value.name, 1, 100)?;
-                    text(&value.disclosure, 1, 500)?;
-                    require(
-                        value.revision >= 0
-                            && matches!(value.model.as_str(), "service" | "sponsor" | "cps")
-                            && value
-                                .starts_at
-                                .zip(value.ends_at)
-                                .is_none_or(|(start, end)| start < end),
-                        "合作模式或期限无效",
-                    )?;
-                    require(
-                        value.channel_code.len() <= 80
-                            && value.channel_code.bytes().all(|byte| {
-                                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
-                            }),
-                        "仅允许非个人化渠道代码",
-                    )?;
-                }
                 "marketing-slots" => {
                     let value: MarketingInput = decode(input)?;
                     text(&value.name, 1, 100)?;
@@ -202,7 +167,15 @@ impl ServiceCommand {
                         ),
                     "审核动作无效",
                 )?;
-                text(&input.reason, 1, 1000)?;
+                text(
+                    &input.reason,
+                    if matches!(input.decision.as_str(), "reject" | "withdraw") {
+                        1
+                    } else {
+                        0
+                    },
+                    1000,
+                )?;
             }
             Self::Override { input, .. } => {
                 require(input.revision >= 0, "版本无效")?;
@@ -243,9 +216,6 @@ impl ServiceCommand {
                     }),
                     "报表展示位置无效",
                 )?;
-                if let Some(channel) = &input.channel {
-                    text(channel, 1, 40)?;
-                }
                 require(
                     input.starts_at < input.ends_at
                         && (input.ends_at - input.starts_at).num_seconds() <= 365 * 86400,

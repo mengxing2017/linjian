@@ -597,7 +597,7 @@ impl Store for Repository {
                     }
                 }
                 let home = services::home_catalog(&mut tx, s).await?;
-                json!({"id":"current","server_time":chrono::Utc::now(),"shortcuts":home["shortcuts"],"categories":home["categories"],"config_token":home["token"],"qrcode":rows.iter().find(|r|r["kind"]=="qrcode"),"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
+                json!({"id":"current","server_time":chrono::Utc::now(),"shortcuts":home["shortcuts"],"config_token":home["token"],"qrcode":rows.iter().find(|r|r["kind"]=="qrcode"),"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
             }
         };
         tx.commit().await?;

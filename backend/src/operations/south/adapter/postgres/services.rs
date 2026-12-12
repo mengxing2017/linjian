@@ -27,8 +27,7 @@ struct CommandContext<'scope, 'connection> {
 pub(super) fn read_command(command: &ServiceCommand) -> bool {
     matches!(
         command,
-        ServiceCommand::Options
-            | ServiceCommand::ManageDetail { .. }
+        ServiceCommand::ManageDetail { .. }
             | ServiceCommand::ManageList { .. }
             | ServiceCommand::Catalog(_)
             | ServiceCommand::Detail(_)
@@ -96,7 +95,6 @@ pub(super) async fn execute(
         scope,
     };
     match command {
-        ServiceCommand::Options => management::options(context).await,
         ServiceCommand::ManageDetail { entity, id } => {
             management::manage_detail(context, entity, id).await
         }

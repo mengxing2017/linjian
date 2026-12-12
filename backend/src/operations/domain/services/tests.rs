@@ -70,20 +70,6 @@ fn members_cannot_use_future_preview_time() {
     assert!(ServiceCommand::Catalog(query).validate().is_err());
 }
 #[test]
-fn category_overlay_distinguishes_inherit_clear_and_replace() {
-    let inherit: Presentation = decode(&serde_json::json!({})).unwrap();
-    let clear: Presentation = decode(&serde_json::json!({"category_id":null})).unwrap();
-    let category = Uuid::new_v4();
-    let replace: Presentation = decode(&serde_json::json!({"category_id":category})).unwrap();
-    assert_eq!(inherit.category_id, None);
-    assert_eq!(clear.category_id, Some(None));
-    assert_eq!(replace.category_id, Some(Some(category)));
-    assert_eq!(
-        serde_json::to_value(clear).unwrap(),
-        serde_json::json!({"category_id":null})
-    );
-}
-#[test]
 fn unified_metrics_reject_stale_events_and_missing_click_attempts() {
     let event = MetricInput {
         event_id: Uuid::new_v4(),

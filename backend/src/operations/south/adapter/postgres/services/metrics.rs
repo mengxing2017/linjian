@@ -56,15 +56,11 @@ pub(super) async fn metric(
         },
         "展示位置与资源类型不一致",
     )?;
-    if kind == "shortcut"
-        && value.event_type == "click"
-        && selected["action"]["kind"] == "target_channel"
+    if kind == "shortcut" && value.event_type == "click" && selected["action"]["kind"] == "external"
     {
         require(
             selected["action"]["version_id"] == json!(value.target_version_id)
-                && selected["channels"].as_array().is_some_and(|items| {
-                    items.iter().any(|item| item["key"] == json!(value.channel))
-                }),
+                && selected["destination"]["key"] == json!(value.channel),
             "点击渠道或目标版本无效",
         )?;
     } else {
@@ -77,7 +73,7 @@ pub(super) async fn metric(
     if count >= 120 {
         return Err(Error::RateLimited);
     }
-    let dimensions = json!({"title":selected["title"],"provider":selected["disclosure"]["provider"],"partner_id":selected["disclosure"]["partner_id"],"kind":kind,"placement":value.placement,"is_alternative":value.channel.is_some() && selected["action"]["channel"]!=json!(value.channel),"category_id":selected["category_id"],"cooperation":selected["cooperation"],"cooperation_id":selected["cooperation_id"],"channel_kind":selected["channels"].as_array().and_then(|items| items.iter().find(|item| item["key"]==json!(value.channel))).map(|item| item["action"]["kind"].clone())});
+    let dimensions = json!({"title":selected["title"],"provider":selected["disclosure"]["provider"],"kind":kind,"placement":value.placement,"channel_kind":selected["destination"]["action"]["kind"]});
     let inserted=sqlx::query("INSERT INTO operation_metric_events(event_id,resource_id,school_id,account_id,event_type,display_cycle,occurred_at,channel,target_version_id,dimensions,placement,attempt_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING").bind(value.event_id).bind(value.resource_id).bind(scope).bind(actor.id).bind(&value.event_type).bind(value.display_cycle).bind(value.occurred_at).bind(&value.channel).bind(value.target_version_id).bind(&dimensions).bind(&value.placement).bind(value.attempt_id).execute(&mut **tx).await?.rows_affected();
     if inserted == 0 {
         let raced: Option<Value> = sqlx::query_scalar(

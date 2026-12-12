@@ -7,8 +7,7 @@ pub(super) fn shortcut_input(mut row: Value) -> Result<ShortcutInput> {
         "subtitle",
         "badge",
         "image_ref",
-        "category_id",
-        "cooperation_id",
+        "note",
         "action",
         "active",
         "featured",
@@ -36,12 +35,6 @@ pub(super) async fn validate_shortcut(
             return Err(Error::Forbidden);
         }
     }
-    if let Some(category) = input.category_id {
-        sqlx::query("SELECT id FROM operation_service_categories WHERE id=$1 AND (school_id IS NULL OR school_id=$2) AND active FOR SHARE").bind(category).bind(scope).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
-    }
-    if let Some(cooperation) = input.cooperation_id {
-        sqlx::query("SELECT c.id FROM operation_cooperations c JOIN operation_partners p ON p.id=c.partner_id WHERE c.id=$1 AND c.active AND p.active AND (c.ends_at IS NULL OR c.ends_at>now()) AND ($2::uuid IS NULL OR cardinality(c.school_ids)=0 OR $2=ANY(c.school_ids)) FOR SHARE OF c,p").bind(cooperation).bind(scope).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
-    }
     match &input.action {
         ShortcutAction::InternalPage { page, object_id } => {
             check_action(
@@ -54,25 +47,9 @@ pub(super) async fn validate_shortcut(
             )
             .await?
         }
-        ShortcutAction::TargetChannel {
-            version_id,
-            channel,
-        } => {
-            let config = channel_config(tx, *version_id, true).await?;
-            require(
-                scope.is_none_or(|school| {
-                    config.school_ids.is_empty() || config.school_ids.contains(&school)
-                }),
-                "目标不适用于当前学校",
-            )?;
-            require(
-                config.cooperation_id == input.cooperation_id,
-                "入口合作项目与审核版本不一致",
-            )?;
-            require(
-                config.channels.iter().any(|item| &item.key == channel),
-                "目标渠道不存在",
-            )?;
+        ShortcutAction::External { .. } => {
+            actor.platform()?;
+            require(scope.is_none(), "本校入口不能配置外部动作")?;
         }
         ShortcutAction::None => {}
     }
@@ -81,17 +58,50 @@ pub(super) async fn validate_shortcut(
 
 pub(super) async fn write_shortcut(
     tx: &mut Transaction<'_, Postgres>,
+    actor: &Actor,
     scope: Option<Uuid>,
     object: Uuid,
     value: &ShortcutInput,
+    files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<()> {
-    let version = if let ShortcutAction::TargetChannel { version_id, .. } = &value.action {
-        Some(*version_id)
+    let external = match &value.action {
+        ShortcutAction::External { config } => {
+            validate_target(tx, config, files).await?;
+            Some(json!(config))
+        }
+        _ => None,
+    };
+    let current: Option<(Uuid, Value)> = sqlx::query_as("SELECT v.id,v.config FROM operation_resources r JOIN operation_entry_versions v ON v.id=r.target_version_id AND v.entry_id=r.id WHERE r.id=$1")
+        .bind(object).fetch_optional(&mut **tx).await?;
+    let unchanged = external
+        .as_ref()
+        .zip(current.as_ref())
+        .is_some_and(|(config, (_, previous))| config == previous);
+    if current.is_some() && !unchanged {
+        withdraw_versions(tx, actor, object).await?;
+    }
+    let action = if external.is_some() {
+        json!({"kind":"external"})
+    } else {
+        json!(value.action)
+    };
+    let previous = if unchanged {
+        current.map(|(id, _)| id)
     } else {
         None
     };
-    sqlx::query("INSERT INTO operation_resources(id,school_id,kind,title,subtitle,badge,image_ref,category_id,cooperation_id,action,target_version_id,active,featured,sort_order,starts_at,ends_at) VALUES($1,$2,'shortcut',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(id) DO UPDATE SET title=$3,subtitle=$4,badge=$5,image_ref=$6,category_id=$7,cooperation_id=$8,action=$9,target_version_id=$10,active=$11,featured=$12,sort_order=$13,starts_at=$14,ends_at=$15,revision=operation_resources.revision+1").bind(object).bind(scope).bind(&value.title).bind(&value.subtitle).bind(&value.badge).bind(json!(value.image_ref)).bind(value.category_id).bind(value.cooperation_id).bind(json!(value.action)).bind(version).bind(value.active).bind(value.featured).bind(value.sort_order).bind(value.starts_at).bind(value.ends_at).execute(&mut **tx).await?;
-
+    sqlx::query("INSERT INTO operation_resources(id,school_id,kind,title,subtitle,badge,image_ref,note,action,target_version_id,active,featured,sort_order,starts_at,ends_at) VALUES($1,$2,'shortcut',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(id) DO UPDATE SET title=$3,subtitle=$4,badge=$5,image_ref=$6,note=$7,action=$8,target_version_id=$9,active=$10,featured=$11,sort_order=$12,starts_at=$13,ends_at=$14,revision=operation_resources.revision+1")
+        .bind(object).bind(scope).bind(&value.title).bind(&value.subtitle).bind(&value.badge).bind(json!(value.image_ref)).bind(&value.note).bind(action).bind(previous).bind(value.active).bind(value.featured).bind(value.sort_order).bind(value.starts_at).bind(value.ends_at).execute(&mut **tx).await?;
+    if let Some(config) = external.filter(|_| !unchanged) {
+        let version = Uuid::now_v7();
+        sqlx::query("INSERT INTO operation_entry_versions(id,entry_id,config,state,creator_id,version_number,content_digest) SELECT $1,$2,$3,'draft',$4,coalesce(max(version_number),0)+1,$5 FROM operation_entry_versions WHERE entry_id=$2")
+            .bind(version).bind(object).bind(&config).bind(actor.id).bind(crate::business::hash(&config.to_string())).execute(&mut **tx).await?;
+        sqlx::query("UPDATE operation_resources SET target_version_id=$2 WHERE id=$1")
+            .bind(object)
+            .bind(version)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
 }
 
@@ -100,7 +110,10 @@ pub(super) async fn draft_preview(
     input: DraftPreviewInput,
 ) -> Result<Value> {
     let CommandContext {
-        tx, actor, scope, ..
+        tx,
+        actor,
+        scope,
+        repository,
     } = context;
     let school = school(scope)?;
     auth(tx, actor, Some(school), "operation.shortcut.preview").await?;
@@ -139,7 +152,7 @@ pub(super) async fn draft_preview(
     sqlx::query("SAVEPOINT operation_preview")
         .execute(&mut **tx)
         .await?;
-    write_shortcut(tx, source, id, &input.draft).await?;
+    write_shortcut(tx, actor, source, id, &input.draft, &repository.1).await?;
     let rows = select(tx, school, input.at, true).await?;
     sqlx::query("ROLLBACK TO SAVEPOINT operation_preview")
         .execute(&mut **tx)
@@ -148,7 +161,7 @@ pub(super) async fn draft_preview(
         .execute(&mut **tx)
         .await?;
     Ok(
-        json!({"id":"current","server_time":Utc::now(),"token":input.token,"items":rows,"featured":[],"categories":[],"has_more":false,"preview":true}),
+        json!({"id":"current","server_time":Utc::now(),"token":input.token,"items":rows,"featured":[],"has_more":false,"preview":true}),
     )
 }
 
@@ -172,9 +185,6 @@ pub(super) async fn overlay(
         let value = shortcut_input(get_manage(tx, None, "home-shortcuts", id).await?)?;
         require(value.active, "平台停用的入口不能由学校重新启用")?;
         validate_shortcut(tx, actor, None, &value).await?;
-    }
-    if let Some(Some(category)) = input.presentation.category_id {
-        sqlx::query("SELECT id FROM operation_service_categories WHERE id=$1 AND active AND (school_id IS NULL OR school_id=$2) FOR KEY SHARE").bind(category).bind(scope).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     }
     if let Some(ImageRef::Asset { id: asset }) = &input.presentation.image_ref {
         check_image(tx, Some(scope), *asset).await?;

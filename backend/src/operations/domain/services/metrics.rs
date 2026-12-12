@@ -26,14 +26,11 @@ pub struct OutcomeInput {
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReportInput {
-    pub partner_id: Option<Uuid>,
     #[serde(default)]
     pub school_ids: Vec<Uuid>,
     pub resource_id: Option<Uuid>,
     pub target_version_id: Option<Uuid>,
-    pub cooperation_id: Option<Uuid>,
     pub placement: Option<String>,
-    pub channel: Option<String>,
     pub starts_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
 }

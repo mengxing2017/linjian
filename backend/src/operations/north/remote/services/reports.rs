@@ -82,7 +82,6 @@ fn report_csv(result: Value) -> Result<Response> {
         "target_version",
         "title",
         "provider",
-        "cooperation_id",
         "placement",
         "views",
         "clicks",
@@ -107,7 +106,7 @@ fn report_csv(result: Value) -> Result<Response> {
         let fields: Vec<String> = columns
             .iter()
             .map(|key| {
-                let cell = if ["title", "provider", "cooperation_id", "placement"].contains(key) {
+                let cell = if ["title", "provider", "placement"].contains(key) {
                     &row["dimensions"][*key]
                 } else {
                     &row[*key]

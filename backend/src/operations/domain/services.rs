@@ -8,16 +8,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod target;
-pub use target::{Channel, ChannelAction, DecisionInput, TargetInput};
+pub use target::{ChannelAction, DecisionInput, TargetInput};
 mod shortcut;
 pub use shortcut::{
     BatchInput, BatchItem, DraftPreviewInput, OverrideInput, Presentation, ShortcutAction,
     ShortcutInput,
 };
 mod catalog;
-pub use catalog::{CatalogQuery, CategoryInput};
-mod cooperation;
-pub use cooperation::{CooperationInput, PartnerInput};
+pub use catalog::CatalogQuery;
 mod marketing;
 pub use marketing::{MarketingEvent, MarketingInput};
 mod metrics;

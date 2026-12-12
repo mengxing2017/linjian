@@ -8,9 +8,8 @@ pub enum ShortcutAction {
         page: String,
         object_id: Option<Uuid>,
     },
-    TargetChannel {
-        version_id: Uuid,
-        channel: String,
+    External {
+        config: Box<TargetInput>,
     },
 }
 #[derive(Clone, Deserialize, Serialize)]
@@ -21,8 +20,7 @@ pub struct ShortcutInput {
     pub subtitle: String,
     pub badge: String,
     pub image_ref: ImageRef,
-    pub category_id: Option<Uuid>,
-    pub cooperation_id: Option<Uuid>,
+    pub note: Option<String>,
     pub action: ShortcutAction,
     pub active: bool,
     pub featured: bool,
@@ -33,12 +31,6 @@ pub struct ShortcutInput {
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Presentation {
-    #[serde(
-        default,
-        deserialize_with = "category_overlay",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub category_id: Option<Option<Uuid>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -53,11 +45,6 @@ pub struct Presentation {
     pub featured: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sort_order: Option<i32>,
-}
-fn category_overlay<'de, Deserializer: serde::Deserializer<'de>>(
-    deserializer: Deserializer,
-) -> std::result::Result<Option<Option<Uuid>>, Deserializer::Error> {
-    Ok(Some(Option::<Uuid>::deserialize(deserializer)?))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +81,9 @@ impl ShortcutInput {
         text(&self.title, 1, 40)?;
         text(&self.subtitle, 0, 80)?;
         text(&self.badge, 0, 12)?;
+        if let Some(note) = &self.note {
+            text(note, 0, 1000)?;
+        }
         require(
             self.starts_at
                 .zip(self.ends_at)
@@ -106,10 +96,7 @@ impl ShortcutInput {
                 object_id: *object_id,
             }
             .validate(),
-            ShortcutAction::TargetChannel { channel, .. } => {
-                text(channel, 1, 40)?;
-                Ok(())
-            }
+            ShortcutAction::External { config } => config.validate(),
             ShortcutAction::None => Ok(()),
         }
     }

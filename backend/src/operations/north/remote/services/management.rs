@@ -39,20 +39,6 @@ pub(super) async fn manage_detail(
     )
     .await
 }
-pub(super) async fn options(
-    State(app): State<Application>,
-    actor: Actor,
-    Path(keys): Keys,
-) -> Result<ApiResponse> {
-    run(
-        app,
-        actor,
-        scope(&keys)?,
-        ServiceCommand::Options,
-        "operation-service-target-options",
-    )
-    .await
-}
 pub(super) async fn save(
     State(app): State<Application>,
     actor: Actor,
@@ -101,7 +87,7 @@ pub(super) async fn decision(
     Path((target, action)): Path<(Uuid, String)>,
     input: Input,
 ) -> Result<ApiResponse> {
-    let request: DecisionRequest = input.decode("operation-target-reviews")?;
+    let request: DecisionRequest = input.decode("operation-entry-reviews")?;
     run(
         app,
         actor,
@@ -109,14 +95,14 @@ pub(super) async fn decision(
         ServiceCommand::TargetDecision {
             id: request.version_id,
             input: DecisionInput {
-                target_id: Some(target),
-                target_revision: Some(request.revision),
+                entry_id: target,
+                entry_revision: request.revision,
                 revision: request.version_revision,
                 decision: action,
                 reason: request.reason,
             },
         },
-        "operation-target-reviews",
+        "operation-entry-reviews",
     )
     .await
 }
