@@ -145,8 +145,6 @@ async fn operation_reads_use_snapshots_without_creating_or_locking_configuration
             entity: "home-shortcuts".into(),
             query: CatalogQuery::default(),
         }),
-        Command::Services(ServiceCommand::Marketing),
-        Command::Services(ServiceCommand::MarketingSettings),
     ] {
         let value = tokio::time::timeout(
             std::time::Duration::from_secs(1),

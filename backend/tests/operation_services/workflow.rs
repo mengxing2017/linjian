@@ -481,7 +481,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped() {
+async fn draft_preview_batch_atomicity_and_reports_are_scoped() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
@@ -936,60 +936,6 @@ async fn draft_preview_batch_atomicity_reports_and_official_marketing_are_scoped
     .await
     .unwrap();
     assert_eq!(retained, 1);
-    let slot=ops.execute(&root,None,save("marketing-slots",json!({"revision":0,"name":"学校官方单元","ad_unit_id":"adunit-test","format":"rewarded","reward_scene":"service_theme","qualification":"测试资格材料","active":true}),None)).await.unwrap();
-    let slot_id = slot["id"].as_str().unwrap().parse::<Uuid>().unwrap();
-    assert!(
-        ops.execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::Marketing)
-        )
-        .await
-        .unwrap()["items"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-    ops.execute(
-        &root,
-        Some(school),
-        Command::Services(ServiceCommand::MarketingSetting {
-            id: slot_id,
-            revision: 0,
-            enabled: true,
-        }),
-    )
-    .await
-    .unwrap();
-    let marketing = ops
-        .execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::Marketing),
-        )
-        .await
-        .unwrap();
-    assert_eq!(marketing["items"][0]["id"], slot["id"]);
-    assert!(!marketing.to_string().contains("测试资格材料"));
-    let marketing_event = json!({"event_id":Uuid::new_v4(),"slot_id":slot_id,"event_type":"client_completed","occurred_at":chrono::Utc::now()});
-    for _ in 0..2 {
-        ops.execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::MarketingEvent(
-                serde_json::from_value(marketing_event.clone()).unwrap(),
-            )),
-        )
-        .await
-        .unwrap();
-    }
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM marketing_events")
-            .fetch_one(&pool)
-            .await
-            .unwrap(),
-        1
-    );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
             .fetch_one(&pool)

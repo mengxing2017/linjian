@@ -18,11 +18,17 @@ BEGIN
  IF to_regclass('school_resources') IS NOT NULL OR to_regclass('resource_publications') IS NOT NULL THEN
   RAISE EXCEPTION 'retired resource tables still exist';
  END IF;
+ IF to_regclass('marketing_events') IS NOT NULL OR to_regclass('school_marketing_settings') IS NOT NULL OR to_regclass('marketing_slots') IS NOT NULL THEN
+  RAISE EXCEPTION 'retired marketing tables still exist';
+ END IF;
  IF to_regclass('operation_resources') IS NULL OR to_regclass('operation_resource_publications') IS NULL THEN
   RAISE EXCEPTION 'missing operation resource tables';
  END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(forum_permission_catalog()) permission WHERE permission->>'key' LIKE 'resource.school.%') THEN
   RAISE EXCEPTION 'retired resource permissions still exist';
+ END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(forum_permission_catalog()) permission WHERE permission->>'key' LIKE 'operation.marketing.%') THEN
+  RAISE EXCEPTION 'retired marketing permissions still exist';
  END IF;
  FOR resource_kind IN SELECT unnest(ARRAY['service','legal','tag','blocked_word']) LOOP
   BEGIN
