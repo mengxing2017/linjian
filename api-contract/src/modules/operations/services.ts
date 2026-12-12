@@ -14,10 +14,8 @@ export interface ShortcutInput {
   action: ShortcutAction; active: boolean; featured: boolean; sort_order: number; starts_at: string | null; ends_at: string | null
 }
 export interface Shortcut extends ShortcutInput { id: string; school_id: string | null; versions: TargetVersion[]; target_version_id: string | null }
-export interface MarketingInput { revision: number; name: string; ad_unit_id: string; format: 'custom' | 'rewarded'; reward_scene: 'service_theme' | null; qualification: string; active: boolean }
-export interface MarketingSlot { id: string; name: string; ad_unit_id: string; format: 'custom' | 'rewarded'; reward_scene: 'service_theme' | null }
 export interface EntityInputs {
-  'home-shortcuts': ShortcutInput; 'marketing-slots': MarketingInput
+  'home-shortcuts': ShortcutInput
 
 }
 export type ServiceEntity = keyof EntityInputs
@@ -76,9 +74,5 @@ export function createServiceOperationsClient(client: Client) {
     report: (school: string | undefined, starts_at: string, ends_at: string, filters: ReportFilters = {}) => client.requestResource<OperationReport>(`${root(school)}/operation-reports`, 'POST', { starts_at, ends_at, ...filters }),
     readReport: (school: string | undefined, id: string, page = 1, size = 30) => client.requestResource<OperationReport>(`${root(school)}/operation-reports/${encoded(id)}${serviceQuery({page,size})}`),
     exportReport: (school: string | undefined, id: string) => client.requestBinary(`${root(school)}/operation-reports/${encoded(id)}/export`),
-    marketing: (school: string) => client.requestResource<{ id: string; items: MarketingSlot[] }>(`${root(school)}/marketing`),
-    marketingSettings: (school: string) => client.requestResource<{ id: string; items: { id: string; name: string; format: string; available: boolean; enabled: boolean; revision: number }[] }>(`${root(school)}/marketing-settings`),
-    marketingEvent: (school: string, event: { event_id: string; slot_id: string; event_type: 'loaded' | 'error' | 'show_api_success' | 'closed_early' | 'client_completed'; occurred_at: string }) => client.requestResource<{ id: string; accepted: boolean }>(`${root(school)}/marketing-events`, 'POST', event),
-    marketingSetting: (school: string, id: string, revision: number, enabled: boolean) => client.requestResource<{ id: string; revision: number; enabled: boolean }>(`${root(school)}/marketing/${encoded(id)}`, 'PATCH', { revision, enabled }),
   }
 }

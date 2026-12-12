@@ -10,8 +10,6 @@ export type {
   EntityRecord,
   ExecutionAction,
   ManageSet,
-  MarketingInput,
-  MarketingSlot,
   OperationEvent,
   OperationOutcome,
   OperationReport,

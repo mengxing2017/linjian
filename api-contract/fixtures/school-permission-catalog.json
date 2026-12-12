@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-03.2",
+      "catalog_version": "2026-12-13.1",
       "permissions": [
         {
           "id": "P01",
@@ -947,42 +947,6 @@
             "operation.report.read"
           ],
           "high_risk": true
-        },
-        {
-          "id": "P58",
-          "key": "operation.marketing.read",
-          "name": "官方营销：查看",
-          "description": "仅限当前学校，不授予平台目标审核或合作凭据访问权限",
-          "group": "服务运营",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [],
-          "high_risk": false
-        },
-        {
-          "id": "P59",
-          "key": "operation.marketing.update",
-          "name": "官方营销：更新",
-          "description": "仅限当前学校，不授予平台目标审核或合作凭据访问权限",
-          "group": "服务运营",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [
-            "operation.marketing.read"
-          ],
-          "high_risk": false
         },
         {
           "id": "P60",
