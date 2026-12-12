@@ -1,0 +1,123 @@
+<script setup lang="ts">
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { insertEmoji, platformEmoji } from '@linjian/emoji-data'
+import { normalizeMessageText } from '../../../../features/direct-messages/api'
+import EmojiText from '../../../../shared/emoji/EmojiText.vue'
+
+const props = defineProps<{ modelValue: string; disabled: boolean; sending: boolean; pending: boolean; height: number }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; keyboard: [height: number]; submit: [value: string] }>()
+const expanded = ref(false), focused = ref(false), emoji = ref(false), hint = ref('')
+const selectionStart = ref(-1), selectionEnd = ref(-1)
+let selection = { start: 0, end: 0 }, revision = 0, capturing = false
+const count = computed(() => Array.from(props.modelValue.replace(/\r\n/g, '\n').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')).length)
+function valid(value: string) { try { normalizeMessageText(value); return true } catch { return false } }
+const canSend = computed(() => !props.disabled && !props.sending && !props.pending && valid(props.modelValue))
+const inputHeight = computed(() => expanded.value ? Math.max(48, Math.min(102, props.height * .24)) : 44)
+const emojiHeight = computed(() => Math.max(0, Math.min(220, props.height - inputHeight.value - 136)))
+
+function collapse() {
+  revision++; expanded.value = false; focused.value = false; emoji.value = false; capturing = false; hint.value = ''
+  selectionStart.value = -1; selectionEnd.value = -1
+  uni.hideKeyboard?.(); emit('keyboard', 0)
+}
+function focus() { if (!props.disabled) { expanded.value = true; emoji.value = false; focused.value = true } }
+function blur(raw: unknown) {
+  const event = raw as { detail?: { cursor?: number } }
+  const cursor = event.detail?.cursor
+  if (!emoji.value && !capturing && typeof cursor === 'number' && cursor >= 0) selection = { start: cursor, end: cursor }
+  focused.value = false
+}
+function input(raw: unknown) {
+  const event = raw as { detail: { value: string; cursor?: number } }
+  revision++; capturing = false; hint.value = ''
+  const value = event.detail.value, cursor = event.detail.cursor ?? value.length
+  selection = { start: cursor, end: cursor }; selectionStart.value = -1; selectionEnd.value = -1
+  emit('update:modelValue', value)
+}
+function capture() {
+  if (!focused.value || emoji.value || capturing || props.disabled) return
+  capturing = true
+  const turn = ++revision
+  uni.getSelectedTextRange?.({ success: range => {
+    if (turn === revision && capturing && !props.disabled && typeof range.start === 'number' && typeof range.end === 'number' && range.start >= 0 && range.end >= range.start) selection = { start: range.start, end: range.end }
+  } })
+}
+async function toggleEmoji() {
+  if (props.disabled) return
+  if (emoji.value) {
+    const turn = ++revision
+    capturing = false; emoji.value = false
+    selectionStart.value = selection.start; selectionEnd.value = selection.end
+    await nextTick()
+    if (turn === revision && expanded.value && !emoji.value && !props.disabled) focused.value = true
+  } else {
+    capture(); expanded.value = true; emoji.value = true; focused.value = false
+    uni.hideKeyboard?.(); emit('keyboard', 0)
+  }
+}
+function insert(symbol: string) {
+  if (props.disabled || !emoji.value) return
+  revision++; capturing = false
+  const next = insertEmoji(props.modelValue, symbol, selection.start, selection.end, 1000)
+  if (!next) { hint.value = '最多 1000 字，无法插入该表情'; return }
+  hint.value = ''; selection = { start: next.cursor, end: next.cursor }
+  emit('update:modelValue', next.text)
+}
+function keyboardChanged(event: { detail: { height: number } }) {
+  if (!expanded.value || emoji.value || props.disabled || (!focused.value && event.detail.height > 0)) return
+  emit('keyboard', Math.max(0, event.detail.height || 0))
+}
+function submit(raw: unknown) {
+  const event = raw as { detail?: { value?: { content?: string } } }
+  if (props.disabled || props.sending || props.pending) return
+  const value = (emoji.value ? undefined : event.detail?.value?.content) ?? props.modelValue
+  if (!valid(value)) return
+  emit('update:modelValue', value); emit('submit', value)
+}
+watch(() => props.disabled, value => { if (value) collapse() })
+watch(() => props.modelValue, value => { if (!value) { selection = { start: 0, end: 0 }; hint.value = '' } })
+onUnmounted(collapse)
+</script>
+
+<template>
+  <form class="dm-composer" :class="{ expanded }" @submit="submit">
+    <view v-if="expanded" class="composer-heading"><text>写私信</text><button class="lj-button--plain" @tap="collapse">收起</button></view>
+    <view class="compose-fields">
+      <textarea name="content" class="compose-input" aria-label="私信正文" placeholder="输入私信" :value="modelValue" :disabled="disabled" :focus="focused" :selection-start="selectionStart" :selection-end="selectionEnd" :style="{ height: `${inputHeight}px` }" :adjust-position="false" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" @focus="focus" @blur="blur" @input="input" @keyboardheightchange="keyboardChanged" />
+      <view class="compose-tools">
+        <button v-if="expanded" class="lj-button--plain emoji-toggle" :aria-label="emoji ? '返回键盘' : '选择表情'" @touchstart="capture" @tap="toggleEmoji">{{ emoji ? '⌨' : '☺' }}</button>
+        <text v-if="expanded" class="compose-count" :class="{ over: count > 1000 }">{{ count }}/1000</text>
+        <button class="send" form-type="submit" :disabled="!canSend">{{ sending ? '发送中…' : '发送' }}</button>
+      </view>
+    </view>
+    <view v-if="!expanded" class="compose-caption"><text>{{ modelValue.trim() ? '草稿 · 点输入框继续' : '文字和表情' }}</text><text :class="{ over: count > 1000 }">{{ count }}/1000</text></view>
+    <text v-if="hint || count > 1000" class="compose-caption over">{{ hint || '最多 1000 字，请删减后发送' }}</text>
+    <scroll-view v-if="emoji" scroll-y class="emoji-panel" :style="{ height: `${emojiHeight}px` }">
+      <view class="emoji-grid"><button v-for="item in platformEmoji" :key="item.id" :aria-label="item.label" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
+      <text class="compose-caption">Twemoji · CC BY 4.0 / Emojibase · MIT</text>
+    </scroll-view>
+  </form>
+</template>
+
+<style scoped>
+.dm-composer { padding: 8px 14px 6px; background: #fff; border-top: 1px solid #dce7e0; }
+.dm-composer.expanded { padding-top: 0; border-radius: 17px 17px 0 0; }
+.composer-heading, .compose-fields, .compose-tools, .compose-caption { display: flex; align-items: center; gap: 8px; }
+.composer-heading, .compose-caption { justify-content: space-between; }
+.composer-heading { font-size: 14px; font-weight: 700; }
+.composer-heading button, .emoji-toggle { min-width: 44px; min-height: 44px; font-size: 13px; }
+.compose-fields { align-items: flex-end; }
+.compose-input { flex: 1; min-width: 0; box-sizing: border-box; padding: 10px 11px; border: 1px solid #d8e4db; border-radius: 13px; background: #f4f7f4; font-size: 16px; line-height: 1.45; color: #192b25; }
+.expanded .compose-fields { flex-direction: column; align-items: stretch; gap: 5px; }
+.expanded .compose-input { flex: none; width: 100%; border-color: #a9c6b4; }
+.compose-tools button { margin: 0; }
+.compose-count { margin-left: auto; font-size: 12px; color: #52665e; }
+.emoji-toggle { color: #215c47; font-size: 22px; }
+.send { min-height: 44px; min-width: 64px; padding: 0 13px; border: 0; border-radius: 13px; font-size: 14px; font-weight: 600; background: var(--primary, #215c47); color: #fff; }
+.send[disabled] { background: #e6ede8; color: #52665e; }
+.compose-caption { color: #52665e; font-size: 11px; padding-top: 4px; }
+.over { color: #9d332c; }
+.emoji-panel { margin-top: 6px; background: #edf4ef; border-radius: 10px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 5px; }
+.emoji-grid button { min-height: 42px; padding: 0; margin: 0; font-size: 20px; background: #fff; }
+</style>
