@@ -14,7 +14,7 @@ const blank = defineComponent({ setup: () => () => h('view') })
 async function flush() { for (let turn = 0; turn < 8; turn++) await nextTick() }
 function setup(own = false) {
   const value: UserProfile = {
-    id: user, school_id: school, nickname: '小林', school_name: '林间大学', avatar_url: null, avatar_version: null,
+    id: user, school_id: school, nickname: '小林', school_name: '邻间大学', avatar_url: null, avatar_version: null,
     stats: { post_count: 12, collection_count: 8, received_like_count: 24, received_collect_count: 6, following_count: 3, follower_count: 9 },
     viewer: { is_self: own, following: false, followed_by: false, can_follow: !own, can_view_likes: own, likes_visibility: 'private' },
     ...(own ? { preference_revision: 0 } : {}),

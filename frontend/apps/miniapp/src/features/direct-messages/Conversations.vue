@@ -39,7 +39,7 @@ defineExpose({ show, hide, refresh: () => poll.refresh(), loadMore: () => load(t
   <view class="page compact-page">
     <text class="muted">仅支持纯文字。离开小程序后可能无法及时收到提醒。</text>
     <view v-for="item in rows" :key="item.id" class="card conversation" role="button" :aria-label="`与${item.nickname}的会话，${item.unread_count}条未读`" @tap="navigate(`/pages/user/directMessage?id=${encodeURIComponent(item.id)}`)">
-      <view v-if="item.kind === 'official'" class="official-avatar">林间</view><CommunityUserAvatar v-else :source="item.avatar_url" :size="80" />
+      <view v-if="item.kind === 'official'" class="official-avatar">邻间</view><CommunityUserAvatar v-else :source="item.avatar_url" :size="80" />
       <view class="conversation-copy"><text class="title">{{ item.nickname }}{{ item.official ? ' · 官方' : item.is_mutual ? ' · 已互关' : '' }}</text><text class="preview">{{ item.preview ?? (item.last_seq ? '部分历史消息已按保留规则清理' : '还没有消息') }}</text><text v-if="!item.can_message" class="muted">当前只读 · 暂不能发送私信</text><text class="muted">{{ item.updated_at.slice(0, 16).replace('T', ' ') }}{{ item.muted ? ' · 免打扰' : '' }}</text></view>
       <text v-if="item.unread_count" class="unread">{{ item.unread_count > 99 ? '99+' : item.unread_count }}</text>
     </view>
