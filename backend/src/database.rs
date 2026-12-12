@@ -1,9 +1,62 @@
-use sqlx::{PgPool, migrate::Migrator};
+use sqlx::{
+    Connection, PgPool,
+    migrate::{Migrate, MigrateError, Migrator},
+};
 
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
-pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    MIGRATOR.run(pool).await
+pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
+    const SERVICE_CUTOVER: i64 = 23;
+    let migrator = Migrator {
+        migrations: MIGRATOR.migrations.clone(),
+        locking: false,
+        ..Migrator::DEFAULT
+    };
+    let mut connection = pool.acquire().await?;
+    connection.close_on_drop();
+    connection.lock().await?;
+    migrator
+        .run_direct(Some(SERVICE_CUTOVER - 1), &mut *connection, false)
+        .await?;
+    let applied = connection
+        .list_applied_migrations(&migrator.table_name)
+        .await?;
+    if !applied
+        .iter()
+        .any(|record| record.version == SERVICE_CUTOVER)
+    {
+        let mut transaction = connection.begin().await?;
+        sqlx::raw_sql(
+            "LOCK TABLE operation_resources, operation_service_targets, operation_target_versions,
+             operation_target_reviews, operation_partners, operation_cooperations,
+             operation_report_snapshots, operation_daily_metrics, operation_metric_events,
+             operation_action_events IN ACCESS EXCLUSIVE MODE",
+        )
+        .execute(&mut *transaction)
+        .await?;
+        let needs_bridge: bool =
+            sqlx::query_scalar(include_str!("database/service_cutover_needed.sql"))
+                .fetch_one(&mut *transaction)
+                .await?;
+        if needs_bridge {
+            sqlx::raw_sql(include_str!("database/service_cutover_stage.sql"))
+                .execute(&mut *transaction)
+                .await
+                .map_err(|error| MigrateError::ExecuteMigration(error, SERVICE_CUTOVER))?;
+        }
+        migrator
+            .run_direct(Some(SERVICE_CUTOVER), &mut *transaction, false)
+            .await?;
+        if needs_bridge {
+            sqlx::raw_sql(include_str!("database/service_cutover_restore.sql"))
+                .execute(&mut *transaction)
+                .await
+                .map_err(|error| MigrateError::ExecuteMigration(error, SERVICE_CUTOVER))?;
+        }
+        transaction.commit().await?;
+    }
+    migrator.run_direct(None, &mut *connection, false).await?;
+    connection.unlock().await
 }
 
 impl From<sqlx::Error> for crate::business::Error {
