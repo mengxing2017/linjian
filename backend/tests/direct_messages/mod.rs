@@ -429,7 +429,7 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .execute(alice, Operation::Messages(official_id, Query::default()))
         .await
         .unwrap();
-    assert_eq!(timeline["conversation"]["nickname"], "林间管理号");
+    assert_eq!(timeline["conversation"]["nickname"], "邻间管理号");
     assert!(timeline["conversation"].get("internal_basis").is_none());
     assert!(timeline["items"][0].get("operator_account_id").is_none());
     service
