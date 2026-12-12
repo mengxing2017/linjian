@@ -11,13 +11,6 @@ afterEach(() => {
 })
 const icon = defineComponent({ setup: () => () => h('text') })
 const empty = defineComponent({ setup: () => () => h('view') })
-const marketingShow = vi.fn()
-const marketing = defineComponent({
-  setup: (_props, { expose }) => {
-    expose({ show: marketingShow, hide: vi.fn() })
-    return () => h('view')
-  },
-})
 async function settle() {
   await Promise.resolve()
   await Promise.resolve()
@@ -188,7 +181,6 @@ it('reserves one of four shortcut slots for all services and records impressions
       '../../shared/concurrency': concurrency,
       './policy': { uuid: () => 'event' },
       './service-metrics': { sendServiceEvent: metric },
-      './OfficialMarketing.vue': { default: marketing },
       '../../shared/AppIcon.vue': { default: icon },
     },
   )
@@ -213,9 +205,8 @@ it('reserves one of four shortcut slots for all services and records impressions
     'item-1',
     'item-2',
   ])
-  expect(marketingShow).toHaveBeenCalledOnce()
-  await mounted.exposed.value.refresh(); await settle()
-  expect(marketingShow).toHaveBeenCalledTimes(2)
+  await mounted.exposed.value.refresh()
+  expect(catalog).toHaveBeenCalledTimes(2)
   mounted.unmount()
   expect(disconnect).toHaveBeenCalledTimes(3)
 })
