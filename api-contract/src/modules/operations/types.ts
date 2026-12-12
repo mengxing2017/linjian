@@ -67,7 +67,6 @@ export interface Display {
   qrcode: OperationResource | null
   banners: OperationResource[]
   shortcuts: EffectiveService[]
-  categories: { id: string; name: string }[]
   config_token: string
   customer: {
     enabled: boolean
