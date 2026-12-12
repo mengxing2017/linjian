@@ -52,7 +52,7 @@ it('manages people separately, confirms removal and invalidates the following fe
   expect(follows).toHaveBeenCalledOnce()
   expect(text(mounted.root)).toContain('关注的人')
   tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '查看关注内容')[0])
-  expect(navigate).toHaveBeenCalledWith('/pages/index/hot')
+  expect(navigate).toHaveBeenCalledWith('/pages/tabs/following')
   remove()
   await vi.waitFor(() => expect(follow).toHaveBeenCalledWith('school', 'author', false))
   await nextTick()

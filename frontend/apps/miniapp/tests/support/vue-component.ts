@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as Vue from 'vue'
 import * as Cancellation from '../../src/shared/cancellation'
@@ -6,6 +7,32 @@ import * as ContentClock from '../../src/shared/use-content-clock'
 import * as EmojiData from '@linjian/emoji-data'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import ts from 'typescript'
+
+const srcRoot = fileURLToPath(new URL('../../src', import.meta.url))
+
+function resolveModule(baseFile: string, specifier: string) {
+  if (!specifier.startsWith('.')) return undefined
+  const base = path.resolve(path.dirname(baseFile), specifier)
+  return [base, `${base}.ts`, `${base}.vue`, path.join(base, 'index.ts'), path.join(base, 'index.vue')].find(candidate =>
+    existsSync(candidate),
+  )
+}
+
+// Feature implementations now live under the subpackage that owns them. Tests still
+// stub modules using the import specifiers from the original `src/features` layout.
+function originalComponent(file: string) {
+  const match = file.replaceAll('\\', '/').match(/\/src\/pages\/[^/]+\/(features\/.+)$/)
+  return match ? path.resolve(srcRoot, match[1]) : file
+}
+
+function sharedSuffix(left: string, right: string) {
+  const parts = (specifier: string) => specifier.replace(/^\.+\//, '').replace(/\.(?:vue|ts)$/, '').split('/').filter(Boolean)
+  const a = parts(left), b = parts(right)
+  const count = Math.min(a.length, b.length, 2)
+  if (!count) return false
+  for (let index = 1; index <= count; index++) if (a[a.length - index] !== b[b.length - index]) return false
+  return true
+}
 
 export interface TestNode {
   type: string
@@ -40,7 +67,7 @@ export function component(url: URL, dependencies: Record<string, unknown> = {}) 
     templateParseOptions: { isCustomElement },
   })
   const script = compileScript(descriptor, {
-    id: filename,
+    id: filename.replaceAll('\\', '/'),
     inlineTemplate: true,
     templateOptions: {
       compilerOptions: { isCustomElement },
@@ -63,11 +90,24 @@ export function component(url: URL, dependencies: Record<string, unknown> = {}) 
     if (name === '../../features/emoji/api') return { emojiApi: { preview: async () => { throw new Error('preview not mocked') } } }
     if (name.endsWith('/SearchControls.vue') || name.endsWith('/SelectionTabs.vue')) return { default: component(new URL(name, url)), __esModule: true }
     if (name.endsWith('/EmojiEditor.vue') || name.endsWith('/EmojiText.vue')) return { default: component(new URL(name, url)), __esModule: true }
-    if (name in dependencies) {
-      const dependency = dependencies[name]
-      return dependency && typeof dependency === 'object' && 'default' in dependency
-        ? { ...dependency, __esModule: true }
-        : dependency
+    const matched = (() => {
+      if (name in dependencies) return dependencies[name]
+      const wanted = resolveModule(filename, name)
+      if (!wanted) return undefined
+      const original = originalComponent(filename)
+      const entries = Object.entries(dependencies).filter(([specifier]) => specifier.startsWith('.'))
+      for (const [specifier, dependency] of entries) {
+        if (resolveModule(filename, specifier) === wanted || resolveModule(original, specifier) === wanted) return dependency
+      }
+      for (const [specifier, dependency] of entries) {
+        if (sharedSuffix(specifier, name)) return dependency
+      }
+      return undefined
+    })()
+    if (matched !== undefined) {
+      return matched && typeof matched === 'object' && 'default' in matched
+        ? { ...matched, __esModule: true }
+        : matched
     }
     throw new Error(`Missing component dependency: ${name}`)
   }

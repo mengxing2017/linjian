@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { executeResourceAction } from '../src/features/operations/actions'
+import { executeResourceAction } from '../src/pages/operations/features/operations/actions'
 afterEach(() => vi.unstubAllGlobals())
 it('opens supported service pages through the correct APIs', async () => {
   const switchTab = vi.fn(), navigateTo = vi.fn()
@@ -7,7 +7,7 @@ it('opens supported service pages through the correct APIs', async () => {
   await executeResourceAction({ kind: 'internal_page', page: 'feed' })
   const post = '50000000-0000-0000-0000-000000000001'
   await executeResourceAction({ kind: 'internal_page', page: 'post', object_id: post })
-  expect(switchTab).toHaveBeenCalledWith({ url: '/pages/index/index' })
+  expect(switchTab).toHaveBeenCalledWith({ url: '/pages/tabs/home' })
   expect(navigateTo).toHaveBeenCalledWith({ url: `/pages/index/detail?id=${post}` })
 })
 it('rejects removed pages without navigation', async () => {

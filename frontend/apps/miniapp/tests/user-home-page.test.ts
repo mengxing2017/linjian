@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
-import { createUserHome } from '../src/features/community/use-user-home'
+import { createUserHome } from '../src/pages/user/features/community/use-user-home'
 import type { UserProfile } from '../src/features/community/api'
 import { isPersonallyHidden } from '../src/features/community/api'
 import * as contentPreferences from '../src/features/community/content-preferences'
@@ -27,7 +27,7 @@ function setup(own = false) {
   const confirm = vi.fn().mockResolvedValue(true), navigate = vi.fn(), showToast = vi.fn()
   const setUserFollow = vi.fn().mockResolvedValue({ ...value, viewer: { ...value.viewer, following: true } })
   vi.stubGlobal('uni', { pageScrollTo: vi.fn(), showToast, showModal: vi.fn() })
-  const screen = component(new URL('../src/features/community/UserHome.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/community/UserHome.vue', import.meta.url), {
     './api': { communityApi: api, isPersonallyHidden }, './content-preferences': contentPreferences, '../identity/session': { session: { user: { id: own ? user : school } } },
     '../school-context/context': { scopeKey: () => 'scope', schoolContext: { id: school }, requireSchool: async () => true, onScopeChange: () => vi.fn() },
     '../../shared/use-page': { navigate, confirm, handlePageError: () => '请求失败' },

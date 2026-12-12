@@ -14,6 +14,6 @@ it('keeps the existing internal banner navigation available', async () => {
   vi.stubGlobal('uni',{switchTab,navigateTo})
   await executeBannerAction({kind:'internal_page',page:'feed'})
   await executeBannerAction({kind:'internal_page',page:'post',object_id:'50000000-0000-0000-0000-000000000001'})
-  expect(switchTab).toHaveBeenCalledWith({url:'/pages/index/index'})
+  expect(switchTab).toHaveBeenCalledWith({url:'/pages/tabs/home'})
   expect(navigateTo).toHaveBeenCalledWith({url:'/pages/index/detail?id=50000000-0000-0000-0000-000000000001'})
 })

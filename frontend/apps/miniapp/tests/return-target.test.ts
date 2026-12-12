@@ -3,7 +3,7 @@ import { clearReturnTarget, readReturnTarget, saveReturnTarget, savePublishTarge
 const mocks = vi.hoisted(() => ({ load: vi.fn(), restore: vi.fn(), session: { user: null as unknown } }))
 vi.mock('../src/features/school-context/context', () => ({ loadSchool: mocks.load, scopeKey: () => 'scope' }))
 vi.mock('../src/features/identity/session', () => ({ restoreSession: mocks.restore, session: mocks.session }))
-import { resumeReturnTarget } from '../src/features/identity/resume-target'
+import { resumeReturnTarget } from '../src/pages/user/features/identity/resume-target'
 const school = '40000000-0000-0000-0000-000000000001'
 const id = '40000000-0000-0000-0000-000000000002'
 let saved: unknown
@@ -64,7 +64,7 @@ it('resumes a whitelisted publish intent through its root after school authoriza
   mocks.session.user = { id: 'member' }
   mocks.load.mockResolvedValue(true)
   expect(await resumeReturnTarget()).toBe(true)
-  expect(uni.switchTab).toHaveBeenCalledWith({ url: '/pages/user/message' })
+  expect(uni.switchTab).toHaveBeenCalledWith({ url: '/pages/tabs/messages' })
   expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/index/publish' })
   expect(mocks.load).toHaveBeenCalledWith(undefined)
   expect(saved).toBeUndefined()

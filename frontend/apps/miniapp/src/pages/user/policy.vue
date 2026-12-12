@@ -2,12 +2,12 @@
 import { ref, watch } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { legalDocuments, legalTitles, type LegalDocumentKind } from '../../features/legal-documents/api'
-import { createPolicyPage } from '../../features/legal-documents/policy-page'
+import { createPolicyPage } from './features/legal-documents/policy-page'
 import { credentials } from '../../app/credentials'
 import { redirectToLogin } from '../../app/auth-navigation'
 import { restoreSession, session } from '../../features/identity/session'
 import { identityApi } from '../../features/identity/api'
-import { form } from '../../features/identity/onboarding-form'
+import { form } from './features/identity/onboarding-form'
 const kind = ref<LegalDocumentKind>()
 const page = createPolicyPage({
   read: legalDocuments.read,

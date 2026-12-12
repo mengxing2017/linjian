@@ -39,7 +39,7 @@ it('bridges registered page lifecycle events to feature components after refs be
   expect(refresh).toHaveBeenCalledOnce()
   for (let i = 0; i < 8; i++) await Promise.resolve()
   expect(stopPullDownRefresh).toHaveBeenCalledOnce()
-  expect(hooks.onShareAppMessage.mock.calls[0][0]()).toMatchObject({ path: '/pages/index/index' })
+  expect(hooks.onShareAppMessage.mock.calls[0][0]()).toMatchObject({ path: '/pages/tabs/home' })
   hooks.onShow.mock.calls[0][0]()
   expect(hooks.onShareAppMessage.mock.calls[0][0]()).toEqual({
     title: 'Campus',

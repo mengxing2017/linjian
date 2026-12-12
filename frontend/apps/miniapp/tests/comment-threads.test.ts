@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createCommentThreads } from '../src/features/community/comment-threads'
+import { createCommentThreads } from '../src/pages/index/features/community/comment-threads'
 import type { Comment, CommentThread } from '../src/features/community/api'
 
 const school = 'school', post = 'post'

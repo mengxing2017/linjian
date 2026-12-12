@@ -4,7 +4,7 @@ import { component, findAll, mount } from './support/vue-component'
 
 const fallback = '/static/images/login-cover.jpg'
 async function setup(value: unknown, failure = false) {
-  const mounted = mount(component(new URL('../src/features/identity/LoginShell.vue', import.meta.url), {
+  const mounted = mount(component(new URL('../src/pages/user/features/identity/LoginShell.vue', import.meta.url), {
     '../site/api': { brandingImageUrl: (path: string) => 'https://api.linjian.test' + path },
     '../site/state': { siteState: { settings: shallowRef(failure ? undefined : value) } },
   }))

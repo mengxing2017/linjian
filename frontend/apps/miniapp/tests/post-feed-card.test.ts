@@ -33,11 +33,11 @@ const post: CommunityPost = {
 const preview = vi.fn()
 
 it.each([
-  ['PostFeedCard.vue', 'author-name-button'],
-  ['Detail.vue', 'post-author-name'],
-  ['CommentItem.vue', 'comment-name'],
-])('left-aligns author names in %s instead of inheriting centered button content', (file, selector) => {
-  const source = readFileSync(new URL(`../src/features/community/${file}`, import.meta.url), 'utf8')
+  ['../src/features/community/PostFeedCard.vue', 'author-name-button'],
+  ['../src/pages/index/features/community/Detail.vue', 'post-author-name'],
+  ['../src/pages/index/features/community/CommentItem.vue', 'comment-name'],
+])('left-aligns author names in %s instead of inheriting centered button content', (path, selector) => {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8')
   const rule = source.match(new RegExp(`\\.${selector}\\s*\\{([^}]+)\\}`))?.[1]
   expect(rule).toMatch(/justify-content:\s*flex-start/)
 })

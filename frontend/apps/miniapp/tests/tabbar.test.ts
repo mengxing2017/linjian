@@ -27,7 +27,7 @@ import { openPublish, switchRoot } from '../src/app/navigation'
 
 afterEach(() => vi.unstubAllGlobals())
 it('bridges native instances to Vue state without duplicating business state or requests', async () => {
-  let route = 'pages/index/index'
+  let route = 'pages/tabs/home'
   vi.stubGlobal('getCurrentPages', () => [{ route }])
   vi.stubGlobal('uni', { showToast: vi.fn() })
   const scope = effectScope()
@@ -41,7 +41,7 @@ it('bridges native instances to Vue state without duplicating business state or 
   expect(first.setData.mock.lastCall![0].items[2]).toEqual(expect.objectContaining({ icon: '/static/icons/add-white.png', selectedIcon: '/static/icons/add-white.png' }))
   app.linjianTabbar!.attach(first)
   expect(first.setData).toHaveBeenCalledOnce()
-  route = 'pages/user/message'
+  route = 'pages/tabs/messages'
   app.linjianTabbar!.attach(second)
   expect(second.setData).toHaveBeenLastCalledWith(expect.objectContaining({ selected: 'messages' }))
   notificationSummary.state.count = 1

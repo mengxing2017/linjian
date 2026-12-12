@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import * as contentDate from '../src/shared/content-date'
 import * as postStatus from '../src/features/community/post-status'
-import * as postDetail from '../src/features/community/use-post-detail'
+import * as postDetail from '../src/pages/index/features/community/use-post-detail'
 import * as sharing from '../src/features/community/sharing'
 import * as invalidations from '../src/features/community/post-invalidations'
 import { isPersonallyHidden } from '../src/features/community/api'
@@ -47,13 +47,13 @@ async function setup(intent = '', comment = '') {
   const ensure = vi.fn().mockResolvedValue(true)
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: vi.fn(), ensure }); return () => h('view') } })
   const status = defineComponent({ props: ['error'], setup: props => () => h('text', props.error) })
-  const screen = component(new URL('../src/features/community/Detail.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/index/features/community/Detail.vue', import.meta.url), {
     './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/content-date': contentDate,
     '../../shared/PageWindow.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
     './AuthorAvatar.vue': { default: blank },
-    './CommentItem.vue': { default: component(new URL('../src/features/community/CommentItem.vue', import.meta.url), { './api': { isPersonallyHidden }, './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
+    './CommentItem.vue': { default: component(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), { './api': { isPersonallyHidden }, './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
     '../statistics/activity': { recordPage: vi.fn() },
     './post-status': postStatus,
     './api': { communityApi: api, isPersonallyHidden },

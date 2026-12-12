@@ -13,8 +13,8 @@ it('shares only the permitted route with neutral copy and a bundled static cover
 })
 it('never reuses stale or unauthorized post data in a callback', () => {
   for (const target of [undefined, { ...state, can_share: false }, { ...state, id: 'other' }, { ...state, school_id: 'other' }, { ...state, audit_status: 'pending' as const }, { ...state, visibility: 'hidden' as const }])
-    expect(postShare(target, 'school', 'post', true)).toMatchObject({ title: 'Linjian', path: '/pages/index/index' })
-  expect(postShare(state, 'school', 'post', false)).toMatchObject({ path: '/pages/index/index' })
+    expect(postShare(target, 'school', 'post', true)).toMatchObject({ title: 'Linjian', path: '/pages/tabs/home' })
+  expect(postShare(state, 'school', 'post', false)).toMatchObject({ path: '/pages/tabs/home' })
 })
 it('selects only a loaded, permitted post in the active school and never reuses a menu target', () => {
   const posts = [{ ...state, id: 'first' }, { ...state, id: 'second' }] as CommunityPost[]
@@ -22,10 +22,10 @@ it('selects only a loaded, permitted post in the active school and never reuses 
   expect(listPostShare(event('first'), posts, 'school', true).path).toContain('id=first')
   expect(listPostShare(event('second'), posts, 'school', true).path).toContain('id=second')
   for (const input of [undefined, { from: 'menu' }, event('missing'), event('first', 'other')])
-    expect(listPostShare(input, posts, 'school', true).path).toBe('/pages/index/index')
-  expect(listPostShare(event('first'), posts, 'school', false).path).toBe('/pages/index/index')
+    expect(listPostShare(input, posts, 'school', true).path).toBe('/pages/tabs/home')
+  expect(listPostShare(event('first'), posts, 'school', false).path).toBe('/pages/tabs/home')
   posts[0].can_share = false
-  expect(listPostShare(event('first'), posts, 'school', true).path).toBe('/pages/index/index')
+  expect(listPostShare(event('first'), posts, 'school', true).path).toBe('/pages/tabs/home')
 })
 it.each([[0, '0'], [9999, '9999'], [10000, '1万'], [12000, '1.2万'], [100000, '10万']])('formats %i without changing the stored count', (value, expected) => {
   expect(formatPostCount(value as number)).toBe(expected)

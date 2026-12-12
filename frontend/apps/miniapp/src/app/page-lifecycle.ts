@@ -145,7 +145,7 @@ export function useScreen(share = false) {
   })
   if (share)
     onShareAppMessage(
-      event => visible ? screen.value?.share?.(event) ?? { title: 'Linjian', path: '/pages/index/index' } : { title: 'Linjian', path: '/pages/index/index' },
+      event => visible ? screen.value?.share?.(event) ?? { title: 'Linjian', path: '/pages/tabs/home' } : { title: 'Linjian', path: '/pages/tabs/home' },
     )
   return screen
 }

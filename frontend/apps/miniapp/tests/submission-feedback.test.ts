@@ -2,8 +2,8 @@ import * as localFiles from '../src/shared/local-files'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import * as page from '../src/shared/use-page'
-import * as submission from '../src/features/school-changes/submission'
-import * as upload from '../src/features/school-changes/document-upload'
+import * as submission from '../src/pages/user/features/school-changes/submission'
+import * as upload from '../src/pages/user/features/school-changes/document-upload'
 import { component, findAll, mount, tap, text, type TestNode } from './support/vue-component'
 
 const scope = vi.hoisted(() => ({ listeners: new Set<() => void>() }))
@@ -54,7 +54,7 @@ async function schoolForm() {
     showToast: notify, chooseImage: vi.fn().mockResolvedValue({ tempFilePaths: ['/tmp/document'] }),
     getFileSystemManager: () => ({ unlink, readFile: ({ success }: { success: (value: unknown) => void }) => success({ data: new ArrayBuffer(2) }) }),
   })
-  const screen = component(new URL('../src/features/school-changes/SchoolChange.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/school-changes/SchoolChange.vue', import.meta.url), {
     '../../shared/local-files': localFiles,
     './api': { schoolChangesApi: api }, './submission': submission, './document-upload': upload,
     '../identity/session': { session: { user: { id: 'account', bound_school_id: 'from' } }, restoreSession: vi.fn().mockResolvedValue(true), login: vi.fn() },
@@ -150,7 +150,7 @@ function feedbackForm(props: Record<string, unknown> = {}) {
     emits: ['update:modelValue', 'busy', 'pending'],
     setup: (_, { emit }) => { imageMount(); imageEvents = emit; return () => h('view') },
   })
-  const screen = component(new URL('../src/features/feedback/Feedback.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/feedback/Feedback.vue', import.meta.url), {
     './api': { feedbackApi: api }, '../operations/policy': { uuid: () => `submission-${++key}` },
     '../school-context/context': {
       requireSchool, schoolContext: { id: 'school' }, scopeKey: () => 'scope',

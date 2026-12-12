@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
-import { postSearchRoute } from '../src/features/community/search-route'
+import { postSearchRoute } from '../src/pages/index/features/community/search-route'
 import { component, findAll, mount } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())

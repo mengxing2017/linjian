@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useProtectedScreen } from '../../app/page-lifecycle'
 import PageStatus from '../../shared/PageStatus.vue'
-import Screen from '../../features/operations/Services.vue'
+import Screen from './features/operations/Services.vue'
 const { screen, allowed, checking, error, retry } = useProtectedScreen()
 </script>
 <template>

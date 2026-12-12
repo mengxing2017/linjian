@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { createSchoolRecommendations } from '../src/features/school-context/school-recommendations'
-import { LocationFailure, location, normalizeCoordinates } from '../src/features/school-context/location'
+import { createSchoolRecommendations } from '../src/pages/user/features/school-context/school-recommendations'
+import { LocationFailure, location, normalizeCoordinates } from '../src/pages/user/features/school-context/location'
 
 const coordinates = normalizeCoordinates(23.12345678, 113.12345678)
 function setup() {

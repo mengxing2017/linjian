@@ -245,9 +245,9 @@ it('shares the clicked loaded post without fetching per-post interaction state',
   expect(mounted.exposed.value.share(event).path).toContain('id=one')
   expect(posts).toHaveBeenCalledOnce()
   expect(interactionState).not.toHaveBeenCalled()
-  expect(mounted.exposed.value.share({ from: 'menu' }).path).toBe('/pages/index/index')
+  expect(mounted.exposed.value.share({ from: 'menu' }).path).toBe('/pages/tabs/home')
   mounted.exposed.value.hide()
-  expect(mounted.exposed.value.share(event).path).toBe('/pages/index/index')
+  expect(mounted.exposed.value.share(event).path).toBe('/pages/tabs/home')
   mounted.unmount()
 })
 

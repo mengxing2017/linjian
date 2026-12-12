@@ -9,7 +9,7 @@ afterEach(() => { cleanups.splice(0).forEach(cleanup => cleanup()); vi.unstubAll
 
 it('replaces the native message title with custom navigation and preserves pull-down refresh', () => {
   const config = JSON.parse(readFileSync(new URL('../src/pages.json', import.meta.url), 'utf8'))
-  expect(config.pages.find((page: { path: string }) => page.path === 'pages/user/message').style).toMatchObject({
+  expect(config.pages.find((page: { path: string }) => page.path === 'pages/tabs/messages').style).toMatchObject({
     navigationStyle: 'custom', navigationBarTitleText: '消息', enablePullDownRefresh: true,
   })
 })
@@ -47,7 +47,7 @@ function setup(authorized = true) {
   const getAppBaseInfo = vi.fn().mockReturnValue({ hostFontSizeSetting: 16 })
   const onWindowResize = vi.fn(), offWindowResize = vi.fn()
   vi.stubGlobal('uni', { getWindowInfo, getMenuButtonBoundingClientRect, getAppBaseInfo, onWindowResize, offWindowResize })
-  const page = component(new URL('../src/pages/user/message.vue', import.meta.url), {
+  const page = component(new URL('../src/pages/tabs/messages.vue', import.meta.url), {
     '@dcloudio/uni-app': { onShow: (callback: () => void) => hooks.show.push(callback), onHide: (callback: () => void) => hooks.hide.push(callback), onReady: (callback: () => void) => hooks.ready.push(callback) },
     '../../features/school-context/theme': { schoolTheme: {} },
     '../../features/direct-messages/topbar-layout': { messageTopbarLayout },

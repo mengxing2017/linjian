@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { createSubmissionKeys, newSubmissionKey } from '../src/features/school-changes/submission'
-import { acceptDocumentUpload } from '../src/features/school-changes/document-upload'
+import { createSubmissionKeys, newSubmissionKey } from '../src/pages/user/features/school-changes/submission'
+import { acceptDocumentUpload } from '../src/pages/user/features/school-changes/document-upload'
 
 it('keeps retries on the same submission and replaces the key after an edit', () => {
   const key = createSubmissionKeys()

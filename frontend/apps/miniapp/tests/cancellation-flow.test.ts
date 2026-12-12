@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { canClearCancellationAccount, createCancellationFlow } from '../src/features/identity/cancellation-flow'
+import { canClearCancellationAccount, createCancellationFlow } from '../src/pages/user/features/identity/cancellation-flow'
 import type { CancellationInput, CancellationReceipt } from '../src/features/identity/api'
 
 const input: CancellationInput = { challenge: 'secret', request_key: 'key', confirmation_text: '确认注销', notice_version: 'linjian-cancellation-v1' }

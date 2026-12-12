@@ -16,7 +16,7 @@ function setup(props: { school?: string; user?: string; initial?: string } = {})
   const confirm = vi.fn().mockResolvedValue(true), openUserHome = vi.fn()
   const setUserFollow = vi.fn().mockResolvedValue({ viewer: { following: false, followed_by: true, can_follow: true } })
   const scope = { value: 'scope' }
-  const screen = component(new URL('../src/features/community/UserRelations.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/community/UserRelations.vue', import.meta.url), {
     './api': { communityApi: api }, '../identity/session': { session: { user: { id: user } } },
     '../school-context/context': { scopeKey: () => scope.value, schoolContext: { id: school }, requireSchool: async () => true, onScopeChange: () => vi.fn() },
     '../../shared/use-page': { confirm, handlePageError: () => '加载失败' },
@@ -38,8 +38,8 @@ it('loads a scoped relationship tab and opens a member homepage', async () => {
   mounted.unmount()
 })
 it('left-aligns the member identity and matches the homepage follow button appearance', () => {
-  const source = readFileSync(new URL('../src/features/community/UserRelations.vue', import.meta.url), 'utf8')
-  const home = readFileSync(new URL('../src/features/community/UserHome.vue', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../src/pages/user/features/community/UserRelations.vue', import.meta.url), 'utf8')
+  const home = readFileSync(new URL('../src/pages/user/features/community/UserHome.vue', import.meta.url), 'utf8')
   expect(source.match(/\.member-button\s*\{([^}]+)\}/)?.[1]).toContain('justify-content: flex-start')
   const buttonRule = source.match(/button\.follow-button\s*\{([^}]+)\}/)?.[1] ?? ''
   const homeRule = home.match(/\.relationship-button\s*\{([^}]+)\}/)?.[1] ?? ''

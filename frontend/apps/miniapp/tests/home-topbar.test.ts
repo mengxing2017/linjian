@@ -76,7 +76,7 @@ function pageSetup() {
   const offResize = vi.fn()
   const pageScrollTo = vi.fn()
   vi.stubGlobal('uni', { pageScrollTo, getWindowInfo: info, getSystemInfoSync: system, getMenuButtonBoundingClientRect: capsule, onWindowResize: onResize, offWindowResize: offResize })
-  const page = component(new URL('../src/pages/index/index.vue', import.meta.url), {
+  const page = component(new URL('../src/pages/tabs/home.vue', import.meta.url), {
     '../../shared/PageStatus.vue': { default: defineComponent({ setup: () => () => h('view') }) },
     '@dcloudio/uni-app': { onPageScroll: (callback: (event: { scrollTop: number }) => void) => scroll.push(callback), onShow: (callback: () => void) => show.push(callback), onHide: (callback: () => void) => hide.push(callback), onReady: (callback: () => void) => ready.push(callback) },
     '../../features/school-context/theme': { schoolTheme: '' },
@@ -230,7 +230,7 @@ it('uses safe defaults when device APIs fail', async () => {
 
 it('limits custom top navigation to home and messages and preserves native navigation elsewhere', () => {
   const config = JSON.parse(readFileSync(new URL('../src/pages.json', import.meta.url), 'utf8'))
-  expect(config.pages.filter((page: { style: { navigationStyle?: string } }) => page.style.navigationStyle === 'custom').map((page: { path: string }) => page.path)).toEqual(['pages/index/index', 'pages/user/message'])
+  expect(config.pages.filter((page: { style: { navigationStyle?: string } }) => page.style.navigationStyle === 'custom').map((page: { path: string }) => page.path)).toEqual(['pages/tabs/home', 'pages/tabs/messages'])
   expect(config.globalStyle.navigationStyle).toBeUndefined()
   expect(config.pages[0].style.enablePullDownRefresh).toBe(true)
 })

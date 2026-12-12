@@ -14,7 +14,13 @@ vi.mock('../src/app/credentials', () => ({ credentials: {
 } }))
 import { useProtectedScreen, useScreen } from '../src/app/page-lifecycle'
 
-const routes = JSON.parse(readFileSync(new URL('../src/pages.json', import.meta.url), 'utf8')).pages as { path: string }[]
+const config = JSON.parse(readFileSync(new URL('../src/pages.json', import.meta.url), 'utf8'))
+const routes = [
+  ...config.pages,
+  ...(config.subPackages ?? []).flatMap((subpackage: { root: string; pages: { path: string }[] }) =>
+    subpackage.pages.map(page => ({ ...page, path: `${subpackage.root}/${page.path}` })),
+  ),
+] as { path: string }[]
 const publicPages = ['pages/user/login', 'pages/user/onboarding', 'pages/user/cancellationResult']
 const contextualPages = ['pages/user/policy']
 const protectedPages = routes.filter(page => !publicPages.includes(page.path) && !contextualPages.includes(page.path))
@@ -148,7 +154,7 @@ it('restores a matching pending cancellation from a cold protected-page entry be
     input: { challenge: 'a'.repeat(64), request_key: 'original-key' },
     accountScope: 'account', expiresAt: Date.now() + 60_000,
   })
-  const page = pageFor('pages/index/index')
+  const page = pageFor('pages/tabs/home')
   for (const [callback] of hooks.onShow.mock.calls) callback()
   await settle()
   expect(state.restore).not.toHaveBeenCalled()

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive } from 'vue'
-import * as userInfo from '../src/features/community/use-user-info'
+import * as userInfo from '../src/pages/user/features/community/use-user-info'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -30,7 +30,7 @@ function setup(boundSchoolId: string | null = 'school') {
   const closePhone = vi.fn()
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: closePhone }); return () => h('view', '手机号管理') } })
   const blank = defineComponent({ setup: () => () => h('view') })
-  const screen = component(new URL('../src/features/community/UserInfo.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/community/UserInfo.vue', import.meta.url), {
     '../identity/session': { restoreSession: vi.fn(), refreshUser, session },
     '../miniapp-users/api': { miniappUserApi: { profile, defaultAvatars, saveProfile } },
     '../miniapp-users/avatar-files': { uploadAvatar },
@@ -270,7 +270,7 @@ it('retains overlong Unicode input without truncation and uses local alignment s
   expect((field as unknown as { value: string }).value).toBe('😀'.repeat(101))
   expect(field.props['aria-invalid']).toBe(true)
   expect(findAll(mounted.root, node => node.props.class === 'primary info-primary')[0].props.disabled).toBe(true)
-  const source = readFileSync(new URL('../src/features/community/UserInfo.vue', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../src/pages/user/features/community/UserInfo.vue', import.meta.url), 'utf8')
   expect(source).toMatch(/<style scoped>/)
   expect(source).toMatch(/button\.info-action, button\.info-primary, button\.info-recovery \{[^}]*width: 100%;[^}]*min-height: 44px;[^}]*text-align: left;/)
   expect(source).not.toMatch(/:deep|!important/)

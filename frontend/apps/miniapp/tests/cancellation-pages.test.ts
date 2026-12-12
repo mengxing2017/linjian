@@ -46,8 +46,8 @@ function setup() {
     './cancellation-account': { cancellationAccount, clearCancellationAccount },
     './cancellation-record': records,
   }
-  const cancellation = () => mount(component(new URL('../src/features/identity/CancelAccount.vue', import.meta.url), dependencies), { onSubmission: submission })
-  const result = () => mount(component(new URL('../src/features/identity/CancellationResult.vue', import.meta.url), dependencies))
+  const cancellation = () => mount(component(new URL('../src/pages/user/features/identity/CancelAccount.vue', import.meta.url), dependencies), { onSubmission: submission })
+  const result = () => mount(component(new URL('../src/pages/user/features/identity/CancellationResult.vue', import.meta.url), dependencies))
   return { cancellation, result, identityApi, session, credentials, restoreSession, submission, clearCancellationAccount, listeners }
 }
 async function confirm(mounted: ReturnType<typeof mount>) {

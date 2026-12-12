@@ -1,7 +1,7 @@
 import { sessionCredentials } from './session-credentials'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive } from 'vue'
-import { createOnboarding } from '../src/features/identity/use-onboarding'
+import { createOnboarding } from '../src/pages/user/features/identity/use-onboarding'
 import type { OnboardingProgress, OnboardingReady } from '../src/features/identity/api'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
@@ -25,7 +25,7 @@ function setup(initial = pending) {
   vi.stubGlobal('uni', navigation)
   const dependencies = { './LoginShell.vue': { default: defineComponent({ setup: (_, { slots }) => () => h('view', slots.default?.()) }) }, './session': { session, restoreSession }, './onboarding-form': { form } }
   const brand = { default: defineComponent({ setup: () => () => h('view') }) }
-  const login = () => mount(component(new URL('../src/features/identity/Login.vue', import.meta.url), {
+  const login = () => mount(component(new URL('../src/pages/user/features/identity/Login.vue', import.meta.url), {
     ...dependencies,
     '../../shared/use-page': { navigate: vi.fn() },
     '../site/SiteBrand.vue': brand,
@@ -34,7 +34,7 @@ function setup(initial = pending) {
     './cancellation-record': { resumeCancellation },
     '../school-context/context': { loadSchool },
   }))
-  const onboarding = () => mount(component(new URL('../src/features/identity/Onboarding.vue', import.meta.url), {
+  const onboarding = () => mount(component(new URL('../src/pages/user/features/identity/Onboarding.vue', import.meta.url), {
     ...dependencies,
     '../site/SiteBrand.vue': brand,
     '../miniapp-users/Avatar.vue': { default: defineComponent({ props: ['source'], setup: props => () => h('image', { src: props.source }) }) },
@@ -131,7 +131,7 @@ it('keeps an authenticated user on a retryable screen if school loading fails', 
   expect(text(mounted.root)).toContain('学校加载失败')
   expect(state.navigation.reLaunch).not.toHaveBeenCalled()
   tap(findAll(mounted.root, target => target.type === 'button')[0])
-  await vi.waitFor(() => expect(state.navigation.reLaunch).toHaveBeenCalledWith({ url: '/pages/index/index' }))
+  await vi.waitFor(() => expect(state.navigation.reLaunch).toHaveBeenCalledWith({ url: '/pages/tabs/home' }))
   expect(state.credentials.token).toBe('valid')
   mounted.unmount()
 })

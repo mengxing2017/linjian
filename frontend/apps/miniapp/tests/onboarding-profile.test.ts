@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createOnboarding } from '../src/features/identity/use-onboarding'
+import { createOnboarding } from '../src/pages/user/features/identity/use-onboarding'
 import type { OnboardingProgress, OnboardingReady, OnboardingResult } from '../src/features/identity/api'
 import { sessionCredentials } from './session-credentials'
 

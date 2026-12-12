@@ -1,7 +1,7 @@
 {
   "pages": [
     {
-      "path": "pages/index/index",
+      "path": "pages/tabs/home",
       "style": {
         "navigationBarTitleText": "校园发现",
         "navigationStyle": "custom",
@@ -9,81 +9,14 @@
       }
     },
     {
-      "path": "pages/user/phonePrivacy",
-      "style": { "navigationBarTitleText": "手机号实名认证与隐私规则" }
-    },
-    { "path": "pages/user/policy", "style": { "navigationBarTitleText": "协议与政策" } },
-    { "path": "pages/user/directMessage", "style": { "navigationBarTitleText": "纯文字私信" } },
-    { "path": "pages/user/directMessageRelations", "style": { "navigationBarTitleText": "关注与互关", "enablePullDownRefresh": true } },
-    { "path": "pages/user/home", "style": { "navigationBarTitleText": "个人主页", "enablePullDownRefresh": true } },
-    { "path": "pages/user/relations", "style": { "navigationBarTitleText": "关注与粉丝", "enablePullDownRefresh": true } },
-    { "path": "pages/user/accountSecurity", "style": { "navigationBarTitleText": "账号与安全" } },
-    { "path": "pages/user/cancellationResult", "style": { "navigationBarTitleText": "注销处理结果" } },
-    { "path": "pages/user/cancellation", "style": { "navigationBarTitleText": "永久注销账号" } },
-    {
-      "path": "pages/user/schoolChange",
-      "style": { "navigationBarTitleText": "申请更换学校", "enablePullDownRefresh": true }
-    },
-    {
-      "path": "pages/operations/services",
-      "style": {
-        "navigationBarTitleText": "更多服务",
-        "enablePullDownRefresh": true
-      }
-    },
-    {
-      "path": "pages/operations/service",
-      "style": {
-        "navigationBarTitleText": "服务说明",
-        "enablePullDownRefresh": true
-      }
-    },
-    {
-      "path": "pages/operations/webview",
-      "style": {
-        "navigationBarTitleText": "第三方服务"
-      }
-    },
-    {
-      "path": "pages/index/hot",
+      "path": "pages/tabs/following",
       "style": {
         "navigationBarTitleText": "关注动态",
         "enablePullDownRefresh": true
       }
     },
     {
-      "path": "pages/index/detail",
-      "style": {
-        "navigationBarTitleText": "动态详情"
-      }
-    },
-    {
-      "path": "pages/index/publish",
-      "style": {
-        "navigationBarTitleText": "发布动态"
-      }
-    },
-    {
-      "path": "pages/index/search",
-      "style": {
-        "navigationBarTitleText": "搜索帖子",
-        "enablePullDownRefresh": true
-      }
-    },
-    {
-      "path": "pages/plugin/index",
-      "style": {
-        "navigationBarTitleText": "我的学校"
-      }
-    },
-    {
-      "path": "pages/user/index",
-      "style": {
-        "navigationBarTitleText": "我的校园"
-      }
-    },
-    {
-      "path": "pages/user/message",
+      "path": "pages/tabs/messages",
       "style": {
         "navigationBarTitleText": "消息",
         "navigationStyle": "custom",
@@ -91,46 +24,119 @@
       }
     },
     {
-      "path": "pages/user/attentions",
+      "path": "pages/tabs/profile",
       "style": {
-        "navigationBarTitleText": "关注的人"
+        "navigationBarTitleText": "我的校园"
       }
+    }
+  ],
+  "subPackages": [
+    {
+      "root": "pages/index",
+      "pages": [
+        {
+          "path": "detail",
+          "style": {
+            "navigationBarTitleText": "动态详情"
+          }
+        },
+        {
+          "path": "publish",
+          "style": {
+            "navigationBarTitleText": "发布动态"
+          }
+        },
+        {
+          "path": "search",
+          "style": {
+            "navigationBarTitleText": "搜索帖子",
+            "enablePullDownRefresh": true
+          }
+        }
+      ]
     },
     {
-      "path": "pages/user/tag",
-      "style": {
-        "navigationBarTitleText": "校园标签"
-      }
+      "root": "pages/user",
+      "pages": [
+        {
+          "path": "phonePrivacy",
+          "style": { "navigationBarTitleText": "手机号实名认证与隐私规则" }
+        },
+        { "path": "policy", "style": { "navigationBarTitleText": "协议与政策" } },
+        { "path": "directMessage", "style": { "navigationBarTitleText": "纯文字私信" } },
+        {
+          "path": "directMessageRelations",
+          "style": { "navigationBarTitleText": "关注与互关", "enablePullDownRefresh": true }
+        },
+        {
+          "path": "home",
+          "style": { "navigationBarTitleText": "个人主页", "enablePullDownRefresh": true }
+        },
+        {
+          "path": "relations",
+          "style": { "navigationBarTitleText": "关注与粉丝", "enablePullDownRefresh": true }
+        },
+        { "path": "accountSecurity", "style": { "navigationBarTitleText": "账号与安全" } },
+        { "path": "cancellationResult", "style": { "navigationBarTitleText": "注销处理结果" } },
+        { "path": "cancellation", "style": { "navigationBarTitleText": "永久注销账号" } },
+        {
+          "path": "schoolChange",
+          "style": { "navigationBarTitleText": "申请更换学校", "enablePullDownRefresh": true }
+        },
+        { "path": "attentions", "style": { "navigationBarTitleText": "关注的人" } },
+        { "path": "tag", "style": { "navigationBarTitleText": "校园标签" } },
+        { "path": "login", "style": { "navigationBarTitleText": "微信登录" } },
+        { "path": "onboarding", "style": { "navigationBarTitleText": "完善入驻信息" } },
+        { "path": "userInfo", "style": { "navigationBarTitleText": "个人信息" } },
+        { "path": "feedback", "style": { "navigationBarTitleText": "意见反馈" } }
+      ]
     },
     {
-      "path": "pages/user/login",
-      "style": {
-        "navigationBarTitleText": "微信登录"
-      }
+      "root": "pages/community",
+      "pages": [
+        {
+          "path": "edit",
+          "style": {
+            "navigationBarTitleText": "编辑动态"
+          }
+        }
+      ]
     },
     {
-      "path": "pages/user/onboarding",
-      "style": {
-        "navigationBarTitleText": "完善入驻信息"
-      }
+      "root": "pages/operations",
+      "pages": [
+        {
+          "path": "services",
+          "style": {
+            "navigationBarTitleText": "更多服务",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "service",
+          "style": {
+            "navigationBarTitleText": "服务说明",
+            "enablePullDownRefresh": true
+          }
+        },
+        {
+          "path": "webview",
+          "style": {
+            "navigationBarTitleText": "第三方服务"
+          }
+        }
+      ]
     },
     {
-      "path": "pages/user/userInfo",
-      "style": {
-        "navigationBarTitleText": "个人信息"
-      }
-    },
-    {
-      "path": "pages/user/feedback",
-      "style": {
-        "navigationBarTitleText": "意见反馈"
-      }
-    },
-    {
-      "path": "pages/community/edit",
-      "style": {
-        "navigationBarTitleText": "编辑动态"
-      }
+      "root": "pages/plugin",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "我的学校"
+          }
+        }
+      ]
     }
   ],
   "globalStyle": {
@@ -145,29 +151,47 @@
     "selectedColor": "#5b8ff9",
     "list": [
       {
-        "pagePath": "pages/index/index",
+        "pagePath": "pages/tabs/home",
         "text": "首页",
         "iconPath": "static/icons/home-neutral.png",
         "selectedIconPath": "static/icons/home-primary.png"
       },
       {
-        "pagePath": "pages/index/hot",
+        "pagePath": "pages/tabs/following",
         "text": "关注",
         "iconPath": "static/icons/hotfill-neutral.png",
         "selectedIconPath": "static/icons/hotfill-primary.png"
       },
       {
-        "pagePath": "pages/user/message",
+        "pagePath": "pages/tabs/messages",
         "text": "消息",
         "iconPath": "static/icons/notice-neutral.png",
         "selectedIconPath": "static/icons/notice-primary.png"
       },
       {
-        "pagePath": "pages/user/index",
+        "pagePath": "pages/tabs/profile",
         "text": "我的",
         "iconPath": "static/icons/my-neutral.png",
         "selectedIconPath": "static/icons/my-primary.png"
       }
     ]
+  },
+  "preloadRule": {
+    "pages/tabs/home": {
+      "network": "all",
+      "packages": ["pages/index"]
+    },
+    "pages/tabs/following": {
+      "network": "all",
+      "packages": ["pages/index"]
+    },
+    "pages/tabs/messages": {
+      "network": "wifi",
+      "packages": ["pages/user"]
+    },
+    "pages/tabs/profile": {
+      "network": "all",
+      "packages": ["pages/user"]
+    }
   }
 }

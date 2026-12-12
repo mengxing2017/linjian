@@ -13,7 +13,7 @@ beforeEach(() => {
   state.token = ''
   state.restore.mockReset().mockResolvedValue(undefined)
   state.clear.mockImplementation(() => { state.token = ''; state.user = null; state.subscribe.mock.calls[0][0]() })
-  vi.stubGlobal('getCurrentPages', () => [{ route: 'pages/index/index' }])
+  vi.stubGlobal('getCurrentPages', () => [{ route: 'pages/tabs/home' }])
   vi.stubGlobal('uni', { reLaunch: vi.fn().mockResolvedValue(undefined), showToast: vi.fn(), stopPullDownRefresh: vi.fn() })
 })
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals() })

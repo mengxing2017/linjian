@@ -4,7 +4,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import { useProtectedScreen } from '../../app/page-lifecycle'
 import { schoolTheme } from '../../features/school-context/theme'
 import PageStatus from '../../shared/PageStatus.vue'
-import Screen from '../../features/direct-messages/Relationships.vue'
+import Screen from './features/direct-messages/Relationships.vue'
 const kind = ref('following')
 onLoad(query => { kind.value = String(query?.kind ?? 'following') })
 const { screen, allowed, checking, error, retry } = useProtectedScreen()

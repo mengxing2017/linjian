@@ -7,7 +7,7 @@ import { component, findAll, mount } from './support/vue-component'
 
 const empty: PublicSiteSettings = JSON.parse(readFileSync(new URL('../../../../api-contract/fixtures/site-settings-public-empty.json', import.meta.url), 'utf8')).data.attributes
 const logo = `/api/v1/site-branding/logos/${'a'.repeat(64)}/miniapp.png`
-const logoImage = component(new URL('../src/features/site/SiteLogoImage.vue', import.meta.url))
+const logoImage = component(new URL('../src/pages/user/features/site/SiteLogoImage.vue', import.meta.url))
 
 function state(cached?: unknown) {
   let time = 100_000
@@ -67,7 +67,7 @@ it('rejects untrusted URLs and never uses the old full-size logo as a miniapp im
   expect(validSettings({ ...empty, miniapp_logo_url: logo.replace('miniapp.png', 'web.png') })).toBe(false)
   expect(validSettings({ ...empty, miniapp_logo_url: logo })).toBe(true)
   const settings = shallowRef({ ...empty, logo_url: '/api/v1/site-branding/logo?v=1' })
-  const mounted = mount(component(new URL('../src/features/site/SiteBrand.vue', import.meta.url), {
+  const mounted = mount(component(new URL('../src/pages/user/features/site/SiteBrand.vue', import.meta.url), {
     './state': { siteState: { settings } }, './api': { brandingImageUrl: (path: string) => 'https://api.linjian.test' + path },
     './state-machine': { DEFAULT_SITE_LOGO },
     './SiteLogoImage.vue': { default: logoImage },
@@ -78,7 +78,7 @@ it('rejects untrusted URLs and never uses the old full-size logo as a miniapp im
 
 it('updates the name and image reactively, falls back once and recovers for a new URL or clear', async () => {
   const settings = shallowRef<PublicSiteSettings>({ ...empty, revision: 1, site_name: '站点一', miniapp_logo_url: logo })
-  const mounted = mount(component(new URL('../src/features/site/SiteBrand.vue', import.meta.url), {
+  const mounted = mount(component(new URL('../src/pages/user/features/site/SiteBrand.vue', import.meta.url), {
     './state': { siteState: { settings } }, './api': { brandingImageUrl: (path: string) => 'https://api.linjian.test' + path },
     './state-machine': { DEFAULT_SITE_LOGO },
     './SiteLogoImage.vue': { default: logoImage },

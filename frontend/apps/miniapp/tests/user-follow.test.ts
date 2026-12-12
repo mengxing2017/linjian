@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { setUserFollow } from '../src/features/community/user-follow'
+import { setUserFollow } from '../src/pages/user/features/community/user-follow'
 
 const api = vi.hoisted(() => ({ follow: vi.fn(), userProfile: vi.fn() }))
 vi.mock('../src/features/community/api', () => ({ communityApi: api }))

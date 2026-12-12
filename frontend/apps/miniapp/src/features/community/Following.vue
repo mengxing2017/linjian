@@ -69,7 +69,7 @@ defineExpose({ show: load, hide })
   <view class="page">
     <text class="heading">关注的人</text>
     <text class="muted">管理在本校关注的作者</text>
-    <button size="mini" @tap="navigate('/pages/index/hot')">查看关注内容</button>
+    <button size="mini" @tap="navigate('/pages/tabs/following')">查看关注内容</button>
     <SearchControls v-model="search" placeholder="搜索关注的人" :maxlength="100" :disabled="busy"
       :show-clear="!!(search || appliedSearch)" @submit="submitSearch" @clear="clearSearch" />
     <view v-for="item in rows" :key="item.id" class="card row spread">

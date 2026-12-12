@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { watch } from 'vue'
-import { createPostSearch } from '../src/features/community/use-post-search'
+import { createPostSearch } from '../src/pages/index/features/community/use-post-search'
 import {
   invalidatePost,
   invalidatedPosts,

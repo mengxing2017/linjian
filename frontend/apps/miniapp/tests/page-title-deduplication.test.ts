@@ -10,21 +10,27 @@ const blank = defineComponent({ setup: () => () => h('view') })
 const shell = defineComponent({ setup: (_, { slots }) => () => h('view', slots.default?.()) })
 const legalTitles = { user_agreement: '用户协议', privacy_policy: '隐私政策' }
 const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
-const pages = JSON.parse(source('pages.json')).pages as { path: string; style: { navigationBarTitleText: string } }[]
+const config = JSON.parse(source('pages.json'))
+const pages = [
+  ...config.pages,
+  ...(config.subPackages ?? []).flatMap((subpackage: { root: string; pages: { path: string; style: { navigationBarTitleText: string } }[] }) =>
+    subpackage.pages.map(page => ({ ...page, path: `${subpackage.root}/${page.path}` })),
+  ),
+] as { path: string; style: { navigationBarTitleText: string } }[]
 
 it.each([
   ['features/community/Feed.vue', ['关注动态', '我的发布', '我的收藏']],
-  ['features/community/UserRelations.vue', ['关注的人', '关注管理']],
-  ['features/community/Tags.vue', ['校园标签']],
-  ['features/community/UserInfo.vue', ['个人信息']],
-  ['features/school-context/SchoolInfo.vue', ['我的学校']],
-  ['features/identity/AccountSecurity.vue', ['账号与安全']],
-  ['features/identity/CancelAccount.vue', ['永久注销账号']],
-  ['features/identity/CancellationResult.vue', ['注销处理结果']],
-  ['features/school-changes/SchoolChange.vue', ['申请更换学校']],
+  ['pages/user/features/community/UserRelations.vue', ['关注的人', '关注管理']],
+  ['pages/user/features/community/Tags.vue', ['校园标签']],
+  ['pages/user/features/community/UserInfo.vue', ['个人信息']],
+  ['pages/plugin/features/school-context/SchoolInfo.vue', ['我的学校']],
+  ['pages/user/features/identity/AccountSecurity.vue', ['账号与安全']],
+  ['pages/user/features/identity/CancelAccount.vue', ['永久注销账号']],
+  ['pages/user/features/identity/CancellationResult.vue', ['注销处理结果']],
+  ['pages/user/features/school-changes/SchoolChange.vue', ['申请更换学校']],
   ['features/community/Notifications.vue', ['消息']],
   ['pages/user/policy.vue', ['legalTitles', '协议与政策']],
-  ['features/feedback/Feedback.vue', ['投诉反馈', '意见反馈']],
+  ['pages/user/features/feedback/Feedback.vue', ['投诉反馈', '意见反馈']],
   ['pages/user/phonePrivacy.vue', ['手机号实名认证与隐私规则']],
 ] as const)('removes only redundant page-name headings from %s', (path, names) => {
   const template = parse(source(path)).descriptor.template!.content
@@ -33,7 +39,7 @@ it.each([
 })
 
 it.each([
-  ['pages/index/hot', '关注动态'],
+  ['pages/tabs/following', '关注动态'],
   ['pages/user/attentions', '关注的人'],
   ['pages/user/tag', '校园标签'],
   ['pages/user/userInfo', '个人信息'],
@@ -42,7 +48,7 @@ it.each([
   ['pages/user/cancellation', '永久注销账号'],
   ['pages/user/cancellationResult', '注销处理结果'],
   ['pages/user/schoolChange', '申请更换学校'],
-  ['pages/user/message', '消息'],
+  ['pages/tabs/messages', '消息'],
   ['pages/community/edit', '编辑动态'],
   ['pages/user/onboarding', '完善入驻信息'],
   ['pages/user/policy', '协议与政策'],
@@ -53,7 +59,7 @@ it.each([
 })
 
 it('keeps meaningful tag names even when they happen to equal the page name', async () => {
-  const screen = component(new URL('../src/features/community/Tags.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/community/Tags.vue', import.meta.url), {
     './api': { homeMenuApi: { public: async () => ({ tags: [{ id: 'tag', name: '校园标签' }] }) } },
     '../school-context/context': { requireSchool: async () => true, schoolContext: { id: 'school' }, scopeKey: () => 'school' },
     '../../shared/use-page': { usePage: () => ({ busy: ref(false), error: ref(''), run: (action: () => Promise<void>) => action() }) },
@@ -76,7 +82,7 @@ it.each([false, true])('removes only the unbound onboarding title with bound=%s'
     progress: ref({ first_login: true, registration_profile: {} }), busy: ref(false), error: ref(''),
     loaded: ref(true), hide: vi.fn(),
   }
-  const screen = component(new URL('../src/features/identity/Onboarding.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/identity/Onboarding.vue', import.meta.url), {
     './LoginShell.vue': { default: shell }, '../miniapp-users/Avatar.vue': { default: blank },
     '../site/SiteBrand.vue': { default: blank },
     './session': { session: {} }, '../../app/auth-navigation': { redirectToLogin: vi.fn() },

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createUserInfo } from '../src/features/community/use-user-info'
+import { createUserInfo } from '../src/pages/user/features/community/use-user-info'
 import type { MiniappUser } from '../src/features/miniapp-users/api'
 
 function user(overrides: Partial<MiniappUser> = {}): MiniappUser {

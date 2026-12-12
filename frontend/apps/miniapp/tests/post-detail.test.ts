@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { ContentHiddenError } from '../src/features/community/api/contract'
-import { createPostDetail } from '../src/features/community/use-post-detail'
+import { createPostDetail } from '../src/pages/index/features/community/use-post-detail'
 import type { CommunityPost, Comment, PostInteractionState } from '../src/features/community/api'
 import { invalidatePreference, markPostHidden } from '../src/features/community/post-invalidations'
 

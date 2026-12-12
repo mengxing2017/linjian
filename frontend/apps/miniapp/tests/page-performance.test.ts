@@ -13,11 +13,11 @@ it('collects bounded native script/render samples and marks only durations over 
   notify({ getEntries: () => [
     { entryType: 'navigation', name: 'route', duration: 500 },
     { entryType: 'script', name: 'evaluateScript', duration: NaN },
-    { entryType: 'render', name: 'firstRender', duration: 201, path: 'pages/index/index', viewLayerRenderStartTime: 10, viewLayerRenderEndTime: 90 },
+    { entryType: 'render', name: 'firstRender', duration: 201, path: 'pages/tabs/home', viewLayerRenderStartTime: 10, viewLayerRenderEndTime: 90 },
     { entryType: 'script', name: 'evaluateScript', duration: 100, path: '__APP__' },
   ] })
   expect(pagePerformanceSnapshot()).toEqual([
-    { type: 'render', name: 'firstRender', durationMs: 201, path: 'pages/index/index', overBudget: true, renderExecutionMs: 80 },
+    { type: 'render', name: 'firstRender', durationMs: 201, path: 'pages/tabs/home', overBudget: true, renderExecutionMs: 80 },
     { type: 'script', name: 'evaluateScript', durationMs: 100, path: '__APP__', overBudget: false },
   ])
   notify({ getEntries: () => Array.from({ length: 140 }, () => ({ entryType: 'script', name: 'evaluateScript', duration: 1 })) })

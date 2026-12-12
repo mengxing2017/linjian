@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createUserHome } from '../src/features/community/use-user-home'
+import { createUserHome } from '../src/pages/user/features/community/use-user-home'
 import type { PostSummary, UserProfile } from '../src/features/community/api'
 import { invalidatePreference, markPostHidden } from '../src/features/community/post-invalidations'
 

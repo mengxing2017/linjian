@@ -17,7 +17,7 @@ function setup() {
     '../../shared/icons': { documentIcon: () => 'application' },
     './api': { legalDocuments: { list }, legalTitles: { user_agreement: '用户协议', privacy_policy: '隐私政策' } },
   })
-  const screen = component(new URL('../src/features/identity/AccountSecurity.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/identity/AccountSecurity.vue', import.meta.url), {
     '../../shared/use-page': { navigate },
     '../../shared/AppIcon.vue': { default: blank },
     '../legal-documents/LegalLinks.vue': { default: links },
@@ -87,8 +87,8 @@ it('keeps other actions available during policy failures and forwards hide to di
 })
 
 it('uses page-local full-width left-aligned controls without changing global button rules', () => {
-  for (const path of ['identity/AccountSecurity.vue', 'legal-documents/LegalLinks.vue']) {
-    const source = readFileSync(new URL(`../src/features/${path}`, import.meta.url), 'utf8')
+  for (const path of ['../src/pages/user/features/identity/AccountSecurity.vue', '../src/features/legal-documents/LegalLinks.vue']) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8')
     expect(source).toContain('width: 100%')
     expect(source).toContain('min-height: 44px')
     expect(source).toContain('text-align: left')
@@ -96,7 +96,7 @@ it('uses page-local full-width left-aligned controls without changing global but
     expect(source).not.toContain(':deep(button)')
     expect(source).not.toContain('!important')
   }
-  const source = readFileSync(new URL('../src/features/identity/AccountSecurity.vue', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../src/pages/user/features/identity/AccountSecurity.vue', import.meta.url), 'utf8')
   expect(source).not.toContain('lj-control-stack')
   expect(source).toContain('env(safe-area-inset-bottom)')
 })

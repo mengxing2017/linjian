@@ -4,7 +4,7 @@ import { defineComponent, h, nextTick } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 const search = component(new URL('../src/shared/SearchControls.vue', import.meta.url))
-const tabs = component(new URL('../src/shared/SelectionTabs.vue', import.meta.url))
+const tabs = component(new URL('../src/pages/user/features/shared/SelectionTabs.vue', import.meta.url))
 
 it('keeps the full keyword and delegates searches and clearing to the page', async () => {
   const updated = vi.fn(), submit = vi.fn(), clear = vi.fn()
@@ -120,7 +120,7 @@ it('keeps suffix navigation outside the search field and independent of disabled
 
 it('limits new visual rules to explicit variants with full-size touch targets', () => {
   const searchSource = readFileSync(new URL('../src/shared/SearchControls.vue', import.meta.url), 'utf8')
-  const tabSource = readFileSync(new URL('../src/shared/SelectionTabs.vue', import.meta.url), 'utf8')
+  const tabSource = readFileSync(new URL('../src/pages/user/features/shared/SelectionTabs.vue', import.meta.url), 'utf8')
   expect(searchSource).toContain("appearance: 'default'")
   expect(tabSource).toContain("appearance: 'default'")
   expect(searchSource).toMatch(/button\.search-icon-action \{[^}]*min-height: 44px/)

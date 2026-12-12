@@ -7,7 +7,7 @@ import { onLoad } from '@dcloudio/uni-app'
 const serviceId=ref(''),serviceTitle=ref('')
 onLoad(query=>{serviceId.value=query?.service_id??'';serviceTitle.value=query?.service_title??''})
 const { screen, allowed, checking, error, retry } = useProtectedScreen()
-import Screen from '../../features/feedback/Feedback.vue'
+import Screen from './features/feedback/Feedback.vue'
 </script>
 <template>
   <view :style="schoolTheme">

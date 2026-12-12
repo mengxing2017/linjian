@@ -50,7 +50,7 @@ function setup(overrides: Partial<SchoolDisplay> = {}) {
   const brand = component(new URL('../src/features/school-context/BrandImage.vue', import.meta.url), {
     './branding': { brandingFile, releaseBranding }, './context': { onScopeChange },
   })
-  const screen = component(new URL('../src/features/school-context/SchoolInfo.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/plugin/features/school-context/SchoolInfo.vue', import.meta.url), {
     './context': { schoolContext: context, requireSchool },
     '../../shared/use-page': { usePage },
     './BrandImage.vue': { default: brand },

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
-import { createPolicyPage, type PolicyAccess } from '../src/features/legal-documents/policy-page'
+import { createPolicyPage, type PolicyAccess } from '../src/pages/user/features/legal-documents/policy-page'
 import { component, mount, text } from './support/vue-component'
 import type { LegalDocument } from '../src/features/legal-documents/api'
 

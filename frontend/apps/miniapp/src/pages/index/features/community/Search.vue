@@ -1,0 +1,148 @@
+<script setup lang="ts">
+import SearchControls from '../../../../shared/SearchControls.vue'
+import PageWindow from '../../../../shared/PageWindow.vue'
+import AppIcon from '../../../../shared/AppIcon.vue'
+import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue'
+import { communityApi, isPersonallyHidden, type PostListItem as CommunityPost } from '../../../../features/community/api'
+import { createPostSearch } from './use-post-search'
+import { requireSchool, schoolContext, scopeKey, onScopeChange } from '../../../../features/school-context/context'
+import { session } from '../../../../features/identity/session'
+import { handlePageError, navigate } from '../../../../shared/use-page'
+import PostFeedCard from '../../../../features/community/PostFeedCard.vue'
+import { openUserHome } from '../../../../features/community/user-home-navigation'
+import PhoneBindingPanel from '../../../../features/miniapp-users/PhoneBindingPanel.vue'
+import { createPostListActions } from '../../../../features/community/use-post-list-actions'
+import { provideContentClock } from '../../../../shared/use-content-clock'
+const contentClock = provideContentClock()
+const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
+const focus = ref(false)
+const instance = getCurrentInstance()
+const search = createPostSearch({
+  api: communityApi,
+  ensure: () => requireSchool(),
+  scope: () =>
+    schoolContext.id && session.user
+      ? {
+          key: `${scopeKey()}:${session.user.id}`,
+          school: schoolContext.id,
+          user: session.user.id,
+        }
+      : undefined,
+  failure: handlePageError,
+  onRead: ids => actions.loaded(ids),
+})
+const {
+  draftKeyword,
+  submittedKeyword,
+  posts,
+  page,
+  hasMore,
+  loading,
+  loadingMore,
+  error,
+  moreError,
+  inputError,
+  ready,
+} = search
+const school = computed(() => schoolContext.school)
+const actions = createPostListActions({
+  api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
+  school: () => schoolContext.id, visible: () => search.visible.value && ready.value,
+  beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
+  failure: cause => {
+    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
+    return handlePageError(cause)
+  },
+})
+const stop = onScopeChange(() => { actions.reset(); search.scopeChanged() })
+watch(
+  () => session.user?.id,
+  () => {
+    search.clear()
+    search.scopeChanged()
+  },
+  { flush: 'sync' },
+)
+let focusTurn = 0
+async function focusInput() {
+  const turn = ++focusTurn
+  focus.value = false
+  await nextTick()
+  // Vue 更新后继续等待小程序原生视图完成更新，再请求键盘焦点。
+  await instance?.proxy?.$nextTick()
+  if (turn === focusTurn && search.visible.value) focus.value = true
+}
+function detail(post: CommunityPost, comments = false) {
+  if (isPersonallyHidden(post)) return
+  navigate(
+    `/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`,
+  )
+}
+onUnmounted(() => {
+  focusTurn++
+  stop()
+  actions.reset()
+  search.dispose()
+})
+defineExpose({
+  share: actions.share,
+  show: async () => {
+    contentClock.start()
+    const showing = search.show()
+    uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
+    if (!submittedKeyword.value) void focusInput()
+    await showing
+  },
+  hide: () => {
+    contentClock.stop()
+    focusTurn++
+    focus.value = false
+    phone.value?.close()
+    search.hide()
+  },
+  refresh: search.refresh,
+  loadMore: search.loadMore,
+})
+</script>
+<template>
+  <PhoneBindingPanel ref="phone" />
+  <view class="page compact-page post-search">
+    <text class="muted">当前学校：{{ school?.name || '学校暂不可用' }}</text>
+    <SearchControls v-model="draftKeyword" placeholder="搜索帖子标题或正文" :focus="focus" :submit-disabled="!ready"
+      :show-clear="!!(draftKeyword || submittedKeyword)" @submit="search.submit()" @clear="search.clear()"
+      @focus="focus = true" @blur="focus = false">
+      <template #search-icon><AppIcon name="search" :size="28" /></template>
+    </SearchControls>
+    <text v-if="inputError" class="muted" role="alert">{{ inputError }}</text>
+    <text v-if="loading" class="search-status">搜索中…</text>
+    <view v-else-if="error" class="search-status">
+      <text>{{ error }}</text>
+      <button size="mini" @tap="submittedKeyword ? search.refresh() : search.show()">重试</button>
+    </view>
+    <text v-else-if="!submittedKeyword" class="search-status">输入关键词开始搜索</text>
+    <text v-else-if="page && !posts.length" class="search-status">
+      暂无相关帖子，换个关键词试试
+    </text>
+    <view class="search-results">
+      <PageWindow :page="page" :busy="loading || loadingMore" @previous="search.loadPage" />
+      <PostFeedCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :user-id="session.user?.id" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
+    </view>
+    <text v-if="loadingMore" class="search-status">加载中…</text>
+    <view v-else-if="moreError" class="search-status">
+      <text>{{ moreError }}</text>
+      <button size="mini" @tap="search.loadMore()">重试加载</button>
+    </view>
+    <button class="lj-button--multiline" v-else-if="hasMore" :disabled="loading" @tap="search.loadMore()">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
+    <text v-else-if="page && posts.length && !loading && !error" class="search-status">
+      没有更多帖子了
+    </text>
+  </view>
+</template>
+<style scoped>
+.search-status {
+  display: block;
+  text-align: center;
+  padding: 32rpx 0;
+}
+.search-results { display: flex; flex-direction: column; gap: var(--linjian-space-list); }
+</style>

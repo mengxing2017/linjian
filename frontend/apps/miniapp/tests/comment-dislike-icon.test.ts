@@ -8,7 +8,7 @@ import { component, findAll, mount, tap, text } from './support/vue-component'
 afterEach(() => vi.unstubAllGlobals())
 const blank = defineComponent({ setup: () => () => h('view') })
 const icon = defineComponent({ props: ['name', 'size'], setup: props => () => h('image', { name: props.name, size: props.size }) })
-const commentItem = component(new URL('../src/features/community/CommentItem.vue', import.meta.url), {
+const commentItem = component(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), {
   './api': { isPersonallyHidden }, './user-home-navigation': { openUserHome: vi.fn() },
   '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: icon },
 })
@@ -38,7 +38,7 @@ it('preserves owner and audit visibility rules and never rotates the dislike ico
   mounted.props.item = { ...item, audit_status: 'pending' }
   await nextTick()
   expect(findAll(mounted.root, node => node.props['aria-label'] === '不喜欢此评论')).toHaveLength(0)
-  const source = readFileSync(new URL('../src/features/community/CommentItem.vue', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), 'utf8')
   expect(source).not.toMatch(/rotate\(\s*180deg\s*\)/)
   expect(source).toContain('min-height: 44px; min-width: 44px;')
   mounted.unmount()

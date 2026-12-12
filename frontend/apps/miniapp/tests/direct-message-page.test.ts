@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 import { normalizeMessageText } from '../src/features/direct-messages/api/contract'
-import { createSubmissionKeys } from '../src/features/school-changes/submission'
+import { createSubmissionKeys } from '../src/pages/user/features/school-changes/submission'
 const account = '00000000-0000-4000-8000-000000000103'
 const conversation = '00000000-0000-4000-8000-000000000102'
 afterEach(() => vi.unstubAllGlobals())
@@ -15,7 +15,7 @@ function setup() {
   }
   const refresh = vi.fn(), stop = vi.fn(), summary = { invalidate: vi.fn() }
   let callback: () => Promise<void>
-  const screen = component(new URL('../src/features/direct-messages/Conversation.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/direct-messages/Conversation.vue', import.meta.url), {
     './api': { directMessagesApi: api, normalizeMessageText },
     '../identity/session': { session }, '../../app/credentials': { credentials: { revision: 1 } }, '../school-context/context': { scopeKey: () => 'school' },
     '../../shared/use-page': { handlePageError: (cause: Error) => cause.message, confirm: vi.fn().mockResolvedValue(true) },

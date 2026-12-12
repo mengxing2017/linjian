@@ -26,7 +26,7 @@ const dependencies = {
 const card = component(new URL('../src/features/community/PostFeedCard.vue', import.meta.url), {
   ...dependencies, './post-feed-card': feedCopy, './sharing': sharing, '../media/PostGallery.vue': { default: gallery },
 })
-const comment = component(new URL('../src/features/community/CommentItem.vue', import.meta.url), {
+const comment = component(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), {
   ...dependencies, './user-home-navigation': { openUserHome: vi.fn() },
 })
 

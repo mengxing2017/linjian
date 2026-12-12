@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { redirectToLogin } from '../src/app/auth-navigation'
 
 beforeEach(() => {
-  vi.stubGlobal('getCurrentPages', () => [{ route: 'pages/index/index' }])
+  vi.stubGlobal('getCurrentPages', () => [{ route: 'pages/tabs/home' }])
   vi.stubGlobal('uni', { reLaunch: vi.fn().mockResolvedValue(undefined) })
 })
 afterEach(() => vi.unstubAllGlobals())

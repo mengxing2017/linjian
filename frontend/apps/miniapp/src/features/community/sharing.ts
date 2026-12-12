@@ -9,7 +9,7 @@ type ShareablePost = Pick<CommunityPost, 'audience' | 'id' | 'school_id' | 'audi
 const imageUrl = '/static/images/share-cover.png'
 export function postShare(state: ShareablePost | undefined, school: string, id: string, enabled: boolean) {
   if (state?.audience === 'author_only' || !enabled || !state || state.can_share !== true || state.id !== id || state.school_id !== school || state.audit_status !== 'approved' || state.visibility !== 'visible')
-    return { title: 'Linjian', path: '/pages/index/index', imageUrl }
+    return { title: 'Linjian', path: '/pages/tabs/home', imageUrl }
   return { title: '在 Linjian 查看帖子', path: `/pages/index/detail?school=${encodeURIComponent(school)}&id=${encodeURIComponent(id)}`, imageUrl }
 }
 export function listPostShare(event: PostShareEvent | undefined, posts: CommunityPost[], school: string, enabled: boolean) {

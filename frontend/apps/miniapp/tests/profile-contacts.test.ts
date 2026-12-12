@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { createContactsPage } from '../src/features/community/use-contacts-page'
 import { createCustomerContacts } from '../src/features/operations/use-customer-contacts'
-import { createUserInfo } from '../src/features/community/use-user-info'
+import { createUserInfo } from '../src/pages/user/features/community/use-user-info'
 import type { Display } from '../src/features/operations/api'
 import type { MiniappUser } from '../src/features/miniapp-users/api'
 

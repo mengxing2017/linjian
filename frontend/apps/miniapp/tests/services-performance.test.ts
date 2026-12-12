@@ -32,7 +32,7 @@ function setup() {
       return observer
     },
   })
-  const screen = component(new URL('../src/features/operations/Services.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/operations/features/operations/Services.vue', import.meta.url), {
     './api': { serviceApi: { catalog } },
     '../school-context/context': { schoolContext: { id: 'school' }, scopeKey: () => 'scope', requireSchool: vi.fn().mockResolvedValue(true), onScopeChange: () => vi.fn() },
     '../media/files': { imagePath: vi.fn(async (_school, source) => source), releaseImages },
@@ -99,7 +99,7 @@ it('downloads only the clicked service QR channel with interactive priority', as
     ],
   }
   vi.stubGlobal('uni', { showToast: vi.fn() })
-  const screen = component(new URL('../src/features/operations/ServiceInfo.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/operations/features/operations/ServiceInfo.vue', import.meta.url), {
     './api': { serviceApi: { resolve: vi.fn().mockResolvedValue(service) } },
     '../school-context/context': { schoolContext: { id: 'school' }, scopeKey: () => 'scope', requireSchool: vi.fn().mockResolvedValue(true), onScopeChange: () => vi.fn() },
     '../media/files': { imagePath, releaseImages: vi.fn() },

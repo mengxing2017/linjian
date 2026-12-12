@@ -4,8 +4,8 @@ import { useProtectedScreen } from '../../app/page-lifecycle'
 import PageStatus from '../../shared/PageStatus.vue'
 const { screen, allowed, checking, error, retry } = useProtectedScreen(true)
 import Feed from '../../features/community/Feed.vue'
-import Search from '../../features/community/Search.vue'
-import { postSearchRoute } from '../../features/community/search-route'
+import Search from './features/community/Search.vue'
+import { postSearchRoute } from './features/community/search-route'
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 const view = ref<'search' | 'mine' | 'collect'>('search')

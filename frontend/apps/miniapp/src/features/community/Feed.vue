@@ -370,7 +370,7 @@ defineExpose({
       </template>
       <template v-else>
         <text>暂无关注内容，可去首页发现感兴趣的人</text>
-        <button class="following-empty-action" @tap="navigate('/pages/index/index')">去首页看看</button>
+        <button class="following-empty-action" @tap="navigate('/pages/tabs/home')">去首页看看</button>
       </template>
     </view>
     <button class="lj-button--multiline" v-if="more" :disabled="busy" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>

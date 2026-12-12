@@ -10,7 +10,8 @@ const contractEntries = new Set(
   Object.keys(contractManifest.exports).map((entry) => `@linjian/api-contract/${entry.slice(2)}`),
 )
 const featureOf = (file) =>
-  file.match(/^apps\/(?:web|miniapp)\/src\/features\/(?:admin\/)?[^/]+/)?.[0]
+  file.match(/^apps\/(?:web|miniapp)\/src\/features\/(?:admin\/)?[^/]+/)?.[0] ??
+  file.match(/^apps\/miniapp\/src\/pages\/[^/]+\/features\/[^/]+/)?.[0]
 
 export function imports(source, filename, runtimeOnly = false) {
   const chunks = filename.endsWith('.vue')

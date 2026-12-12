@@ -9,7 +9,7 @@ import { rootRoutes } from '../src/app/root-routes'
 let pages: { route: string }[]
 beforeEach(() => {
   mocks.scope = 'scope-1'
-  pages = [{ route: 'pages/index/index' }]
+  pages = [{ route: 'pages/tabs/home' }]
   vi.stubGlobal('getCurrentPages', () => pages)
   vi.stubGlobal('uni', {
     switchTab: vi.fn().mockImplementation(async ({ url }) => { pages = [{ route: url.slice(1) }] }),
@@ -23,8 +23,8 @@ it('registers four destinations and routes existing links through switchTab', as
   expect(rootRoutes.map(root => root.id)).toEqual(['home', 'following', 'messages', 'profile'])
   await switchRoot('home')
   expect(uni.switchTab).not.toHaveBeenCalled()
-  await openPage('/pages/user/message')
-  expect(uni.switchTab).toHaveBeenCalledWith({ url: '/pages/user/message' })
+  await openPage('/pages/tabs/messages')
+  expect(uni.switchTab).toHaveBeenCalledWith({ url: '/pages/tabs/messages' })
   expect(uni.navigateTo).not.toHaveBeenCalled()
   await openPage('/pages/index/detail?school=s&id=p')
   expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/index/detail?school=s&id=p' })
@@ -42,7 +42,7 @@ it('falls back to home after scope loss and never trusts an arbitrary destinatio
   await switchRoot('profile'); await openPublish()
   mocks.scope = 'new-scope'
   await leavePublish()
-  expect(uni.switchTab).toHaveBeenLastCalledWith({ url: '/pages/index/index' })
+  expect(uni.switchTab).toHaveBeenLastCalledWith({ url: '/pages/tabs/home' })
   await expect(switchRoot('https://evil.example' as 'home')).rejects.toThrow()
 })
 it('coalesces rapid taps and releases the navigation lock after a failure', async () => {
@@ -62,6 +62,6 @@ it('creates a home root before opening a directly entered successful post', asyn
   mocks.scope = 'direct-entry'
   pages = [{ route: 'pages/index/publish' }]
   await finishPublish('school', 'post')
-  expect(uni.switchTab).toHaveBeenCalledWith({ url: '/pages/index/index' })
+  expect(uni.switchTab).toHaveBeenCalledWith({ url: '/pages/tabs/home' })
   expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/index/detail?school=school&id=post' })
 })

@@ -7,7 +7,7 @@ onShow(() => {
   void uni.setNavigationBarTitle({ title: siteState.settings.value?.site_name?.trim() || '登录' })
 })
 const screen = useScreen()
-import Screen from '../../features/identity/Login.vue'
+import Screen from './features/identity/Login.vue'
 </script>
 <template>
   <view :style="schoolTheme"><Screen ref="screen" /></view>

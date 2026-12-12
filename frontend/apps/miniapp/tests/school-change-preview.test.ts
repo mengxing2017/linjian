@@ -15,7 +15,7 @@ it('opens a fixed-size evidence thumbnail and retains its file across native pre
     showToast: vi.fn(),
   })
   const blank = defineComponent({ setup: () => () => h('view') })
-  const screen = component(new URL('../src/features/school-changes/SchoolChange.vue', import.meta.url), {
+  const screen = component(new URL('../src/pages/user/features/school-changes/SchoolChange.vue', import.meta.url), {
     '../../shared/local-files': localFiles,
     './api': { schoolChangesApi: {
       policy: async () => ({ max_documents: 3, max_file_bytes: 1024, max_total_bytes: 3072, review_working_days: 3, notice: '告知' }),

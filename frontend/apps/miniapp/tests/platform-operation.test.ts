@@ -1,4 +1,4 @@
-import { location } from '../src/features/school-context/location'
+import { location } from '../src/pages/user/features/school-context/location'
 import { afterEach, expect, it, vi } from 'vitest'
 import { platformOperation } from '../src/shared/platform-operation'
 import { readLocalFile, writeLocalFile } from '../src/shared/local-files'

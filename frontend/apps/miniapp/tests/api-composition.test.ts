@@ -8,7 +8,7 @@ import { operationsApi, serviceApi } from '../src/features/operations/api'
 import { mediaApi } from '../src/features/media/api'
 import { miniappUserApi } from '../src/features/miniapp-users/api'
 import { statisticsApi } from '../src/features/statistics/api'
-import { feedbackApi } from '../src/features/feedback/api'
+import { feedbackApi } from '../src/pages/user/features/feedback/api'
 import { credentials } from '../src/app/credentials'
 import { sessionCredentials } from './session-credentials'
 

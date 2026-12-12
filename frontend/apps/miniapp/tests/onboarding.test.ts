@@ -1,6 +1,6 @@
 import { sessionCredentials } from './session-credentials'
 import { expect, it, vi } from 'vitest'
-import { createOnboarding } from '../src/features/identity/use-onboarding'
+import { createOnboarding } from '../src/pages/user/features/identity/use-onboarding'
 import type { OnboardingProgress, OnboardingReady, OnboardingResult } from '../src/features/identity/api'
 const documents = [{ id: 'user_agreement' as const, kind: 'user_agreement' as const, revision: 1, updated_at: '2026-11-24T00:00:00Z' }, { id: 'privacy_policy' as const, kind: 'privacy_policy' as const, revision: 2, updated_at: '2026-11-24T00:00:00Z' }]
 const pending: OnboardingProgress = { id: 'current', state: 'consent_required', ticket: 'ticket', expires_at: '2026-11-24T00:10:00Z', first_login: true, documents, accepted: [], school_id: null }
