@@ -4,9 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionFixture } from '../../../test/permissions'
 import { OperationServices } from './services'
 import { OperationReports } from './reports'
-import { SchoolMarketing } from './marketing'
 import { serviceApi, type OperationReport, type TargetVersion } from './api'
-vi.mock('./api',()=>({serviceApi:{list:vi.fn(),options:vi.fn(),preview:vi.fn(),save:vi.fn(),override:vi.fn(),report:vi.fn(),marketingSettings:vi.fn(),marketingSetting:vi.fn(),decision:vi.fn(),batch:vi.fn(),reset:vi.fn()}}))
+vi.mock('./api',()=>({serviceApi:{list:vi.fn(),options:vi.fn(),preview:vi.fn(),save:vi.fn(),override:vi.fn(),report:vi.fn(),decision:vi.fn(),batch:vi.fn(),reset:vi.fn()}}))
 vi.mock('./media-picker',()=>({MediaPicker:({onBusyChange}:{onBusyChange?:(busy:boolean)=>void})=> <div>本校服务素材<button onClick={()=>onBusyChange?.(true)}>模拟图片上传</button></div>}))
 vi.mock('../../school-context',()=>({useSchools:()=>({data:[{id:'school',name:'学校'}]})}))
 class Resize { observe(){} unobserve(){} disconnect(){} }
@@ -16,7 +15,6 @@ beforeEach(()=>{
   vi.clearAllMocks()
   vi.mocked(serviceApi.list).mockResolvedValue({id:'current',token:'1:0',items:[{id:'entry',revision:1,title:'校园图书服务',subtitle:'查询图书',badge:'',image_ref:{kind:'asset',id:'image'},note:null,action:{kind:'none'},active:true,featured:true,sort_order:0,starts_at:null,ends_at:null,school_id:null,versions:[],target_version_id:null}]})
   vi.mocked(serviceApi.preview).mockResolvedValue({id:'current',token:'1:0',server_time:'2026-11-21T00:00:00Z',items:[],featured:[],has_more:false,preview:true})
-  vi.mocked(serviceApi.marketingSettings).mockResolvedValue({id:'current',items:[{id:'slot',name:'学校官方单元',format:'custom',available:true,enabled:false,revision:0}]})
 })
 afterEach(cleanup)
 afterEach(() => vi.restoreAllMocks())
@@ -93,72 +91,24 @@ it.each([true, false])('explains report dates and queryable history when partial
   expect(screen.getAllByRole('columnheader', { name: '接口调用成功' }).length).toBeGreaterThan(0)
   expect(screen.queryByText(/上海自然日|请求覆盖|报告快照/)).toBeNull()
 })
-it('does not expose official ad unit editing to school managers',async()=>{
-  show(<SchoolMarketing school="school"/>,'operator')
-  await screen.findByText('学校官方单元')
-  const control = screen.getByRole('switch', { name: '启用营销位：学校官方单元' })
-  expect(control).toHaveProperty('disabled',true)
-  fireEvent.click(control)
-  expect(serviceApi.marketingSetting).not.toHaveBeenCalled()
-  expect(screen.queryByLabelText('官方广告单元 ID')).toBeNull()
-})
-
-it('names each marketing switch and preserves immediate scoped updates and unavailable states', async () => {
-  const items = [
-    { id: 'first', name: '校园服务', format: 'custom', available: true, enabled: false, revision: 7 },
-    { id: 'second', name: '平台停用单元', format: 'custom', available: false, enabled: false, revision: 3 },
-  ]
-  vi.mocked(serviceApi.marketingSettings).mockResolvedValueOnce({ id: 'current', items })
-    .mockResolvedValue({ id: 'current', items: [{ ...items[0], enabled: true }, items[1]] })
-  vi.mocked(serviceApi.marketingSetting).mockResolvedValue({ id: 'first', revision: 8, enabled: true })
-  show(<SchoolMarketing school="school" />, 'admin')
-  const editable = await screen.findByRole('switch', { name: '启用营销位：校园服务' })
-  const unavailable = screen.getByRole('switch', { name: '启用营销位：平台停用单元' })
-  expect(editable.getAttribute('aria-checked')).toBe('false')
-  expect(unavailable).toHaveProperty('disabled', true)
-  fireEvent.click(unavailable)
-  expect(serviceApi.marketingSetting).not.toHaveBeenCalled()
-  fireEvent.click(editable)
-  await waitFor(() => expect(serviceApi.marketingSetting).toHaveBeenCalledExactlyOnceWith('school', 'first', 7, true))
-  await waitFor(() => expect(editable.getAttribute('aria-checked')).toBe('true'))
-})
-
-it('keeps a named marketing switch unchanged when an immediate update fails', async () => {
-  vi.mocked(serviceApi.marketingSetting).mockRejectedValueOnce(new Error('保存冲突'))
-  show(<SchoolMarketing school="school" />, 'admin')
-  const control = await screen.findByRole('switch', { name: '启用营销位：学校官方单元' })
-  fireEvent.click(control)
-  await screen.findByText('保存冲突')
-  expect(serviceApi.marketingSetting).toHaveBeenCalledExactlyOnceWith('school', 'slot', 0, true)
-  expect(control.getAttribute('aria-checked')).toBe('false')
-  expect(serviceApi.marketingSettings).toHaveBeenCalledOnce()
-})
-
-const entities = [
-  ['shortcuts', 'home-shortcuts', '服务入口'],
-  ['marketing', 'marketing-slots', '官方营销位'],
-] as const
-
-it.each(entities)('confirms newly created %s / %s and closes its editor', async (mode, entity, name) => {
+it('confirms a newly created service entry and closes its editor', async () => {
   vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [] })
-  show(<OperationServices mode={mode} />, 'admin')
-  fireEvent.click(screen.getByRole('button', { name: `新增${name}` }))
+  show(<OperationServices />, 'admin')
+  fireEvent.click(screen.getByRole('button', { name: '新增服务入口' }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^保\s*存$/ }))
-  await screen.findByText(`${name}已创建`)
-  expect(serviceApi.save).toHaveBeenCalledWith(undefined, entity, expect.any(Object), undefined)
+  await screen.findByText('服务入口已创建')
+  expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.any(Object), undefined)
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
-it.each(entities)('confirms edits to %s / %s without claiming approval', async (mode, entity, name) => {
-  const entry = entity === 'home-shortcuts'
-    ? { id: 'entry', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'asset' as const, id: 'image' }, action: { kind: 'none' as const }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }
-    : { id: 'entry', revision: 1, name: '配置', ad_unit_id: 'slot', active: true, format: 'custom' as const, reward_scene: null, qualification: '' }
+it('confirms edits to a service entry without claiming approval', async () => {
+  const entry = { id: 'entry', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'asset' as const, id: 'image' }, action: { kind: 'none' as const }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }
   vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [entry] })
-  show(<OperationServices mode={mode} />, 'admin')
+  show(<OperationServices />, 'admin')
   fireEvent.click(await screen.findByRole('button', { name: /^编\s*辑$/ }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^保\s*存$/ }))
-  await screen.findByText(`${name}已保存`)
-  expect(serviceApi.save).toHaveBeenCalledWith(undefined, entity, expect.any(Object), 'entry')
+  await screen.findByText('服务入口已保存')
+  expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.any(Object), 'entry')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 

@@ -24,7 +24,7 @@ it('exposes complete forum management without sending capabilities', () => {
   ).toEqual({
     statistics: ['statistics', 'statistics-content', 'statistics-registration', 'statistics-activity', 'statistics-schools'],
     forum: ['posts', 'home-menu', 'cases', 'blocked-words', 'platform-blocked-words'],
-    operations: ['group-qrcodes','home-banners','home-shortcuts','operation-reports','marketing-slots','school-marketing','customer-config','feedback'],
+    operations: ['group-qrcodes','home-banners','home-shortcuts','operation-reports','customer-config','feedback'],
     school: ['message-advertisements', 'message-advertisement-reviews', 'schools', 'miniapp-users', 'school-changes', 'members', 'settings'],
     source: ['source-connections', 'source-bindings', 'source-outbox'],
     administration: ['official-direct-messages', 'administrators', 'accounts', 'site-settings', 'legal-documents', 'miniapp-registration-settings', 'audit'],
