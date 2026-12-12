@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { validateFeedRender } from './check-miniapp-feed-render.mjs'
 
-const template = '<post-feed-card wx:for="{{cards}}" u-p="{{post.props}}"/><button>{{label}}</button>'
+const template = '<post-card wx:for="{{cards}}" u-p="{{post.props}}"/><button>{{label}}</button>'
 const script = 'vendor.e({cards: vendor.f(posts, post => ({props: vendor.p({post})})), label: vendor.t("加载更多")})'
 
 test('accepts matching list, component props and button label bindings', () => {

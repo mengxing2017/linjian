@@ -20,7 +20,7 @@ export function validateFeedRender(script, template) {
     ts.forEachChild(node, visit)
   }
   visit(source)
-  const cards = template.match(/<post-feed-card\b[^>]*>/)?.[0]
+  const cards = template.match(/<post-card\b[^>]*>/)?.[0]
   const list = cards?.match(/wx:for="\{\{(\w+)\}\}"/)?.[1]
   const props = cards?.match(/u-p="\{\{\w+\.(\w+)\}\}"/)?.[1]
   if (!list || !props || !bindings.get(list)?.has('f') || !bindings.get(props)?.has('p')) {
