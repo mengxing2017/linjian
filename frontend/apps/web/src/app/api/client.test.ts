@@ -34,7 +34,7 @@ it('reuses the browser singleton for workspace, identity and assembled feature c
   await statisticsApi.report(undefined, { view: 'overview' })
   await operationsApi.customer()
   await statisticsPermissions.mine('school')
-  await serviceApi.options('school')
+  await serviceApi.list('school', 'home-shortcuts')
   expect(fetcher).toHaveBeenCalledTimes(5)
   for (const [, options] of fetcher.mock.calls.slice(1)) {
     expect(options.headers['X-CSRF-Token']).toBe('shared-csrf')

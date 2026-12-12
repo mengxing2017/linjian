@@ -14,25 +14,24 @@ vi.stubGlobal('ResizeObserver',Resize)
 Object.defineProperty(window,'matchMedia',{writable:true,value:()=>({matches:false,addListener:vi.fn(),removeListener:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()})})
 beforeEach(()=>{
   vi.clearAllMocks()
-  vi.mocked(serviceApi.list).mockResolvedValue({id:'current',token:'1:0',items:[{id:'entry',revision:1,title:'校园图书服务',subtitle:'查询图书',badge:'',image_ref:{kind:'asset',id:'image'},category_id:null,cooperation_id:null,action:{kind:'none'},active:true,featured:true,sort_order:0,starts_at:null,ends_at:null}]})
-  vi.mocked(serviceApi.options).mockResolvedValue({id:'current',targets:[],categories:[],cooperations:[]})
-  vi.mocked(serviceApi.preview).mockResolvedValue({id:'current',token:'1:0',server_time:'2026-11-21T00:00:00Z',items:[],featured:[],categories:[],has_more:false,preview:true})
+  vi.mocked(serviceApi.list).mockResolvedValue({id:'current',token:'1:0',items:[{id:'entry',revision:1,title:'校园图书服务',subtitle:'查询图书',badge:'',image_ref:{kind:'asset',id:'image'},note:null,action:{kind:'none'},active:true,featured:true,sort_order:0,starts_at:null,ends_at:null,school_id:null,versions:[],target_version_id:null}]})
+  vi.mocked(serviceApi.preview).mockResolvedValue({id:'current',token:'1:0',server_time:'2026-11-21T00:00:00Z',items:[],featured:[],has_more:false,preview:true})
   vi.mocked(serviceApi.marketingSettings).mockResolvedValue({id:'current',items:[{id:'slot',name:'学校官方单元',format:'custom',available:true,enabled:false,revision:0}]})
 })
 afterEach(cleanup)
 afterEach(() => vi.restoreAllMocks())
 
 it.each([
-  ['draft', '提交审核', 'submit', '服务目标已提交审核'],
-  ['pending', '批准', 'approve', '服务目标已批准'],
-  ['pending', '驳回', 'reject', '服务目标已驳回'],
-  ['approved', '撤回', 'withdraw', '服务目标已撤回'],
+  ['draft', '提交审核', 'submit', '外部动作已提交审核'],
+  ['pending', '批准', 'approve', '外部动作已批准'],
+  ['pending', '驳回', 'reject', '外部动作已驳回'],
+  ['approved', '撤回', 'withdraw', '外部动作已撤回'],
 ] as const)('confirms the %s target action without accepting a duplicate decision', async (state, label, decision, success) => {
-  const version: TargetVersion = { id: 'version', target_id: 'target', revision: 2, version_number: 1, content_digest: 'digest', state, reviews: [], config: { revision: 1, name: '测试服务', provider: '', purpose: '', disclosure: '', contact: '', complaint: '', authorization: '', qualification: '', channels: [] } }
-  const entry = { id: 'target', revision: 1, versions: [version] }
-  vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [entry] })
+  const version: TargetVersion = { id: 'version', entry_id: 'target', revision: 2, version_number: 1, content_digest: 'digest', state, reviews: [], config: { school_ids: null, promoted: false, provider: '', purpose: '', disclosure: '', contact: '', complaint: '', action: { kind: 'copy_link', url: 'https://example.com/' } } }
+  const entry = { id: 'target', revision: 1, target_version_id: version.id, versions: [version] }
+  vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [entry] } as Awaited<ReturnType<typeof serviceApi.list>>)
   vi.spyOn(globalThis, 'prompt').mockReturnValue('核验完成')
-  show(<OperationServices mode="targets" />, 'admin')
+  show(<OperationServices />, 'admin')
   const submit = await screen.findByRole('button', { name: new RegExp(label.split('').join('\\s*')) })
   fireEvent.click(submit); fireEvent.click(submit)
   await screen.findByText(success)
@@ -40,7 +39,7 @@ it.each([
 })
 
 it('confirms school service visibility changes and resetting the override', async () => {
-  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 1, revision: 1, subtitle: '', badge: '', image_url: '/icon', category_id: null, category_name: null, featured: true, sort_order: 0, cooperation_id: null, starts_at: null, ends_at: null, action: { kind: 'none' }, channels: [], disclosure: null, cooperation: null }], featured: [], categories: [], has_more: false, preview: true })
+  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 1, revision: 1, subtitle: '', badge: '', image_url: '/icon', featured: true, sort_order: 0, starts_at: null, ends_at: null, action: { kind: 'none' }, destination: null, promoted: false, disclosure: null, }], featured: [], has_more: false, preview: true })
   show(<OperationServices school="school" />, 'admin')
   fireEvent.click(await screen.findByRole('button', { name: '启用/隐藏' }))
   await screen.findByText('服务展示状态已更新')
@@ -137,17 +136,12 @@ it('keeps a named marketing switch unchanged when an immediate update fails', as
 
 const entities = [
   ['shortcuts', 'home-shortcuts', '服务入口'],
-  ['shortcuts', 'operation-service-categories', '服务分类'],
-  ['targets', 'operation-service-targets', '服务目标'],
-  ['targets', 'operation-partners', '合作方'],
-  ['targets', 'operation-cooperations', '合作项目'],
   ['marketing', 'marketing-slots', '官方营销位'],
 ] as const
 
 it.each(entities)('confirms newly created %s / %s and closes its editor', async (mode, entity, name) => {
   vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [] })
   show(<OperationServices mode={mode} />, 'admin')
-  if (name !== entities.find(row => row[0] === mode)?.[2]) fireEvent.click(screen.getByRole('tab', { name }))
   fireEvent.click(screen.getByRole('button', { name: `新增${name}` }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^保\s*存$/ }))
   await screen.findByText(`${name}已创建`)
@@ -156,13 +150,14 @@ it.each(entities)('confirms newly created %s / %s and closes its editor', async 
 })
 
 it.each(entities)('confirms edits to %s / %s without claiming approval', async (mode, entity, name) => {
-  const entry = { id: 'entry', revision: 1, name: '配置', title: '配置', active: true, sort_order: 0, image_ref: { kind: 'asset', id: 'image' }, action: { kind: 'none' }, channels: [], versions: [{ id: 'version', revision: 1, state: 'draft', config: { name: '配置', channels: [] } }] }
-  vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [entry] } as Awaited<ReturnType<typeof serviceApi.list>>)
+  const entry = entity === 'home-shortcuts'
+    ? { id: 'entry', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'asset' as const, id: 'image' }, action: { kind: 'none' as const }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }
+    : { id: 'entry', revision: 1, name: '配置', ad_unit_id: 'slot', active: true, format: 'custom' as const, reward_scene: null, qualification: '' }
+  vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [entry] })
   show(<OperationServices mode={mode} />, 'admin')
-  if (name !== entities.find(row => row[0] === mode)?.[2]) fireEvent.click(screen.getByRole('tab', { name }))
-  fireEvent.click(await screen.findByRole('button', { name: entity === 'operation-service-targets' ? '修改并生成新版本' : /^编\s*辑$/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^编\s*辑$/ }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^保\s*存$/ }))
-  await screen.findByText(entity === 'operation-service-targets' ? '服务目标新版本已保存' : `${name}已保存`)
+  await screen.findByText(`${name}已保存`)
   expect(serviceApi.save).toHaveBeenCalledWith(undefined, entity, expect.any(Object), 'entry')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
@@ -193,7 +188,7 @@ it('reports a completed service write separately from a failed list refresh', as
 })
 
 it('confirms a school override and closes only after the write succeeds', async () => {
-  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '2026-11-21T00:00:00Z', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 0, revision: 1, subtitle: '', badge: '', image_url: '/icon', category_id: null, category_name: null, featured: true, sort_order: 0, cooperation_id: null, starts_at: null, ends_at: null, action: { kind: 'none' }, channels: [], disclosure: null, cooperation: null }], featured: [], categories: [], has_more: false, preview: true })
+  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '2026-11-21T00:00:00Z', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 0, revision: 1, subtitle: '', badge: '', image_url: '/icon', featured: true, sort_order: 0, starts_at: null, ends_at: null, action: { kind: 'none' }, destination: null, promoted: false, disclosure: null, }], featured: [], has_more: false, preview: true })
   show(<OperationServices school="school" />, 'admin')
   fireEvent.click(await screen.findByRole('button', { name: '自定义本校展示' }))
   const drawer = within(await screen.findByRole('dialog'))
@@ -220,12 +215,12 @@ it('does not submit service writes twice and ignores completion after closing th
   fireEvent.click(save)
   expect(serviceApi.save).toHaveBeenCalledTimes(1)
   fireEvent.click(drawer.getByRole('button', { name: 'Close' }))
-  await act(async () => { resolve({ id: 'late', revision: 1, name: '配置', active: true, sort_order: 0 }) })
+  await act(async () => { resolve({ id: 'late', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'asset', id: 'image' }, action: { kind: 'none' }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }) })
   expect(screen.queryByText('服务入口已创建')).toBeNull()
 })
 
 it('retains a rejected override without a success message', async () => {
-  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '2026-11-21T00:00:00Z', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 0, revision: 1, subtitle: '', badge: '', image_url: '/icon', category_id: null, category_name: null, featured: true, sort_order: 0, cooperation_id: null, starts_at: null, ends_at: null, action: { kind: 'none' }, channels: [], disclosure: null, cooperation: null }], featured: [], categories: [], has_more: false, preview: true })
+  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '2026-11-21T00:00:00Z', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 0, revision: 1, subtitle: '', badge: '', image_url: '/icon', featured: true, sort_order: 0, starts_at: null, ends_at: null, action: { kind: 'none' }, destination: null, promoted: false, disclosure: null, }], featured: [], has_more: false, preview: true })
   vi.mocked(serviceApi.override).mockRejectedValueOnce(new Error('覆盖冲突'))
   show(<OperationServices school="school" />, 'admin')
   fireEvent.click(await screen.findByRole('button', { name: '自定义本校展示' }))
