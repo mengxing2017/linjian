@@ -1,5 +1,4 @@
 export type { BannerAction } from '@linjian/api-contract/operations'
-export type { MarketingSlot } from '@linjian/api-contract/operations'
 export type {
   EffectiveService,
   EffectiveChannel,

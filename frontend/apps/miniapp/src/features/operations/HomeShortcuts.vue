@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, onUnmounted, getCurrentInstance, nextTick, watch } from 'vue'
+import { ref, shallowRef, onUnmounted, getCurrentInstance, nextTick } from 'vue'
 import { serviceApi, type EffectiveService } from './api'
 import { schoolContext, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
@@ -7,26 +7,20 @@ import { imagePath, releaseImages } from '../media/files'
 import { mapConcurrent } from '../../shared/concurrency'
 import { uuid } from './policy'
 import { sendServiceEvent } from './service-metrics'
-import OfficialMarketing from './OfficialMarketing.vue'
 import AppIcon from '../../shared/AppIcon.vue'
-const marketing = shallowRef<InstanceType<typeof OfficialMarketing>>(), warm = ref(false)
 const items = shallowRef<EffectiveService[]>([]), paths = ref<Record<string, string>>({})
 const hasServices = ref(false), error = ref('')
-const displaying = ref(false), displayEntry = ref(0)
-watch([marketing, displaying, displayEntry], ([target, visible, entry]) => {
-  if (target && visible) void Promise.resolve().then(() => { if (displaying.value && entry === displayEntry.value && marketing.value === target) return target.show() }).catch(() => {})
-}, { flush: 'post' })
 const instance = getCurrentInstance()
 let active = false, generation = 0, cycle = '', offset = 0
 const observers = new Map<string, ReturnType<typeof uni.createIntersectionObserver>>()
 const impressions = new Set<string>()
 const imageOwner = {}
 function valid(item: EffectiveService) { return !item.ends_at || Date.parse(item.ends_at) > Date.now() + offset }
-function hide() { active = false; displaying.value = false; error.value = ''; generation++; items.value = []; hasServices.value = false; paths.value = {}; releaseImages(imageOwner); for (const observer of observers.values()) observer.disconnect(); observers.clear(); impressions.clear(); marketing.value?.hide(); warm.value = false }
+function hide() { active = false; error.value = ''; generation++; items.value = []; hasServices.value = false; paths.value = {}; releaseImages(imageOwner); for (const observer of observers.values()) observer.disconnect(); observers.clear(); impressions.clear() }
 const stop = onScopeChange(hide)
 onUnmounted(() => { stop(); hide() })
 async function show() {
-  hide(); active = true; displaying.value = true; displayEntry.value++; cycle = uuid()
+  hide(); active = true; cycle = uuid()
   if (!schoolContext.id || !session.user) return
   const scope = scopeKey(), turn = generation, school = schoolContext.id
   try {
@@ -64,15 +58,14 @@ function more() { uni.navigateTo({ url: '/pages/operations/services' }) }
 defineExpose({ show, hide, refresh: show })
 </script>
 <template>
-  <view :class="{ warm }"><view v-if="error" @tap="show">{{ error }}</view><view v-if="hasServices" class="services-home">
+  <view><view v-if="error" @tap="show">{{ error }}</view><view v-if="hasServices" class="services-home">
     <view class="services-grid"><button v-for="item in items" :id="`service-${item.id}`" :key="item.id" class="service-card" @tap="open(item)">
       <image class="service-image" v-if="paths[item.id]" :src="paths[item.id]" mode="aspectFit" @load="loaded(item)" />
       <view v-else class="service-icon"><AppIcon name="services" :size="40" /></view>
       <text class="service-title">{{ item.title }}</text><text v-if="item.badge" class="badge">{{ item.badge }}</text>
     </button><button class="service-card" @tap="more"><view class="service-icon"><AppIcon name="services" :size="40" /></view><text class="service-title">更多服务</text></button></view>
-  </view><OfficialMarketing ref="marketing" @theme="warm = true" /></view>
+  </view></view>
 </template>
 <style scoped>
 .services-home{padding:8rpx 0 12rpx}.services-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8rpx}.service-card{display:flex;align-items:center;flex-direction:column;position:relative;font-size:14px;gap:4rpx;min-height:44px;width:100%;min-width:0;margin:0;padding:8rpx 0;line-height:20px;border:0;background:transparent;border-radius:12rpx}.service-card::after{border:0}.service-card .service-image,.service-icon{width:56rpx;height:56rpx;flex-shrink:0}.service-icon{display:flex;align-items:center;justify-content:center;background:#eef3ff;border-radius:16rpx}.service-title{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.badge{position:absolute;right:0;top:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9a3412;background:#fff4e8;border-radius:8rpx;font-size:20rpx}
-.warm .services-home{background:#fff4e8;border-radius:24rpx;color:#71430c}
 </style>
