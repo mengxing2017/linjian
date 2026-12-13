@@ -2,7 +2,7 @@ use crate::{PgPool, SchoolFixtures, Uuid, Value, bootstrap, database, isolated, 
 use linjian_api::{
     business::{Error, SessionKind},
     identity::domain::cancellation::{
-        BlockInput, CancelInput, NOTICE_VERSION, ReceiptInput, RevokeInput,
+        BlockInput, CancelInput, GovernanceQuery, NOTICE_VERSION, ReceiptInput, RevokeInput,
     },
     miniapp_users::{
         domain::StatusInput,
@@ -140,14 +140,43 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                 .unwrap();
             assert_eq!(extra["origin"], "platform");
             assert_eq!(extra["reason"], "平台独立处置");
+            let extra_id = extra["id"].as_str().unwrap().parse().unwrap();
+            let rows = app
+                .lifecycle
+                .blocks(
+                    &actor,
+                    serde_json::from_value::<GovernanceQuery>(json!({"record_id":extra_id}))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(rows[0]["subject"]["account_id"], json!(account));
+            assert_eq!(rows[0]["subject"]["account_status"], "banned");
+            let mismatched = app
+                .lifecycle
+                .revoke_block(
+                    &actor,
+                    extra_id,
+                    RevokeInput {
+                        admin_password: String::new(),
+                        revision: extra["revision"].as_i64().unwrap(),
+                        reason: "错误账号不得解除".into(),
+                        expected_source_account_id: Uuid::new_v4(),
+                        evidence_ref: "AP-230".into(),
+                    },
+                )
+                .await;
+            assert!(matches!(mismatched, Err(Error::Conflict)));
             app.lifecycle
                 .revoke_block(
                     &actor,
-                    extra["id"].as_str().unwrap().parse().unwrap(),
+                    extra_id,
                     RevokeInput {
                         admin_password: String::new(),
                         revision: extra["revision"].as_i64().unwrap(),
                         reason: "只解除平台处置".into(),
+                        expected_source_account_id: account,
+                        evidence_ref: "AP-231".into(),
                     },
                 )
                 .await
@@ -462,6 +491,25 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         assert_eq!(receipt["state"], "cancelled");
         assert_eq!(receipt["phase"], "manual_review");
         assert!(receipt["completed_at"].is_null());
+        assert!(receipt.get("subject").is_none());
+        let lookup = || {
+            serde_json::from_value(json!({"record_id":receipt["id"],"phase":"manual_review"}))
+                .unwrap()
+        };
+        let review = app
+            .lifecycle
+            .cleanup_requests(&actor, lookup())
+            .await
+            .unwrap();
+        assert_eq!(review.len(), 1);
+        assert_eq!(
+            review[0]["subject"],
+            json!({"account_id":account,"lifecycle":"cancelled","nickname":null,"school_name":null,"account_status":null})
+        );
+        assert!(matches!(
+            app.lifecycle.cleanup_requests(&member, lookup()).await,
+            Err(Error::Forbidden)
+        ));
         let preserved: Uuid = sqlx::query_scalar("SELECT author_id FROM posts WHERE id=$1")
             .bind(post_id)
             .fetch_one(&pool)
