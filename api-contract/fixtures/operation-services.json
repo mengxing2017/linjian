@@ -6,7 +6,11 @@
       "server_time": "2026-11-21T00:00:00Z",
       "token": "4:1",
       "featured": [],
-      "items": [],
+      "items": [{
+        "id": "service-one", "school_id": null, "title": "校园服务", "subtitle": "", "badge": "", "icon": "school",
+        "featured": false, "sort_order": 0, "starts_at": null, "ends_at": null, "action": { "kind": "none" },
+        "destination": null, "promoted": false, "disclosure": null, "revision": 1, "override_revision": 0
+      }],
       "has_more": false,
       "preview": false
     }

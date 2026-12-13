@@ -104,6 +104,7 @@ export function decodeResource(value: unknown): Record<string, unknown> {
 /** Explicit aliases for action routes whose target resource differs from the URL leaf. */
 export function resourceType(path: string): string {
   const directPath = path.split('?')[0]
+  if (directPath === '/api/v1/service-icons') return 'service-icons'
   if (/^\/api\/v1\/(miniapp|platform)\/(official-)?direct-message-conversations/.test(directPath)) {
     if (directPath.endsWith('/messages')) return 'direct-messages'
     if (directPath.endsWith('/read')) return 'direct-message-read-cursors'
@@ -173,9 +174,8 @@ export function resourceType(path: string): string {
   if (parts[2] === 'schools' && parts[4] === 'home-menu-tags' && parts[5] === 'order') return 'home-menu-order';
   const kind=parts[2]==='platform'?parts[3]:parts[2]==='schools'?parts[4]:undefined;
   if(kind==='home-shortcuts' && parts[5]==='review' && ['submit','approve','reject','withdraw'].includes(parts[6]))return 'operation-entry-reviews';
-  if(kind==='home-shortcut-overrides')return 'home-shortcut-overrides';
-  if(kind==='home-shortcuts' && parts[parts[2]==='platform'?4:5]==='preview')return 'home-shortcut-previews';
-  if(kind==='home-shortcuts' && ['order','batch-status'].includes(parts[5]))return 'shortcut-batches';
+  if(kind==='home-shortcut-visibility')return 'home-shortcut-visibility';
+  if(kind==='home-shortcuts' && parts[5]==='post-options')return 'home-shortcut-post-options';
   if(kind==='operation-services')return parts[6]==='resolve' ? 'operation-service-resolutions' : 'operation-services';
   if(kind && ['group-qrcodes','home-banners','customer-config','feedback','home-shortcuts','operation-events','operation-action-events','operation-reports'].includes(kind))return kind;
   if(kind==='blocked-words')return 'blocked-words';

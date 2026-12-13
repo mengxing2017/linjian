@@ -1,5 +1,4 @@
 import type { Client, Cancellation } from '../../http/client'
-import type { ImageRef } from '../product-workflows/client'
 export type BannerAction = { kind: 'none' } | { kind: 'internal_page'; page: 'feed' | 'post'; object_id?: string | null }
 export type TargetAction = { kind: 'mini_program'; app_id: string; path: string } | { kind: 'web_view' | 'copy_link'; url: string } | { kind: 'qr_code'; asset_id: string }
 export interface TargetInput {
@@ -9,8 +8,10 @@ export interface TargetInput {
 }
 export interface TargetVersion { version_number: number; content_digest: string; id: string; entry_id: string; revision: number; state: 'draft' | 'pending' | 'approved' | 'rejected' | 'withdrawn'; config: TargetInput; reviews: { id: string; actor_id: string; decision: string; reason: string; created_at: string }[] }
 export type ShortcutAction = BannerAction | { kind: 'external'; config: TargetInput }
+export type ShortcutIconName = string
+export type ShortcutIcon = { kind: 'builtin'; name: ShortcutIconName }
 export interface ShortcutInput {
-  revision: number; title: string; subtitle: string; badge: string; image_ref: ImageRef; note: string | null
+  revision: number; title: string; subtitle: string; badge: string; image_ref: ShortcutIcon; note: string | null
   action: ShortcutAction; active: boolean; featured: boolean; sort_order: number; starts_at: string | null; ends_at: string | null
 }
 export interface Shortcut extends ShortcutInput { id: string; school_id: string | null; versions: TargetVersion[]; target_version_id: string | null }
@@ -23,20 +24,20 @@ export type EntityRecord<Entity extends ServiceEntity> = Entity extends 'home-sh
 export type ExecutionAction = Exclude<TargetAction, { kind: 'qr_code' }> | { kind: 'qr_code'; image_url: string }
 export interface EffectiveChannel { key: string; label: string; action: ExecutionAction }
 export interface EffectiveService {
-  id: string; school_id: string | null; title: string; subtitle: string; badge: string; image_url: string
+  id: string; school_id: string | null; title: string; subtitle: string; badge: string; icon: ShortcutIconName
   featured: boolean; sort_order: number
   starts_at: string | null; ends_at: string | null; action: BannerAction | { kind: 'external'; version_id: string; channel: string }; destination: EffectiveChannel | null
   promoted: boolean
-  disclosure: { provider: string; purpose: string; disclosure: string; contact: string; complaint: string } | null
+  disclosure: { provider: string } | null
   revision: number; override_revision: number; hidden_reason?: string | null; server_time?: string
 }
 export interface ServiceCatalog {
   id: string; server_time: string; token: string; featured: EffectiveService[]; items: EffectiveService[]
   has_more: boolean; preview: boolean
 }
-export interface ServiceFilters { version?: string; channel?: string; page?: number; size?: number; search?: string; at?: string }
+export interface ServiceFilters { version?: string; channel?: string; page?: number; size?: number; search?: string }
 export interface ManageSet<Entity extends ServiceEntity> { id: string; token: string; items: EntityRecord<Entity>[] }
-export type Presentation = Partial<Pick<ShortcutInput, 'title' | 'subtitle' | 'badge' | 'image_ref' | 'active' | 'featured' | 'sort_order'>>
+export interface SchoolServiceVisibility { id: string; title: string; revision: number; visible: boolean; hidden_reason: string | null; can_change: boolean }
 export interface OperationEvent { event_id: string; resource_id: string; event_type: 'view' | 'click'; display_cycle: string; occurred_at: string; channel: string | null; target_version_id: string | null; placement: 'home_banner' | 'home_shortcut' | 'more_services' | 'service_detail'; attempt_id: string | null }
 export type ActionOutcome = 'api_success' | 'cancel' | 'fail' | 'copy_success' | 'qr_displayed' | 'webview_loaded' | 'webview_failed'
 export interface OperationOutcome { event_id: string; click_id: string; outcome: ActionOutcome; occurred_at: string; attempt_id: string; stage: 'navigation_api' | 'clipboard_api' | 'qr_display' | 'webview_load' }
@@ -56,19 +57,18 @@ export function createServiceOperationsClient(client: Client) {
   const root = (school?: string) => school ? `/api/v1/schools/${encodeURIComponent(school)}` : '/api/v1/platform'
   const encoded = encodeURIComponent
   return {
+    icons: () => client.requestResource<{ id: string; items: { name: string; label: string; group: string }[] }>('/api/v1/service-icons'),
     list: <Entity extends ServiceEntity>(school: string | undefined, entity: Entity, filters: ServiceFilters = {}, signal?: Cancellation) => client.requestResource<ManageSet<Entity>>(`${root(school)}/${entity}${serviceQuery(filters)}`, 'GET', undefined, signal),
     get: <Entity extends ServiceEntity>(school: string | undefined, entity: Entity, id: string) => client.requestResource<EntityRecord<Entity>>(`${root(school)}/${entity}/${encoded(id)}`),
+    postOptions: (school: string, search: string, selected?: string | null) => client.requestResource<{ id: string; items: { id: string; title: string }[] }>(`${root(school)}/home-shortcuts/post-options?search=${encoded(search)}${selected ? `&selected=${encoded(selected)}` : ''}`),
     save: <Entity extends ServiceEntity>(school: string | undefined, entity: Entity, input: EntityInputs[Entity], id?: string) => client.requestResource<EntityRecord<Entity>>(`${root(school)}/${entity}${id ? `/${encoded(id)}` : ''}`, id ? 'PATCH' : 'POST', input),
     remove: (school: string | undefined, entity: ServiceEntity, id: string, revision: number) => client.requestResource<null>(`${root(school)}/${entity}/${encoded(id)}`, 'DELETE', { revision }),
     decision: (target: string, target_revision: number, id: string, revision: number, decision: 'submit' | 'approve' | 'reject' | 'withdraw', reason: string) => client.requestResource<{ id: string; revision: number; state: string }>(`/api/v1/platform/home-shortcuts/${encoded(target)}/review/${decision}`, 'POST', { revision:target_revision,version_id:id,version_revision:revision,reason }),
     catalog: (school: string, filters: ServiceFilters = {}) => client.requestResource<ServiceCatalog>(`${root(school)}/operation-services${serviceQuery(filters)}`),
     detail: (school: string, id: string) => client.requestResource<EffectiveService>(`${root(school)}/operation-services/${encoded(id)}`),
     resolve: (school: string, id: string, version?: string, channel?: string) => client.requestResource<EffectiveService>(`${root(school)}/operation-services/${encoded(id)}/resolve${serviceQuery({ version, channel })}`),
-    preview: (school: string, filters: ServiceFilters = {}) => client.requestResource<ServiceCatalog>(`${root(school)}/home-shortcuts/preview${serviceQuery(filters)}`),
-    draftPreview: (school: string, input: { token: string; at: string; resource_id: string | null; platform_default: boolean; draft: ShortcutInput }) => client.requestResource<ServiceCatalog>(`${root(input.platform_default?undefined:school)}/home-shortcuts/preview`, 'POST', input.platform_default?{...input,school_id:school}:input),
-    override: (school: string, id: string, revision: number, token: string, presentation: Presentation) => client.requestResource<{ id: string; token: string }>(`${root(school)}/home-shortcut-overrides/${encoded(id)}`, 'PATCH', { revision, token, presentation }),
-    reset: (school: string, id: string, revision: number) => client.requestResource<{ id: string; token: string }>(`${root(school)}/home-shortcut-overrides/${encoded(id)}`, 'DELETE', { revision }),
-    batch: (school: string, operation: 'order' | 'batch-status', token: string, items: { id: string; revision: number; active?: boolean }[]) => client.requestResource<{ id: string; token: string }>(`${root(school)}/home-shortcuts/${operation}`, 'POST', { token, items }),
+    listVisibility: (school: string, filters: Pick<ServiceFilters, 'page' | 'size' | 'search'> = {}) => client.requestResource<{ id: string; token: string; items: SchoolServiceVisibility[]; has_more: boolean }>(`${root(school)}/home-shortcut-visibility${serviceQuery(filters)}`),
+    setVisibility: (school: string, id: string, revision: number, token: string, active: boolean) => client.requestResource<{ id: string; token: string }>(`${root(school)}/home-shortcut-visibility/${encoded(id)}`, 'PATCH', { revision, token, active }),
     event: (school: string, event: OperationEvent, signal?: Cancellation) => client.requestResource<{ id: string; accepted: boolean }>(`${root(school)}/operation-events`, 'POST', event, signal),
     outcome: (school: string, event: OperationOutcome, signal?: Cancellation) => client.requestResource<{ id: string; accepted: boolean }>(`${root(school)}/operation-action-events`, 'POST', event, signal),
     report: (school: string | undefined, starts_at: string, ends_at: string, filters: ReportFilters = {}) => client.requestResource<OperationReport>(`${root(school)}/operation-reports`, 'POST', { starts_at, ends_at, ...filters }),
