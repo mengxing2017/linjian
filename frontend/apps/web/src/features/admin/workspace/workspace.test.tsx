@@ -177,6 +177,14 @@ it('requires a new session after resetting the current platform administrator pa
   expect(await screen.findByText('登录工作空间', {selector:'h1'})).toBeTruthy()
 })
 
+it('rejects a school administrator opening school management directly', async () => {
+  showManagement('schools', false, 'admin')
+  await screen.findByText('当前账号没有此功能的访问权限')
+  expect(screen.queryByRole('menuitem', { name: '学校管理' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^新\s*建$/ })).toBeNull()
+  expect(workspace.schoolProfiles.platform).not.toHaveBeenCalled()
+})
+
 it('searches and paginates schools, and opens school profile for the selected row', async () => {
   showManagement('schools', true, 'admin', Array.from({length:12}, (_, index) => ({id:`s${index}`,name:`学校-${index}`,...schoolDefaults,revision:1,config:{}})))
   expect(await screen.findByText('学校-0')).toBeTruthy()

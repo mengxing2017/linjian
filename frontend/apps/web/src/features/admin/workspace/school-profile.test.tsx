@@ -175,6 +175,22 @@ it('keeps the selected swatch in sync with a custom text color and clears it on 
  expect(selectedSwatch()?.style.backgroundColor).toBe('rgb(255, 255, 255)')
  expect(panel.querySelectorAll('.ant-color-picker-presets-color')).toHaveLength(6)
 })
+it('keeps the only create action with the school filters when the list fails to load', async () => {
+ vi.mocked(workspace.schoolProfiles.platform).mockRejectedValueOnce(new Error('学校列表读取失败'))
+ render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><Schools schools={[]} loading={false} refresh={async()=>{}} enter={()=>{}}/></QueryClientProvider>)
+ const filters = within(screen.getByRole('group', { name: '学校列表筛选与操作' }))
+ expect(filters.getByLabelText('搜索名称、简称或区域')).toBeTruthy()
+ expect(filters.getByLabelText('筛选省份、城市或区域')).toBeTruthy()
+ expect(filters.getByLabelText('状态筛选')).toBeTruthy()
+ const create = filters.getByRole('button', { name: /^新\s*建$/ })
+ expect(screen.getAllByRole('button', { name: /^新\s*建$/ })).toEqual([create])
+ await screen.findByText('学校列表读取失败')
+ fireEvent.click(create)
+ const drawer = within(await screen.findByRole('dialog'))
+ expect(drawer.getByText('新建学校')).toBeTruthy()
+ expect(drawer.getByLabelText('名称')).toBeTruthy()
+})
+
 it('closes the create drawer and shows the created school name',async()=>{
  vi.mocked(workspace.schoolProfiles.platform).mockResolvedValue({items:[],page:{number:1,size:30,has_more:false}})
  vi.mocked(workspace.schoolProfiles.create).mockResolvedValue({...school,id:'new-school',name:'新学校',revision:1})
