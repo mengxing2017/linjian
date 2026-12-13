@@ -27,7 +27,7 @@ it.each([
   ['pending', '驳回', 'reject', '外部动作已驳回'],
   ['approved', '撤回', 'withdraw', '外部动作已撤回'],
 ] as const)('confirms the %s target action without accepting a duplicate decision', async (state, label, decision, success) => {
-  const version: TargetVersion = { id: 'version', entry_id: 'target', revision: 2, version_number: 1, content_digest: 'digest', state, reviews: [], config: { school_ids: null, promoted: false, provider: '', purpose: '', disclosure: '', contact: '', complaint: '', action: { kind: 'copy_link', url: 'https://example.com/' } } }
+  const version: TargetVersion = { id: 'version', entry_id: 'target', revision: 2, version_number: 1, content_digest: 'digest', state, reviews: [], config: { action: { kind: 'mini_program', short_link: 'mp://FixtureToken' } } }
   const entry = { id: 'target', revision: 1, target_version_id: version.id, versions: [version] }
   vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [entry] } as Awaited<ReturnType<typeof serviceApi.list>>)
   vi.spyOn(globalThis, 'prompt').mockReturnValue('核验完成')
@@ -42,7 +42,7 @@ function show(node:React.ReactNode,role='operator'){render(<PermissionFixture ro
 async function fillEntry(name = '校园入口') {
   const drawer = within(await screen.findByRole('dialog'))
   fireEvent.change(drawer.getByLabelText('入口名称'), { target: { value: name } })
-  await selectOption(drawer.getByLabelText('点击后打开'), '站内页面')
+  fireEvent.click(drawer.getByRole('radio', { name: '站内页面' }))
   return drawer
 }
 it('keeps school operators read-only without hiding the new service capability',async()=>{
@@ -102,11 +102,16 @@ it('confirms a newly created service entry and closes its editor', async () => {
 
 
 it('confirms edits to a service entry without claiming approval', async () => {
-  const entry = { id: 'entry', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'builtin' as const, name: 'service' as const }, action: { kind: 'none' as const }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }
+  const entry = { id: 'entry', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'builtin' as const, name: 'school' }, action: { kind: 'none' as const }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }
   vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [entry] })
   show(<OperationServices />, 'admin')
   fireEvent.click(await screen.findByRole('button', { name: /^编\s*辑$/ }))
-  fireEvent.click((await fillEntry()).getByRole('button', { name: /^保\s*存$/ }))
+  const drawer = await fillEntry()
+  expect(drawer.getByRole('combobox', { name: '服务图标' }).closest('label')?.querySelector('img')?.getAttribute('src')).toBe('/api/v1/service-icons/v1/school.png')
+  const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
+  fireEvent.click(drawer.getByRole('button', { name: /^取\s*消$/ }))
+  expect(confirm).toHaveBeenCalledOnce()
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
   await screen.findByText('服务入口已保存')
   expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.any(Object), 'entry')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -147,6 +152,7 @@ it('does not submit service writes twice and ignores completion after closing th
   fireEvent.click(save)
   fireEvent.click(save)
   expect(serviceApi.save).toHaveBeenCalledTimes(1)
+  vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
   fireEvent.click(drawer.getByRole('button', { name: 'Close' }))
   await act(async () => { resolve({ id: 'late', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'builtin', name: 'service' }, action: { kind: 'none' }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }) })
   expect(screen.queryByText('服务入口已创建')).toBeNull()
@@ -160,37 +166,34 @@ it('selects a built-in icon without offering an image upload', async () => {
   expect(drawer.queryByRole('button', { name: '模拟图片上传' })).toBeNull()
   const picker = drawer.getByRole('combobox', { name: '服务图标' })
   expect(picker.getAttribute('aria-required')).toBe('true')
+  expect(picker.closest('label')?.querySelector('img')?.getAttribute('src')).toBe('/api/v1/service-icons/v1/service.png')
   await selectOption(picker, '校园')
+  expect(picker.closest('label')?.querySelector('img')?.getAttribute('src')).toBe('/api/v1/service-icons/v1/school.png')
   fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
   await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ image_ref: { kind: 'builtin', name: 'school' } }), undefined))
 })
 
-it('asks for a school only in explicitly scoped third-party entries and discards old action fields', async () => {
-  show(<OperationServices />, 'admin')
+it('saves a pasted short link under the current school without extra fields', async () => {
+  show(<OperationServices school="school" />, 'admin')
   fireEvent.click(screen.getByRole('button', { name: '新增服务入口' }))
   const drawer = await fillEntry()
-  await selectOption(drawer.getByLabelText('点击后打开'), '第三方小程序')
+  fireEvent.click(drawer.getByRole('radio', { name: '第三方小程序' }))
   fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
-  for (const [label, hint] of [['小程序 AppID', '请填写有效的小程序 AppID'], ['目标页面路径', '请填写有效的目标页面路径'], ['服务提供方', '请填写服务提供方'], ['适用学校', '请选择适用学校']]) {
-    const field = drawer.getByLabelText(label)
-    expect(field.getAttribute('aria-invalid')).toBe('true')
-    expect(document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent).toBe(hint)
-  }
-  expect(drawer.queryByLabelText('选择学校')).toBeNull()
-  await selectOption(drawer.getByLabelText('适用学校'), '指定学校')
-  expect(drawer.getByLabelText('选择学校').getAttribute('aria-required')).toBe('true')
-  for (const [label, value] of [['小程序 AppID', 'wx1234567890abcdef'], ['目标页面路径', 'pages/shop/index'], ['服务提供方', '校园书店']]) {
-    fireEvent.change(drawer.getByLabelText(label), { target: { value } })
-  }
-  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
-  expect(await drawer.findByText(/至少选一所/)).toBeTruthy()
-  const schools = drawer.getByLabelText('选择学校')
-  expect(document.getElementById(schools.getAttribute('aria-describedby') ?? '')?.textContent).toBe('至少选一所学校')
+  const field = drawer.getByLabelText('微信小程序短链')
+  expect(field.getAttribute('aria-invalid')).toBe('true')
+  expect(document.getElementById(field.getAttribute('aria-describedby')?.split(' ')[0] ?? '')?.textContent).toBe('请粘贴微信小程序短链')
+  expect(field).toBe(document.activeElement)
+  for (const label of ['小程序 AppID', '目标页面路径', '服务提供方', '适用学校', '选择学校']) expect(drawer.queryByLabelText(label)).toBeNull()
+  fireEvent.change(field, { target: { value: 'https://example.com' } })
+  expect(drawer.getByText('请粘贴从微信小程序菜单复制的短链')).toBeTruthy()
   expect(serviceApi.save).not.toHaveBeenCalled()
-  await selectOption(drawer.getByLabelText('点击后打开'), '站内页面')
-  expect(drawer.queryByLabelText('小程序 AppID')).toBeNull()
+  fireEvent.click(drawer.getByRole('radio', { name: '站内页面' }))
+  expect(drawer.queryByLabelText('微信小程序短链')).toBeNull()
+  fireEvent.click(drawer.getByRole('radio', { name: '第三方小程序' }))
+  expect((drawer.getByLabelText('微信小程序短链') as HTMLInputElement).value).toBe('')
+  fireEvent.change(drawer.getByLabelText('微信小程序短链'), { target: { value: '  #小程序://校园图书馆/FixtureToken  ' } })
   fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
-  await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ action: { kind: 'internal_page', page: 'feed', object_id: null } }), undefined))
+  await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith('school', 'home-shortcuts', expect.objectContaining({ action: { kind: 'external', config: { action: { kind: 'mini_program', short_link: '#小程序://校园图书馆/FixtureToken' } } } }), undefined))
 })
 
 it('changes only the current school visibility of a platform entry', async () => {
