@@ -26,6 +26,8 @@ export function MiniappUsers({
   onViewSchoolChanges,
   operatorId,
   onOfficialContact,
+  initialAccount,
+  onCloseInitialAccount,
 }: {
   school?: string
   platformAdmin: boolean
@@ -34,13 +36,15 @@ export function MiniappUsers({
   onViewSchoolChanges?: (accountId: string) => void
   operatorId?: string
   onOfficialContact?: (accountId: string) => void
+  initialAccount?: string
+  onCloseInitialAccount?: () => void
 }) {
   const cache = useQueryClient()
   const locked = useRef(false)
   const [filters, setFilters] = useState<UserFilters>({}),
-    [global, setGlobal] = useState(false),
+    [global, setGlobal] = useState(platformAdmin && !!initialAccount),
     [moreFilters, setMoreFilters] = useState(false),
-    [selected, setSelected] = useState<string>(),
+    [selected, setSelected] = useState(platformAdmin ? initialAccount : undefined),
     [error, setError] = useState('')
   const [operation, setOperation] = useState<{ action: UserAction; target: MiniappUser }>(),
     [creatingBlock, setCreatingBlock] = useState<MiniappUser>(),
@@ -297,7 +301,7 @@ export function MiniappUsers({
         title="小程序用户详情"
         size="large"
         open={!!selected}
-        onClose={closeDetail}
+        onClose={() => { closeDetail(); if (initialAccount) onCloseInitialAccount?.() }}
       >
         {detail.error && <Alert type="error" title={detail.error.message} action={<Button onClick={() => void detail.refetch()}>重试读取</Button>} />}
         {detail.data && (

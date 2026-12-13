@@ -1,7 +1,7 @@
 import { Alert, Button, Empty, Modal, Select, Tag } from 'antd'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { navigation, visibleNavigationKeys } from '../../../app/navigation'
 import { AppShell } from '../../../app/shell'
 import { UnsavedChangesContext } from '../../../shared/unsaved-changes'
@@ -27,6 +27,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   const cache = useQueryClient()
   const q = useSchools()
   const [params, setParams] = useSearchParams()
+  const [governanceAccount, setGovernanceAccount] = useState<string>()
   const dirty = useRef(false)
   const setDirty = useCallback((value: boolean) => {
     dirty.current = value
@@ -62,16 +63,17 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   const tab = requestedTab
   const denied = !allowedKeys.includes(tab)
   const globalScope = knownPage?.scope === 'global'
-  const navigate = (key: string) =>
-    void guard(() =>
+  const navigate = (key: string, accountId?: string) =>
+    void guard(() => {
+      setGovernanceAccount(key === 'miniapp-users' && user.platform_admin ? accountId : undefined)
       setParams((previous) => {
         const next = new URLSearchParams(previous)
         next.set('view', key)
         next.delete('subview')
         next.delete('school-change-account')
         return next
-      }),
-    )
+      })
+    })
   const enterSchool = (id: string, view: string) =>
     void guard(() => setParams({ school: id, view }))
   const refresh = async () => {
@@ -103,7 +105,8 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     if (tab === 'group-qrcodes' || tab === 'home-banners') return <OperationResources key={`${school?.id}:${tab}`} module={tab} school={school?.id} platformAdmin={user.platform_admin} schoolAdmin={can('school.profile.update')} />
     if (tab === 'feedback' && school) return <OperationFeedback key={school.id} school={school.id} canDelete={can('operation.feedback.delete')} />
     if (tab === 'miniapp-users') {
-      return <MiniappUsers key={JSON.stringify([user.id, school?.id, user.platform_admin, can('school.user.status.update')])} school={school?.id}
+      return <MiniappUsers key={JSON.stringify([user.id, school?.id, user.platform_admin, can('school.user.status.update'), governanceAccount])} school={school?.id}
+        initialAccount={governanceAccount} onCloseInitialAccount={() => setGovernanceAccount(undefined)}
         operatorId={user.id} onOfficialContact={accountId => void guard(() => setParams({ view: 'official-direct-messages', 'dm-target': accountId }))}
         onViewSchoolChanges={accountId => void guard(() => setParams({ view: 'school-changes', 'school-change-account': accountId }))}
         platformAdmin={user.platform_admin} schoolAdmin={can('school.user.status.update')} schools={q.data ?? []} />
@@ -135,7 +138,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
         case 'miniapp-registration-settings':
           return <MiniappRegistrationSettings key={tab} />
         case 'miniapp-account-governance':
-          return <MiniappAccountGovernance key={user.id} onLocate={() => navigate('miniapp-users')} />
+          return <MiniappAccountGovernance key={user.id} onLocate={accountId => navigate('miniapp-users', accountId)} />
       }
     }
     if (q.isPending) return <Empty className="empty-state" description="正在加载学校…" />
