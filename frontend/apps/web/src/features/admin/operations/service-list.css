@@ -3,20 +3,3 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
-
-.service-list-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: start;
-  gap: 8px 16px;
-}
-
-.service-list-head h3,
-.service-list-description {
-  margin: 0;
-}
-
-.service-list-head .ant-btn {
-  margin-inline-start: auto;
-}

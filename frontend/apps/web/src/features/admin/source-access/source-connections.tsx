@@ -1,7 +1,7 @@
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Button, Card, Descriptions, Typography } from 'antd'
+import { Alert, Button, Card, Descriptions, Space, Tag, Typography } from 'antd'
 import { sourceAccess } from './api'
 
 export function SourceConnections() {
@@ -24,10 +24,15 @@ export function SourceConnections() {
     }
   }
   return (
-    <Card title="WeKeeper 连接">
+    <Card loading={q.isPending}>
       {q.error && <Alert type="error" title={q.error.message} />}
       {q.data?.configured ? (
         <>
+          <Space wrap>
+            <Tag color={q.data.connection ? 'success' : 'default'}>{q.data.connection ? '已验证' : '已配置 · 尚未验证'}</Tag>
+            {q.data.connection && <span>最近验证时间：{formatAdminDateTime(q.data.connection.checked_at)}</span>}
+            <Button type="primary" loading={busy} onClick={verify}>验证连接</Button>
+          </Space>
           <Descriptions
             column={1}
             items={[
@@ -41,12 +46,6 @@ export function SourceConnections() {
             ]}
           />
           {error && <Alert type="error" title={error} />}
-          <Button type="primary" loading={busy} onClick={verify}>
-            验证连接
-          </Button>
-          {!q.data.connection && (
-            <Alert type="info" title="尚未验证连接，验证成功后可配置学校消息路由。" />
-          )}
         </>
       ) : (
         q.data && (
@@ -55,14 +54,6 @@ export function SourceConnections() {
             title="尚未配置 WeKeeper 连接，请由部署人员填写服务地址、key_id 和 secret。"
           />
         )
-      )}
-      {q.data?.connection && (
-        <Descriptions
-          column={1}
-          items={[
-            { key: 'checked', label: '最近验证时间', children: formatAdminDateTime(q.data.connection.checked_at) },
-          ]}
-        />
       )}
     </Card>
   )

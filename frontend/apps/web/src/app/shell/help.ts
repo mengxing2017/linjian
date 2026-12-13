@@ -40,6 +40,14 @@ export const helpHref = (active: string) =>
   pageHelp[active] ? `/docs/guide/${pageHelp[active]}` : '/docs/guide/'
 
 export const contextualHelp: Readonly<Partial<Record<string, readonly { title: string; text: string }[]>>> = {
+  'home-banners': [
+    { title: '本校广告名额', text: '每校最多 9 条。隐藏、未开始和已到期但未删除的记录均占名额。学校管理员和操作员须获平台授权后才能管理本校广告。' },
+    { title: '平台默认广告', text: '平台默认广告独立管理；首页优先展示本校广告，不足时由平台补充，总计最多 9 条。平台默认统计为平台累计。' },
+  ],
+  'group-qrcodes': [{ title: '平台默认范围', text: '平台默认配置面向所有学校，学校页面只读；统计为平台累计。' }],
+  'home-shortcuts': [{ title: '平台入口显隐', text: '学校只调整平台入口在本校是否显示，不修改平台配置，也不影响其他学校。' }],
+  'customer-config': [{ title: '入口范围', text: '配置用于小程序“我的”和“个人信息”的平台客服、我要加盟、商务合作。加盟仅为联系咨询；隐藏联系入口不影响投诉反馈和资料编辑。' }],
+  'operation-reports': [{ title: '统计归属', text: '按访问发生时的学校记账；同一平台横幅可分别计入不同学校。' }],
   'school-changes': [
     { title: '核验范围', text: '仅核验申请人与目标学校的在读或新生关系，不是全平台实名认证。' },
     { title: '审核规则', text: '不得审核本人申请。超过截止时间未完成审核的申请由系统自动驳回。' },

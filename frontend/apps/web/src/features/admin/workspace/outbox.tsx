@@ -1,13 +1,12 @@
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Button, Descriptions, Drawer, Input, Modal, Select, Space, Table, Typography } from 'antd'
+import { Alert, Button, Descriptions, Drawer, Input, Modal, Select, Space, Table, Tooltip, Typography } from 'antd'
 import { workspace, type Row } from './api'
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { notifySuccess } from '../../../shared/notify'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
-const states: Record<string, string> = { received: '已受理' }
 const localStates: Record<string, string> = {
   waiting_binding: '待绑定',
   waiting_configuration: '待配置',
@@ -143,6 +142,8 @@ export function Outbox({
                 children: formatAdminDateTime(detail.data.frozen_at),
               },
               { key: 'receipt', label: '回执', children: String(detail.data.receipt_id ?? '—') },
+              { key: 'sequence', label: '版本', children: detail.data.sequence },
+              { key: 'delivery-attempts', label: '请求次数', children: detail.data.attempts },
               { key: 'blocked', label: '阻塞原因', children: detail.data.blocked_reason ?? '—' },
               { key: 'error', label: '最近问题', children: detail.data.last_error ?? '—' },
             ]}
@@ -242,7 +243,6 @@ export function Outbox({
   )
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>
-      <p>已受理表示 WeKeeper 已接收并保存这条消息，不代表消息已实际发送成功。</p>
       {(error || q.error) && <Alert type="error" title={error || q.error?.message} />}
       <Space>
         <Button onClick={() => void q.refetch()} loading={q.isFetching}>
@@ -268,34 +268,20 @@ export function Outbox({
         dataSource={q.data?.items ?? []}
         loading={q.isPending}
         pagination={false}
-        scroll={{ x: 2250 }}
+        scroll={{ x: 1080 }}
         columns={[
           {
             title: '事件',
             width: 320,
             dataIndex: 'id',
-            render: (id: string) => (
+            render: (id: string, row) => (<Space orientation="vertical" size={0}>
               <Button className="record-title" type="link" onClick={() => setSelected(id)}>
                 {id}
               </Button>
-            ),
-          },
-          {
-            title: '内容',
-            width: 100,
-            dataIndex: 'post_id',
-            render: (id: string) => (
-              <a href={`/community/${encodeURIComponent(school)}/posts/${encodeURIComponent(id)}`}>
+              <a href={`/community/${encodeURIComponent(school)}/posts/${encodeURIComponent(String(row.post_id ?? ''))}`}>
                 查看内容
               </a>
-            ),
-          },
-          { title: '版本', width: 80, dataIndex: 'sequence' },
-          {
-            title: '变更',
-            width: 120,
-            dataIndex: 'event_type',
-            render: () => '发布 / 编辑',
+            </Space>),
           },
           {
             title: '内容准备',
@@ -306,31 +292,15 @@ export function Outbox({
             title: '来源投递状态',
             width: 150,
             dataIndex: 'delivery_state',
-            render: (v) => localStates[String(v)] ?? '—',
+            render: (value) => localStates[String(value)] ?? '—',
           },
           {
-            title: '收件状态',
-            width: 120,
+            title: 'WeKeeper 收件',
+            width: 140,
             render: (_, r) =>
-              r.receipt_status
-                ? (states[String(r.receipt_status)] ?? String(r.receipt_status))
-                : '待收件',
-          },
-          { title: '请求次数', width: 110, dataIndex: 'attempts' },
-          { title: '原路由', ellipsis: true, width: 300, dataIndex: 'route_id' },
-          {
-            title: '阻塞原因',
-            ellipsis: true,
-            width: 200,
-            dataIndex: 'blocked_reason',
-            render: (v) => v ?? '—',
-          },
-          {
-            title: '最近问题',
-            ellipsis: true,
-            width: 280,
-            dataIndex: 'last_error',
-            render: (v) => v ?? '—',
+              r.receipt_status === 'received'
+                ? <Tooltip trigger={['hover', 'focus', 'click']} title="WeKeeper 已接收并保存这条消息，不代表实际发送成功。"><span tabIndex={0}>已受理 · 非送达</span></Tooltip>
+                : String(r.receipt_status || '待收件'),
           },
           { title: '创建时间', width: 180, dataIndex: 'created_at', render: (v) => formatAdminDateTime(v) },
           {

@@ -7,6 +7,11 @@ import { Link } from 'react-router-dom'
 import { PageHelp } from './page-help'
 import { SiteBrand, SiteFooter, useSiteTitle } from '../../features/site'
 
+const compactBreadcrumbPages = new Set([
+  'group-qrcodes', 'home-banners', 'home-shortcuts', 'operation-reports', 'customer-config', 'feedback',
+  'members', 'settings', 'source-connections', 'source-bindings', 'source-outbox', 'miniapp-registration-settings',
+])
+
 export function AppShell({
   children,
   active,
@@ -199,7 +204,7 @@ export function AppShell({
               items={[
                 { title: '论坛管理后台' },
                 { title: navigationDomains.find((d) => d.key === current.domain)?.label },
-                { title: current.label },
+                ...(compactBreadcrumbPages.has(active) ? [] : [{ title: current.label }]),
               ]}
             />
             <header className="page-heading">

@@ -105,7 +105,6 @@ export function Members({ school, platformAdmin, currentUserId, refresh }: { sch
   }
   return <Space orientation="vertical" style={{ width: '100%' }}>
     {contextHolder}
-    <Typography.Title level={4}>{school.name} · 学校成员与权限</Typography.Title>
     {(error || records.error || catalog.error) && <Alert type="error" title={error || records.error?.message || catalog.error?.message} />}
     {error.includes('刷新失败') && <Button onClick={() => {
       const active = capture()

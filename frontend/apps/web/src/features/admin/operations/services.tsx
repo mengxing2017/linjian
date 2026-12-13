@@ -28,10 +28,8 @@ function ServiceLists({ school }: { school?: string }) {
   const showTabs = !!school && can('operation.shortcut.preview')
   const active = showTabs ? tab : 'owned'
   return <section>
-    <h2>服务入口</h2>
-    <p>管理小程序首页精选与更多服务中的入口。</p>
     {showTabs ? <AdminPageTabs activeKey={active} onChange={setTab} items={[
-      { key: 'owned', label: '本校入口', children: <OwnedServices school={school} active={active === 'owned'} showHeading={false} /> },
+      { key: 'owned', label: '本校入口', children: <OwnedServices school={school} active={active === 'owned'} /> },
       { key: 'visibility', label: '平台入口显隐', children: school && <SchoolServices school={school} active={active === 'visibility'} /> },
     ]} /> : <OwnedServices school={school} active />}
   </section>
@@ -97,7 +95,7 @@ function useServiceListWrites(scope: string, refetch: () => Promise<unknown>) {
   return { busy, needsRefresh, error, reload, run }
 }
 
-function OwnedServices({ school, active, showHeading = true }: { school?: string; active: boolean; showHeading?: boolean }) {
+function OwnedServices({ school, active }: { school?: string; active: boolean }) {
   const [page, setPage] = useState(1), [search, setSearch] = useState(''), [editing, setEditing] = useState<RecordValue>(), [open, setOpen] = useState(false)
   const can = useSchoolPermission()
   const { platform } = useContext(SchoolPermissionsContext)
@@ -125,12 +123,9 @@ function OwnedServices({ school, active, showHeading = true }: { school?: string
   const canEdit = can('operation.shortcut.update')
   const currentVersion = (row: RecordValue) => (row.versions as TargetVersion[] | undefined)?.find(version => version.id === row.target_version_id)
   return <section className="service-list-panel">
-    {(showHeading || can('operation.shortcut.create')) && <div className="service-list-head">
-      {showHeading && <h3>{name}</h3>}
-      {can('operation.shortcut.create') && <Button type="primary" disabled={writeDisabled} onClick={() => { setEditing(undefined); setOpen(true) }}>新增服务入口</Button>}
-    </div>}
     <Space wrap><Input aria-label={`搜索${name}`} placeholder={`搜索${name}`} value={search} disabled={writes.busy} onChange={event => { setSearch(event.target.value); setPage(1) }} />
       <Button disabled={writes.busy || query.isFetching} onClick={() => void writes.reload()}>刷新</Button>
+      {can('operation.shortcut.create') && <Button type="primary" disabled={writeDisabled} onClick={() => { setEditing(undefined); setOpen(true) }}>新增服务入口</Button>}
     </Space>
     {(writes.error || query.error) && <Alert type="error" title={writes.error || query.error?.message} />}
     <Table<RecordValue> rowKey={row => String(row.id)} dataSource={rows.slice(0, pageSize)} loading={query.isFetching} pagination={false} scroll={{ x: 820 }}
@@ -327,7 +322,7 @@ function SchoolServices({ school, active }: { school: string; active: boolean })
     if (writeDisabled || !row.can_change || !token) return
     await writes.run(() => serviceApi.setVisibility(school, row.id, row.revision, token, !row.visible), '本校显示状态已更新')
   }
-  return <section className="service-list-panel"><p className="service-list-description">只调整平台入口在本校是否显示，不改平台配置，也不影响其他学校。</p>
+  return <section className="service-list-panel">
     <Space wrap><Input aria-label="搜索平台入口名称" placeholder="搜索平台入口名称" value={search} disabled={writes.busy} onChange={event => { setSearch(event.target.value); setPage(1) }} />
       <Button disabled={writes.busy || query.isFetching} onClick={() => void writes.reload()}>刷新</Button>
     </Space>
@@ -339,7 +334,7 @@ function SchoolServices({ school, active }: { school: string; active: boolean })
         <Tag color={row.visible ? 'success' : undefined}>{row.visible ? '本校可见' : row.can_change ? '本校已隐藏' : '不可显示'}</Tag>
         {!row.visible && !row.can_change && row.hidden_reason && <Typography.Text type="secondary">{row.hidden_reason}</Typography.Text>}
       </Space> },
-      { title: '操作', render: (_, row) => can('operation.shortcut.update') && row.can_change
+      { title: '操作（仅本校）', render: (_, row) => can('operation.shortcut.update') && row.can_change
         ? <Button disabled={writeDisabled} onClick={() => void change(row)}>{row.visible ? '在本校隐藏' : '在本校显示'}</Button> : '—' },
     ]} />
     <ServicePagination page={page} setPage={setPage} disabled={writes.busy || query.isFetching} hasMore={!!query.data?.has_more} />

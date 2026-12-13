@@ -31,7 +31,7 @@ export function SchoolWorkspacePage({ view, school, platformAdmin, schoolAdmin, 
     case 'audit': return platformAdmin ? <AuditLog school={school.id} /> : <Alert type="warning" title="无权访问此页面" />
     case 'source-outbox': return <Outbox school={school.id} />
     case 'members': return <Members school={school} platformAdmin={platformAdmin} currentUserId={publisherId} refresh={refresh} />
-    case 'settings': return <Card title={`${school.name} · 学校资料`}>
+    case 'settings': return <Card>
       <SchoolForm key={`${school.id}:${school.revision}`} school={school} platform={platformAdmin} onSaved={refresh} />
     </Card>
     default: return <Alert type="warning" title="页面不存在" />

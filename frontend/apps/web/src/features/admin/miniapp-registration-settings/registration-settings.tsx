@@ -76,19 +76,19 @@ export function MiniappRegistrationSettings() {
     else void load()
   }
 
-  return <Card title="新用户注册昵称" loading={busy && !settings}>
+  return <Card loading={busy && !settings}>
     <Space orientation="vertical" style={{ width: '100%' }}>
       {error && <Alert type="error" title={conflict ? '配置已变化，当前输入已保留，请重新加载后编辑' : error} />}
       <label htmlFor="registration-prefix">新用户昵称前缀</label>
       <Input id="registration-prefix" value={prefix} disabled={busy || !settings} onChange={(event) => setPrefix(event.target.value)} />
       <span>{length}/91 个字符；占位昵称示例：{normalized}583194726</span>
       {!valid && settings && <Alert type="warning" title="请输入 1～91 个字符，不能包含换行或控制字符" />}
-      {settings && <span>修订号：{settings.revision}；修改时间：{formatAdminDateTime(settings.updated_at)}；操作人：{settings.updated_by_name || '系统初始化'}</span>}
-      <span>保存仅影响后续生成的占位昵称，不修改已保存的用户昵称。</span>
       <Space>
         <Button type="primary" loading={busy} disabled={!settings || !valid || !dirty || conflict} onClick={() => void save()}>保存前缀</Button>
         <Button disabled={busy} onClick={reload}>重新加载</Button>
       </Space>
+      <small>保存仅影响后续生成的占位昵称，不修改已保存的用户昵称。</small>
+      {settings && <details><summary>最近变更</summary><span>修订号：{settings.revision}；修改时间：{formatAdminDateTime(settings.updated_at)}；操作人：{settings.updated_by_name || '系统初始化'}</span></details>}
     </Space>
   </Card>
 }

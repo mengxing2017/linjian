@@ -1,7 +1,7 @@
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Button, Card, Checkbox, Descriptions, Form, Input, Typography } from 'antd'
+import { Alert, Button, Card, Checkbox, Descriptions, Form, Input, Space, Tag, Typography } from 'antd'
 import { sourceAccess, type SourceBinding } from './api'
 import { notifySuccess } from '../../../shared/notify'
 export function SourceBindings({
@@ -39,23 +39,13 @@ export function SourceBindings({
     }
   }
   return (
-    <Card title="学校消息路由">
+    <Card>
       {q.error && <Alert type="error" title={q.error.message} />}
-      {current && (
-        <Descriptions
-          column={1}
-          items={[
-            { key: 'id', label: '绑定标识', children: current.id },
-            { key: 'revision', label: '生效修订', children: current.revision },
-            { key: 'checked', label: '路由检查', children: formatAdminDateTime(current.checked_at, '尚未校验') },
-            {
-              key: 'active',
-              label: '推送状态',
-              children: current.active ? '已启用' : '已暂停，保留原事件',
-            },
-          ]}
-        />
-      )}
+      <Space wrap>
+        {current && <><Tag>{current.active ? '已启用' : '已暂停，保留原事件'}</Tag>
+          <small>路由检查：{formatAdminDateTime(current.checked_at, '尚未校验')}</small></>}
+        {readOnly && <Tag>平台维护 · 只读</Tag>}
+      </Space>
       {q.data?.backlog && (
         <Typography.Paragraph>
           待绑定 {q.data.backlog.waiting_binding ?? 0} · 待配置{' '}
@@ -63,7 +53,6 @@ export function SourceBindings({
           {q.data.backlog.blocked ?? 0} · 撤回处理中 {q.data.backlog.withdrawal_jobs ?? 0}
         </Typography.Paragraph>
       )}
-      {readOnly && <Alert type="info" title="学校路由由平台管理员维护。" />}
       <Form disabled={readOnly} form={form} layout="vertical" initialValues={{ active: true }}>
         <Form.Item
           name="route_id"
@@ -72,19 +61,23 @@ export function SourceBindings({
         >
           <Input placeholder="WeKeeper 为本校分配的 route_id" />
         </Form.Item>
-        <Form.Item name="active" valuePropName="checked">
+        <Form.Item name="active" valuePropName="checked" extra={!readOnly && '暂停后保留原事件。'}>
           <Checkbox>启用消息推送</Checkbox>
         </Form.Item>
         {error && <Alert type="error" title={error} />}
-        <Button
+        {!readOnly && <Button
           type="primary"
           loading={busy}
-          disabled={readOnly || q.isLoading || q.isFetching || !!q.error}
+          disabled={q.isLoading || q.isFetching || !!q.error}
           onClick={save}
         >
           保存学校路由
-        </Button>
+        </Button>}
       </Form>
+      {current && <details><summary>路由详情</summary><Descriptions column={1} items={[
+        { key: 'id', label: '绑定标识', children: current.id },
+        { key: 'revision', label: '生效修订', children: current.revision },
+      ]} /></details>}
     </Card>
   )
 }

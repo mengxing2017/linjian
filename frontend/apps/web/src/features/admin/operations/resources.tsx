@@ -34,7 +34,6 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
   const canDelete = defaults ? platformAdmin : can(`${prefix}.delete`)
   const canRead = platformAdmin || can(`${prefix}.read`)
   const q = useQuery({ queryKey: ['linjian', 'operations', module, selected, scope, filters], queryFn: ({ signal }) => api.list(selected, module, { ...filters, defaults: defaults && !platformAdmin }, signal), enabled: canRead && (platformAdmin || !!school) })
-  const title = module === 'group-qrcodes' ? '群二维码' : '首页广告位'
   function removeResource(resource: OperationResource) {
     const active = capture()
     Modal.confirm({ title: `确认删除“${resource.title}”？`, content: '删除后立即停止展示，历史统计保留。', onOk: async () => {
@@ -50,9 +49,8 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
     } })
   }
   function change(v: Partial<Filters>) { setFilters({ ...filters, ...v, page: 1 }) }
-  if (!canRead) return <section><h2>{title}</h2><p>尚未获得此项权限，请联系平台管理员授权。</p></section>
-  return <section><h2>{title}</h2>
-    {module === 'home-banners' && <p>每所学校独立配置最多 9 条广告（隐藏、未开始及已到期但未删除的记录仍占名额）。学校管理员和操作员均须平台管理员授权后才能管理本校广告；平台默认广告另行管理，首页按本校优先、平台补充，合计最多展示 9 条。</p>}
+  if (!canRead) return <Alert type="warning" title="尚未获得此项权限，请联系平台管理员授权。" />
+  return <section>
     <Space wrap>
       <Select aria-label="配置范围" style={{ width: 150 }} value={scope} options={[...(school ? [{ value: 'school', label: '当前学校' }] : []), { value: 'platform', label: '平台默认' }]} onChange={v => { setScope(v); setFilters({ page: 1, size: 20 }); setOpen(false) }} />
       <Input.Search aria-label="名称查询" placeholder="按名称查询" value={filters.search ?? ''} onChange={e => change({ search: e.target.value })} />
@@ -62,8 +60,9 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
       <label>结束时间至（本地时间）<LocalDateTimePicker value={localDate(filters.ends_at ?? null)} onChange={value => change({ ends_at: value ? new Date(value).toISOString() : undefined })} /></label>
       <Button onClick={() => setFilters({ page: 1, size: 20 })}>重置筛选</Button><Button onClick={() => void q.refetch()}>刷新</Button>
       {canCreate && <Button type="primary" onClick={() => { setEditing(undefined); setOpen(true) }}>添加</Button>}
+      {canCreate && !defaults && module === 'home-banners' && <small>本校最多 9 条</small>}
+      {defaults && <Tag>{platformAdmin ? '平台累计' : '平台默认 · 只读'}</Tag>}
     </Space>
-    {defaults && <p>平台默认{!platformAdmin ? '配置只读；统计为平台累计。' : '配置作用于所有学校；统计为平台累计。'}</p>}
     {(error || q.error) && <Alert type="error" title={error || q.error?.message} />}
     <Table<OperationResource> className="linjian-data-table" tableLayout="fixed" rowKey="id" loading={q.isFetching} dataSource={q.data?.items ?? []} pagination={false} scroll={{ x: module === 'group-qrcodes' ? 1340 : 1780 }} columns={[
       { title: module === 'group-qrcodes' ? '名称' : '标题', width: 200, dataIndex: 'title' },
