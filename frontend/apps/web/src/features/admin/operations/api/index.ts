@@ -6,8 +6,9 @@ export type {
   TargetInput,
   TargetVersion,
   ShortcutInput,
+  ShortcutIconName,
   EffectiveService,
-  Presentation,
+  SchoolServiceVisibility,
   OperationReport,
   ServiceCatalog,
 } from '@linjian/api-contract/operations'

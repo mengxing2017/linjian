@@ -2,10 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionFixture } from '../../../test/permissions'
+import { selectOption } from '../../../test/select-option'
 import { OperationServices } from './services'
 import { OperationReports } from './reports'
 import { serviceApi, type OperationReport, type TargetVersion } from './api'
-vi.mock('./api',()=>({serviceApi:{list:vi.fn(),options:vi.fn(),preview:vi.fn(),save:vi.fn(),override:vi.fn(),report:vi.fn(),decision:vi.fn(),batch:vi.fn(),reset:vi.fn()}}))
+vi.mock('./api',()=>({serviceApi:{list:vi.fn(),icons:vi.fn(),postOptions:vi.fn(),listVisibility:vi.fn(),setVisibility:vi.fn(),save:vi.fn(),report:vi.fn(),decision:vi.fn()}}))
 vi.mock('./media-picker',()=>({MediaPicker:({onBusyChange}:{onBusyChange?:(busy:boolean)=>void})=> <div>本校服务素材<button onClick={()=>onBusyChange?.(true)}>模拟图片上传</button></div>}))
 vi.mock('../../school-context',()=>({useSchools:()=>({data:[{id:'school',name:'学校'}]})}))
 class Resize { observe(){} unobserve(){} disconnect(){} }
@@ -13,8 +14,9 @@ vi.stubGlobal('ResizeObserver',Resize)
 Object.defineProperty(window,'matchMedia',{writable:true,value:()=>({matches:false,addListener:vi.fn(),removeListener:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()})})
 beforeEach(()=>{
   vi.clearAllMocks()
-  vi.mocked(serviceApi.list).mockResolvedValue({id:'current',token:'1:0',items:[{id:'entry',revision:1,title:'校园图书服务',subtitle:'查询图书',badge:'',image_ref:{kind:'asset',id:'image'},note:null,action:{kind:'none'},active:true,featured:true,sort_order:0,starts_at:null,ends_at:null,school_id:null,versions:[],target_version_id:null}]})
-  vi.mocked(serviceApi.preview).mockResolvedValue({id:'current',token:'1:0',server_time:'2026-11-21T00:00:00Z',items:[],featured:[],has_more:false,preview:true})
+  vi.mocked(serviceApi.icons).mockResolvedValue({ id: 'v1', items: [{ name: 'service', label: '通用服务', group: '通用功能' }, { name: 'school', label: '校园', group: '教育就业' }] })
+  vi.mocked(serviceApi.list).mockResolvedValue({id:'current',token:'1:0',items:[{id:'entry',revision:1,title:'校园图书服务',subtitle:'查询图书',badge:'',image_ref:{kind:'builtin',name:'service'},note:null,action:{kind:'none'},active:true,featured:true,sort_order:0,starts_at:null,ends_at:null,school_id:null,versions:[],target_version_id:null}]})
+  vi.mocked(serviceApi.listVisibility).mockResolvedValue({id:'current',token:'1:0',items:[],has_more:false})
 })
 afterEach(cleanup)
 afterEach(() => vi.restoreAllMocks())
@@ -36,18 +38,13 @@ it.each([
   expect(serviceApi.decision).toHaveBeenCalledExactlyOnceWith('target', 1, 'version', 2, decision, '核验完成')
 })
 
-it('confirms school service visibility changes and resetting the override', async () => {
-  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 1, revision: 1, subtitle: '', badge: '', image_url: '/icon', featured: true, sort_order: 0, starts_at: null, ends_at: null, action: { kind: 'none' }, destination: null, promoted: false, disclosure: null, }], featured: [], has_more: false, preview: true })
-  show(<OperationServices school="school" />, 'admin')
-  fireEvent.click(await screen.findByRole('button', { name: '启用/隐藏' }))
-  await screen.findByText('服务展示状态已更新')
-  expect(serviceApi.batch).toHaveBeenCalledTimes(1)
-  await waitFor(() => expect(serviceApi.preview).toHaveBeenCalledTimes(2))
-  fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
-  await screen.findByText('服务展示已恢复默认')
-  expect(serviceApi.reset).toHaveBeenCalledExactlyOnceWith('school', 'default', 1)
-})
 function show(node:React.ReactNode,role='operator'){render(<PermissionFixture role={role}><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{node}</QueryClientProvider></PermissionFixture>)}
+async function fillEntry(name = '校园入口') {
+  const drawer = within(await screen.findByRole('dialog'))
+  fireEvent.change(drawer.getByLabelText('入口名称'), { target: { value: name } })
+  await selectOption(drawer.getByLabelText('点击后打开'), '站内页面')
+  return drawer
+}
 it('keeps school operators read-only without hiding the new service capability',async()=>{
   show(<OperationServices school="school"/>)
   await screen.findByText('校园图书服务')
@@ -95,18 +92,21 @@ it('confirms a newly created service entry and closes its editor', async () => {
   vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [] })
   show(<OperationServices />, 'admin')
   fireEvent.click(screen.getByRole('button', { name: '新增服务入口' }))
-  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^保\s*存$/ }))
+  const drawer = await fillEntry()
+  expect(drawer.queryByText(/副标题|角标|开始时间|预览未保存配置|首页精选/)).toBeNull()
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
   await screen.findByText('服务入口已创建')
-  expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.any(Object), undefined)
+  expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ image_ref: { kind: 'builtin', name: 'service' }, active: false, featured: false }), undefined)
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
+
 it('confirms edits to a service entry without claiming approval', async () => {
-  const entry = { id: 'entry', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'asset' as const, id: 'image' }, action: { kind: 'none' as const }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }
+  const entry = { id: 'entry', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'builtin' as const, name: 'service' as const }, action: { kind: 'none' as const }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }
   vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [entry] })
   show(<OperationServices />, 'admin')
   fireEvent.click(await screen.findByRole('button', { name: /^编\s*辑$/ }))
-  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^保\s*存$/ }))
+  fireEvent.click((await fillEntry()).getByRole('button', { name: /^保\s*存$/ }))
   await screen.findByText('服务入口已保存')
   expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.any(Object), 'entry')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -116,8 +116,7 @@ it('keeps failed service saves editable without reporting success', async () => 
   vi.mocked(serviceApi.save).mockRejectedValueOnce(new Error('保存冲突'))
   show(<OperationServices />, 'admin')
   fireEvent.click(screen.getByRole('button', { name: '新增服务入口' }))
-  fireEvent.change(screen.getByLabelText('入口名称'), { target: { value: '保留草稿' } })
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^保\s*存$/ }))
+  fireEvent.click((await fillEntry('保留草稿')).getByRole('button', { name: /^保\s*存$/ }))
   await screen.findByText('保存冲突')
   expect(screen.getByLabelText('入口名称')).toHaveProperty('value', '保留草稿')
   expect(screen.queryByText('服务入口已创建')).toBeNull()
@@ -128,7 +127,7 @@ it('reports a completed service write separately from a failed list refresh', as
   await screen.findByText('校园图书服务')
   fireEvent.click(screen.getByRole('button', { name: '新增服务入口' }))
   vi.mocked(serviceApi.list).mockRejectedValue(new Error('列表不可用'))
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^保\s*存$/ }))
+  fireEvent.click((await fillEntry()).getByRole('button', { name: /^保\s*存$/ }))
   await screen.findByText('服务入口已创建')
   await screen.findByText('操作已完成，列表刷新失败，请刷新查看')
   expect(screen.queryByRole('dialog')).toBeNull()
@@ -137,56 +136,71 @@ it('reports a completed service write separately from a failed list refresh', as
   expect(serviceApi.save).toHaveBeenCalledTimes(1)
 })
 
-it('confirms a school override and closes only after the write succeeds', async () => {
-  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '2026-11-21T00:00:00Z', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 0, revision: 1, subtitle: '', badge: '', image_url: '/icon', featured: true, sort_order: 0, starts_at: null, ends_at: null, action: { kind: 'none' }, destination: null, promoted: false, disclosure: null, }], featured: [], has_more: false, preview: true })
-  show(<OperationServices school="school" />, 'admin')
-  fireEvent.click(await screen.findByRole('button', { name: '自定义本校展示' }))
-  const drawer = within(await screen.findByRole('dialog'))
-  fireEvent.change(drawer.getByLabelText(/^副标题/), { target: { value: '本校副标题' } })
-  fireEvent.change(drawer.getByLabelText(/^副标题/), { target: { value: '' } })
-  const badge = drawer.getByLabelText(/^角标/)
-  fireEvent.change(badge, { target: { value: '本校角标' } })
-  fireEvent.click(within(badge.closest('label')!).getByRole('button', { name: '使用平台默认' }))
-  expect(drawer.getByText(/清空副标题或角标后，该内容将不显示/)).toBeTruthy()
-  fireEvent.click(drawer.getByRole('button', { name: '保存设置' }))
-  await screen.findByText('本校展示设置已保存')
-  expect(serviceApi.override).toHaveBeenCalledWith('school', 'default', 0, '1:0', { subtitle: '' })
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-})
 
 it('does not submit service writes twice and ignores completion after closing the editor', async () => {
   let resolve!: (value: Awaited<ReturnType<typeof serviceApi.save>>) => void
   vi.mocked(serviceApi.save).mockReturnValueOnce(new Promise(finish => { resolve = finish }))
   show(<OperationServices />, 'admin')
   fireEvent.click(screen.getByRole('button', { name: '新增服务入口' }))
-  const drawer = within(screen.getByRole('dialog'))
+  const drawer = await fillEntry()
   const save = drawer.getByRole('button', { name: /^保\s*存$/ })
   fireEvent.click(save)
   fireEvent.click(save)
   expect(serviceApi.save).toHaveBeenCalledTimes(1)
   fireEvent.click(drawer.getByRole('button', { name: 'Close' }))
-  await act(async () => { resolve({ id: 'late', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'asset', id: 'image' }, action: { kind: 'none' }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }) })
+  await act(async () => { resolve({ id: 'late', revision: 1, title: '配置', subtitle: '', badge: '', active: true, featured: true, sort_order: 0, image_ref: { kind: 'builtin', name: 'service' }, action: { kind: 'none' }, school_id: null, note: null, target_version_id: null, versions: [], starts_at: null, ends_at: null }) })
   expect(screen.queryByText('服务入口已创建')).toBeNull()
 })
 
-it('retains a rejected override without a success message', async () => {
-  vi.mocked(serviceApi.preview).mockResolvedValue({ id: 'current', token: '1:0', server_time: '2026-11-21T00:00:00Z', items: [{ id: 'default', title: '平台入口', school_id: null, override_revision: 0, revision: 1, subtitle: '', badge: '', image_url: '/icon', featured: true, sort_order: 0, starts_at: null, ends_at: null, action: { kind: 'none' }, destination: null, promoted: false, disclosure: null, }], featured: [], has_more: false, preview: true })
-  vi.mocked(serviceApi.override).mockRejectedValueOnce(new Error('覆盖冲突'))
-  show(<OperationServices school="school" />, 'admin')
-  fireEvent.click(await screen.findByRole('button', { name: '自定义本校展示' }))
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '保存设置' }))
-  await screen.findByText('覆盖冲突')
-  expect(screen.getByRole('dialog')).toBeTruthy()
-  expect(screen.queryByText('本校展示设置已保存')).toBeNull()
-})
 
-it('blocks final service saves while images are uploading', async () => {
+it('selects a built-in icon without offering an image upload', async () => {
   show(<OperationServices />, 'admin')
   fireEvent.click(screen.getByRole('button', { name: '新增服务入口' }))
-  const drawer = within(screen.getByRole('dialog'))
-  fireEvent.click(drawer.getByRole('button', { name: '模拟图片上传' }))
-  const save = drawer.getByRole('button', { name: /^保\s*存$/ })
-  expect(save).toHaveProperty('disabled', true)
-  fireEvent.click(save)
+  const drawer = await fillEntry()
+  expect(drawer.queryByRole('button', { name: '模拟图片上传' })).toBeNull()
+  const picker = drawer.getByRole('combobox', { name: '服务图标' })
+  expect(picker.getAttribute('aria-required')).toBe('true')
+  await selectOption(picker, '校园')
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
+  await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ image_ref: { kind: 'builtin', name: 'school' } }), undefined))
+})
+
+it('asks for a school only in explicitly scoped third-party entries and discards old action fields', async () => {
+  show(<OperationServices />, 'admin')
+  fireEvent.click(screen.getByRole('button', { name: '新增服务入口' }))
+  const drawer = await fillEntry()
+  await selectOption(drawer.getByLabelText('点击后打开'), '第三方小程序')
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
+  for (const [label, hint] of [['小程序 AppID', '请填写有效的小程序 AppID'], ['目标页面路径', '请填写有效的目标页面路径'], ['服务提供方', '请填写服务提供方'], ['适用学校', '请选择适用学校']]) {
+    const field = drawer.getByLabelText(label)
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent).toBe(hint)
+  }
+  expect(drawer.queryByLabelText('选择学校')).toBeNull()
+  await selectOption(drawer.getByLabelText('适用学校'), '指定学校')
+  expect(drawer.getByLabelText('选择学校').getAttribute('aria-required')).toBe('true')
+  for (const [label, value] of [['小程序 AppID', 'wx1234567890abcdef'], ['目标页面路径', 'pages/shop/index'], ['服务提供方', '校园书店']]) {
+    fireEvent.change(drawer.getByLabelText(label), { target: { value } })
+  }
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
+  expect(await drawer.findByText(/至少选一所/)).toBeTruthy()
+  const schools = drawer.getByLabelText('选择学校')
+  expect(document.getElementById(schools.getAttribute('aria-describedby') ?? '')?.textContent).toBe('至少选一所学校')
   expect(serviceApi.save).not.toHaveBeenCalled()
+  await selectOption(drawer.getByLabelText('点击后打开'), '站内页面')
+  expect(drawer.queryByLabelText('小程序 AppID')).toBeNull()
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
+  await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ action: { kind: 'internal_page', page: 'feed', object_id: null } }), undefined))
+})
+
+it('changes only the current school visibility of a platform entry', async () => {
+  const row = { id: 'platform-entry', title: '平台入口', visible: true, revision: 0, hidden_reason: null, can_change: true }
+  vi.mocked(serviceApi.listVisibility)
+    .mockResolvedValueOnce({ id: 'current', token: '1:0', items: [row], has_more: false })
+    .mockResolvedValue({ id: 'current', token: '1:1', items: [{ ...row, visible: false, revision: 1, hidden_reason: '入口已停用' }], has_more: false })
+  vi.mocked(serviceApi.setVisibility).mockResolvedValue({ id: row.id, token: '1:1' })
+  show(<OperationServices school="school" />, 'admin')
+  fireEvent.click(await screen.findByRole('button', { name: '在本校隐藏' }))
+  expect(serviceApi.setVisibility).toHaveBeenCalledWith('school', row.id, 0, '1:0', false)
+  expect(await screen.findByRole('button', { name: '在本校显示' })).toBeTruthy()
 })

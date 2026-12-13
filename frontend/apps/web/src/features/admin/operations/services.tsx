@@ -1,10 +1,9 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Button, Drawer, Input, InputNumber, Select, Space, Switch, Table } from 'antd'
-import { serviceApi, type TargetVersion, type TargetInput, type TargetAction, type ShortcutInput, type EffectiveService, type Presentation } from './api'
-import { MediaPicker } from './media-picker'
+import { Alert, Button, Drawer, Input, Select, Space, Switch, Table, Typography } from 'antd'
+import { serviceApi, type TargetVersion, type TargetInput, type ShortcutInput, type SchoolServiceVisibility } from './api'
+import { ServiceIconPicker } from './service-icon-picker'
 import { useSchoolPermission } from '../workspace/permissions-context'
-import { LocalDateTimePicker } from '../../../shared/date-picker'
 import { useSchools } from '../../school-context'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { useEffect } from 'react'
@@ -29,6 +28,16 @@ export function OperationServices({ school }: { school?: string }) {
     if (active() && refreshed) { setNeedsRefresh(false); setError('') }
   }
   useEffect(() => { setNeedsRefresh(false); setError('') }, [school])
+  async function setDisplay(row: RecordValue, field: 'active' | 'featured') {
+    if (!row.id || decisionPending.current || needsRefresh) return
+    const current = capture()
+    decisionPending.current = true; setError('')
+    try {
+      await serviceApi.save(school, entity, { ...initial(row), [field]: !row[field] } as unknown as ShortcutInput, row.id)
+      if (current()) await refreshAfterWrite(() => query.refetch(), () => { if (current()) { setNeedsRefresh(true); setError('状态已更新，列表刷新失败，请刷新查看') } })
+    } catch (cause) { if (current()) setError(message(cause)) }
+    finally { decisionPending.current = false }
+  }
   async function decide(row: RecordValue,version: TargetVersion, decision: 'submit' | 'approve' | 'reject' | 'withdraw') {
     if (decisionPending.current || needsRefresh) return
     const reason = globalThis.prompt('填写审核或撤回理由')
@@ -52,9 +61,11 @@ export function OperationServices({ school }: { school?: string }) {
     {(error || query.error) && <Alert type="error" title={error || query.error?.message} />}
     <Table<RecordValue> rowKey={row => String(row.id)} dataSource={rows.slice(0, 20)} loading={query.isFetching} pagination={false} expandable={(!school)?{expandedRowRender:row=><TargetHistory versions={(row.versions as TargetVersion[] | undefined) ?? []}/>} : undefined} columns={[
       { title: '名称', render: (_, row) => String(row.title ?? row.name ?? '') },
-      { title: '状态', render: (_, row) => row.target_version_id ? (row.versions as TargetVersion[] | undefined)?.find(version => version.id === row.target_version_id)?.state : row.active ? '已启用' : '已停用' },
+      { title: '状态', render: (_, row) => row.active ? '已启用' : '已停用' },
+      { title: '首页精选', render: (_, row) => can('operation.shortcut.update') ? <Switch aria-label={`${row.title}首页精选`} checked={Boolean(row.featured)} onChange={() => void setDisplay(row, 'featured')} /> : row.featured ? '是' : '否' },
       { title: '操作', fixed: 'right', render: (_, row) => <Space wrap>
         <Button onClick={() => { setEditing(row); setOpen(true) }}>{can(`operation.shortcut.update`) ? '编辑' : '查看'}</Button>
+        {can('operation.shortcut.update') && <Button onClick={() => void setDisplay(row, 'active')}>{row.active ? '停用' : '启用'}</Button>}
         {!school && ((row.versions as TargetVersion[] | undefined) ?? []).filter(version => version.id === row.target_version_id).map(version => <Space key={version.id}>
           {version.state === 'draft' && <Button onClick={() => void decide(row, version, 'submit')}>提交审核</Button>}
           {version.state === 'pending' && <><Button onClick={() => void decide(row, version, 'approve')}>批准</Button><Button danger onClick={() => void decide(row, version, 'reject')}>驳回</Button></>}
@@ -70,25 +81,80 @@ export function OperationServices({ school }: { school?: string }) {
 }
 function initial(item?: RecordValue): RecordValue {
   if (item) return Object.fromEntries(['revision','title','subtitle','badge','image_ref','note','action','active','featured','sort_order','starts_at','ends_at'].map(key => [key, item[key]]))
-  return { revision: 0, title: '', subtitle: '', badge: '', image_ref: { kind: 'asset', id: '' }, note: null, action: { kind: 'none' }, active: true, featured: true, sort_order: 0, starts_at: null, ends_at: null }
+  return { revision: 0, title: '', subtitle: '', badge: '', image_ref: { kind: 'builtin', name: 'service' }, note: null, action: { kind: 'none' }, active: false, featured: false, sort_order: 0, starts_at: null, ends_at: null }
 }
+type ScopeMode = 'all' | 'selected' | undefined
+type Field = 'title' | 'icon' | 'action' | 'page' | 'post' | 'appId' | 'path' | 'provider' | 'scope' | 'schools'
+
+function validateFields(form: RecordValue, scope: ScopeMode, school?: string) {
+  const errors: Partial<Record<Field, string>> = {}
+  const title = String(form.title ?? '').trim()
+  if (!title) errors.title = '请填写入口名称'
+  else if (Array.from(title).length > 40) errors.title = '入口名称不能超过 40 字'
+  if (!(form.image_ref as ShortcutInput['image_ref'] | undefined)?.name) errors.icon = '请选择服务图标'
+  const action = form.action as ShortcutInput['action']
+  if (action.kind === 'none') errors.action = '请选择点击后打开的去向'
+  if (action.kind === 'internal_page') {
+    if (action.page !== 'feed' && !(school && action.page === 'post')) errors.page = '请选择目标页面'
+    else if (action.page === 'post' && !action.object_id) errors.post = '请选择目标帖子'
+  }
+  if (action.kind === 'external') {
+    const { config } = action
+    if (school || config.action.kind !== 'mini_program') errors.action = '请选择支持的跳转方式'
+    else {
+      if (!/^wx[0-9a-fA-F]{16}$/.test(config.action.app_id.trim())) errors.appId = '请填写有效的小程序 AppID'
+      const path = config.action.path.trim()
+      if (!path.startsWith('pages/') || new TextEncoder().encode(path).length > 1024 || /[#\\\n\r]|\.\./.test(path)) errors.path = '请填写有效的目标页面路径'
+      const provider = config.provider.trim()
+      if (!provider) errors.provider = '请填写服务提供方'
+      else if (Array.from(provider).length > 2000) errors.provider = '服务提供方不能超过 2000 字'
+      if (!scope) errors.scope = '请选择适用学校'
+      else if (scope === 'selected' && !config.school_ids?.length) errors.schools = '至少选一所学校'
+      else if (scope === 'selected' && (config.school_ids?.length ?? 0) > 200) errors.schools = '最多选择 200 所学校'
+    }
+  }
+  return errors
+}
+
+function fieldFeedback(prefix: string, errors: Partial<Record<Field, string>>) {
+  const props = (field: Field) => ({ 'aria-invalid': !!errors[field], 'aria-describedby': errors[field] ? `${prefix}-${field}` : undefined, status: errors[field] ? 'error' as const : undefined })
+  const hint = (field: Field) => errors[field] && <Typography.Text id={`${prefix}-${field}`} type="danger" role="alert">{errors[field]}</Typography.Text>
+  return { props, hint }
+}
+
 function ServiceEditor({ school, item, readOnly, saved }: { school?: string; item?: RecordValue; readOnly: boolean; saved: () => Promise<void> }) {
   const [written, setWritten] = useState(false)
-  const can=useSchoolPermission()
   const [form, setForm] = useState<RecordValue>(() => initial(item)), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const [previewSchool,setPreviewSchool]=useState(school??''),[previewAt,setPreviewAt]=useState(''),[previewRows,setPreviewRows]=useState<EffectiveService[]>(),[uploading,setUploading]=useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [scopeMode, setScopeMode] = useState<ScopeMode>(() => {
+    const action = form.action as ShortcutInput['action']
+    return action.kind !== 'external' ? undefined : action.config.school_ids === null ? 'all' : 'selected'
+  })
+  const prefix = useId()
+  const validation = validateFields(form, scopeMode, school)
+  const feedback = fieldFeedback(prefix, submitted ? validation : {})
   const schools=useSchools(), setDirty=useUnsavedChanges()
   const pending = useRef(false)
   const capture = useOperationScope(`${school}:${entity}:${item?.id ?? 'new'}`)
   useEffect(()=>{setDirty(false);return()=>setDirty(false)},[setDirty])
-  const patch = (value: Record<string, unknown>) => { setDirty(true); setPreviewRows(undefined); setForm(previous => ({ ...previous, ...value })) }
-  const text = (key: string, label: string, multiline = false) => <label key={key}>{label}{multiline ? <Input.TextArea aria-label={label} value={String(form[key] ?? '')} maxLength={2000} onChange={event => patch({ [key]: event.target.value })} /> : <Input aria-label={label} value={String(form[key] ?? '')} maxLength={2000} onChange={event => patch({ [key]: event.target.value })} />}</label>
+  const patch = (value: Record<string, unknown>) => { setDirty(true); setError(''); setForm(previous => ({ ...previous, ...value })) }
   async function save() {
-    if (pending.current || written || readOnly || busy || uploading) return
+    if (pending.current || written || readOnly || busy) return
+    setSubmitted(true)
+    setError('')
+    if (Object.keys(validation).length) return
+    const action = form.action as ShortcutInput['action']
+    const title = String(form.title ?? '').trim()
     const active = capture()
     pending.current = true; setBusy(true); setError('')
     try {
-      await serviceApi.save(school, entity, form as unknown as ShortcutInput, item?.id)
+      const payload = { ...form, title, note: String(form.note ?? '').trim() || null } as unknown as ShortcutInput
+      if (action.kind === 'external' && action.config.action.kind === 'mini_program') {
+        const { config } = action
+        const destination = action.config.action
+        payload.action = { kind: 'external', config: { ...config, provider: config.provider.trim(), action: { ...destination, app_id: destination.app_id.trim(), path: destination.path.trim() } } }
+      }
+      await serviceApi.save(school, entity, payload, item?.id)
       if (!active()) return
       setWritten(true)
       setDirty(false)
@@ -97,120 +163,78 @@ function ServiceEditor({ school, item, readOnly, saved }: { school?: string; ite
     } catch (cause) { if (active()) setError(message(cause)) }
     finally { if (active()) { pending.current = false; setBusy(false) } }
   }
-  async function preview() {if(!previewSchool)return;setBusy(true);setError('');try{const config=await serviceApi.preview(previewSchool);const result=await serviceApi.draftPreview(previewSchool,{token:config.token,at:previewAt?new Date(previewAt).toISOString():new Date().toISOString(),resource_id:item?.id??null,platform_default:!school,draft:form as unknown as ShortcutInput});setPreviewRows(result.items)}catch(cause){setError(message(cause))}finally{setBusy(false)}}
-  return <Space orientation="vertical" className="full-width"><fieldset disabled={readOnly || busy || uploading} style={{ border: 0 }}><div className="form-grid">
-      {text('title','入口名称')}{text('note','后台备注',true)}{text('subtitle','副标题')}{text('badge','角标')}
-      <MediaPicker school={school} context={item ? 'operation.shortcut.update' : 'operation.shortcut.create'} label="服务图标" onBusyChange={setUploading} value={(form.image_ref as ShortcutInput['image_ref']).id || null} onChange={id => patch({ image_ref: { kind:'asset', id: id ?? '' } })} />
-      <ShortcutActionEditor action={form.action as ShortcutInput['action']} schools={schools.data ?? []} platform={!school} onBusyChange={setUploading} change={action => patch({ action })} />
-      <label>首页精选<Switch checked={Boolean(form.featured)} onChange={value => patch({featured:value})} /></label>
-    {'active' in form && <label>启用<Switch checked={Boolean(form.active)} onChange={value=>patch({active:value})} /></label>}
-    {'sort_order' in form && <label>排序<InputNumber value={Number(form.sort_order)} precision={0} onChange={value=>patch({sort_order:value ?? 0})} /></label>}
-    {['starts_at','ends_at'].filter(key=>key in form).map(key=><label key={key}>{key==='starts_at'?'开始时间':'结束时间'}<LocalDateTimePicker value={form[key] ? localTime(String(form[key])) : ''} onChange={value=>patch({[key]:value?new Date(value).toISOString():null})} /></label>)}
-  </div></fieldset>{error && <Alert type={written ? 'warning' : 'error'} title={error} />}
-    {!readOnly && can('operation.shortcut.preview')&&<Space wrap><label>预览学校<Select style={{minWidth:180}} value={previewSchool||undefined} disabled={!!school} options={schools.data?.map(value=>({value:value.id,label:value.name}))} onChange={setPreviewSchool}/></label><LocalDateTimePicker value={previewAt} onChange={setPreviewAt}/><Button disabled={!previewSchool||busy||uploading} onClick={()=>void preview()}>预览未保存配置</Button></Space>}
-    {previewRows&&<Table<EffectiveService> rowKey="id" dataSource={previewRows} pagination={false} columns={[{title:'预览顺序',dataIndex:'title'},{title:'状态',render:(_,row)=>row.hidden_reason??'有效'}]}/>}
-    {!readOnly && <Button type="primary" loading={busy} disabled={written || uploading} onClick={()=>void save()}>保存</Button>}
+  return <Space orientation="vertical" className="full-width"><fieldset disabled={readOnly || busy} style={{ border: 0 }}>
+    <p>带 * 为必填</p><div className="form-grid">
+      <label>{required('入口名称')}<Input aria-label="入口名称" required maxLength={40} {...feedback.props('title')} value={String(form.title ?? '')} onChange={event => patch({ title: event.target.value })} />{feedback.hint('title')}</label>
+      <ServiceIconPicker label="服务图标" value={(form.image_ref as ShortcutInput['image_ref'] | undefined)?.name} feedback={feedback.props('icon')} hint={feedback.hint('icon')} onChange={name => patch({ image_ref: { kind: 'builtin', name } })} />
+      <ShortcutActionEditor action={form.action as ShortcutInput['action']} schools={schools.data ?? []} school={school} scopeMode={scopeMode} setScopeMode={setScopeMode} feedback={feedback} change={action => patch({ action })} />
+      <label className="form-wide">后台备注<Input.TextArea aria-label="后台备注" maxLength={1000} value={String(form.note ?? '')} onChange={event => patch({ note: event.target.value })} /></label>
+    </div></fieldset>{error && <Alert type={written ? 'warning' : 'error'} title={error} />}
+    {!readOnly && <Button type="primary" loading={busy} disabled={written} onClick={() => void save()}>保存</Button>}
     {written && error && <Button onClick={() => void refreshAfterWrite(saved, () => setError('配置已保存，列表刷新失败，请关闭编辑并刷新查看'))}>重试刷新</Button>}</Space>
 }
 function TargetHistory({versions}:{versions:TargetVersion[]}) {
   return <Space orientation="vertical" className="full-width">{versions.map((version,index)=><details key={version.id}><summary>版本 {version.version_number} · {version.state} · {version.content_digest}</summary>
-    {(['provider','purpose','disclosure','school_ids','promoted','action'] as const).map(key=><p key={key}><strong>{key}{index+1<versions.length&&JSON.stringify(version.config[key])!==JSON.stringify(versions[index+1].config[key])?'（已变化）':''}</strong>：{typeof version.config[key]==='string'?String(version.config[key]):JSON.stringify(version.config[key])}</p>)}
+    {([{ key: 'provider', label: '服务提供方' }, { key: 'school_ids', label: '适用学校' }, { key: 'action', label: '跳转目标' }] as const).map(({key, label})=><p key={key}><strong>{label}{index+1<versions.length&&JSON.stringify(version.config[key])!==JSON.stringify(versions[index+1].config[key])?'（已变化）':''}</strong>：{key === 'school_ids' && version.config[key] === null ? '全部学校' : typeof version.config[key]==='string'?String(version.config[key]):JSON.stringify(version.config[key])}</p>)}
     <Table rowKey="id" pagination={false} dataSource={version.reviews} columns={[{title:'时间',dataIndex:'created_at'},{title:'审核人',dataIndex:'actor_id'},{title:'动作',dataIndex:'decision'},{title:'理由',dataIndex:'reason'}]}/>
   </details>)}</Space>
 }
-function localTime(value:string) { const date=new Date(value); return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16) }
-function ShortcutActionEditor({ action, schools, platform, change, onBusyChange }: { action: ShortcutInput['action']; schools: {id:string;name:string}[]; platform: boolean; change: (action: ShortcutInput['action']) => void; onBusyChange: (busy: boolean) => void }) {
+const required = (label: string) => <>{label}<span aria-hidden="true"> *</span></>
+
+function ShortcutActionEditor({ action, school, schools, scopeMode, setScopeMode, feedback, change }: { action: ShortcutInput['action']; school?: string; schools: {id:string;name:string}[]; scopeMode: ScopeMode; setScopeMode: (mode: ScopeMode) => void; feedback: ReturnType<typeof fieldFeedback>; change: (action: ShortcutInput['action']) => void }) {
   const config = action.kind === 'external' ? action.config : undefined
-  const destination = config?.action
-  const update = (patch: Partial<TargetInput>) => { if (config) change({kind:'external', config:{...config,...patch}}) }
-  const actionKinds = [{value:'mini_program', label:'第三方小程序'}, {value:'web_view', label:'受控 H5'}, {value:'copy_link', label:'复制链接'}, {value:'qr_code', label:'服务二维码'}]
-  function setKind(kind: TargetAction['kind']) {
-    update({action: kind === 'mini_program' ? {kind,app_id:'',path:''} : kind === 'qr_code' ? {kind,asset_id:''} : {kind,url:''}})
-  }
+  const destination = config?.action.kind === 'mini_program' ? config.action : undefined
+  const [postSearch, setPostSearch] = useState('')
+  const selectingPost = action.kind === 'internal_page' && action.page === 'post'
+  const posts = useQuery({ queryKey: ['linjian', 'service-post-options', school, postSearch, selectingPost ? action.object_id : null], enabled: !!school && selectingPost, queryFn: () => serviceApi.postOptions(school!, postSearch, selectingPost ? action.object_id : null) })
+  const update = (patch: Partial<TargetInput>) => { if (config) change({ kind: 'external', config: { ...config, ...patch } }) }
   return <>
-    <label>访问方式<Select value={action.kind} options={[{value:'none',label:'仅说明'},{value:'internal_page',label:'站内页面'},...(platform ? [{value:'external',label:'外部服务'}] : [])]} onChange={kind => change(kind === 'none' ? {kind} : kind === 'internal_page' ? {kind,page:'feed',object_id:null} : {kind:'external',config:{school_ids:null,promoted:false,provider:'',purpose:'',disclosure:'',contact:'',complaint:'',action:{kind:'copy_link',url:''}}})} /></label>
-    {action.kind === 'internal_page' && <>
-      <label>目标页面<Select value={action.page} options={[{value:'feed',label:'首页'},{value:'post',label:'帖子'}]} onChange={page => change({...action,page,object_id:null})}/></label>
-      {action.page === 'post' && <label>本校已审核帖子 ID<Input value={action.object_id ?? ''} onChange={event => change({...action,object_id:event.target.value})}/></label>}
-    </>}
+    <label>{required('点击后打开')}<Select aria-label="点击后打开" aria-required {...feedback.props('action')} value={action.kind === 'none' ? undefined : action.kind} options={[{ value: 'internal_page', label: '站内页面' }, ...(!school ? [{ value: 'external', label: '第三方小程序' }] : [])]}
+      onChange={kind => { setScopeMode(undefined); setPostSearch(''); change(kind === 'internal_page' ? { kind, page: 'feed', object_id: null } : { kind: 'external', config: { school_ids: [], promoted: false, provider: '', purpose: '', disclosure: '', contact: '', complaint: '', action: { kind: 'mini_program', app_id: '', path: '' } } }) }} />{feedback.hint('action')}</label>
+    {action.kind === 'internal_page' && <label>{required('目标页面')}<Select aria-label="目标页面" aria-required {...feedback.props('page')} value={action.page}
+      options={[{ value: 'feed', label: '论坛首页' }, ...(school ? [{ value: 'post', label: '帖子详情' }] : [])]}
+      onChange={page => { setPostSearch(''); change({ ...action, page, object_id: null }) }} />{feedback.hint('page')}</label>}
+    {selectingPost && <label>{required('目标帖子')}<Select aria-label="目标帖子" aria-required {...feedback.props('post')} showSearch filterOption={false} onSearch={setPostSearch} loading={posts.isFetching} value={action.object_id ?? undefined}
+      notFoundContent={posts.isError ? '帖子加载失败' : '没有可选帖子'} options={posts.data?.items.map(post => ({ value: post.id, label: post.title }))}
+      onChange={object_id => change({ ...action, object_id })} />{feedback.hint('post')}</label>}
     {config && destination && <>
-      <label>外部动作<Select value={destination.kind} options={actionKinds} onChange={setKind} /></label>
-      {destination.kind === 'mini_program' && <><label>目标 AppID<Input value={destination.app_id} onChange={event => update({action:{...destination,app_id:event.target.value}})}/></label><label>目标路径<Input value={destination.path} onChange={event => update({action:{...destination,path:event.target.value}})}/></label></>}
-      {(destination.kind === 'web_view' || destination.kind === 'copy_link') && <label>业务 HTTPS 链接<Input value={destination.url} onChange={event => update({action:{...destination,url:event.target.value}})}/></label>}
-      {destination.kind === 'qr_code' && <MediaPicker qrCode context="operation.shortcut.create" label="服务二维码" onBusyChange={onBusyChange} value={destination.asset_id || null} onChange={id => update({action:{kind:'qr_code',asset_id:id ?? ''}})}/>}
-      <label>适用范围<Select value={config.school_ids === null ? 'all' : 'selected'} options={[{value:'all',label:'所有学校'},{value:'selected',label:'指定学校'}]} onChange={mode => update({school_ids:mode === 'all' ? null : []})} /></label>
-      {config.school_ids !== null && <label>指定学校<Select mode="multiple" value={config.school_ids} options={schools.map(school => ({value:school.id,label:school.name}))} onChange={school_ids => update({school_ids})} /></label>}
-      {([{key:'provider',label:'服务提供方'},{key:'purpose',label:'用途'},{key:'disclosure',label:'公开披露'},{key:'contact',label:'联系方式'},{key:'complaint',label:'投诉方式'}] as const).map(({key,label}) => <label key={key}>{label}<Input value={config[key]} onChange={event => update({[key]:event.target.value})}/></label>)}
-      <label>合作推广<Switch checked={config.promoted} onChange={promoted => update({promoted})}/></label>
+      <label>{required('小程序 AppID')}<Input aria-label="小程序 AppID" required {...feedback.props('appId')} value={destination.app_id} onChange={event => update({ action: { ...destination, app_id: event.target.value } })} />{feedback.hint('appId')}</label>
+      <label>{required('目标页面路径')}<Input aria-label="目标页面路径" required {...feedback.props('path')} value={destination.path} onChange={event => update({ action: { ...destination, path: event.target.value } })} />{feedback.hint('path')}</label>
+      <label>{required('服务提供方')}<Input aria-label="服务提供方" required {...feedback.props('provider')} value={config.provider} onChange={event => update({ provider: event.target.value })} />{feedback.hint('provider')}</label>
+      <label>{required('适用学校')}<Select aria-label="适用学校" aria-required {...feedback.props('scope')} value={scopeMode}
+        options={[{ value: 'all', label: '全部学校' }, { value: 'selected', label: '指定学校' }]}
+        onChange={scope => { setScopeMode(scope); update({ school_ids: scope === 'all' ? null : [] }) }} />{feedback.hint('scope')}</label>
+      {scopeMode === 'selected' && <label>{required('选择学校')}<Select aria-label="选择学校" aria-required {...feedback.props('schools')} mode="multiple" value={config.school_ids ?? []}
+        options={schools.map(value => ({ value: value.id, label: value.name }))} onChange={school_ids => update({ school_ids })} />{feedback.hint('schools')}</label>}
     </>}
   </>
 }
-function SchoolServices({school}:{school:string}) {
-  const can=useSchoolPermission(), [at,setAt]=useState(''), [error,setError]=useState(''), [editing,setEditing]=useState<EffectiveService>(), [presentation,setPresentation]=useState<Presentation>({}), [dragged,setDragged]=useState(''), [selected,setSelected]=useState<string[]>([])
-  const [saving, setSaving] = useState(false), [uploading, setUploading] = useState(false)
+function SchoolServices({ school }: { school: string }) {
+  const can = useSchoolPermission()
+  const [error, setError] = useState(''), [page, setPage] = useState(1)
   const pending = useRef(false)
-  const capture = useOperationScope(`${school}:${editing?.id ?? ''}`)
-  const captureSchool = useOperationScope(school)
-  const query=useQuery({queryKey:['linjian','effective-service-preview',school,at],queryFn:async()=>{
-    let page=1;const result=await serviceApi.preview(school,{page,size:100,at:at?new Date(at).toISOString():undefined});const items=[...result.items];let more=result.has_more
-    while(more){const next=await serviceApi.preview(school,{page:++page,size:100,at:at?new Date(at).toISOString():undefined});if(next.token!==result.token)throw new Error('配置已变化，请刷新');items.push(...next.items);more=next.has_more;if(items.length>1000)throw new Error('排序集合超过一千项，请缩减配置')}
-    return {...result,items}
-  }})
-  const actionPending = useRef(false)
-  const [needsRefresh, setNeedsRefresh] = useState(false)
-  useEffect(() => { setNeedsRefresh(false); setError('') }, [school])
-  async function reload() {
-    const active = captureSchool()
-    const refreshed = await refreshAfterWrite(() => query.refetch(), () => { if (active()) setError('服务配置已变更，列表刷新失败，请刷新查看') })
-    if (active() && refreshed) { setNeedsRefresh(false); setError('') }
-  }
-  async function run(action: () => Promise<unknown>, success: string) {
-    if (actionPending.current || pending.current || needsRefresh) return
-    const active = captureSchool()
-    actionPending.current = true; setError('')
+  const capture = useOperationScope(school)
+  const query = useQuery({ queryKey: ['linjian', 'school-service-visibility', school, page], queryFn: () => serviceApi.listVisibility(school, { page, size: 20 }) })
+  async function change(row: SchoolServiceVisibility) {
+    if (pending.current || !query.data) return
+    const active = capture()
+    pending.current = true; setError('')
     try {
-      await action()
-      if (!active()) return
-      notifySuccess(success)
-      setSelected([])
-      await refreshAfterWrite(() => query.refetch(), () => { if (active()) { setNeedsRefresh(true); setError(`${success}，列表刷新失败，请刷新查看`) } })
+      await serviceApi.setVisibility(school, row.id, row.revision, query.data.token, !row.visible)
+      if (active()) {
+        notifySuccess('服务展示状态已更新')
+        await refreshAfterWrite(() => query.refetch(), () => { if (active()) setError('服务已更新，列表刷新失败，请刷新查看') })
+      }
     } catch (cause) { if (active()) setError(message(cause)) }
-    finally { actionPending.current = false }
+    finally { pending.current = false }
   }
-  const rows=query.data?.items??[]
-  async function saveOverride() {
-    if (!editing || !query.data || pending.current || uploading) return
-    const active = capture(), activeSchool = captureSchool()
-    pending.current = true; setSaving(true); setError('')
-    try {
-      await serviceApi.override(school, editing.id, editing.override_revision, query.data.token, presentation)
-      if (!active()) return
-      notifySuccess('本校展示设置已保存')
-      setEditing(undefined)
-      const result = await query.refetch()
-      if (activeSchool() && result.error) setError('本校展示设置已保存，列表刷新失败，请刷新查看')
-    } catch (cause) { if (active()) setError(message(cause)) }
-    finally { pending.current = false; if (activeSchool()) setSaving(false) }
-  }
-  function batch(active:boolean){const items=rows.filter(row=>selected.includes(row.id)).map(row=>({id:row.id,revision:row.school_id?row.revision:row.override_revision,active}));if(!items.length||!query.data)return;void run(()=>serviceApi.batch(school,'batch-status',query.data!.token,items), '服务展示状态已更新')}
-  function reorder(target:string){if(!dragged||dragged===target||!query.data)return;const ordered=[...rows],from=ordered.findIndex(row=>row.id===dragged),to=ordered.findIndex(row=>row.id===target);if(from<0||to<0)return;const [item]=ordered.splice(from,1);ordered.splice(to,0,item);void run(()=>serviceApi.batch(school,'order',query.data!.token,ordered.map(row=>({id:row.id,revision:row.school_id?row.revision:row.override_revision}))), '服务排序已保存');setDragged('')}
-  return <section><h3>学校服务排序与预览</h3><LocalDateTimePicker value={at} onChange={setAt} /><p>拖动列表项调整显示顺序。本校设置只影响展示，不会修改服务跳转目标或必须展示的说明。预览不会计入曝光。</p>
-    {(error||query.error)&&<Alert type="error" title={error||query.error?.message} />}
-    {error.includes('刷新失败') && <Button onClick={() => void reload()}>重试刷新</Button>}
-    {can('operation.shortcut.update')&&<Space><Button disabled={!selected.length} onClick={()=>batch(true)}>批量启用</Button><Button disabled={!selected.length} onClick={()=>batch(false)}>批量隐藏</Button></Space>}
-    <Table<EffectiveService> rowKey="id" dataSource={rows} pagination={false} rowSelection={can('operation.shortcut.update')?{selectedRowKeys:selected,onChange:keys=>setSelected(keys.map(String))}:undefined} onRow={row=>({draggable:can('operation.shortcut.update'),onDragStart:()=>setDragged(row.id),onDragOver:event=>event.preventDefault(),onDrop:()=>reorder(row.id)})} columns={[
-      {title:'入口',dataIndex:'title'},{title:'来源',render:(_,row)=>row.school_id?'本校':'平台默认'},{title:'预览状态',render:(_,row)=>row.hidden_reason??'有效'},
-      {title:'操作',fixed:'right',render:(_,row)=>can('operation.shortcut.update')&&<Space>
-        <Button onClick={()=>void run(()=>serviceApi.batch(school,'batch-status',query.data!.token,[{id:row.id,revision:row.school_id?row.revision:row.override_revision,active:row.hidden_reason==='入口已停用'}]), '服务展示状态已更新')}>启用/隐藏</Button>
-        {!row.school_id&&<Button onClick={()=>{setEditing(row);setPresentation({})}}>自定义本校展示</Button>}
-        {!row.school_id&&row.override_revision>0&&<Button onClick={()=>void run(()=>serviceApi.reset(school,row.id,row.override_revision), '服务展示已恢复默认')}>恢复默认</Button>}
-      </Space>},
-    ]}/>
-    {editing&&<Drawer open title="本校展示设置" onClose={()=>setEditing(undefined)}><p>未修改的字段使用平台默认内容。清空副标题或角标后，该内容将不显示；点击“使用平台默认”可恢复。标题不能为空。</p><fieldset disabled={saving} style={{ border: 0 }}><Space orientation="vertical" className="full-width">
-      {(['title','subtitle','badge'] as const).map(key=><label key={key}>{({title:'标题',subtitle:'副标题',badge:'角标'} as const)[key]}<Input value={presentation[key]??''} placeholder={`当前展示：${editing[key]}`} onChange={event=>setPresentation({...presentation,[key]:event.target.value})}/><Button size="small" onClick={()=>setPresentation(previous=>{const next={...previous};delete next[key];return next})}>使用平台默认</Button></label>)}
-      <MediaPicker school={school} context="operation.shortcut.update" label="本校图标" value={presentation.image_ref?.id??null} onBusyChange={setUploading} onChange={id=>setPresentation(previous=>{const next={...previous};if(id)next.image_ref={kind:'asset',id};else delete next.image_ref;return next})}/>
-      <label>首页精选<Select allowClear placeholder="使用平台默认" value={presentation.featured===undefined?undefined:String(presentation.featured)} options={[{value:'true',label:'精选'},{value:'false',label:'非精选'}]} onChange={value=>setPresentation(previous=>{const next={...previous};if(value===undefined)delete next.featured;else next.featured=value==='true';return next})}/></label>
-      <Button type="primary" loading={saving} disabled={saving || uploading} onClick={()=>void saveOverride()}>保存设置</Button>
-    </Space></fieldset></Drawer>}
+  return <section><h3>平台入口的本校可见性</h3>
+    {(error || query.error) && <Alert type="error" title={error || query.error?.message} />}
+    <Table<SchoolServiceVisibility> rowKey="id" dataSource={query.data?.items ?? []} loading={query.isFetching} pagination={false} columns={[
+      { title: '入口', dataIndex: 'title' }, { title: '状态', render: (_, row) => row.hidden_reason ?? '可见' },
+      { title: '操作', render: (_, row) => can('operation.shortcut.update') && row.can_change &&
+        <Button onClick={() => void change(row)}>{row.visible ? '在本校隐藏' : '在本校显示'}</Button> },
+    ]} />
+    <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>上一页</Button><Button disabled={!query.data?.has_more} onClick={() => setPage(page + 1)}>下一页</Button></Space>
   </section>
 }
