@@ -64,6 +64,19 @@ function showManagement(view: string, platformAdmin = true, role: 'member' | 'op
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/admin?school=school&view=${view}`]}><Workspace/><LocationProbe/></MemoryRouter></QueryClientProvider>)
 }
 
+it('switches the operations report between platform and school contexts', async () => {
+  showManagement('operation-reports')
+  await screen.findByText('本校 · 甲学校')
+  expect(screen.queryByLabelText('统计学校')).toBeNull()
+  await selectOption(screen.getByLabelText('报表范围'), '平台范围')
+  expect(await screen.findByLabelText('统计学校')).toBeTruthy()
+  expect(screen.getByTestId('location').textContent).toContain('operation-scope=platform')
+  await selectOption(screen.getByLabelText('报表范围'), '乙学校')
+  await screen.findByText('本校 · 乙学校')
+  expect(screen.queryByLabelText('统计学校')).toBeNull()
+  expect(screen.getByTestId('location').textContent).not.toContain('operation-scope')
+})
+
 it('opens miniapp account governance without a selected school only for platform administrators', async () => {
   registrationBlockApi.registrationBlocks.mockResolvedValue([])
   showManagement('miniapp-account-governance', true, 'none', [])
