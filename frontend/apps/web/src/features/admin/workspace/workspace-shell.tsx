@@ -111,7 +111,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
       const reportSchool = platformReport ? undefined : school?.id
       return <OperationReports key={JSON.stringify([user.id, user.platform_admin, reportSchool])} school={reportSchool} schools={visibleSchools} />
     }
-    if (tab === 'group-qrcodes' || tab === 'home-banners') return <OperationResources key={`${school?.id}:${tab}`} module={tab} school={school?.id} platformAdmin={user.platform_admin} schoolAdmin={can('school.profile.update')} />
+    if (tab === 'group-qrcodes' || tab === 'home-banners') return <OperationResources key={`${user.id}:${school?.id}:${tab}`} module={tab} school={school?.id} schoolName={school?.name} platformAdmin={user.platform_admin} schoolAdmin={can('school.profile.update')} />
     if (tab === 'feedback' && school) return <OperationFeedback key={school.id} school={school.id} canDelete={can('operation.feedback.delete')} />
     if (tab === 'miniapp-users') {
       return <MiniappUsers key={JSON.stringify([user.id, school?.id, user.platform_admin, can('school.user.status.update'), governanceAccount])} school={school?.id}

@@ -7,6 +7,7 @@ export interface Picture { id: string; url?: string; width?: number; height?: nu
 interface ImagePickerProps {
   /** Upload success already guarantees server preparation; library selection still prepares. */
   uploadPrepared?: boolean
+  disabled?: boolean
   renderPreview?: (picture: Picture) => ReactNode
   pictureProblem?: (picture: Picture) => string | undefined
   accept?: string; hint?: string; validateFile?: (file: File) => Promise<void>; prepare?: (id: string) => Promise<void>
@@ -18,7 +19,7 @@ interface ImagePickerProps {
 export function ImagePicker(props: ImagePickerProps) {
   return <ScopedImagePicker key={props.scope} {...props} />
 }
-function ScopedImagePicker({ uploadPrepared = false, scope, label, value, onChange, onBusyChange, load, upload, source, pictureProblem, renderPreview, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
+function ScopedImagePicker({ uploadPrepared = false, disabled = false, scope, label, value, onChange, onBusyChange, load, upload, source, pictureProblem, renderPreview, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
   const [page, setPage] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [retry, setRetry] = useState<File>()
   const [pendingPreparation, setPendingPreparation] = useState<Picture>()
@@ -43,7 +44,7 @@ function ScopedImagePicker({ uploadPrepared = false, scope, label, value, onChan
   const hasNext = q.data?.page?.has_more === true
   const hasPages = loaded && (hasPrev || hasNext)
   async function send(file: File) {
-    if (pending.current) return
+    if (disabled || pending.current) return
     const active = capture()
     pending.current = true; setBusy(true); onBusyChange?.(true); setError('')
     let validated = false
@@ -79,7 +80,7 @@ function ScopedImagePicker({ uploadPrepared = false, scope, label, value, onChan
     finally { if (active()) { pending.current = false; setBusy(false); onBusyChange?.(false) } }
   }
   async function retryPreparation() {
-    if (!pendingPreparation || pending.current) return
+    if (disabled || !pendingPreparation || pending.current) return
     const active = capture()
     const picture = pendingPreparation
     pending.current = true; setBusy(true); onBusyChange?.(true); setError('')
@@ -97,7 +98,7 @@ function ScopedImagePicker({ uploadPrepared = false, scope, label, value, onChan
     }
   }
   async function choose(id: string | null) {
-    if (pending.current) return
+    if (disabled || pending.current) return
     setPendingPreparation(undefined); setUncertain(false); setRetry(undefined)
     const picture = q.data?.items.find(picture => picture.id === id)
     const problem = id && pictureProblem ? picture ? pictureProblem(picture) : '素材信息不足，请重新选择' : undefined
@@ -115,7 +116,7 @@ function ScopedImagePicker({ uploadPrepared = false, scope, label, value, onChan
     }
   }
   return <Space orientation="vertical" className="full-width">
-    <Select aria-label={label} allowClear value={value ?? undefined} disabled={busy} placeholder="选择图片或上传本地文件"
+    <Select aria-label={label} allowClear value={value ?? undefined} disabled={disabled || busy} placeholder="选择图片或上传本地文件"
       style={{ width: '100%' }} popupMatchSelectWidth={false} styles={{ popup: { root: { minWidth: 280 } } }}
       options={q.data?.items.map(v => ({ value: v.id, disabled: Boolean(pictureProblem?.(v)), label: <Space><img src={v.url ?? source(v.id)} alt="素材缩略图" width={36} height={28} /><span>{v.id.slice(0, 8)} · {v.width}×{v.height}{v.size_bytes ? ` · ${Math.ceil(v.size_bytes / 1024)} KiB` : ''}{pictureProblem?.(v) ? ` · ${pictureProblem(v)}` : ''}</span></Space> }))}
       onChange={id => void choose(id ?? null)} />
@@ -124,7 +125,7 @@ function ScopedImagePicker({ uploadPrepared = false, scope, label, value, onChan
         {hasPrev && (
           <Button
             aria-label={`上一页 ${label}`}
-            disabled={busy || q.isFetching}
+            disabled={disabled || busy || q.isFetching}
             onClick={() => setPage(page - 1)}
           >
             上一页
@@ -134,7 +135,7 @@ function ScopedImagePicker({ uploadPrepared = false, scope, label, value, onChan
         {hasNext && (
           <Button
             aria-label={`下一页 ${label}`}
-            disabled={busy || q.isFetching}
+            disabled={disabled || busy || q.isFetching}
             onClick={() => setPage(page + 1)}
           >
             下一页
@@ -142,12 +143,12 @@ function ScopedImagePicker({ uploadPrepared = false, scope, label, value, onChan
         )}
       </Space>
     )}
-    <Upload accept={accept} showUploadList={false} disabled={busy} beforeUpload={file => { void send(file); return false }}><Button loading={busy}>上传{label}</Button></Upload>
+    <Upload accept={accept} showUploadList={false} disabled={disabled || busy} beforeUpload={file => { void send(file); return false }}><Button loading={busy} disabled={disabled}>上传{label}</Button></Upload>
     <span>{hint}</span>
-    {pendingPreparation && <Button disabled={busy} onClick={() => void retryPreparation()}>重试校验</Button>}
-    {uncertain && <Button disabled={busy || q.isFetching} onClick={() => void q.refetch()}>刷新素材列表核对</Button>}
-    {retry && <Button disabled={busy} onClick={() => void send(retry)}>重试上传</Button>}
-    {error.includes('素材列表刷新失败') && <Button disabled={q.isFetching} onClick={() => { setError(''); void q.refetch() }}>重新加载素材列表</Button>}
+    {pendingPreparation && <Button disabled={disabled || busy} onClick={() => void retryPreparation()}>重试校验</Button>}
+    {uncertain && <Button disabled={disabled || busy || q.isFetching} onClick={() => void q.refetch()}>刷新素材列表核对</Button>}
+    {retry && <Button disabled={disabled || busy} onClick={() => void send(retry)}>重试上传</Button>}
+    {error.includes('素材列表刷新失败') && <Button disabled={disabled || q.isFetching} onClick={() => { setError(''); void q.refetch() }}>重新加载素材列表</Button>}
     {value && (renderPreview ? renderPreview({ ...pictures[value], id: value, url: source(value) }) : <img alt={label} src={source(value)} style={{ maxWidth: 220, maxHeight: 180 }} />)}
     {(error || q.error) && <Alert type="error" title={error || q.error?.message} />}
   </Space>
