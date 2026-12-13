@@ -101,6 +101,16 @@ function queue(items: SchoolChangeRequest[] = [], number = 1, has_more = false) 
   return { items, page: { number, size: 30, has_more } }
 }
 
+it('keeps date guidance with its input and leaves general review rules to workspace help', async () => {
+  vi.mocked(schoolChanges.list).mockResolvedValue(queue([request]))
+  render(<SchoolChanges reviewerId="reviewer" />)
+  await screen.findByRole('button', { name: '查看申请' })
+  expect(screen.queryByText('审核规则')).toBeNull()
+  const input = screen.getByLabelText('提交起始日')
+  expect(document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent).toContain('按浏览器本地日期筛选')
+  expect(schoolChanges.list).toHaveBeenCalledTimes(1)
+})
+
 it('applies date bounds only on submit or reset and refreshes the applied dates', async () => {
   vi.mocked(schoolChanges.list).mockResolvedValue(queue([request]))
   render(<SchoolChanges reviewerId="reviewer" accountId="student" />)

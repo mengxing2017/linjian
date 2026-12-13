@@ -355,6 +355,7 @@ it('assembles platform blocked-word upload, preview and import without a school 
   const file = new File(['屏蔽词,备注,状态\n导入词条,,启用'], 'words.csv', { type: 'text/csv' })
   fireEvent.change(upload, { target: { files: [file] } })
   await screen.findByText('有效词条 1 条；错误 0 条。全部通过后才能提交。')
+  expect(screen.getByText('导入后，启用状态的词条对所有学校生效。')).toBeTruthy()
   expect(requestMultipart).toHaveBeenCalledWith('/api/v1/platform/blocked-word-imports', file)
   fireEvent.click(screen.getByRole('button', { name: '确认导入' }))
   await waitFor(() => expect(blockedWords.commitImport).toHaveBeenCalledWith(undefined, preview.id, preview.digest))

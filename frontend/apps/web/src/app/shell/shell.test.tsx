@@ -1,10 +1,10 @@
 import { rolePermissions } from '../../test/permissions'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { navigationDomains, visibleNavigationKeys } from '../navigation'
 import { AppShell, navigation } from './index'
-import { helpHref, pageHelp } from './help'
+import { contextualHelp, helpHref, pageHelp } from './help'
 
 class TestResizeObserver {
   observe() {}
@@ -29,7 +29,7 @@ afterEach(cleanup)
 function show(platformAdmin = false) {
   const onNavigate = vi.fn()
   const onLogout = vi.fn().mockResolvedValue(undefined)
-  const shell = (active: string) => (
+  const shell = (active: string, schoolId?: string) => (
     <MemoryRouter>
       <AppShell
         active={active}
@@ -38,13 +38,14 @@ function show(platformAdmin = false) {
         platformAdmin={platformAdmin}
         allowedKeys={visibleNavigationKeys(platformAdmin, 'operator', rolePermissions('operator'))}
         onLogout={onLogout}
+        schoolId={schoolId}
       >
         <p>学校内容</p>
       </AppShell>
     </MemoryRouter>
   )
   const view = render(shell('posts'))
-  return { onNavigate, onLogout, changeActive: (active: string) => view.rerender(shell(active)) }
+  return { onNavigate, onLogout, changeActive: (active: string, schoolId?: string) => view.rerender(shell(active, schoolId)) }
 }
 
 it('independently expands and collapses all six navigation groups without navigating', () => {
@@ -130,4 +131,44 @@ it('maps every navigation entry to a fixed manual without business parameters', 
     expect(helpHref(item.key)).toMatch(/^\/docs\/guide\/[a-z/-]+(?:#[a-z-]+)?$/)
   }
   expect(helpHref('unknown')).toBe('/docs/guide/')
+})
+
+it('opens contextual help without routing or replacing the page and returns focus on close', async () => {
+  const { onNavigate, changeActive } = show(true)
+  changeActive('school-changes')
+  const trigger = screen.getByRole('button', { name: '使用说明' })
+  const content = screen.getByText('学校内容')
+  trigger.focus()
+  fireEvent.click(trigger)
+  const drawer = await screen.findByRole('dialog', { name: '换校审核 · 使用说明' })
+  expect(within(drawer).getByText(/由系统自动驳回/)).toBeTruthy()
+  expect(within(drawer).getByRole('link', { name: '打开完整文档（新标签页）' })).toHaveProperty('target', '_blank')
+  expect(screen.getByText('学校内容')).toBe(content)
+  expect(onNavigate).not.toHaveBeenCalled()
+  fireEvent.keyDown(drawer, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(document.activeElement).toBe(trigger)
+})
+
+it('closes old help when switching schools or pages, and includes school advertisement help', async () => {
+  const { changeActive } = show(true)
+  changeActive('message-advertisements', 'first')
+  fireEvent.click(screen.getByRole('button', { name: '使用说明' }))
+  expect(await screen.findByText(/后续新冻结的来源推送消息/)).toBeTruthy()
+  changeActive('message-advertisements', 'second')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '使用说明' }))
+  await screen.findByRole('dialog')
+  changeActive('message-advertisement-reviews')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '使用说明' }))
+  expect(await screen.findByText(/不补发历史消息/)).toBeTruthy()
+})
+
+it('registers contextual help for all migrated pages with fixed documentation links', () => {
+  expect(Object.keys(contextualHelp).sort()).toEqual([
+    'blocked-words', 'legal-documents', 'members', 'message-advertisement-reviews', 'message-advertisements',
+    'miniapp-registration-settings', 'miniapp-users', 'official-direct-messages', 'platform-blocked-words',
+    'school-changes', 'source-bindings', 'source-connections',
+  ])
 })
