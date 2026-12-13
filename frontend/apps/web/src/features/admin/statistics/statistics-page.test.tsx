@@ -147,7 +147,8 @@ it('refreshes the summary then only the selected trend, and keeps the summary on
     if (query?.view === 'registration') throw new Error('趋势暂时不可用')
     return { ...report, view: query?.view ?? 'overview' }
   })
-  fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+  const filters = screen.getByRole('group', { name: '统计筛选' })
+  fireEvent.click(within(filters).getByRole('button', { name: '刷新' }))
   expect(await screen.findByText('趋势暂时不可用')).toBeTruthy()
   expect(screen.getByRole('button', { name: /新增注册人数/, pressed: true })).toBeTruthy()
   expect(vi.mocked(statisticsApi.report).mock.calls.slice(3).map(([, query]) => query?.view)).toEqual(['overview', 'registration'])
