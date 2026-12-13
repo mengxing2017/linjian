@@ -1,9 +1,10 @@
 .school-change-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; container-type: inline-size; }
 .school-change-muted { margin: 8px 0; color: var(--color-text-secondary, #52637a); }
 .school-change-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px 16px; }
-.school-change-field { display: grid; gap: 6px; min-width: 0; font-weight: 600; }
-.school-change-field .ant-select, .school-change-field .ant-input { width: 100%; min-width: 0; height: 40px; font-weight: normal; }
+.school-change-field { display: grid; gap: 4px; min-width: 0; }
+.school-change-field :is(.ant-select, .ant-picker) { width: 100%; min-width: 0; }
 .school-change-filter-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.school-change-filters ~ :is(.school-change-filter-actions, .ant-alert) { margin-top: 8px; }
 .school-change-filters ~ .school-change-filter-actions .school-change-scope { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .school-change-table { min-width: 0; overflow-x: auto; }
 .school-change-account, .school-change-schools, .school-change-drawer .ant-descriptions-item-content { overflow-wrap: anywhere; }

@@ -1,5 +1,7 @@
-import { useId, useState, type MouseEvent, type Ref } from 'react'
-import { Alert, Button, Card, Empty, Input, Select, Table, Tag } from 'antd'
+import { useId, useRef, useState, type ComponentRef, type MouseEvent, type Ref } from 'react'
+import { Alert, Button, Card, Empty, Select, Table, Tag } from 'antd'
+import dayjs from 'dayjs'
+import { DatePicker } from '../../../shared/date-picker'
 import { formatLocalDateTime } from '../../../shared/format-date'
 import type { SchoolChangeStatus, SchoolChangeSummary } from './api'
 
@@ -16,6 +18,7 @@ export function QueueFilterForm({ disabled, onApply, accountId, onClearAccount }
   disabled: boolean; onApply: (value: QueueFilters) => void; accountId?: string; onClearAccount?: () => void
 }) {
   const id = useId()
+  const endDateRef = useRef<ComponentRef<typeof DatePicker>>(null)
   const [draft, setDraft] = useState(initialFilters)
   const [invalid, setInvalid] = useState(false)
   function change(change: Partial<QueueFilters>) {
@@ -28,29 +31,30 @@ export function QueueFilterForm({ disabled, onApply, accountId, onClearAccount }
       if (disabled) return
       if (draft.from && draft.to && draft.from > draft.to) {
         setInvalid(true)
-        event.currentTarget.querySelector<HTMLInputElement>('input[name="to"]')?.focus()
+        endDateRef.current?.focus()
         return
       }
       onApply(draft)
     }}>
       <div className="school-change-filters">
         <div className="school-change-field"><label htmlFor={`${id}-status`}>申请状态</label>
-          <Select id={`${id}-status`} size="large" value={draft.status} disabled={disabled} onChange={status => change({ status })}
+          <Select id={`${id}-status`} value={draft.status} disabled={disabled} onChange={status => change({ status })}
             options={Object.entries(statusLabels).map(([value, label]) => ({ value, label }))} />
         </div>
         <div className="school-change-field"><label htmlFor={`${id}-from`}>提交起始日</label>
-          <Input id={`${id}-from`} size="large" type="date" value={draft.from} disabled={disabled} aria-describedby={`${id}-help`} onChange={event => change({ from: event.target.value })} />
+          <DatePicker id={`${id}-from`} placeholder="选择起始日" format="YYYY-MM-DD" value={draft.from ? dayjs(draft.from) : null} disabled={disabled}
+            onChange={date => change({ from: date?.format('YYYY-MM-DD') ?? '' })} />
         </div>
         <div className="school-change-field"><label htmlFor={`${id}-to`}>提交截止日</label>
-          <Input id={`${id}-to`} name="to" size="large" type="date" value={draft.to} disabled={disabled} aria-invalid={invalid} status={invalid ? 'error' : undefined}
-            aria-describedby={invalid ? `${id}-help ${id}-error` : `${id}-help`} onChange={event => change({ to: event.target.value })} />
+          <DatePicker ref={endDateRef} id={`${id}-to`} placeholder="选择截止日" format="YYYY-MM-DD" value={draft.to ? dayjs(draft.to) : null} disabled={disabled}
+            aria-invalid={invalid} status={invalid ? 'error' : undefined} aria-describedby={invalid ? `${id}-error` : undefined}
+            onChange={date => change({ to: date?.format('YYYY-MM-DD') ?? '' })} />
         </div>
         <div className="school-change-filter-actions">
-          <Button size="large" disabled={disabled} onClick={() => { setDraft(initialFilters); setInvalid(false); onApply(initialFilters) }}>重置</Button>
-          <Button size="large" disabled={disabled} type="primary" htmlType="submit">查询</Button>
+          <Button disabled={disabled} onClick={() => { setDraft(initialFilters); setInvalid(false); onApply(initialFilters) }}>重置</Button>
+          <Button disabled={disabled} type="primary" htmlType="submit">查询</Button>
         </div>
       </div>
-      <p className="school-change-muted" id={`${id}-help`}>按浏览器本地日期筛选，包含起始日与截止日；留空表示不限。</p>
       {accountId && <div className="school-change-filter-actions">
         <Tag className="school-change-scope">当前仅查看账号 {accountId}</Tag>
         {onClearAccount && <Button size="small" type="link" disabled={disabled} onClick={onClearAccount}>查看全部账号</Button>}
