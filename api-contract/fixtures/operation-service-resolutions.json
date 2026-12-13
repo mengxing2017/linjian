@@ -1,0 +1,14 @@
+{
+  "data": {
+    "type": "operation-service-resolutions",
+    "id": "resource",
+    "attributes": {
+      "action": { "kind": "external", "version_id": "version", "channel": "mini_program" },
+      "destination": {
+        "key": "mini_program",
+        "label": "打开第三方小程序",
+        "action": { "kind": "mini_program", "short_link": "#小程序://图书服务/FixtureToken" }
+      }
+    }
+  }
+}

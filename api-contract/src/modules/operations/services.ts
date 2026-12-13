@@ -1,10 +1,8 @@
 import type { Client, Cancellation } from '../../http/client'
 export type BannerAction = { kind: 'none' } | { kind: 'internal_page'; page: 'feed' | 'post'; object_id?: string | null }
-export type TargetAction = { kind: 'mini_program'; app_id: string; path: string } | { kind: 'web_view' | 'copy_link'; url: string } | { kind: 'qr_code'; asset_id: string }
+export type TargetAction = { kind: 'mini_program'; short_link: string } | { kind: 'web_view' | 'copy_link'; url: string } | { kind: 'qr_code'; asset_id: string }
 export interface TargetInput {
-  school_ids: string[] | null; promoted: boolean
-  provider: string; purpose: string; disclosure: string; contact: string; complaint: string
-  action: TargetAction
+  action: Extract<TargetAction, { kind: 'mini_program' }>
 }
 export interface TargetVersion { version_number: number; content_digest: string; id: string; entry_id: string; revision: number; state: 'draft' | 'pending' | 'approved' | 'rejected' | 'withdrawn'; config: TargetInput; reviews: { id: string; actor_id: string; decision: string; reason: string; created_at: string }[] }
 export type ShortcutAction = BannerAction | { kind: 'external'; config: TargetInput }
@@ -63,7 +61,7 @@ export function createServiceOperationsClient(client: Client) {
     postOptions: (school: string, search: string, selected?: string | null) => client.requestResource<{ id: string; items: { id: string; title: string }[] }>(`${root(school)}/home-shortcuts/post-options?search=${encoded(search)}${selected ? `&selected=${encoded(selected)}` : ''}`),
     save: <Entity extends ServiceEntity>(school: string | undefined, entity: Entity, input: EntityInputs[Entity], id?: string) => client.requestResource<EntityRecord<Entity>>(`${root(school)}/${entity}${id ? `/${encoded(id)}` : ''}`, id ? 'PATCH' : 'POST', input),
     remove: (school: string | undefined, entity: ServiceEntity, id: string, revision: number) => client.requestResource<null>(`${root(school)}/${entity}/${encoded(id)}`, 'DELETE', { revision }),
-    decision: (target: string, target_revision: number, id: string, revision: number, decision: 'submit' | 'approve' | 'reject' | 'withdraw', reason: string) => client.requestResource<{ id: string; revision: number; state: string }>(`/api/v1/platform/home-shortcuts/${encoded(target)}/review/${decision}`, 'POST', { revision:target_revision,version_id:id,version_revision:revision,reason }),
+    decision: (target: string, target_revision: number, id: string, revision: number, decision: 'submit' | 'approve' | 'reject' | 'withdraw', reason: string, school?: string) => client.requestResource<{ id: string; revision: number; state: string }>(`${root(school)}/home-shortcuts/${encoded(target)}/review/${decision}`, 'POST', { revision:target_revision,version_id:id,version_revision:revision,reason }),
     catalog: (school: string, filters: ServiceFilters = {}) => client.requestResource<ServiceCatalog>(`${root(school)}/operation-services${serviceQuery(filters)}`),
     detail: (school: string, id: string) => client.requestResource<EffectiveService>(`${root(school)}/operation-services/${encoded(id)}`),
     resolve: (school: string, id: string, version?: string, channel?: string) => client.requestResource<EffectiveService>(`${root(school)}/operation-services/${encoded(id)}/resolve${serviceQuery({ version, channel })}`),
