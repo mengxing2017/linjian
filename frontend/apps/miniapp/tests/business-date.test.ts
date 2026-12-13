@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBusinessDateTime } from '../src/shared/business-date'
+import { formatBusinessDateTime } from '../src/pages/user/features/shared/business-date'
 
 describe('business timestamps', () => {
   it.each(['2026-12-13T06:00:30.175614+00:00', '2026-12-13T06:00:30Z', '2026-12-13T14:00:30+08:00', '2026-12-13T14:00:30+08', '2026-12-13T00:30:30-05:30'])('displays %s in Beijing time', value => {

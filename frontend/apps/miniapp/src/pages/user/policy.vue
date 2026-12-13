@@ -8,7 +8,7 @@ import { redirectToLogin } from '../../app/auth-navigation'
 import { restoreSession, session } from '../../features/identity/session'
 import { identityApi } from '../../features/identity/api'
 import { form } from './features/identity/onboarding-form'
-import { formatBusinessDateTime } from '../../shared/business-date'
+import { formatBusinessDateTime } from './features/shared/business-date'
 const kind = ref<LegalDocumentKind>()
 const page = createPolicyPage({
   read: legalDocuments.read,

@@ -1,5 +1,5 @@
 import * as localFiles from '../src/shared/local-files'
-import { formatBusinessDateTime } from '../src/shared/business-date'
+import { formatBusinessDateTime } from '../src/pages/user/features/shared/business-date'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import * as page from '../src/shared/use-page'
@@ -56,7 +56,7 @@ async function schoolForm() {
     getFileSystemManager: () => ({ unlink, readFile: ({ success }: { success: (value: unknown) => void }) => success({ data: new ArrayBuffer(2) }) }),
   })
   const screen = component(new URL('../src/pages/user/features/school-changes/SchoolChange.vue', import.meta.url), {
-    '../../shared/business-date': { formatBusinessDateTime },
+    '../shared/business-date': { formatBusinessDateTime },
     '../../shared/local-files': localFiles,
     './api': { schoolChangesApi: api }, './submission': submission, './document-upload': upload,
     '../identity/session': { session: { user: { id: 'account', bound_school_id: 'from' } }, restoreSession: vi.fn().mockResolvedValue(true), login: vi.fn() },

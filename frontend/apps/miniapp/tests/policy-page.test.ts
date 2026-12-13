@@ -3,7 +3,7 @@ import { nextTick, ref } from 'vue'
 import { createPolicyPage, type PolicyAccess } from '../src/pages/user/features/legal-documents/policy-page'
 import { component, mount, text } from './support/vue-component'
 import type { LegalDocument } from '../src/features/legal-documents/api'
-import { formatBusinessDateTime } from '../src/shared/business-date'
+import { formatBusinessDateTime } from '../src/pages/user/features/shared/business-date'
 
 const document: LegalDocument = { id: 'privacy_policy', kind: 'privacy_policy', revision: 1, content: '已发布隐私正文', updated_at: '2026-12-01T00:00:00Z' }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -101,7 +101,7 @@ function policyScreen(options: { loggedIn?: boolean; registration?: boolean; inv
   const restore = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('uni', { setNavigationBarTitle: vi.fn(), navigateBack: vi.fn() })
   const screen = component(new URL('../src/pages/user/policy.vue', import.meta.url), {
-    '../../shared/business-date': { formatBusinessDateTime },
+    './features/shared/business-date': { formatBusinessDateTime },
     '@dcloudio/uni-app': {
       onLoad: (callback: typeof callbacks.load) => { callbacks.load = callback },
       onShow: (callback: typeof callbacks.show) => { callbacks.show = callback },

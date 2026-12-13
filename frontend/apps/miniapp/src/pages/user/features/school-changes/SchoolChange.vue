@@ -11,7 +11,7 @@ import { confirm, usePage } from '../../../../shared/use-page'
 import PageStatus from '../../../../shared/PageStatus.vue'
 import { acceptDocumentUpload } from './document-upload'
 import { readLocalFile, writeLocalFile } from '../../../../shared/local-files'
-import { formatBusinessDateTime } from '../../../../shared/business-date'
+import { formatBusinessDateTime } from '../shared/business-date'
 
 const policy = shallowRef<SchoolChangePolicy>()
 const request = shallowRef<SchoolChangeRequest | null>(null)
