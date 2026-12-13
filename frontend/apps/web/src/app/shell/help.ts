@@ -17,6 +17,7 @@ export const pageHelp: Record<string, string> = {
   'home-menu': 'operator/moderation#display-resources',
   cases: 'operator/moderation',
   'group-qrcodes': 'operator/moderation#display-resources',
+  'home-entry-config': 'operations#home-entries',
   'home-banners': 'operator/moderation#display-resources',
   'home-shortcuts': 'operation-services',
   'operation-reports': 'operation-services',

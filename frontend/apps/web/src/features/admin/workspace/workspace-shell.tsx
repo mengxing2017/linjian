@@ -13,7 +13,7 @@ import { SchoolChanges } from '../school-changes'
 import { PlatformMessageAdvertisementReviews } from '../message-advertisements'
 import { SourceBindings, SourceConnections } from '../source-access'
 import { Accounts, Schools } from './platform'
-import { OperationResources, CustomerConfiguration, OperationFeedback, OperationServices, OperationReports } from '../operations'
+import { OperationResources, CustomerConfiguration, OperationFeedback, OperationServices, OperationReports, HomeEntryManagement } from '../operations'
 import { BlockedWords } from './blocked-words'
 import { SiteSettings } from '../site-settings'
 import { MiniappRegistrationSettings } from '../miniapp-registration-settings'
@@ -105,6 +105,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     if (isStatistics) return <StatisticsPage key={tab} view={statisticsView as 'overview' | 'content' | 'registration' | 'activity' | 'schools'} user={user} schools={q.data ?? []} onOpenView={(target) => navigate(`statistics-${target}`)} />
     if (tab === 'customer-config' && user.platform_admin) return <CustomerConfiguration />
     if (tab === 'home-shortcuts') return <OperationServices key={school?.id ?? 'platform'} school={school?.id} />
+    if (tab === 'home-entry-config' && school) return <HomeEntryManagement key={`${user.id}:${school.id}`} school={school.id} />
     if (tab === 'operation-reports') {
       if (leavingSession) return <Alert type="info" title="正在退出登录…" />
       if (!platformReport && q.isPending) return <Empty className="empty-state" description="正在加载学校…" />
