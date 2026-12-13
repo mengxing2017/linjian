@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { StatisticsPage } from './statistics-page'
 import { emptyReport } from './charts/test-fixtures'
-import { statisticsApi, type StatisticsReport, type StatisticsView } from './api'
+import { statisticsApi, statisticsPermissions, type StatisticsReport, type StatisticsView } from './api'
 vi.mock('./api', () => ({ statisticsPermissions: { mine: vi.fn().mockResolvedValue({effective_permissions:['statistics.school.read','statistics.school.export']}) }, statisticsApi: { report: vi.fn(), export: vi.fn(), schools: vi.fn() } }))
 afterEach(() => {
   cleanup()
@@ -14,6 +14,9 @@ const schools = [
   { id: 'a', name: '甲校', status: 'normal' },
   { id: 'b', name: '乙校', status: 'normal' },
 ]
+function SearchState() {
+  return <output aria-label="当前查询参数">{useLocation().search}</output>
+}
 function show(
   platform: boolean,
   search = '',
@@ -33,6 +36,7 @@ function show(
           }}
           schools={schoolOptions}
         />
+        <SearchState />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -49,6 +53,7 @@ it('opens platform statistics without choosing the first school', async () => {
   )
   expect(screen.getByLabelText('学校范围')).toBeTruthy()
   expect(screen.getByLabelText('统计概览')).toBeTruthy()
+  expect(statisticsApi.report).toHaveBeenCalledTimes(1)
   expect(statisticsApi.schools).not.toHaveBeenCalled()
 })
 it('fixes a school administrator to their authorized school', async () => {
@@ -96,15 +101,117 @@ it('does not request another school through a forged statistics URL', () => {
   expect(screen.getByText('无权查看该学校统计，请选择有管理授权的学校。')).toBeTruthy()
 })
 
-it('charts overview summaries without fetching details or school rows', async () => {
-  vi.mocked(statisticsApi.report).mockResolvedValue(emptyReport())
+it('renders the summary before the default trend and loads only the selected trend family', async () => {
+  const report = emptyReport()
+  let finishTrend: (report: StatisticsReport) => void = () => {}
+  vi.mocked(statisticsApi.report).mockImplementation(async (_scope, query) => {
+    if (query?.view === 'overview') return { ...report, summary: { ...report.summary, posts: 1234 }, buckets: [] }
+    if (query?.view === 'content') return new Promise((resolve) => { finishTrend = resolve })
+    return { ...report, view: query?.view ?? 'overview' }
+  })
   show(true)
-  expect(await screen.findByRole('figure', { name: '本期内容量' })).toBeTruthy()
-  expect(screen.getByRole('figure', { name: '新增注册与访问活跃' })).toBeTruthy()
-  expect(screen.queryByRole('img', { name: /趋势/ })).toBeNull()
+  expect(await screen.findByText('1,234')).toBeTruthy()
+  expect(screen.getByLabelText('正在加载趋势')).toBeTruthy()
+  await waitFor(() => expect(statisticsApi.report).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(statisticsApi.report).mock.calls.map(([, query]) => [query?.view, query?.comparison])).toEqual([
+    ['overview', 'none'], ['content', 'none'],
+  ])
+  finishTrend({ ...report, view: 'content', as_of: '2026-11-17T16:00:00Z' })
+  expect(await screen.findByRole('figure', { name: '新增帖子趋势' })).toBeTruthy()
+  expect(screen.getByText(/摘要截至 2026\/11\/17 00:00/)).toBeTruthy()
+  expect(screen.getByText(/趋势截至 2026\/11\/18 00:00/)).toBeTruthy()
+  expect(screen.getByText('所选期间可用指标均为 0。')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /新增评论/ }))
+  expect(screen.getByRole('figure', { name: '新增评论趋势' })).toBeTruthy()
+  expect(statisticsApi.report).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('button', { name: /新增注册人数/ }))
+  expect(await screen.findByRole('figure', { name: '新增注册人数趋势' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /活跃注册用户数/ }))
+  const activity = await screen.findByRole('figure', { name: '活跃注册用户数趋势' })
+  expect(within(activity).getByText('访问采集不完整，暂无可用趋势。')).toBeTruthy()
+  expect(within(activity).queryByRole('img')).toBeNull()
+  expect(vi.mocked(statisticsApi.report).mock.calls.map(([, query]) => query?.view)).toEqual(['overview', 'content', 'registration', 'activity'])
   expect(screen.queryByText('查看周期明细')).toBeNull()
   expect(screen.queryByText('导出当前周期 CSV')).toBeNull()
   expect(statisticsApi.schools).not.toHaveBeenCalled()
+})
+
+it('refreshes the summary then only the selected trend, and keeps the summary on trend failure', async () => {
+  const report = emptyReport()
+  vi.mocked(statisticsApi.report).mockImplementation(async (_scope, query) => ({ ...report, view: query?.view ?? 'overview' }))
+  show(true)
+  await screen.findByRole('figure', { name: '新增帖子趋势' })
+  fireEvent.click(screen.getByRole('button', { name: /新增注册人数/ }))
+  await screen.findByRole('figure', { name: '新增注册人数趋势' })
+  vi.mocked(statisticsApi.report).mockImplementation(async (_scope, query) => {
+    if (query?.view === 'registration') throw new Error('趋势暂时不可用')
+    return { ...report, view: query?.view ?? 'overview' }
+  })
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+  expect(await screen.findByText('趋势暂时不可用')).toBeTruthy()
+  expect(screen.getByRole('button', { name: /新增注册人数/, pressed: true })).toBeTruthy()
+  expect(vi.mocked(statisticsApi.report).mock.calls.slice(3).map(([, query]) => query?.view)).toEqual(['overview', 'registration'])
+  vi.mocked(statisticsApi.report).mockResolvedValue({ ...report, view: 'registration' })
+  fireEvent.click(screen.getByRole('button', { name: /重试趋势/ }))
+  expect(await screen.findByRole('figure', { name: '新增注册人数趋势' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '查看图表数据' }))
+  expect(screen.getByRole('table')).toBeTruthy()
+})
+
+it('changes the overview period, keeps the indicator, and preserves filters when opening its specialty', async () => {
+  const report = emptyReport()
+  vi.mocked(statisticsApi.report).mockImplementation(async (_scope, query) => ({ ...report, view: query?.view ?? 'overview' }))
+  show(true, '&statistics_status=normal&statistics_date=2026-11-16&statistics_start=2026-11-01&statistics_end=2026-11-16&statistics_granularity=week')
+  await screen.findByRole('figure', { name: '新增帖子趋势' })
+  fireEvent.click(screen.getByRole('button', { name: /新增注册人数/ }))
+  await screen.findByRole('figure', { name: '新增注册人数趋势' })
+  fireEvent.mouseDown(screen.getByLabelText('报表周期'))
+  expect(await screen.findByText('日', { exact: true })).toBeTruthy()
+  fireEvent.click(screen.getByText('年', { exact: true }))
+  await waitFor(() => expect(statisticsApi.report).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ period: 'year', view: 'registration', school_status: 'normal' }), expect.any(AbortSignal)))
+  expect(screen.getByRole('button', { name: /新增注册人数/, pressed: true })).toBeTruthy()
+  const before = new URLSearchParams(screen.getByLabelText('当前查询参数').textContent ?? '')
+  fireEvent.click(screen.getByRole('button', { name: /查看注册统计/ }))
+  before.set('view', 'statistics-registration')
+  expect(screen.getByLabelText('当前查询参数').textContent).toBe(`?${before}`)
+})
+
+it('does not request reports for an invalid calendar date, even when refresh is clicked', () => {
+  show(true, '&statistics_period=day&statistics_date=2026-02-30')
+  expect(screen.getByText(/请选择有效日期/)).toBeTruthy()
+  const refresh = screen.getByRole('button', { name: '刷新' }) as HTMLButtonElement
+  expect(refresh.disabled).toBe(true)
+  fireEvent.click(refresh)
+  expect(statisticsApi.report).not.toHaveBeenCalled()
+})
+
+it('hides the old scope while loading a new school and does not send a platform status filter', async () => {
+  const report = emptyReport()
+  vi.mocked(statisticsApi.report).mockImplementation(async (scope, query) => {
+    if (scope === 'b') return new Promise<StatisticsReport>(() => {})
+    return { ...report, view: query?.view ?? 'overview', summary: { ...report.summary, posts: 4321 } }
+  })
+  show(true, '&statistics_status=normal')
+  await screen.findByRole('figure', { name: '新增帖子趋势' })
+  expect(screen.getByText('4,321')).toBeTruthy()
+  fireEvent.mouseDown(screen.getByLabelText('学校范围'))
+  fireEvent.click(await screen.findByText('乙校'))
+  await waitFor(() => expect(statisticsApi.report).toHaveBeenCalledWith('b', expect.objectContaining({ view: 'overview' }), expect.any(AbortSignal)))
+  const schoolCalls = vi.mocked(statisticsApi.report).mock.calls.filter(([scope]) => scope === 'b')
+  expect(schoolCalls.map(([, query]) => [query?.view, query?.school_status])).toEqual([['overview', undefined]])
+  expect(screen.queryByText('4,321')).toBeNull()
+  expect(screen.queryByRole('figure')).toBeNull()
+})
+
+it('waits for permission and does not fetch an overview or trend without read access', async () => {
+  vi.mocked(statisticsPermissions.mine).mockResolvedValueOnce({
+    id: 'u', school_id: 'a', username: 'operator', display_name: '运营', role: 'admin', active: true,
+    mode: 'school', revision: '1', catalog_version: '1', overrides: [], effective_permissions: [],
+  })
+  show(false)
+  expect(screen.getByText('正在检查学校统计权限…')).toBeTruthy()
+  await screen.findByText('无权查看该学校统计，请选择有管理授权的学校。')
+  expect(statisticsApi.report).not.toHaveBeenCalled()
 })
 it('renders a known-zero content trend and still reports expired exports', async () => {
   vi.mocked(statisticsApi.report).mockResolvedValue({ ...emptyReport(), view: 'content' })
