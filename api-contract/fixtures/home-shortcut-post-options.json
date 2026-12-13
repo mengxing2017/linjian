@@ -1,0 +1,9 @@
+{
+  "data": {
+    "type": "home-shortcut-post-options",
+    "id": "current",
+    "attributes": {
+      "items": [{ "id": "post-one", "title": "", "display_label": "周五办理校园卡" }]
+    }
+  }
+}
