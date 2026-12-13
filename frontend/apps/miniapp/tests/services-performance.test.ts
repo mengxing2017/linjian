@@ -91,7 +91,7 @@ it('replaces a full group, disconnects observers and rejects stale exposure call
 
 it('downloads the service QR only after a click with interactive priority', async () => {
   const imagePath = vi.fn().mockResolvedValue('/local-qr')
-  const executeServiceChannel = vi.fn((_channel, _id, _path, done) => done('qr_displayed'))
+  const executeServiceChannel = vi.fn((_channel, _path, done) => done('qr_displayed'))
   const service = {
     id: 'service', title: '服务', subtitle: '', server_time: new Date().toISOString(),
     action: { kind: 'external', version_id: 'version' },
@@ -113,6 +113,6 @@ it('downloads the service QR only after a click with interactive priority', asyn
   tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '查看二维码')[0])
   await settle()
   expect(imagePath).toHaveBeenCalledExactlyOnceWith('school', '/qr', expect.any(Object), undefined, 'interaction')
-  expect(executeServiceChannel).toHaveBeenCalledWith(service.destination, 'service', '/local-qr', expect.any(Function), expect.any(Object))
+  expect(executeServiceChannel).toHaveBeenCalledWith(service.destination, '/local-qr', expect.any(Function))
   mounted.unmount()
 })
