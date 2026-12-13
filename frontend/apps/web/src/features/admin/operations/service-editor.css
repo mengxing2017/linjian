@@ -1,0 +1,18 @@
+.service-editor-fields { display: grid; gap: 20px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.service-editor-section { display: grid; gap: 12px; min-width: 0; }
+.service-editor-section + .service-editor-section { border-top: 1px solid var(--color-border); padding-top: 16px; }
+.service-editor-section h3 { margin: 0; font-size: 16px; }
+.service-editor-pair, .service-editor-choices.ant-radio-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+.service-editor-choices .ant-radio-wrapper { margin: 0; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 8px; }
+.service-editor-choices .ant-radio-wrapper-checked { border-color: var(--color-accent); background: var(--color-accent-subtle); }
+.service-editor-field { display: grid; gap: 4px; min-width: 0; }
+.service-editor-label { display: inline-flex; align-items: baseline; gap: 4px; font-weight: 600; white-space: nowrap; }
+.service-editor-field .ant-select { width: 100%; }
+.service-editor-icon-value img { display: block; object-fit: contain; }
+.service-editor-scope { font-size: 13px; font-weight: 400; color: var(--color-text-secondary); }
+.service-editor-footer { display: grid; gap: 8px; }
+.service-editor-footer > .ant-space { justify-self: end; }
+
+@media (max-width: 480px) {
+  .service-editor-pair, .service-editor-choices.ant-radio-group { grid-template-columns: minmax(0, 1fr); }
+}
