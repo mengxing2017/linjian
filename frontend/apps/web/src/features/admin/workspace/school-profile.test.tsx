@@ -1,6 +1,6 @@
 import { PermissionFixture } from '../../../test/permissions'
 import {afterEach,expect,it,vi} from 'vitest'
-import {cleanup,fireEvent,render as renderView,screen,waitFor} from '@testing-library/react'
+import {cleanup,fireEvent,render as renderView,screen,waitFor,within} from '@testing-library/react'
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query'
 import {SchoolForm,Schools} from './school-profile'
 import {workspace,type School} from './api'
@@ -130,6 +130,29 @@ it('uses color pickers and saves normalized theme colors',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'保存资料'}))
  await waitFor(()=>expect(workspace.schoolProfiles.update).toHaveBeenCalled(),{timeout:5000})
  expect(vi.mocked(workspace.schoolProfiles.update).mock.calls[0][1]).toMatchObject({theme_primary:'#1677FF'})
+})
+it('explains text color selection and applies a preset to the preview before saving', async () => {
+ vi.mocked(workspace.schoolProfiles.update).mockResolvedValueOnce({ ...school, theme_text_color: '#1F2937', revision: 4 })
+ mount(true, school)
+ const textColor = within(screen.getByRole('group', { name: '主题文字色' }))
+ const preview = screen.getByText('品牌头部预览').parentElement!
+ expect(preview.style.color).toBe('rgb(255, 255, 255)')
+ fireEvent.click(textColor.getByText('#FFFFFF'))
+ const panel = await screen.findByRole('group', { name: '主题文字色选色面板' })
+ expect(within(panel).getByText(/彩虹条只调色相/)).toBeTruthy()
+ expect(within(panel).getByText('文字色预设 · 点击即选')).toBeTruthy()
+ const preset = Array.from(panel.querySelectorAll<HTMLElement>('.ant-color-picker-presets-color .ant-color-picker-color-block-inner'))
+   .find(swatch => swatch.style.backgroundColor === 'rgb(31, 41, 55)')
+ expect(preset).toBeTruthy()
+ fireEvent.click(preset!)
+ expect(textColor.getByText('#1F2937')).toBeTruthy()
+ await waitFor(() => expect(preview.style.color).toBe('rgb(31, 41, 55)'))
+ expect(workspace.schoolProfiles.update).not.toHaveBeenCalled()
+ fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+ await waitFor(() => expect(workspace.schoolProfiles.update).toHaveBeenCalledWith(school.id, expect.objectContaining({
+   theme_text_color: '#1F2937', theme_primary: school.theme_primary, theme_secondary: school.theme_secondary,
+ })))
+ await screen.findByText('学校资料已保存')
 })
 it('closes the create drawer and shows the created school name',async()=>{
  vi.mocked(workspace.schoolProfiles.platform).mockResolvedValue({items:[],page:{number:1,size:30,has_more:false}})
