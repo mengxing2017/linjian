@@ -131,7 +131,12 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
         case 'message-advertisement-reviews':
           return <PlatformMessageAdvertisementReviews key={user.id} />
         case 'school-changes':
-          return <SchoolChanges key={`${user.id}:${params.get('school-change-account') ?? ''}`} reviewerId={user.id} accountId={params.get('school-change-account') ?? undefined} />
+          return <SchoolChanges key={`${user.id}:${params.get('school-change-account') ?? ''}`} reviewerId={user.id} accountId={params.get('school-change-account') ?? undefined}
+            onClearAccount={() => void guard(() => setParams(previous => {
+              const next = new URLSearchParams(previous)
+              next.delete('school-change-account')
+              return next
+            }))} />
         case 'accounts':
           return <Accounts key={tab} administrators={false} user={user} schools={q.data ?? []} />
         case 'administrators':

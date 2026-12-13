@@ -1,0 +1,29 @@
+.school-change-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; container-type: inline-size; }
+.school-change-muted { margin: 8px 0; color: var(--color-text-secondary, #52637a); }
+.school-change-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px 16px; }
+.school-change-field { display: grid; gap: 6px; min-width: 0; font-weight: 600; }
+.school-change-field .ant-select, .school-change-field .ant-input { width: 100%; min-width: 0; height: 40px; font-weight: normal; }
+.school-change-filter-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.school-change-table { min-width: 0; overflow-x: auto; }
+.school-change-account, .school-change-schools, .school-change-drawer .ant-descriptions-item-content { overflow-wrap: anywhere; }
+.school-change-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.school-change-time span, .school-change-schools span { display: block; color: var(--color-text-secondary, #52637a); font-size: 12px; }
+.school-change-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.school-change-drawer .ant-drawer-body { display: grid; align-content: start; gap: 12px; overscroll-behavior: contain; }
+.school-change-drawer .ant-drawer-title p { margin: 2px 0 0; font-size: 12px; font-weight: normal; }
+.school-change-drawer .school-change-toolbar { margin: 0; }
+.school-change-drawer .school-change-reason { display: grid; gap: 6px; }
+.school-change-drawer details { min-width: 0; }
+.school-change-drawer details > summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+@container (max-width: 800px) {
+  .school-change-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .school-change-filters > .school-change-filter-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
+@container (max-width: 520px) {
+  .school-change-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .school-change-field:first-child { grid-column: 1 / -1; }
+}
+@container (max-width: 330px) {
+  .school-change-filters { grid-template-columns: minmax(0, 1fr); }
+  .school-change-page .ant-alert-action { margin-inline-start: 8px; }
+}
