@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, Radio, Select, Space, Switch, Table, Typography } from 'antd'
 import { serviceApi, type TargetVersion, type ShortcutInput, type SchoolServiceVisibility } from './api'
 import { ServiceIconPicker } from './service-icon-picker'
@@ -215,7 +215,10 @@ function ShortcutActionEditor({ action, school, disabled, prefix, feedback, chan
   const destination = action.kind === 'external' ? action.config.action : undefined
   const [postSearch, setPostSearch] = useState('')
   const selectingPost = action.kind === 'internal_page' && action.page === 'post'
-  const posts = useQuery({ queryKey: ['linjian', 'service-post-options', school, postSearch, selectingPost ? action.object_id : null], enabled: !!school && selectingPost, queryFn: () => serviceApi.postOptions(school!, postSearch, selectingPost ? action.object_id : null) })
+  const selectedPost = selectingPost ? action.object_id : null
+  const keyword = postSearch.trim()
+  const posts = useQuery({ queryKey: ['linjian', 'service-post-options', school, keyword, selectedPost], enabled: !!school && selectingPost, placeholderData: keepPreviousData, queryFn: () => serviceApi.postOptions(school!, keyword, selectedPost) })
+  const selectedLabel = posts.data?.items.find(post => post.id === selectedPost)?.display_label
   return <>
     <h3 id={`${prefix}-action`}>{required('点击后打开')}</h3>
     <Radio.Group role="radiogroup" aria-labelledby={`${prefix}-action`} aria-required {...feedback.aria('action')} name={`${prefix}-destination`} className="service-editor-choices" disabled={disabled} value={action.kind === 'none' ? undefined : action.kind}
@@ -225,9 +228,10 @@ function ShortcutActionEditor({ action, school, disabled, prefix, feedback, chan
     {action.kind === 'internal_page' && <label className="service-editor-field">{required('目标页面')}<Select aria-label="目标页面" aria-required disabled={disabled} {...feedback.props('page')} value={action.page}
       options={[{ value: 'feed', label: '论坛首页' }, ...(school ? [{ value: 'post', label: '帖子详情' }] : [])]}
       onChange={page => { setPostSearch(''); change({ ...action, page, object_id: null }) }} />{feedback.hint('page')}</label>}
-    {selectingPost && <label className="service-editor-field">{required('目标帖子')}<Select aria-label="目标帖子" aria-required disabled={disabled} {...feedback.props('post')} showSearch filterOption={false} onSearch={setPostSearch} loading={posts.isFetching} value={action.object_id ?? undefined}
-      notFoundContent={posts.isError ? '帖子加载失败' : '没有可选帖子'} options={posts.data?.items.map(post => ({ value: post.id, label: post.title }))}
-      onChange={object_id => change({ ...action, object_id })} />{feedback.hint('post')}</label>}
+    {selectingPost && <label className="service-editor-field">{required('目标帖子')}<Select aria-label="目标帖子" aria-required disabled={disabled} {...feedback.props('post')} showSearch filterOption={false} searchValue={postSearch} onSearch={setPostSearch} loading={posts.isFetching} value={selectedPost ?? undefined}
+      placeholder="搜索帖子标题或正文" labelRender={() => selectedLabel || (posts.isFetching ? '正在加载帖子…' : posts.isError ? '帖子加载失败' : '原目标帖子已不可选')}
+      notFoundContent={posts.isFetching ? '正在搜索…' : posts.isError ? '帖子加载失败' : '没有可选帖子'} options={posts.isPlaceholderData ? [] : posts.data?.items.map(post => ({ value: post.id, label: post.display_label }))}
+      onChange={object_id => { setPostSearch(''); change({ ...action, object_id }) }} />{feedback.hint('post')}</label>}
     {destination && <label className="service-editor-field">{required('微信小程序短链')}<Input aria-label="微信小程序短链" required {...feedback.props('shortLink', `${prefix}-short-link-help`)} value={destination.short_link ?? ''} onChange={event => change({ kind: 'external', config: { action: { kind: 'mini_program', short_link: event.target.value } } })} />{feedback.hint('shortLink')}<Typography.Text id={`${prefix}-short-link-help`} type="secondary">在目标小程序右上角「…」选择「复制链接」后粘贴。</Typography.Text></label>}
   </>
 }
