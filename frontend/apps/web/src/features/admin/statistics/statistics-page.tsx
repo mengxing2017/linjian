@@ -346,12 +346,17 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
   return (
     <div className={overview ? 'business-panel statistics-overview' : 'business-panel'} aria-label={titles[view]}>
       {overview ? (
-        <>
-          <div className="statistics-overview-actions">
-            <Button aria-label="刷新" icon={<ReloadOutlined />} disabled={invalidDates} loading={q.isFetching} onClick={() => void refresh()}>刷新</Button>
-          </div>
-          <div role="group" aria-label="统计筛选" className="statistics-overview-filters">{scopeFilters}{periodFilters}</div>
-        </>
+        <div role="group" aria-label="统计筛选" className="statistics-overview-filters">
+          <div className="statistics-overview-filter-controls">{scopeFilters}{periodFilters}</div>
+          <Button
+            aria-label="刷新"
+            title="刷新"
+            icon={<ReloadOutlined />}
+            disabled={invalidDates}
+            loading={q.isFetching}
+            onClick={() => void refresh()}
+          />
+        </div>
       ) : (
         <>
           <Space wrap style={{ marginBottom: 16 }}>{scopeFilters}</Space>
