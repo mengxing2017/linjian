@@ -1,0 +1,10 @@
+.home-menu-page { display: grid; gap: 12px; min-width: 0; }
+.home-menu-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.home-menu-toolbar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.home-menu-search { width: clamp(155px, 21vw, 250px); max-width: 100%; }
+.home-menu-filter-panel { display: grid; gap: 10px; width: min(230px, calc(100vw - 56px)); }
+.home-menu-filter-panel label, .home-menu-settings-field { display: grid; gap: 4px; }
+.home-menu-table { min-width: 0; }
+.home-menu-sort-list { padding-inline-start: 24px; margin: 0; }
+.home-menu-sort-list li { padding: 6px 0; }
+.home-menu-file-input { display: block; max-width: 100%; }

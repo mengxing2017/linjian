@@ -1,47 +1,339 @@
+import { useQuery } from '@tanstack/react-query'
+import { Alert, Button, Drawer, Flex, Input, Modal, Select, Space, Spin, Switch, Table, type MenuProps, type TableColumnsType } from 'antd'
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { formatAdminDateTime } from '../../../shared/format-date'
-import { useSchoolPermission } from './permissions-context'
-import { PaginationControls } from '../../../shared/pagination-controls'
-import { useEffect, useState } from 'react'
-import { Alert, Button, Drawer, Input, Modal, Select, Space, Switch, Table, Upload } from 'antd'
-import { browserClient, createHomeMenuClient, type HomeMenuTag, type HomeMenuSettings, type TagInput, type HomeMenuImport, type HomeMenuQuery, requestMultipart } from './api'
-import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { useOperationScope } from '../../../shared/use-operation-scope'
-const menuOptions = [{value:'shown',label:'显示'},{value:'hot',label:'显示并作为热门标签'},{value:'hidden',label:'隐藏'}]
-const enableOptions = [{value:'enabled',label:'启用'},{value:'pending',label:'待审核'},{value:'disabled',label:'停用'}]
-const empty: TagInput = {name:'',menu_status:'shown',enable_status:'enabled'}
-function download(data: ArrayBuffer, name: string){const url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
-export function HomeMenu({school,canEdit}:{school:string;canEdit:boolean}) {
- const capture = useOperationScope(school)
- const can = useSchoolPermission()
- const canSettings = can('school.home_menu.settings.update'), canDelete = can('school.home_menu.delete'), canReorder = can('school.home_menu.reorder'), canImport = can('school.home_menu.import')
- const api = createHomeMenuClient(browserClient)
- const [loading,setLoading]=useState(false)
- const [rows,setRows]=useState<HomeMenuTag[]>([]),[settings,setSettings]=useState<HomeMenuSettings>(),[error,setError]=useState(''),[busy,setBusy]=useState(false)
- const [drawerError,setDrawerError]=useState('')
- const [query,setQuery]=useState<HomeMenuQuery>({page:1}),[more,setMore]=useState(false),[preview,setPreview]=useState<HomeMenuImport>(),[drag,setDrag]=useState<number>()
- const [editing,setEditing]=useState<HomeMenuTag|null>(),[form,setForm]=useState<TagInput>(empty),[search,setSearch]=useState(''),[ordering,setOrdering]=useState(false),[draft,setDraft]=useState<HomeMenuTag[]>([])
- async function load(){const active=capture();const [v, page]=await Promise.all([api.getSettings(school),api.search(school,query)]);if(active()){setRows(page.tags);setMore(page.page.has_more);setSettings(v)}}
- useEffect(()=>{let active=true;setLoading(true);setMore(false);setRows([]);setSettings(undefined);setError('');setOrdering(false);Promise.all([api.getSettings(school),api.search(school,query)]).then(([v,page])=>{if(active){setRows(page.tags);setMore(page.page.has_more);setSettings(v)}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[school,query])
- async function run(f:()=>Promise<void>){setBusy(true);setError('');try{await f()}catch(e){setError(e instanceof Error?e.message:'操作失败')}finally{setBusy(false)}}
- async function runDrawer(f:()=>Promise<void>){setBusy(true);setDrawerError('');try{await f()}catch(e){setDrawerError(e instanceof Error?e.message:'操作失败')}finally{setBusy(false)}}
- function edit(row?:HomeMenuTag){setDrawerError('');setEditing(row??null);setForm(row?{name:row.name,menu_status:row.menu_status,enable_status:row.enable_status,revision:row.revision}:empty)}
- function move(i:number,d:number){const next=[...draft],j=i+d;if(j<0||j>=next.length)return;[next[i],next[j]]=[next[j],next[i]];setDraft(next)}
- return <Space orientation="vertical" className="full-width">
- {error&&<Alert type="error" title={error} description="若数据已变化，请刷新后重试；当前表单或排序草稿会保留。"/>}
- {settings&&<Space wrap><span>默认菜单</span><Input aria-label="最新菜单名称" value={settings.latest_label} disabled={!canSettings||busy} onChange={e=>setSettings({...settings,latest_label:e.target.value})}/><Switch aria-label="显示最新菜单" checked={settings.latest_visible} disabled={!canSettings||busy} onChange={latest_visible=>setSettings({...settings,latest_visible})}/>{canSettings&&<Button loading={busy} onClick={()=>void run(async()=>{await api.settings(school,{latest_label:settings.latest_label,latest_visible:settings.latest_visible,revision:settings.revision});await load();notifySuccess('默认菜单已保存')})}>保存默认菜单</Button>}</Space>}
- {!ordering?<><Space wrap><Input.Search placeholder="搜索名称" value={search} onChange={e=>setSearch(e.target.value)} onSearch={()=>setQuery({...query,search,page:1})}/><Select aria-label="菜单状态筛选" allowClear placeholder="菜单状态" style={{width: 160}} popupMatchSelectWidth={false} options={menuOptions} onChange={menu_status=>setQuery({...query,menu_status,page:1})}/><Select aria-label="来源筛选" style={{width: 144}} allowClear placeholder="来源" options={[{value:'admin',label:'后台配置'},{value:'user',label:'用户创建'}]} onChange={source_type=>setQuery({...query,source_type,page:1})}/><Select aria-label="启用筛选" allowClear placeholder="启用状态" style={{width: 140}} options={enableOptions} onChange={enable_status=>setQuery({...query,enable_status,page:1})}/><Button onClick={()=>void run(async()=>{const data=await api.export(school,query); download(data,'home-menu-tags.csv')})}>导出</Button></Space>{(canEdit||canReorder||canImport)&&<Space><Button disabled={!canEdit} type="primary" onClick={()=>edit()}>添加标签</Button><Button disabled={!canReorder} onClick={()=>void run(async()=>{const all=await api.list(school);if(all.tags.length>500)throw new Error('目录超过 500 条，不能排序');setSettings(all.settings);setDraft(all.tags);setOrdering(true)})}>排序模式</Button><Upload disabled={!canImport} accept=".csv,.xls,.xlsx" showUploadList={false} beforeUpload={file=>{void runDrawer(async()=>setPreview(await requestMultipart<HomeMenuImport>(`/api/v1/schools/${encodeURIComponent(school)}/home-menu-imports`,file)));return false}}><Button>导入</Button></Upload><Button onClick={()=>download(new TextEncoder().encode('\ufeff菜单/标签名称,菜单状态,是否启用,排序,来源类型\r\n').buffer,'home-menu-template.csv')}>下载模板</Button></Space>}
- <Table className="linjian-data-table" tableLayout="fixed" rowKey="id" dataSource={rows} pagination={false} scroll={{ x: canEdit ? 1050 : 900 }} columns={[
- {title:'名称', width: 200,dataIndex:'name'}, {title:'菜单状态', width: 200,render:(_,v)=>menuOptions.find(x=>x.value===v.menu_status)?.label}, {title:'来源', width: 120,render:(_,v)=>v.source_type==='admin'?'后台配置':'用户创建'}, {title:'是否启用', width: 120,render:(_,v)=>enableOptions.find(x=>x.value===v.enable_status)?.label}, {title:'排序', width: 80,dataIndex:'sort_order'}, {title:'创建时间', width: 180,render:(_,row)=>formatAdminDateTime(row.created_at)}, ...(canEdit||canDelete?[actionColumn<HomeMenuTag>({ width: 150, render: (v) => <RowActions label={v.name} actions={[
-   { key: 'edit', disabled: !canEdit, label: '编辑', onClick: () => edit(v) },
-   { key: 'delete', disabled: !canDelete, label: '删除', danger: true, onClick: () => { const active=capture(); Modal.confirm({ title: `删除“${v.name}”？`, content: '历史帖子标签保留，删除不会改写帖子。', onOk: () => run(async () => { if(!active())return;await api.remove(school, v.id, v.revision);if(!active())return;notifySuccess('标签已删除');await refreshAfterWrite(load,()=>{if(active())setError('标签已删除，列表刷新失败，请刷新查看')}) }) }) } },
- ]} /> })]:[])
- ]}/><PaginationControls page={query.page??1} more={more} busy={busy || loading} subject="标签" change={page=>setQuery({...query,page})}/></>:<><p>排序模式包含本校全部标签。使用上移、下移调整顺序。</p>{draft.map((v,i)=><div key={v.id} draggable onDragStart={()=>setDrag(i)} onDragOver={e=>e.preventDefault()} onDrop={()=>{if(drag!==undefined){const next=[...draft];const [item]=next.splice(drag,1);next.splice(i,0,item);setDraft(next);setDrag(undefined)}}}>{v.name} <Button disabled={i===0} onClick={()=>move(i,-1)}>上移</Button><Button disabled={i===draft.length-1} onClick={()=>move(i,1)}>下移</Button></div>)}<Space><Button onClick={()=>setOrdering(false)}>取消</Button><Button disabled={!canReorder} type="primary" loading={busy} onClick={()=>void run(async()=>{await api.order(school,draft.map(v=>v.id),settings!.catalog_revision);await load();setOrdering(false);notifySuccess('标签排序已保存')})}>保存排序</Button></Space></>}
-  <Drawer open={!!preview} size="large" title="导入预览" onClose={()=>setPreview(undefined)} footer={<Space orientation="vertical" className="full-width">{drawerError&&<Alert type="error" title={drawerError}/>}<Space><Button onClick={()=>setPreview(undefined)}>取消</Button><Button type="primary" disabled={!canImport || !preview || !!preview.errors.length || !preview.rows.length} loading={busy} onClick={()=>void runDrawer(async()=>{await api.commit(school,preview!.id,preview!.digest);setPreview(undefined);await load();notifySuccess('标签导入完成')})}>确认导入</Button></Space></Space>}>
- <p>导出文件含只读列，不能直接导入。有效期至 {formatAdminDateTime(preview?.expires_at)}。</p>{preview?.errors.map((e,i)=><Alert key={i} type="error" title={`第 ${e.row} 行：${e.message}`}/>)}{preview?.rows.map(v=><div key={v.row}>第 {v.row} 行：{v.name} · {v.menu_status} · {v.enable_status} · {v.sort_order}</div>)}
- </Drawer>
-  <Drawer open={editing!==undefined} size="large" title={editing?'编辑标签':'添加标签'} onClose={()=>setEditing(undefined)} footer={<Space orientation="vertical" className="full-width">{drawerError&&<Alert type="error" title={drawerError}/>}<Space><Button onClick={()=>setEditing(undefined)}>取消</Button><Button type="primary" loading={busy} onClick={()=>void runDrawer(async()=>{await api.save(school,form,editing?.id);await load();setEditing(undefined);notifySuccess('标签已保存')})}>保存</Button></Space></Space>}>
- <div className="form-grid"><p className="form-wide">改名不会修改历史帖子的标签，筛选新名称只匹配新名称。</p><label className="form-wide">标签名称<Input aria-label="标签名称" value={form.name} maxLength={50} onChange={e=>setForm({...form,name:e.target.value})}/></label><label>菜单状态<Select aria-label="菜单状态" style={{width:'100%',minWidth:160}} popupMatchSelectWidth={false} styles={{popup:{root:{minWidth:220}}}} optionRender={option=><span title={String(option.label)}>{option.label}</span>} value={form.menu_status} options={menuOptions} onChange={menu_status=>setForm({...form,menu_status})}/></label><label>启用状态<Select aria-label="启用状态" style={{width:'100%',minWidth:160}} popupMatchSelectWidth={false} styles={{popup:{root:{minWidth:220}}}} optionRender={option=><span title={String(option.label)}>{option.label}</span>} value={form.enable_status} options={enableOptions} onChange={enable_status=>setForm({...form,enable_status})}/></label></div>
- </Drawer></Space>
+import { browserClient, createHomeMenuClient, requestMultipart, type HomeMenuImport, type HomeMenuQuery, type HomeMenuSettings, type HomeMenuTag, type TagInput } from './api'
+import { enableOptions, HomeMenuToolbar, menuOptions, sourceOptions } from './home-menu-toolbar'
+import { useSchoolPermission } from './permissions-context'
+import './home-menu.css'
+
+const initialTag: TagInput = { name: '', menu_status: 'shown', enable_status: 'enabled' }
+const initialQuery: HomeMenuQuery = { page: 1 }
+const template = '\ufeff菜单/标签名称,菜单状态,是否启用,排序,来源类型\r\n'
+
+type Access = { edit: boolean; settings: boolean; remove: boolean; reorder: boolean; import: boolean }
+type DrawerState =
+  | { kind: 'settings'; form?: HomeMenuSettings; conflict?: boolean }
+  | { kind: 'edit'; id?: string; form: TagInput }
+  | { kind: 'import'; preview?: HomeMenuImport }
+type Ordering = { tags: HomeMenuTag[]; revision: number }
+
+function download(data: ArrayBuffer, name: string) {
+  const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : '操作失败'
+}
+
+export function HomeMenu({ school, canEdit }: { school: string; canEdit: boolean }) {
+  const can = useSchoolPermission()
+  if (!can('school.home_menu.read')) return null
+  const access = {
+    edit: canEdit && can('school.home_menu.write'),
+    settings: can('school.home_menu.settings.update'),
+    remove: can('school.home_menu.delete'),
+    reorder: can('school.home_menu.reorder'),
+    import: can('school.home_menu.import'),
+  }
+  const scope = `${school}:${Object.values(access).map(Number).join('')}`
+  return <SchoolHomeMenu key={scope} school={school} scope={scope} access={access} />
+}
+
+function SchoolHomeMenu({ school, scope, access }: { school: string; scope: string; access: Access }) {
+  const [api] = useState(() => createHomeMenuClient(browserClient))
+  const capture = useOperationScope(scope)
+  const pending = useRef(false)
+  const [query, setQuery] = useState(initialQuery)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [drawer, setDrawer] = useState<DrawerState>()
+  const [drawerError, setDrawerError] = useState('')
+  const [deleting, setDeleting] = useState<HomeMenuTag>()
+  const [deleteError, setDeleteError] = useState('')
+  const [ordering, setOrdering] = useState<Ordering>()
+  const drag = useRef<string>(undefined)
+  const moreButton = useRef<ComponentRef<typeof Button>>(null)
+  const cancelOrderButton = useRef<ComponentRef<typeof Button>>(null)
+  const restoreOrderFocus = useRef(false)
+  const result = useQuery({
+    queryKey: ['school-home-menu-tags', scope, query],
+    queryFn: () => api.search(school, query),
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  const preview = drawer?.kind === 'import' ? drawer.preview : undefined
+  const [expiredPreview, setExpiredPreview] = useState<HomeMenuImport>()
+  useEffect(() => {
+    if (!preview) return
+    const timer = setTimeout(() => setExpiredPreview(preview), Math.max(0, Date.parse(preview.expires_at) - Date.now()))
+    return () => clearTimeout(timer)
+  }, [preview])
+
+  const orderingActive = !!ordering
+  useEffect(() => {
+    if (busy) return
+    if (orderingActive) cancelOrderButton.current?.focus()
+    else if (restoreOrderFocus.current) {
+      restoreOrderFocus.current = false
+      moreButton.current?.focus()
+    }
+  }, [orderingActive, busy])
+
+  async function run(operation: (active: () => boolean) => Promise<void>, report = setError) {
+    if (pending.current) return
+    const active = capture()
+    pending.current = true
+    setBusy(true)
+    report('')
+    try {
+      await operation(active)
+    } catch (failure) {
+      if (active()) report(message(failure))
+    } finally {
+      pending.current = false
+      if (active()) setBusy(false)
+    }
+  }
+
+  function changeQuery(next: HomeMenuQuery) {
+    if (pending.current) return
+    setError('')
+    setQuery(current => current.page === next.page && current.search === next.search && current.menu_status === next.menu_status &&
+      current.source_type === next.source_type && current.enable_status === next.enable_status ? current : next)
+  }
+
+  async function refresh(active: () => boolean, action: string) {
+    notifySuccess(action)
+    await refreshAfterWrite(() => result.refetch({ throwOnError: true }), () => {
+      if (active()) setError(`${action}，但列表刷新失败，请重试加载列表。`)
+    })
+  }
+
+  function openSettings() {
+    if (pending.current) return
+    setDrawer({ kind: 'settings' })
+    readSettings()
+  }
+
+  function readSettings() {
+    void run(async active => {
+      const form = await api.getSettings(school)
+      if (active()) setDrawer({ kind: 'settings', form })
+    }, setDrawerError)
+  }
+
+  function saveSettings(form: HomeMenuSettings) {
+    if (!access.settings || drawer?.kind !== 'settings' || drawer.conflict || !form.latest_label.trim()) return
+    void run(async active => {
+      const { latest_label, latest_visible, revision } = form
+      try {
+        await api.settings(school, { latest_label, latest_visible, revision })
+      } catch (failure) {
+        if (active() && failure && typeof failure === 'object' && 'status' in failure && failure.status === 409) {
+          setDrawer({ kind: 'settings', form, conflict: true })
+        }
+        throw failure
+      }
+      if (!active()) return
+      setDrawer(undefined)
+      notifySuccess('默认菜单已保存')
+    }, setDrawerError)
+  }
+
+  function edit(row?: HomeMenuTag) {
+    if (!access.edit || pending.current) return
+    setDrawerError('')
+    const form = row ? { name: row.name, menu_status: row.menu_status, enable_status: row.enable_status, revision: row.revision } : initialTag
+    setDrawer({ kind: 'edit', id: row?.id, form })
+  }
+
+  function startOrdering() {
+    if (!access.reorder) return
+    void run(async active => {
+      const all = await api.list(school)
+      if (!active()) return
+      if (all.tags.length > 500) throw new Error('目录超过 500 条，不能排序')
+      if (!all.tags.length) throw new Error('本校暂无可排序的标签')
+      restoreOrderFocus.current = true
+      setOrdering({ tags: all.tags, revision: all.settings.catalog_revision })
+    })
+  }
+
+  function moveTag(from: number, to: number) {
+    if (pending.current) return
+    setOrdering(current => {
+      if (!current || from < 0 || to < 0 || from === to || from >= current.tags.length || to >= current.tags.length) return current
+      const tags = [...current.tags]
+      const [tag] = tags.splice(from, 1)
+      tags.splice(to, 0, tag)
+      return { ...current, tags }
+    })
+  }
+
+  function upload(file: File) {
+    if (!access.import || pending.current) return
+    setDrawer({ kind: 'import' })
+    void run(async active => {
+      const nextPreview = await requestMultipart<HomeMenuImport>(`/api/v1/schools/${encodeURIComponent(school)}/home-menu-imports`, file)
+      if (active()) setDrawer({ kind: 'import', preview: nextPreview })
+    }, setDrawerError)
+  }
+
+  function finishDrawerWrite(write: () => Promise<unknown>, action: string) {
+    void run(async active => {
+      await write()
+      if (!active()) return
+      setDrawer(undefined)
+      await refresh(active, action)
+    }, setDrawerError)
+  }
+
+  const actions: NonNullable<MenuProps['items']> = [
+    ...(access.reorder ? [{ key: 'sort', label: '排序模式', onClick: startOrdering }] : []),
+    ...(access.import ? [{ key: 'import', label: '导入标签', onClick: () => {
+      moreButton.current?.focus()
+      setDrawerError('')
+      setDrawer({ kind: 'import' })
+    } }, { key: 'template', label: '下载导入模板', onClick: () => {
+      download(new TextEncoder().encode(template).buffer, 'home-menu-template.csv')
+    } }] : []),
+    { key: 'export', label: '导出当前筛选', onClick: () => void run(async active => {
+      const data = await api.export(school, query)
+      if (active()) download(data, 'home-menu-tags.csv')
+    }) },
+  ]
+
+  const columns: TableColumnsType<HomeMenuTag> = [
+    { title: '名称', width: 190, dataIndex: 'name' },
+    { title: '菜单状态', width: 170, render: (_, row) => menuOptions.find(option => option.value === row.menu_status)?.label },
+    { title: '来源', width: 105, render: (_, row) => sourceOptions.find(option => option.value === row.source_type)?.label },
+    { title: '启用状态', width: 100, render: (_, row) => enableOptions.find(option => option.value === row.enable_status)?.label },
+    { title: '排序', width: 75, dataIndex: 'sort_order' },
+    { title: '创建时间', width: 170, render: (_, row) => formatAdminDateTime(row.created_at) },
+    ...(access.edit || access.remove ? [actionColumn<HomeMenuTag>({ width: 135, render: row => <RowActions label={row.name} actions={[
+      ...(access.edit ? [{ key: 'edit', disabled: busy, label: '编辑', onClick: () => edit(row) }] : []),
+      ...(access.remove ? [{ key: 'delete', disabled: busy, label: '删除', danger: true, onClick: () => { setDeleteError(''); setDeleting(row) } }] : []),
+    ]} /> })] : []),
+  ]
+
+  let drawerTitle: string | undefined, drawerContent: ReactNode, drawerAction: ReactNode
+  if (drawer?.kind === 'settings') {
+    const { form, conflict } = drawer
+    drawerTitle = '默认菜单'
+    drawerContent = form ? <Space orientation="vertical" className="full-width">
+      <p>设置小程序首页默认菜单的名称与显隐，不修改标签目录。</p>
+      <label className="home-menu-settings-field">菜单名称<Input aria-label="最新菜单名称" maxLength={50} value={form.latest_label}
+        disabled={!access.settings || busy || conflict} onChange={event => setDrawer({ kind: 'settings', form: { ...form, latest_label: event.target.value } })} /></label>
+      <Space><Switch aria-label="显示最新菜单" checked={form.latest_visible} disabled={!access.settings || busy || conflict}
+        onChange={latest_visible => setDrawer({ kind: 'settings', form: { ...form, latest_visible } })} /><span>显示默认菜单</span></Space>
+      {conflict && <Alert type="warning" title="配置已变化，请重新读取本校配置核对后再保存。重新读取成功将替换当前草稿。"
+        action={<Button disabled={busy} onClick={readSettings}>重新读取设置</Button>} />}
+    </Space> : busy ? <Spin aria-label="正在读取默认菜单" /> : <Button onClick={readSettings}>重试读取设置</Button>
+    if (access.settings && form) drawerAction = <Button type="primary" loading={busy} disabled={conflict || !form.latest_label.trim()}
+      onClick={() => saveSettings(form)}>保存默认菜单</Button>
+  } else if (drawer?.kind === 'edit') {
+    const { id, form } = drawer
+    drawerTitle = id ? '编辑标签' : '添加标签'
+    drawerContent = <div className="form-grid">
+      <p className="form-wide">改名不会修改历史帖子的标签，筛选新名称只匹配新名称。</p>
+      <label className="form-wide home-menu-settings-field">标签名称<Input aria-label="标签名称" value={form.name} maxLength={50} disabled={busy}
+        onChange={event => setDrawer({ ...drawer, form: { ...form, name: event.target.value } })} /></label>
+      <label className="home-menu-settings-field">菜单状态<Select aria-label="菜单状态" popupMatchSelectWidth={false} value={form.menu_status} options={[...menuOptions]} disabled={busy}
+        onChange={menu_status => setDrawer({ ...drawer, form: { ...form, menu_status } })} /></label>
+      <label className="home-menu-settings-field">启用状态<Select aria-label="启用状态" value={form.enable_status} options={[...enableOptions]} disabled={busy}
+        onChange={enable_status => setDrawer({ ...drawer, form: { ...form, enable_status } })} /></label>
+    </div>
+    drawerAction = <Button type="primary" loading={busy} disabled={!form.name.trim() || !access.edit}
+      onClick={() => finishDrawerWrite(() => api.save(school, form, id), '标签已保存')}>保存</Button>
+  } else if (drawer?.kind === 'import') {
+    const expired = !!preview && expiredPreview === preview
+    drawerTitle = '导入标签'
+    drawerContent = <Space orientation="vertical" className="full-width">
+      <p>请选择 CSV、XLS 或 XLSX 文件。导出文件含只读列，不能直接导入。</p>
+      <input className="home-menu-file-input" type="file" aria-label="选择标签导入文件" accept=".csv,.xls,.xlsx" disabled={busy}
+        onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) upload(file) }} />
+      {busy && !preview && <Spin aria-label="正在生成导入预览" />}
+      {preview && <section aria-label="导入预览">
+        <p>预览有效期至 {formatAdminDateTime(preview.expires_at)}。</p>
+        {expired && <Alert type="warning" title="导入预览已过期，请重新选择文件。" />}
+        {preview.errors.map((item, index) => <Alert key={`${item.row}-${index}`} type="error" title={`第 ${item.row} 行：${item.message}`} />)}
+        {preview.rows.map(row => <div key={row.row}>第 {row.row} 行：{row.name} · {menuOptions.find(option => option.value === row.menu_status)?.label} · {enableOptions.find(option => option.value === row.enable_status)?.label} · {row.sort_order}</div>)}
+      </section>}
+    </Space>
+    drawerAction = <Button type="primary" loading={busy} disabled={!access.import || !preview?.rows.length || !!preview.errors.length || expired}
+      onClick={() => {
+        if (preview && Date.parse(preview.expires_at) > Date.now()) finishDrawerWrite(() => api.commit(school, preview.id, preview.digest), '标签导入完成')
+      }}>确认导入</Button>
+  }
+
+  return <section className="home-menu-page" aria-label="标签目录">
+    {error && <Alert type="error" title={error} />}
+    <div hidden={!!ordering}>
+      <HomeMenuToolbar query={query} busy={busy} canEdit={access.edit} onQuery={changeQuery} onSettings={openSettings}
+        onAdd={() => edit()} actions={actions} moreRef={moreButton} />
+    </div>
+    {!ordering ? <>
+      {result.isError && <Alert type="error" title={`标签列表加载失败：${message(result.error)}`}
+        action={<Button disabled={busy || result.isFetching} onClick={() => { setError(''); void result.refetch() }}>重试加载列表</Button>} />}
+      <div className="home-menu-table">
+        <Table className="linjian-data-table" tableLayout="fixed" rowKey="id" loading={result.isFetching} dataSource={result.data?.tags ?? []}
+          pagination={false} scroll={{ x: access.edit || access.remove ? 945 : 810 }} columns={columns} locale={{ emptyText: '暂无符合条件的标签' }} />
+      </div>
+      <PaginationControls page={query.page ?? 1} more={result.data?.page.has_more} busy={busy || result.isFetching} subject="标签"
+        change={page => changeQuery({ ...query, page })} />
+    </> : <>
+      <Flex align="center" justify="space-between" gap="small" wrap>
+        <strong>排序模式 · 本校全部标签</strong>
+        <Space><Button ref={cancelOrderButton} disabled={busy} onClick={() => { setError(''); setOrdering(undefined) }}>取消排序</Button>
+          <Button type="primary" loading={busy} onClick={() => void run(async active => {
+            await api.order(school, ordering.tags.map(row => row.id), ordering.revision)
+            if (!active()) return
+            setOrdering(undefined)
+            await refresh(active, '标签排序已保存')
+          })}>保存排序</Button></Space>
+      </Flex>
+      <ol className="home-menu-sort-list">{ordering.tags.map((row, index) => <li key={row.id} draggable={!busy}
+        onDragStart={() => { drag.current = row.id }} onDragEnd={() => { drag.current = undefined }}
+        onDragOver={event => event.preventDefault()} onDrop={event => {
+          event.preventDefault()
+          moveTag(ordering.tags.findIndex(item => item.id === drag.current), index)
+          drag.current = undefined
+        }}><Flex align="center" justify="space-between" gap="small"><span>{row.name}</span><Space>
+          <Button size="small" aria-label={`上移 ${row.name}`} disabled={busy || index === 0} onClick={() => moveTag(index, index - 1)}>上移</Button>
+          <Button size="small" aria-label={`下移 ${row.name}`} disabled={busy || index === ordering.tags.length - 1} onClick={() => moveTag(index, index + 1)}>下移</Button>
+        </Space></Flex></li>)}</ol>
+    </>}
+    <Drawer open={!!drawer} title={drawerTitle} size={480} destroyOnHidden keyboard={!busy} mask={{ closable: !busy }} closable={!busy}
+      onClose={() => { if (!pending.current) setDrawer(undefined) }} footer={<Space>
+        <Button disabled={busy} onClick={() => setDrawer(undefined)}>{drawer?.kind === 'settings' && !access.settings ? '关闭' : '取消'}</Button>{drawerAction}
+      </Space>}>
+      {drawerError && <Alert type="error" title={drawerError} />}
+      {drawerContent}
+    </Drawer>
+    <Modal open={!!deleting} title={deleting ? `删除“${deleting.name}”？` : undefined} destroyOnHidden confirmLoading={busy}
+      keyboard={!busy} mask={{ closable: !busy }} closable={!busy} cancelButtonProps={{ disabled: busy }}
+      onCancel={() => { if (!pending.current) setDeleting(undefined) }} onOk={() => {
+        if (!deleting || !access.remove) return
+        void run(async active => {
+          await api.remove(school, deleting.id, deleting.revision)
+          if (!active()) return
+          setDeleting(undefined)
+          await refresh(active, '标签已删除')
+        }, setDeleteError)
+      }} okText="删除" okButtonProps={{ danger: true }} cancelText="取消">
+      {deleteError && <Alert type="error" title={deleteError} />}
+      <p>历史帖子标签保留，删除不会改写帖子。</p>
+    </Modal>
+  </section>
 }
