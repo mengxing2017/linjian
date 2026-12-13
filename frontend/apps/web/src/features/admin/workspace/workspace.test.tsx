@@ -69,7 +69,7 @@ it('opens miniapp account governance without a selected school only for platform
   showManagement('miniapp-account-governance', true, 'none', [])
   await screen.findByRole('heading', { name: '小程序账号治理' })
   await screen.findByText('暂无禁令记录')
-  expect(registrationBlockApi.registrationBlocks).toHaveBeenCalledWith(1)
+  expect(registrationBlockApi.registrationBlocks).toHaveBeenCalledWith(1, {}, expect.any(AbortSignal))
   expect(registrationBlockApi.cancellationReviews).not.toHaveBeenCalled()
   expect(screen.queryByLabelText('当前学校')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '前往用户管理定位账号' }))
