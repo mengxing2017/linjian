@@ -9,10 +9,14 @@ use uuid::Uuid;
 pub struct Service<R: LifecycleStore>(pub R);
 
 impl<R: LifecycleStore> Service<R> {
-    pub async fn cleanup_requests(&self, actor: &Actor, page: i64) -> Result<Vec<Value>> {
+    pub async fn cleanup_requests(
+        &self,
+        actor: &Actor,
+        query: GovernanceQuery,
+    ) -> Result<Vec<Value>> {
         actor.platform()?;
-        require((1..=10000).contains(&page), "页码无效")?;
-        self.0.cleanup_requests(actor, page).await
+        query.validate(false)?;
+        self.0.cleanup_requests(actor, &query).await
     }
     pub async fn challenge(&self, actor: &Actor, app: &str, openid: &str) -> Result<Value> {
         require_miniapp(actor)?;
@@ -27,10 +31,10 @@ impl<R: LifecycleStore> Service<R> {
         crate::identity::domain::miniapp::validate_secret(&input.challenge)?;
         self.0.receipt(&input.challenge).await
     }
-    pub async fn blocks(&self, actor: &Actor, page: i64) -> Result<Vec<Value>> {
+    pub async fn blocks(&self, actor: &Actor, query: GovernanceQuery) -> Result<Vec<Value>> {
         actor.platform()?;
-        require((1..=10000).contains(&page), "页码无效")?;
-        self.0.blocks(actor, page).await
+        query.validate(true)?;
+        self.0.blocks(actor, &query).await
     }
     pub async fn create_block(&self, actor: &Actor, input: BlockInput) -> Result<Value> {
         actor.platform()?;
@@ -43,7 +47,7 @@ impl<R: LifecycleStore> Service<R> {
     }
     pub async fn revoke_block(&self, actor: &Actor, id: Uuid, input: RevokeInput) -> Result<()> {
         actor.platform()?;
-        text(&input.reason, 1, 500)?;
+        input.validate()?;
         self.0.revoke_block(actor, id, &input).await
     }
 }

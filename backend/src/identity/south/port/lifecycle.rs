@@ -1,6 +1,6 @@
 use crate::{
     business::{Actor, Result},
-    identity::domain::cancellation::{BlockInput, CancelInput, RevokeInput},
+    identity::domain::cancellation::{BlockInput, CancelInput, GovernanceQuery, RevokeInput},
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -9,7 +9,7 @@ pub trait LifecycleStore: Clone + Send + Sync {
     fn cleanup_requests(
         &self,
         actor: &Actor,
-        page: i64,
+        query: &GovernanceQuery,
     ) -> impl Future<Output = Result<Vec<Value>>> + Send;
     fn challenge(
         &self,
@@ -23,7 +23,11 @@ pub trait LifecycleStore: Clone + Send + Sync {
         input: &CancelInput,
     ) -> impl Future<Output = Result<Value>> + Send;
     fn receipt(&self, challenge: &str) -> impl Future<Output = Result<Value>> + Send;
-    fn blocks(&self, actor: &Actor, page: i64) -> impl Future<Output = Result<Vec<Value>>> + Send;
+    fn blocks(
+        &self,
+        actor: &Actor,
+        query: &GovernanceQuery,
+    ) -> impl Future<Output = Result<Vec<Value>>> + Send;
     fn create_block(
         &self,
         actor: &Actor,

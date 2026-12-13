@@ -233,13 +233,36 @@ impl Repository {
 }
 
 impl LifecycleStore for Repository {
-    async fn cleanup_requests(&self, actor: &Actor, page: i64) -> Result<Vec<Value>> {
+    async fn cleanup_requests(&self, actor: &Actor, query: &GovernanceQuery) -> Result<Vec<Value>> {
         let mut tx = self.0.begin().await?;
         crate::miniapp_users::south::adapter::postgres::school_binding::platform_session(
             &mut tx, actor,
         )
         .await?;
-        let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',r.id,'state',a.lifecycle_state,'phase',r.phase,'created_at',r.created_at,'completed_at',r.completed_at,'attempts',j.attempts,'next_retry_at',j.next_retry_at,'last_error_code',j.last_error_code,'post_count',(SELECT count(*) FROM posts p WHERE p.author_id=r.account_id),'comment_count',(SELECT count(*) FROM comments c WHERE c.author_id=r.account_id),'source_events',(SELECT coalesce(jsonb_agg(v.id),'[]'::jsonb) FROM (SELECT o.id FROM forum_outbox o JOIN posts p ON p.id=o.post_id WHERE p.author_id=r.account_id ORDER BY o.created_at LIMIT 100) v)) FROM account_cancellation_requests r JOIN accounts a ON a.id=r.account_id JOIN account_cancellation_jobs j ON j.request_id=r.id ORDER BY r.created_at DESC,r.id DESC LIMIT 30 OFFSET $1").bind((page-1)*30).fetch_all(&mut *tx).await?;
+        let rows = sqlx::query_scalar(
+            "SELECT jsonb_build_object(
+            'id',r.id,'state',a.lifecycle_state,'phase',r.phase,'created_at',r.created_at,
+            'completed_at',r.completed_at,'attempts',j.attempts,'next_retry_at',j.next_retry_at,
+            'last_error_code',j.last_error_code,'subject',jsonb_build_object(
+                'account_id',a.id,'lifecycle',a.lifecycle_state,
+                'nickname',NULL::text,'school_name',NULL::text,'account_status',NULL::text),
+            'post_count',(SELECT count(*) FROM posts p WHERE p.author_id=r.account_id),
+            'comment_count',(SELECT count(*) FROM comments c WHERE c.author_id=r.account_id),
+            'source_events',(SELECT coalesce(jsonb_agg(v.id),'[]'::jsonb) FROM (
+                SELECT o.id FROM forum_outbox o JOIN posts p ON p.id=o.post_id
+                WHERE p.author_id=r.account_id ORDER BY o.created_at LIMIT 100) v))
+            FROM account_cancellation_requests r JOIN accounts a ON a.id=r.account_id
+            JOIN account_cancellation_jobs j ON j.request_id=r.id
+            WHERE ($1::uuid IS NULL OR r.id=$1) AND ($2::uuid IS NULL OR r.account_id=$2)
+              AND ($3::text IS NULL OR r.phase=$3)
+            ORDER BY r.created_at DESC,r.id DESC LIMIT 30 OFFSET $4",
+        )
+        .bind(query.record_id)
+        .bind(query.account_id)
+        .bind(query.phase.as_deref())
+        .bind((query.page - 1) * 30)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(rows)
     }
@@ -356,13 +379,35 @@ impl LifecycleStore for Repository {
         receipt_in(&mut connection, account).await
     }
 
-    async fn blocks(&self, actor: &Actor, page: i64) -> Result<Vec<Value>> {
+    async fn blocks(&self, actor: &Actor, query: &GovernanceQuery) -> Result<Vec<Value>> {
         let mut tx = self.0.begin().await?;
         crate::miniapp_users::south::adapter::postgres::school_binding::platform_session(
             &mut tx, actor,
         )
         .await?;
-        let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'origin',origin,'status',status,'reason',reason,'created_at',created_at,'revoked_at',revoked_at,'revision',revision) FROM miniapp_registration_blocks ORDER BY created_at DESC,id DESC LIMIT 30 OFFSET $1").bind((page-1)*30).fetch_all(&mut *tx).await?;
+        let rows = sqlx::query_scalar("SELECT jsonb_build_object(
+            'id',b.id,'origin',b.origin,'status',b.status,'reason',b.reason,
+            'created_at',b.created_at,'revoked_at',b.revoked_at,'revision',b.revision,
+            'subject',jsonb_build_object(
+                'account_id',a.id,'lifecycle',COALESCE(a.lifecycle_state,'unresolved'),
+                'nickname',CASE WHEN a.lifecycle_state='active' THEN u.nickname END,
+                'school_name',CASE WHEN a.lifecycle_state='active' THEN s.name END,
+                'account_status',CASE WHEN a.lifecycle_state='active' THEN u.status END))
+            FROM miniapp_registration_blocks b
+            LEFT JOIN miniapp_users u ON u.account_id=b.source_account_id
+            LEFT JOIN accounts a ON a.id=u.account_id AND a.account_kind='ordinary'
+            LEFT JOIN schools s ON s.id=a.bound_school_id AND a.lifecycle_state='active'
+            WHERE ($1::uuid IS NULL OR b.id=$1) AND ($2::uuid IS NULL OR a.id=$2)
+              AND ($3::text IS NULL OR (a.lifecycle_state='active' AND strpos(lower(u.nickname),lower($3)) > 0))
+              AND ($4::text IS NULL OR b.status=$4)
+            ORDER BY b.created_at DESC,b.id DESC LIMIT 30 OFFSET $5")
+            .bind(query.record_id)
+            .bind(query.account_id)
+            .bind(query.nickname.as_deref().map(str::trim))
+            .bind(query.status.as_deref())
+            .bind((query.page - 1) * 30)
+            .fetch_all(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(rows)
     }
@@ -399,11 +444,35 @@ impl LifecycleStore for Repository {
             &mut tx, actor,
         )
         .await?;
-        let count=sqlx::query("UPDATE miniapp_registration_blocks SET status='revoked',revoked_at=now(),revoked_by=$2,revoke_reason=$3,revision=revision+1 WHERE id=$1 AND status='active' AND revision=$4").bind(id).bind(actor.id).bind(input.reason.trim()).bind(input.revision).execute(&mut *tx).await?.rows_affected();
+        let source = sqlx::query_scalar::<_, Uuid>(
+            "SELECT a.id FROM accounts a
+            JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 AND a.account_kind='ordinary'
+            FOR KEY SHARE OF a,u",
+        )
+        .bind(input.expected_source_account_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::Conflict)?;
+        let count = sqlx::query(
+            "UPDATE miniapp_registration_blocks SET status='revoked',revoked_at=now(),
+            revoked_by=$2,revoke_reason=$3,revision=revision+1
+            WHERE id=$1 AND status='active' AND revision=$4 AND source_account_id=$5",
+        )
+        .bind(id)
+        .bind(actor.id)
+        .bind(input.reason.trim())
+        .bind(input.revision)
+        .bind(source)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
         if count != 1 {
             return Err(Error::Conflict);
         }
-        sqlx::query("INSERT INTO audit_events(id,actor_id,action,object_id,detail) VALUES($1,$2,'registration_block.revoke',$3,jsonb_build_object('reason',$4::text))").bind(Uuid::now_v7()).bind(actor.id).bind(id).bind(input.reason.trim()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO audit_events(id,actor_id,action,object_id,detail)
+            VALUES($1,$2,'registration_block.revoke',$3,jsonb_build_object('expected_source_account_id',$4::uuid,'evidence_ref',$5::text))")
+            .bind(Uuid::now_v7()).bind(actor.id).bind(id).bind(source).bind(input.evidence_ref.trim())
+            .execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }

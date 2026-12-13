@@ -11,7 +11,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use serde::Deserialize;
 use uuid::Uuid;
 
 fn native(headers: &HeaderMap) -> Result<()> {
@@ -71,33 +70,25 @@ async fn receipt(
     )
     .into_response())
 }
-#[derive(Deserialize)]
-struct Page {
-    #[serde(default = "first")]
-    page: i64,
-}
-fn first() -> i64 {
-    1
-}
 async fn blocks(
     State(app): State<Application>,
     actor: Actor,
-    Query(page): Query<Page>,
+    Query(query): Query<GovernanceQuery>,
 ) -> Result<Response> {
     Ok(resource(
         "miniapp-registration-blocks",
-        app.lifecycle.blocks(&actor, page.page).await?,
+        app.lifecycle.blocks(&actor, query).await?,
     )
     .into_response())
 }
 async fn cleanup_requests(
     State(app): State<Application>,
     actor: Actor,
-    Query(page): Query<Page>,
+    Query(query): Query<GovernanceQuery>,
 ) -> Result<Response> {
     Ok(resource(
         "account-cancellations",
-        app.lifecycle.cleanup_requests(&actor, page.page).await?,
+        app.lifecycle.cleanup_requests(&actor, query).await?,
     )
     .into_response())
 }
@@ -118,6 +109,7 @@ async fn revoke(
     Path(id): Path<Uuid>,
     input: Input,
 ) -> Result<Response> {
+    actor.platform()?;
     let input: RevokeInput = input.decode("miniapp-registration-blocks")?;
     app.identity
         .verify_current_password(&actor, &input.admin_password)
