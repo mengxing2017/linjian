@@ -101,13 +101,12 @@ function queue(items: SchoolChangeRequest[] = [], number = 1, has_more = false) 
   return { items, page: { number, size: 30, has_more } }
 }
 
-it('keeps date guidance with its input and leaves general review rules to workspace help', async () => {
+it('keeps the queue free of persistent filter guidance and general review rules', async () => {
   vi.mocked(schoolChanges.list).mockResolvedValue(queue([request]))
   render(<SchoolChanges reviewerId="reviewer" />)
   await screen.findByRole('button', { name: '查看申请' })
   expect(screen.queryByText('审核规则')).toBeNull()
-  const input = screen.getByLabelText('提交起始日')
-  expect(document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent).toContain('按浏览器本地日期筛选')
+  expect(screen.queryByText(/按浏览器本地日期筛选|留空表示不限/)).toBeNull()
   expect(schoolChanges.list).toHaveBeenCalledTimes(1)
 })
 
@@ -115,18 +114,27 @@ it('applies date bounds only on submit or reset and refreshes the applied dates'
   vi.mocked(schoolChanges.list).mockResolvedValue(queue([request]))
   render(<SchoolChanges reviewerId="reviewer" accountId="student" />)
   await screen.findByRole('button', { name: '查看申请' })
-  fireEvent.change(screen.getByLabelText('提交起始日'), { target: { value: '2026-11-22' } })
-  fireEvent.change(screen.getByLabelText('提交截止日'), { target: { value: '2026-11-21' } })
+  const startDate = screen.getByRole('textbox', { name: '提交起始日' })
+  const endDate = screen.getByRole('textbox', { name: '提交截止日' })
+  function setDate(input: HTMLElement, value: string) {
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value } })
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
+  }
+  setDate(startDate, '2026-11-22')
+  setDate(endDate, '2026-11-21')
   fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }))
   expect(screen.getByText('提交截止日不能早于提交起始日。')).toBeTruthy()
+  expect(document.activeElement).toBe(endDate)
   expect(schoolChanges.list).toHaveBeenCalledTimes(1)
   expect(screen.getByRole('button', { name: '查看申请' })).toBeTruthy()
 
-  fireEvent.change(screen.getByLabelText('提交截止日'), { target: { value: '2026-11-22' } })
+  setDate(endDate, '2026-11-22')
   fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }))
   const dates = { created_from: new Date('2026-11-22T00:00:00').toISOString(), created_to: new Date('2026-11-22T23:59:59.999').toISOString() }
   await waitFor(() => expect(schoolChanges.list).toHaveBeenNthCalledWith(2, expect.objectContaining(dates), expect.any(AbortSignal)))
-  fireEvent.change(screen.getByLabelText('提交起始日'), { target: { value: '' } })
+  fireEvent.click(screen.getAllByRole('button', { name: '清除' })[0])
+  expect((startDate as HTMLInputElement).value).toBe('')
   fireEvent.click(screen.getByRole('button', { name: '刷新列表' }))
   await waitFor(() => expect(schoolChanges.list).toHaveBeenNthCalledWith(3, expect.objectContaining(dates), expect.any(AbortSignal)))
   fireEvent.click(screen.getByRole('button', { name: /重\s*置/ }))
