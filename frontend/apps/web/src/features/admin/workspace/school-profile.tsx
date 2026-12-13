@@ -17,7 +17,6 @@ import {
   Space,
   Table,
   Tag,
-  Typography,
 } from 'antd'
 import { workspace, type School, type SchoolInput, type SchoolFilters } from './api'
 import { PaginationControls } from '../../../shared/pagination-controls'
@@ -52,6 +51,7 @@ const defaults = {
 }
 type ThemeColorKey = 'theme_primary' | 'theme_secondary' | 'theme_text_color'
 type ColorPreset = { label: string; colors: string[] }
+const validThemeColor = /^#(?:[\da-fA-F]{3}|[\da-fA-F]{6})$/
 const themeColorPresets: Record<ThemeColorKey, ColorPreset[]> = {
   theme_primary: [
     {
@@ -74,14 +74,21 @@ function ThemeColorPicker({
   onChange,
   label,
   presets,
-  selectionHint,
+  includeCurrentColor = false,
 }: {
   value?: string
   onChange?: (value: string) => void
   label: string
   presets: ColorPreset[]
-  selectionHint?: string
+  includeCurrentColor?: boolean
 }) {
+  const currentColor = includeCurrentColor && value && validThemeColor.test(value)
+    ? value.toUpperCase().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3')
+    : undefined
+  const [firstPreset, ...restPresets] = presets
+  const visiblePresets = currentColor && firstPreset && !presets.some(({ colors }) => colors.includes(currentColor))
+    ? [{ ...firstPreset, colors: [...firstPreset.colors, currentColor] }, ...restPresets]
+    : presets
   return (
     <div role="group" aria-label={label}>
       <ColorPicker
@@ -91,16 +98,8 @@ function ThemeColorPicker({
         disabledAlpha
         disabledFormat
         format="hex"
-        presets={presets}
+        presets={visiblePresets}
         placement="bottomLeft"
-        panelRender={selectionHint ? (panel) => (
-          <div role="group" aria-label={`${label}选色面板`}>
-            <Typography.Text type="secondary" style={{ display: 'block', maxWidth: 240, marginBottom: 8, fontSize: 12 }}>
-              {selectionHint}
-            </Typography.Text>
-            {panel}
-          </div>
-        ) : undefined}
       />
     </div>
   )
@@ -187,10 +186,9 @@ export function SchoolForm({
   const primary = Form.useWatch('theme_primary', form) || defaults.theme_primary,
     secondary = Form.useWatch('theme_secondary', form) || defaults.theme_secondary,
     text = Form.useWatch('theme_text_color', form) || defaults.theme_text_color
-  const validColor = /^#[\da-fA-F]{3}(?:[\da-fA-F]{3})?$/
-  const previewPrimary = validColor.test(primary) ? primary : defaults.theme_primary
-  const previewSecondary = validColor.test(secondary) ? secondary : defaults.theme_secondary
-  const previewText = validColor.test(text) ? text : defaults.theme_text_color
+  const previewPrimary = validThemeColor.test(primary) ? primary : defaults.theme_primary
+  const previewSecondary = validThemeColor.test(secondary) ? secondary : defaults.theme_secondary
+  const previewText = validThemeColor.test(text) ? text : defaults.theme_text_color
   const logo = Form.useWatch('logo_asset_id', form),
     header = Form.useWatch('header_bg_asset_id', form)
   const feedback = error
@@ -369,15 +367,16 @@ export function SchoolForm({
                 name={key}
                 key={key}
                 label={label}
+                extra={key === 'theme_text_color' ? '点击色板或预设取色。彩虹条只调色相，不改变白、灰、黑的编码。' : undefined}
                 rules={[
                   { required: true },
-                  { pattern: /^#(?:[\da-fA-F]{3}|[\da-fA-F]{6})$/, message: '请选择或输入 #RGB / #RRGGBB' },
+                  { pattern: validThemeColor, message: '请选择或输入 #RGB / #RRGGBB' },
                 ]}
               >
                 <ThemeColorPicker
                   label={label}
                   presets={themeColorPresets[key]}
-                  selectionHint={key === 'theme_text_color' ? '在上方色板点击取色，或点击下方预设。彩虹条只调色相，白色、灰色或黑色的编码不会因此改变。' : undefined}
+                  includeCurrentColor={key === 'theme_text_color'}
                 />
               </Form.Item>
             ))}
