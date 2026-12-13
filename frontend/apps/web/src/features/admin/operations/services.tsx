@@ -1,6 +1,6 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Alert, Button, Drawer, Input, Radio, Select, Space, Switch, Table, Typography } from 'antd'
+import { Alert, Button, Drawer, Dropdown, Input, Radio, Select, Space, Switch, Table, Tabs, Tag, Typography, type MenuProps } from 'antd'
 import { serviceApi, type TargetVersion, type ShortcutInput, type SchoolServiceVisibility } from './api'
 import { ServiceIconPicker } from './service-icon-picker'
 import { SchoolPermissionsContext, useSchoolPermission } from '../workspace/permissions-context'
@@ -10,81 +10,157 @@ import { notifySuccess } from '../../../shared/notify'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import './service-editor.css'
+import './service-list.css'
 type RecordValue = Record<string, unknown> & { id?: string; revision?: number }
 const message = (error: unknown) => error instanceof Error ? error.message : '操作失败'
 const entity = 'home-shortcuts'
+const pageSize = 20
 const reviewLabels: Record<TargetVersion['state'], string> = { draft: '待提交', pending: '待审核', approved: '已批准', rejected: '已驳回', withdrawn: '已撤回' }
 export function OperationServices({ school }: { school?: string }) {
-  const [page, setPage] = useState(1), [search, setSearch] = useState(''), [editing, setEditing] = useState<RecordValue>(), [open, setOpen] = useState(false), [error, setError] = useState('')
+  return <ServiceLists key={school ?? 'platform'} school={school} />
+}
+
+function ServiceLists({ school }: { school?: string }) {
+  const can = useSchoolPermission()
+  const [tab, setTab] = useState('owned')
+  const showTabs = !!school && can('operation.shortcut.preview')
+  const active = showTabs ? tab : 'owned'
+  return <section>
+    <h2>服务入口</h2>
+    <p>管理小程序首页精选与更多服务中的入口。</p>
+    {showTabs ? <Tabs activeKey={active} onChange={setTab} items={[
+      { key: 'owned', label: '本校入口', children: <OwnedServices school={school} active={active === 'owned'} /> },
+      { key: 'visibility', label: '平台入口显隐', children: school && <SchoolServices school={school} active={active === 'visibility'} /> },
+    ]} /> : <OwnedServices school={school} active />}
+  </section>
+}
+
+function useServicePagination(active: boolean, empty: boolean, page: number, setPage: (value: number) => void) {
+  useEffect(() => {
+    if (active && empty && page > 1) setPage(page - 1)
+  }, [active, empty, page, setPage])
+}
+
+function ServicePagination({ page, setPage, disabled, hasMore }: { page: number; setPage: (value: number) => void; disabled: boolean; hasMore: boolean }) {
+  return <Space>
+    <Button disabled={disabled || page === 1} onClick={() => setPage(page - 1)}>上一页</Button>
+    <span>第 {page} 页</span>
+    <Button disabled={disabled || !hasMore} onClick={() => setPage(page + 1)}>下一页</Button>
+  </Space>
+}
+
+function useServiceListWrites(scope: string, refetch: () => Promise<unknown>) {
+  const capture = useOperationScope(scope)
+  const pending = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [needsRefresh, setNeedsRefresh] = useState(false)
+  const [error, setError] = useState('')
+
+  async function reload() {
+    if (pending.current) return
+    const current = capture()
+    setError('')
+    const refreshed = await refreshAfterWrite(refetch, () => { if (current()) setError('列表刷新失败，请重试') })
+    if (current() && refreshed) setNeedsRefresh(false)
+  }
+
+  async function run(write?: () => Promise<unknown>, success?: string) {
+    if (pending.current || needsRefresh) return
+    const current = capture()
+    pending.current = true
+    setBusy(true)
+    setError('')
+    try {
+      await write?.()
+      if (!current()) return
+      if (success) notifySuccess(success)
+      await refreshAfterWrite(refetch, () => {
+        if (current()) {
+          setNeedsRefresh(true)
+          setError(`${success ?? '操作已完成'}，列表刷新失败，请刷新查看`)
+        }
+      })
+    } catch (cause) {
+      if (!current()) return
+      if (cause && typeof cause === 'object' && 'status' in cause && cause.status === 409) {
+        setNeedsRefresh(true)
+        setError('记录已变更，请刷新列表后重试')
+      } else setError(message(cause))
+    } finally {
+      pending.current = false
+      if (current()) setBusy(false)
+    }
+  }
+
+  return { busy, needsRefresh, error, reload, run }
+}
+
+function OwnedServices({ school, active }: { school?: string; active: boolean }) {
+  const [page, setPage] = useState(1), [search, setSearch] = useState(''), [editing, setEditing] = useState<RecordValue>(), [open, setOpen] = useState(false)
   const can = useSchoolPermission()
   const { platform } = useContext(SchoolPermissionsContext)
   const canReview = !school || platform
   const writable = can(`operation.shortcut.${editing?.id ? 'update' : 'create'}`)
-  const query = useQuery({ queryKey: ['linjian', 'operation-services', school, entity, page, search], queryFn: ({ signal }) => serviceApi.list(school, entity, { page, size: 20, search }, signal) })
+  const query = useQuery({ queryKey: ['linjian', 'operation-services', school, entity, page, search], enabled: active, queryFn: ({ signal }) => serviceApi.list(school, entity, { page, size: pageSize, search }, signal) })
   const rows = (query.data?.items ?? []) as unknown as RecordValue[]
-  const capture = useOperationScope(`${school}:${entity}`)
-  const decisionPending = useRef(false)
-  const [needsRefresh, setNeedsRefresh] = useState(false)
-  async function reload() {
-    const active = capture()
-    const refreshed = await refreshAfterWrite(() => query.refetch(), () => { if (active()) setError('列表刷新失败，请刷新查看') })
-    if (active() && refreshed) { setNeedsRefresh(false); setError('') }
-  }
-  useEffect(() => { setNeedsRefresh(false); setError('') }, [school])
+  const writes = useServiceListWrites(`${school}:${entity}`, query.refetch)
+  const writeDisabled = writes.busy || writes.needsRefresh || query.isFetching || query.isError
+  useServicePagination(active, query.isSuccess && !query.isFetching && rows.length === 0, page, setPage)
+
   async function setDisplay(row: RecordValue, field: 'active' | 'featured') {
-    if (!row.id || decisionPending.current || needsRefresh) return
-    const current = capture()
-    decisionPending.current = true; setError('')
-    try {
-      await serviceApi.save(school, entity, { ...initial(row), [field]: !row[field] } as unknown as ShortcutInput, row.id)
-      if (current()) await refreshAfterWrite(() => query.refetch(), () => { if (current()) { setNeedsRefresh(true); setError('状态已更新，列表刷新失败，请刷新查看') } })
-    } catch (cause) { if (current()) setError(message(cause)) }
-    finally { decisionPending.current = false }
+    if (!row.id || writeDisabled) return
+    await writes.run(() => serviceApi.save(school, entity, { ...initial(row), [field]: !row[field] } as unknown as ShortcutInput, row.id))
   }
-  async function decide(row: RecordValue,version: TargetVersion, decision: 'submit' | 'approve' | 'reject' | 'withdraw') {
-    if (decisionPending.current || needsRefresh) return
+  async function decide(row: RecordValue, version: TargetVersion, decision: 'submit' | 'approve' | 'reject' | 'withdraw') {
+    if (writeDisabled || !row.id || row.revision === undefined) return
     const reason = globalThis.prompt('填写审核或撤回理由')
-    if (reason === null || (!reason.trim() && (decision === 'reject' || decision === 'withdraw')) || !row.id || row.revision === undefined) return
-    const active = capture()
-    decisionPending.current = true; setError('')
-    try {
-      const args = [row.id, row.revision, version.id, version.revision, decision, reason] as const
-      if (school) await serviceApi.decision(...args, school)
-      else await serviceApi.decision(...args)
-      if (!active()) return
-      const success = { submit: '外部动作已提交审核', approve: '外部动作已批准', reject: '外部动作已驳回', withdraw: '外部动作已撤回' }[decision]
-      notifySuccess(success)
-      await refreshAfterWrite(() => query.refetch(), () => { if (active()) { setNeedsRefresh(true); setError(`${success}，列表刷新失败，请刷新查看`) } })
-    } catch (cause) { if (active()) setError(message(cause)) }
-    finally { decisionPending.current = false }
+    if (reason === null || (!reason.trim() && (decision === 'reject' || decision === 'withdraw'))) return
+    const args = [row.id, row.revision, version.id, version.revision, decision, reason] as const
+    const success = { submit: '外部动作已提交审核', approve: '外部动作已批准', reject: '外部动作已驳回', withdraw: '外部动作已撤回' }[decision]
+    await writes.run(() => school ? serviceApi.decision(...args, school) : serviceApi.decision(...args), success)
   }
-  return <section><h2>首页与更多服务</h2>
-    <Space wrap><Input.Search aria-label="搜索服务配置" placeholder="搜索" value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} />
-      {(can(`operation.shortcut.create`)) && <Button type="primary" onClick={() => { setEditing(undefined); setOpen(true) }}>新增服务入口</Button>}
-      <Button onClick={() => void reload()}>刷新</Button>
+  const name = school ? '本校入口' : '平台入口'
+  const canEdit = can('operation.shortcut.update')
+  const currentVersion = (row: RecordValue) => (row.versions as TargetVersion[] | undefined)?.find(version => version.id === row.target_version_id)
+  return <section className="service-list-panel"><div className="service-list-head"><div><h3>{name}</h3>
+    <p>{school ? '维护本校创建的服务，管理启用和首页精选。' : '维护平台创建的服务，管理启用和首页精选。'}</p></div>
+    {can('operation.shortcut.create') && <Button type="primary" disabled={writeDisabled} onClick={() => { setEditing(undefined); setOpen(true) }}>新增服务入口</Button>}
+    </div>
+    <Space wrap><Input aria-label={`搜索${name}`} placeholder={`搜索${name}`} value={search} disabled={writes.busy} onChange={event => { setSearch(event.target.value); setPage(1) }} />
+      <Button disabled={writes.busy || query.isFetching} onClick={() => void writes.reload()}>刷新</Button>
     </Space>
-    {(error || query.error) && <Alert type="error" title={error || query.error?.message} />}
-    <Table<RecordValue> rowKey={row => String(row.id)} dataSource={rows.slice(0, 20)} loading={query.isFetching} pagination={false} expandable={{ rowExpandable: row => !!(row.versions as TargetVersion[] | undefined)?.length, expandedRowRender:row=><TargetHistory versions={(row.versions as TargetVersion[] | undefined) ?? []}/> }} columns={[
-      { title: '名称', render: (_, row) => String(row.title ?? row.name ?? '') },
-      { title: '状态', render: (_, row) => {
-        const version = (row.versions as TargetVersion[] | undefined)?.find(candidate => candidate.id === row.target_version_id)
-        return version ? `${row.active ? '已启用' : '已停用'} · ${reviewLabels[version.state]}` : row.active ? '已启用' : '已停用'
+    {(writes.error || query.error) && <Alert type="error" title={writes.error || query.error?.message} />}
+    <Table<RecordValue> rowKey={row => String(row.id)} dataSource={rows.slice(0, pageSize)} loading={query.isFetching} pagination={false} scroll={{ x: 820 }}
+      locale={{ emptyText: query.isFetching || query.isError ? null : search.trim() ? `没有匹配的${name}，请调整关键词。` : `暂无${name}` }}
+      expandable={{ rowExpandable: row => !!(row.versions as TargetVersion[] | undefined)?.length, expandedRowRender: row => <TargetHistory versions={(row.versions as TargetVersion[] | undefined) ?? []} /> }} columns={[
+      { title: '入口名称', render: (_, row) => String(row.title ?? row.name ?? '') },
+      { title: '跳转类型', render: (_, row) => {
+        const kind = (row.action as ShortcutInput['action'] | undefined)?.kind
+        return kind === 'internal_page' ? '站内页面' : kind === 'external' ? '第三方小程序' : '—'
       } },
-      { title: '首页精选', render: (_, row) => can('operation.shortcut.update') ? <Switch aria-label={`${row.title}首页精选`} checked={Boolean(row.featured)} onChange={() => void setDisplay(row, 'featured')} /> : row.featured ? '是' : '否' },
-      { title: '操作', fixed: 'right', render: (_, row) => <Space wrap>
-        <Button onClick={() => { setEditing(row); setOpen(true) }}>{can(`operation.shortcut.update`) ? '编辑' : '查看'}</Button>
-        {can('operation.shortcut.update') && <Button onClick={() => void setDisplay(row, 'active')}>{row.active ? '停用' : '启用'}</Button>}
-        {((row.versions as TargetVersion[] | undefined) ?? []).filter(version => version.id === row.target_version_id).map(version => <Space key={version.id}>
-          {version.state === 'draft' && can('operation.shortcut.update') && <Button onClick={() => void decide(row, version, 'submit')}>提交审核</Button>}
-          {version.state === 'pending' && canReview && <><Button onClick={() => void decide(row, version, 'approve')}>批准</Button><Button danger onClick={() => void decide(row, version, 'reject')}>驳回</Button></>}
-          {['approved', 'pending'].includes(version.state) && canReview && <Button danger onClick={() => void decide(row, version, 'withdraw')}>撤回</Button>}
-        </Space>)}
-        {can(`operation.shortcut.delete`) && <Button danger onClick={() => { if (!globalThis.confirm('确认删除此配置？')) return; void serviceApi.remove(school, entity, String(row.id), Number(row.revision)).then(() => query.refetch()).catch(cause => setError(message(cause))) }}>删除</Button>}
-      </Space> },
+      { title: '启用状态', render: (_, row) => <Tag color={row.active ? 'success' : undefined}>{row.active ? '已启用' : '已停用'}</Tag> },
+      { title: '审核状态', render: (_, row) => { const version = currentVersion(row); return version ? <Tag>{reviewLabels[version.state]}</Tag> : '—' } },
+      { title: '首页精选', render: (_, row) => canEdit ? <Switch aria-label={`${row.title}首页精选`} disabled={writeDisabled} checked={Boolean(row.featured)} onChange={() => void setDisplay(row, 'featured')} /> : row.featured ? '是' : '否' },
+      { title: '操作', render: (_, row) => {
+        const version = currentVersion(row)
+        const menu: NonNullable<MenuProps['items']> = []
+        if (canEdit) menu.push({ key: 'active', label: row.active ? '停用' : '启用', onClick: () => void setDisplay(row, 'active') })
+        if (version && canReview && version.state === 'pending') menu.push({ key: 'reject', label: '驳回', danger: true, onClick: () => void decide(row, version, 'reject') })
+        if (version && canReview && (version.state === 'approved' || version.state === 'pending')) menu.push({ key: 'withdraw', label: '撤回', danger: true, onClick: () => void decide(row, version, 'withdraw') })
+        const { id, revision } = row
+        if (can('operation.shortcut.delete') && id && revision !== undefined) menu.push({ key: 'delete', label: '删除', danger: true, onClick: () => {
+          if (!writeDisabled && globalThis.confirm('确认删除此配置？')) void writes.run(() => serviceApi.remove(school, entity, id, revision), '服务入口已删除')
+        } })
+        return <Space wrap>
+          {version?.state === 'draft' && canEdit && <Button disabled={writeDisabled} onClick={() => void decide(row, version, 'submit')}>提交审核</Button>}
+          {version?.state === 'pending' && canReview && <Button disabled={writeDisabled} onClick={() => void decide(row, version, 'approve')}>批准</Button>}
+          <Button disabled={canEdit && writeDisabled} onClick={() => { setEditing(row); setOpen(true) }}>{canEdit ? '编辑' : '查看'}</Button>
+          {menu.length > 0 && <Dropdown trigger={['click']} disabled={writeDisabled} menu={{ items: menu }}><Button disabled={writeDisabled}>更多</Button></Dropdown>}
+        </Space>
+      } },
     ]} />
-    <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={rows.length <= 20} onClick={() => setPage(page + 1)}>下一页</Button></Space>
-    {school && can('operation.shortcut.preview') && <SchoolServices school={school} />}
-    {open && <ServiceEditor key={`${school}:${entity}:${editing?.id ?? 'new'}`} school={school} item={editing} readOnly={!writable} close={() => setOpen(false)} saved={async () => { const active = capture(); setOpen(false); const result = await query.refetch(); if (active() && result.error) setError('操作已完成，列表刷新失败，请刷新查看') }} />}
+    <ServicePagination page={page} setPage={setPage} disabled={writes.busy || query.isFetching} hasMore={rows.length > pageSize} />
+    {open && <ServiceEditor key={editing?.id ?? 'new'} school={school} item={editing} readOnly={!writable} close={() => setOpen(false)} saved={async () => { setOpen(false); await writes.run() }} />}
   </section>
 }
 function initial(item?: RecordValue): RecordValue {
@@ -235,32 +311,35 @@ function ShortcutActionEditor({ action, school, disabled, prefix, feedback, chan
     {destination && <label className="service-editor-field">{required('微信小程序短链')}<Input aria-label="微信小程序短链" required {...feedback.props('shortLink', `${prefix}-short-link-help`)} value={destination.short_link ?? ''} onChange={event => change({ kind: 'external', config: { action: { kind: 'mini_program', short_link: event.target.value } } })} />{feedback.hint('shortLink')}<Typography.Text id={`${prefix}-short-link-help`} type="secondary">在目标小程序右上角「…」选择「复制链接」后粘贴。</Typography.Text></label>}
   </>
 }
-function SchoolServices({ school }: { school: string }) {
+function SchoolServices({ school, active }: { school: string; active: boolean }) {
   const can = useSchoolPermission()
-  const [error, setError] = useState(''), [page, setPage] = useState(1)
-  const pending = useRef(false)
-  const capture = useOperationScope(school)
-  const query = useQuery({ queryKey: ['linjian', 'school-service-visibility', school, page], queryFn: () => serviceApi.listVisibility(school, { page, size: 20 }) })
+  const [page, setPage] = useState(1), [search, setSearch] = useState('')
+  const query = useQuery({ queryKey: ['linjian', 'school-service-visibility', school, page, search], enabled: active, queryFn: () => serviceApi.listVisibility(school, { page, size: pageSize, search }) })
+  const rows = query.data?.items ?? []
+  const writes = useServiceListWrites(`visibility:${school}`, query.refetch)
+  const writeDisabled = writes.busy || writes.needsRefresh || query.isFetching || query.isError
+  useServicePagination(active, query.isSuccess && !query.isFetching && rows.length === 0, page, setPage)
   async function change(row: SchoolServiceVisibility) {
-    if (pending.current || !query.data) return
-    const active = capture()
-    pending.current = true; setError('')
-    try {
-      await serviceApi.setVisibility(school, row.id, row.revision, query.data.token, !row.visible)
-      if (active()) {
-        notifySuccess('服务展示状态已更新')
-        await refreshAfterWrite(() => query.refetch(), () => { if (active()) setError('服务已更新，列表刷新失败，请刷新查看') })
-      }
-    } catch (cause) { if (active()) setError(message(cause)) }
-    finally { pending.current = false }
+    const token = query.data?.token
+    if (writeDisabled || !row.can_change || !token) return
+    await writes.run(() => serviceApi.setVisibility(school, row.id, row.revision, token, !row.visible), '本校显示状态已更新')
   }
-  return <section><h3>平台入口的本校可见性</h3>
-    {(error || query.error) && <Alert type="error" title={error || query.error?.message} />}
-    <Table<SchoolServiceVisibility> rowKey="id" dataSource={query.data?.items ?? []} loading={query.isFetching} pagination={false} columns={[
-      { title: '入口', dataIndex: 'title' }, { title: '状态', render: (_, row) => row.hidden_reason ?? '可见' },
-      { title: '操作', render: (_, row) => can('operation.shortcut.update') && row.can_change &&
-        <Button onClick={() => void change(row)}>{row.visible ? '在本校隐藏' : '在本校显示'}</Button> },
+  return <section className="service-list-panel"><div className="service-list-head"><div><h3>平台入口显隐</h3>
+    <p>只调整平台入口在本校是否显示，不改平台配置，也不影响其他学校。</p></div></div>
+    <Space wrap><Input aria-label="搜索平台入口名称" placeholder="搜索平台入口名称" value={search} disabled={writes.busy} onChange={event => { setSearch(event.target.value); setPage(1) }} />
+      <Button disabled={writes.busy || query.isFetching} onClick={() => void writes.reload()}>刷新</Button>
+    </Space>
+    {(writes.error || query.error) && <Alert type="error" title={writes.error || query.error?.message} />}
+    <Table<SchoolServiceVisibility> rowKey="id" dataSource={rows} loading={query.isFetching} pagination={false} scroll={{ x: 500 }}
+      locale={{ emptyText: query.isFetching || query.isError ? null : search.trim() ? '没有匹配的平台入口，请调整关键词。' : '暂无平台入口' }} columns={[
+      { title: '平台入口名称', dataIndex: 'title' },
+      { title: '本校显示状态', render: (_, row) => <Space wrap>
+        <Tag color={row.visible ? 'success' : undefined}>{row.visible ? '本校可见' : row.can_change ? '本校已隐藏' : '不可显示'}</Tag>
+        {!row.visible && !row.can_change && row.hidden_reason && <Typography.Text type="secondary">{row.hidden_reason}</Typography.Text>}
+      </Space> },
+      { title: '操作', render: (_, row) => can('operation.shortcut.update') && row.can_change
+        ? <Button disabled={writeDisabled} onClick={() => void change(row)}>{row.visible ? '在本校隐藏' : '在本校显示'}</Button> : '—' },
     ]} />
-    <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>上一页</Button><Button disabled={!query.data?.has_more} onClick={() => setPage(page + 1)}>下一页</Button></Space>
+    <ServicePagination page={page} setPage={setPage} disabled={writes.busy || query.isFetching} hasMore={!!query.data?.has_more} />
   </section>
 }
