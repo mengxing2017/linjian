@@ -46,6 +46,17 @@ it('serializes service phase results as action events', async () => {
   await api.outcome('school',{event_id:'outcome',click_id:'click',outcome:'copy_success',attempt_id:'click',stage:'clipboard_api',occurred_at:'2026-11-21T00:00:00Z'})
   expect(JSON.parse(transport.mock.calls[0][0].body).data.type).toBe('operation-action-events')
 })
+it('uses the selected school for review and decodes the native short link unchanged', async () => {
+  const body = JSON.parse(readFileSync(new URL('../fixtures/operation-service-resolutions.json', import.meta.url), 'utf8'))
+  const transport = vi.fn().mockResolvedValue({status:200,headers:{'content-type':'application/vnd.api+json'},body})
+  const api = createServiceOperationsClient(createClient(transport))
+  transport.mockResolvedValueOnce({status:200,headers:{'content-type':'application/vnd.api+json'},body:{data:null}})
+  await api.decision('resource',1,'version',1,'submit','','school')
+  expect(transport.mock.calls[0][0].path).toBe('/api/v1/schools/school/home-shortcuts/resource/review/submit')
+  expect(JSON.parse(transport.mock.calls[0][0].body).data.type).toBe('operation-entry-reviews')
+  const result = await api.resolve('school','resource','version','mini_program')
+  expect(result.destination?.action).toEqual({kind:'mini_program',short_link:'#小程序://图书服务/FixtureToken'})
+})
 it('binds wrapper resolution and report pagination to explicit identifiers',async()=>{
   const transport=vi.fn().mockResolvedValue({status:200,headers:{'content-type':'application/vnd.api+json'},body:{data:null}})
   const api=createServiceOperationsClient(createClient(transport))
