@@ -1,16 +1,16 @@
 import { useState } from 'react'
-import { Button, Collapse, Space, Table } from 'antd'
+import { Button, Space, Table } from 'antd'
 import type { Metrics, StatisticsReport, StatisticsView } from './api'
-import { metricNames, formatValue, shanghai } from './metrics'
+import { metricNames, metricUnit, formatValue, shanghai } from './metrics'
 import { TrendPanel } from './charts/trend-panel'
-import { RegistrationDistribution } from './charts/distributions'
 import { labels, metricGroups } from './views'
 
-export function PeriodTable({ report, metricKeys, onSelect, compact }: {
+export function PeriodTable({ report, metricKeys, onSelect, compact, showUnits }: {
   report: StatisticsReport
   metricKeys: (keyof Metrics)[]
   onSelect?: (date: string) => void
   compact?: boolean
+  showUnits?: boolean
 }) {
   return <Table
     size="small"
@@ -30,8 +30,11 @@ export function PeriodTable({ report, metricKeys, onSelect, compact }: {
       },
       ...metricKeys.map((key) => ({
         title: metricNames[key], key,
-        render: (_: unknown, bucket: (typeof report.buckets)[number]) =>
-          compact && bucket.state === 'future' ? '' : formatValue(bucket.metrics[key]),
+        render: (_: unknown, bucket: (typeof report.buckets)[number]) => {
+          if (compact && bucket.state === 'future') return ''
+          const value = bucket.metrics[key]
+          return `${formatValue(value)}${showUnits && value != null ? metricUnit(key) : ''}`
+        },
       })),
     ]}
   />
@@ -58,7 +61,7 @@ export function PeriodPanel({
   const [detailOpen, setDetailOpen] = useState(false)
   return (
     <>
-      {(view === 'registration' || view === 'activity') && (
+      {view === 'activity' && (
           <>
             <TrendPanel
               report={r}
@@ -76,18 +79,6 @@ export function PeriodPanel({
             </Space>
             {detailOpen && (
               <PeriodTable report={r} metricKeys={metricKeys} onSelect={r.granularity === 'hour' ? undefined : drill} />
-            )}
-            {view === 'registration' && r.full_site && (
-              <Collapse
-                style={{ marginTop: 16 }}
-                items={[
-                  {
-                    key: 'assignment',
-                    label: '查看本期注册归属分布',
-                    children: <RegistrationDistribution report={r} />,
-                  },
-                ]}
-              />
             )}
           </>
       )}

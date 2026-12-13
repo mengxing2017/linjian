@@ -27,6 +27,7 @@ import { changeLabel, metricNames, shanghai } from './metrics'
 import { titles, metricGroups, coverageReasons } from './views'
 import { PeriodPanel } from './period-panel'
 import { ContentPanel } from './content-panel'
+import { RegistrationPanel } from './registration-panel'
 import { OverviewPanel, overviewViews, type OverviewMetric, type OverviewView } from './overview-panel'
 import { SchoolComparison } from './school-comparison'
 import { DatePicker } from '../../../shared/date-picker'
@@ -78,7 +79,8 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
   const [selectedMetric, setSelectedMetric] = useState<OverviewMetric>('posts')
   const overview = view === 'overview'
   const content = view === 'content'
-  const compact = overview || content
+  const registration = view === 'registration'
+  const compact = overview || content || registration
   const metricKeys = metricGroups[view]
 
   const authorized = schools.filter(
@@ -121,7 +123,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
         query.start_date! > query.end_date! ||
         query.end_date! > date() ||
         (Date.parse(query.end_date!) - Date.parse(query.start_date!)) / 86400000 >= 366 ||
-        (content && !['day', 'week', 'month'].includes(query.granularity ?? ''))
+        ((content || registration) && !['day', 'week', 'month'].includes(query.granularity ?? ''))
       : !isCalendarDate(query.anchor_date) || query.anchor_date! > date()
 
   if (!scope && user.platform_admin && params.get('statistics_status'))
@@ -344,7 +346,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
     )
   }
   return (
-    <div className={compact ? `business-panel statistics-compact${content ? ' statistics-content' : ''}` : 'business-panel'} aria-label={titles[view]}>
+    <div className={compact ? `business-panel statistics-compact statistics-${view}` : 'business-panel'} aria-label={titles[view]}>
       {compact ? (
         <div role="group" aria-label="统计筛选" className="statistics-compact-filters">
           <div className="statistics-compact-filter-controls">{scopeFilters}{periodFilters}</div>
@@ -403,6 +405,18 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
           onExport={() => void download('periods')}
         />
       )}
+      {registration && (
+        <RegistrationPanel
+          key={`${user.id}-${scope}`}
+          report={r}
+          comparison={comparison}
+          onComparison={setComparison}
+          onSelect={period === 'day' ? undefined : drill}
+          exporting={exporting}
+          canExport={canExport}
+          onExport={() => void download('periods')}
+        />
+      )}
       {!compact && r && (
         <>
           <p>
@@ -416,8 +430,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
               <Col
                 xs={24}
                 sm={12}
-                lg={view === 'registration' ? 6 : undefined}
-                  xl={view === 'registration' ? 6 : 8}
+                xl={8}
                 key={key}
                 style={{ display: 'flex' }}
               >
@@ -450,9 +463,6 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
               </Col>
             ))}
           </Row>
-          {view === 'registration' && !r.coverage.registration && (
-            <Alert type="info" title="所选期间的注册数据存在缺口或时间异常，仅展示时间有效的记录。" />
-          )}
           {view === 'activity' && !r.coverage.activity && (
             <Alert type="info" title="所选期间的访问数据尚不完整，暂不显示相关人数和增长率。" />
           )}

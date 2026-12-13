@@ -1,0 +1,27 @@
+.statistics-registration-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.statistics-registration-metric {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+.statistics-registration-label { font-weight: 600; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.statistics-registration-value { font-size: var(--font-size-2xl); line-height: 1.35; font-weight: 700; font-variant-numeric: tabular-nums; }
+.statistics-registration-note { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.statistics-registration-warning { font-size: var(--font-size-xs); color: var(--color-warning); }
+.statistics-registration-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.statistics-registration-tools .ant-radio-group { display: flex; flex-wrap: wrap; }
+.statistics-registration-detail-tools { margin-bottom: var(--space-2); }
+.statistics-registration-tools > .ant-select { max-width: 100%; }
+.statistics-registration .ant-card-head-wrapper { padding-block: var(--space-1); }
+.statistics-registration .ant-card-extra { max-width: 100%; }
+.statistics-registration-distribution { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.statistics-registration-distribution th, .statistics-registration-distribution td { padding: 6px 8px; border-block-end: 1px solid var(--color-border); text-align: start; }
+.statistics-registration-distribution tbody th { font-weight: 400; }
+.statistics-registration-rules p:last-child { margin-bottom: 0; }
+@container (max-width: 440px) {
+  .statistics-registration-metric { padding: var(--space-2); }
+  .statistics-registration-value { font-size: var(--font-size-lg); }
+}

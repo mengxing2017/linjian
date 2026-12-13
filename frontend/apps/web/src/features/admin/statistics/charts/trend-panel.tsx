@@ -6,12 +6,6 @@ import { ChartCard } from './chart-card'
 import { chartColors, trendModel } from './chart-model'
 
 const modes: Record<string, { value: string; label: string; keys: (keyof Metrics)[] }[]> = {
-  registration: [
-    { value: 'new', label: '新增注册', keys: ['registrations'] },
-    { value: 'total', label: '累计注册（截至该时段结束）', keys: ['cumulative_registrations'] },
-    { value: 'participants', label: '新注册参与人数', keys: ['new_participants'] },
-    { value: 'rate', label: '新注册参与率', keys: ['new_participation_rate'] },
-  ],
   activity: [
     {
       value: 'people',
@@ -43,7 +37,7 @@ export function TrendPanel({
     `${choice.label}趋势`,
     choice.keys,
     comparison,
-    bars && mode !== 'total',
+    bars,
   )
   model.series = model.series.filter(
     (s) => !hidden.some((key) => s.id === key || s.id.startsWith(`${key}-`)),
@@ -64,7 +58,6 @@ export function TrendPanel({
             options={choices.map(({ value, label }) => ({ value, label }))}
             onChange={(event) => setMode(event.target.value)}
           />
-          {mode !== 'total' && (
             <Radio.Group
               aria-label="趋势图形"
               value={bars}
@@ -74,7 +67,6 @@ export function TrendPanel({
               ]}
               onChange={(event) => setBars(event.target.value)}
             />
-          )}
           <Space wrap>
             {choice.keys.map((key, i) => (
               <Checkbox
@@ -90,19 +82,12 @@ export function TrendPanel({
               </Checkbox>
             ))}
           </Space>
-          {mode === 'total' && (
-            <span>累计注册包含所选期间开始前已注册的用户，不只是本期新增人数。累计注册不展示同比、环比曲线。</span>
-          )}
           {choice.keys.some((key) => key.endsWith('_rate')) && (
             <span>
-              {view === 'registration'
-                ? '每个时段参与内容互动的新注册用户数 ÷ 该时段新增注册用户数'
-                : '每个时段参与内容互动的注册用户数 ÷ 该时段活跃注册用户数'}
-              。分母为 0 或数据不完整时不显示。整个期间的参与率不按各时段参与率取平均。
+              每个时段参与内容互动的注册用户数 ÷ 该时段活跃注册用户数。分母为 0 或数据不完整时不显示。整个期间的参与率不按各时段参与率取平均。
             </span>
           )}
           {comparison !== 'none' &&
-            mode !== 'total' &&
             selectedComparison &&
             !selectedComparison.window && (
               <Alert type="info" title={selectedComparison.reason ?? '无可比同期'} />
