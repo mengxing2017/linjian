@@ -1,10 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
 import * as concurrency from '../src/shared/concurrency'
 import { useHomeDisplay } from '../src/features/operations/use-home-display'
 import { useHomeOverlay } from '../src/features/operations/use-home-overlay'
 import * as policy from '../src/features/operations/policy'
-import * as contactState from '../src/features/operations/use-customer-contacts'
-import * as dialogLayout from '../src/features/operations/contact-dialog-layout'
 import { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION } from '../src/features/operations/api'
 import { component, findAll, mount, tap, text, type TestNode } from './support/vue-component'
 
@@ -15,11 +14,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<string, unknown>[] = []) {
+function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<string, unknown>[] = [], entries: Record<string, unknown>[] = []) {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-30T04:00:00Z'))
   const available = vi.fn(), display = vi.fn().mockResolvedValue({
     server_time: new Date().toISOString(), banners, customer: { enabled: true, service: '/service', business: '/business' },
+    home_entries: { id: 'school', revision: 1, carousel: { autoplay: true, interval_seconds: 5 }, items: entries },
     qrcode: qrcode && { id: 'qr', title: '本校交流群', content: '扫码查看', active: true, image_url: '/qr-image', starts_at: null, ends_at: null, popup_strategy: 'daily', popup_interval_days: 1, ...qrcode },
   })
   const imagePath = vi.fn().mockResolvedValue('/local-qr')
@@ -31,19 +31,17 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const scopeListeners = new Set<() => void>()
   const session = { user: { id: 'user' } }
   const context = { schoolContext: { id: 'school' }, scopeKey: () => scope, onScopeChange: (callback: () => void) => { scopeListeners.add(callback); return () => scopeListeners.delete(callback) } }
-  const api = { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, operationsApi: { display, event } }
+  const resolveHomeEntry = vi.fn().mockResolvedValue({ action: { kind: 'mini_program', target_title: '校友小程序', short_link: 'approved' } })
+  const executeServiceChannel = vi.fn((_channel, _telemetry, done) => done('success'))
+  const api = { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, operationsApi: { display, event, resolveHomeEntry } }
   const media = { imagePath, releaseImages, invalidateImage: vi.fn() }
   const imagePreview = component(new URL('../src/features/operations/ImagePreview.vue', import.meta.url))
   const bannerPreview = component(new URL('../src/features/operations/BannerPreview.vue', import.meta.url), { './ImagePreview.vue': { default: imagePreview } })
   const groupPreview = component(new URL('../src/features/operations/GroupQrPreview.vue', import.meta.url), { './ImagePreview.vue': { default: imagePreview } })
   const common = { './api': api, './policy': policy, '../media/files': media, '../school-context/context': context, '../identity/session': { session } }
-  const contactSession = component(new URL('../src/features/operations/CustomerContactSession.vue', import.meta.url), {
-    ...common, './use-customer-contacts': contactState, './contact-dialog-layout': dialogLayout,
-    '../../shared/use-page': { handlePageError: String },
-  })
-  const contactActions = component(new URL('../src/features/operations/HomeContactActions.vue', import.meta.url), {
-    ...common, './CustomerContactSession.vue': { default: contactSession }, './use-customer-contacts': contactState,
-    '../../shared/AppIcon.vue': { default: { template: '<view />' } },
+  const homeEntries = component(new URL('../src/features/operations/HomeEntries.vue', import.meta.url), {
+    ...common, './ImagePreview.vue': { default: imagePreview }, './banner-actions': { executeBannerAction },
+    '../../pages/operations/features/operations/service-actions': { executeServiceChannel },
   })
   const bannersComponent = component(new URL('../src/features/operations/HomeBannerCarousel.vue', import.meta.url), {
     ...common, '../../shared/concurrency': concurrency, './banner-actions': { executeBannerAction }, './BannerPreview.vue': { default: bannerPreview },
@@ -51,15 +49,17 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const qrComponent = component(new URL('../src/features/operations/SchoolGroupQr.vue', import.meta.url), {
     ...common, './GroupQrPreview.vue': { default: groupPreview },
   })
+  let qr: { manual: () => void } | undefined
+  const observedQr = defineComponent({ setup: (_, { attrs }) => () => h(qrComponent, { ...attrs, onAvailable: available, ref: (exposed: unknown) => { qr = exposed as typeof qr } }) })
   const operations = component(new URL('../src/features/operations/HomeOperations.vue', import.meta.url), {
     ...common, './use-home-display': { useHomeDisplay }, './use-home-overlay': { useHomeOverlay },
-    './HomeBannerCarousel.vue': { default: bannersComponent }, './SchoolGroupQr.vue': { default: qrComponent },
-    './HomeContactActions.vue': { default: contactActions },
+    './HomeBannerCarousel.vue': { default: bannersComponent }, './SchoolGroupQr.vue': { default: observedQr },
+    './HomeEntries.vue': { default: homeEntries },
   })
-  const mounted = mount(operations, { onQrcodeAvailable: available })
+  const mounted = mount(operations)
   cleanup.push(mounted.unmount)
   const change = () => { scope += ':next'; session.user = { id: 'next-user' }; scopeListeners.forEach(callback => callback()) }
-  return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, executeBannerAction }
+  return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, executeBannerAction, resolveHomeEntry, executeServiceChannel, manualQr: () => qr?.manual() }
 }
 
 function deferred<T>() {
@@ -74,13 +74,44 @@ function imageEvent(image: TestNode, type: 'onLoad' | 'onError') {
 }
 function qrImage(root: TestNode) { return findAll(root, target => target.type === 'image' && target.props['data-resource'] === 'qr')[0] }
 
-it('renders compact contact entries and opens the existing group dialog manually without a second configuration request', async () => {
+it('renders four shortcuts across two swipeable pages and supports exactly the configured actions', async () => {
+  const entry = (id: string, action: object) => ({ id, title: id, icon_key: 'star', promoted: false, ends_at: null, action })
+  const internal = { kind: 'internal_page', page: 'feed', object_id: null }
+  const env = setup(null, [], [entry('校内页面', internal), entry('活动图片', { kind: 'image', image_url: '/uploaded-event', description: '海报' }), entry('合作小程序', { kind: 'mini_program', target_title: '校友小程序' }), entry('末页链接', internal)])
+  await env.mounted.exposed.value.show(); await settle()
+  const root = env.mounted.root
+  const carousel = findAll(root, node => node.type === 'swiper')[0]
+  const button = (title: string) => findAll(root, node => node.type === 'button' && text(node) === title)[0]
+  const dispatch = (name: string, payload: object) => (carousel.props[name] as (value: object) => void)(payload)
+  const touch = (clientX: number) => ({ touches: [{ clientX, clientY: 5 }] })
+  expect(findAll(carousel, node => node.type === 'swiper-item').map(page => findAll(page, node => node.type === 'button').length)).toEqual([3, 1])
+  expect(carousel.props.autoplay).toBe(true)
+  dispatch('onTouchstart', touch(100)); await settle()
+  expect(carousel.props.autoplay).toBe(false)
+  dispatch('onTouchmove', touch(40)); dispatch('onTouchend', {}); dispatch('onChange', { detail: { current: 1, source: 'touch' } })
+  tap(button('末页链接')); await settle()
+  expect(env.executeBannerAction).not.toHaveBeenCalled()
+  dispatch('onTouchstart', touch(40)); dispatch('onTouchend', {}); tap(button('末页链接')); await settle()
+  expect(env.executeBannerAction).toHaveBeenCalledWith(internal)
+  dispatch('onChange', { detail: { current: 0, source: 'touch' } }); await settle()
+  dispatch('onTouchstart', touch(40)); dispatch('onTouchend', {}); tap(button('活动图片')); await settle()
+  expect(env.imagePath).toHaveBeenCalledWith('school', '/uploaded-event', expect.any(Object), undefined, 'interaction')
+  expect(text(root)).toContain('海报')
+  tap(button('关闭')); await settle()
+  tap(button('合作小程序')); await settle()
+  expect(env.resolveHomeEntry).not.toHaveBeenCalled()
+  tap(button('确认打开')); await settle()
+  expect(env.resolveHomeEntry).toHaveBeenCalledWith('school', '合作小程序', 1)
+  expect(env.executeServiceChannel).toHaveBeenCalledOnce()
+})
+
+it('does not render legacy contact entries when no shortcuts are published', async () => {
   const env = setup()
   expect(env.available).toHaveBeenLastCalledWith(false)
   await env.mounted.exposed.value.show(); await settle()
   expect(env.available).toHaveBeenLastCalledWith(true)
-  expect(findAll(env.mounted.root, target => target.type === 'button').map(text)).toEqual(['校内互助群', '平台客服', '商务合作'])
-  tap(findAll(env.mounted.root, target => target.props['aria-label'] === '查看校内互助群二维码')[0]); await settle()
+  expect(findAll(env.mounted.root, target => target.type === 'button')).toHaveLength(0)
+  env.manualQr(); await settle()
   expect(text(env.mounted.root)).toContain('本校交流群')
   expect(text(env.mounted.root)).toContain('二维码加载中')
   const image = qrImage(env.mounted.root)
@@ -105,7 +136,7 @@ it('does not download a group QR until it is due to pop up or the user opens it'
   const env = setup()
   await env.mounted.exposed.value.show(); await settle()
   expect(env.imagePath).not.toHaveBeenCalled()
-  env.mounted.exposed.value.manual(); await settle()
+  env.manualQr(); await settle()
   expect(env.imagePath).toHaveBeenCalledWith('school', '/qr-image', expect.any(Object), undefined, 'interaction')
 })
 
@@ -127,7 +158,7 @@ it('opens a loading dialog during a slow download, deduplicates it, and does not
   env.imagePath.mockReturnValueOnce(download.promise)
   const showing = env.mounted.exposed.value.show()
   await settle()
-  env.mounted.exposed.value.manual(); env.mounted.exposed.value.manual(); await settle()
+  env.manualQr(); env.manualQr(); await settle()
   expect(text(env.mounted.root)).toContain('二维码加载中')
   expect(env.showToast).not.toHaveBeenCalled()
   tap(findAll(env.mounted.root, target => target.type === 'button' && text(target) === '关闭')[0])
@@ -141,7 +172,7 @@ it('allows manual access without waiting for a slow banner or duplicating the QR
   env.imagePath.mockReturnValueOnce(banner.promise)
   const showing = env.mounted.exposed.value.show(); await settle()
   expect(env.available).toHaveBeenLastCalledWith(true)
-  env.mounted.exposed.value.manual(); await settle()
+  env.manualQr(); await settle()
   expect(qrImage(env.mounted.root)).toBeDefined()
   banner.resolve('/banner-local'); await showing; await settle()
   expect(env.display).toHaveBeenCalledOnce()
@@ -152,7 +183,7 @@ it('keeps configured availability on download failure and supports retry and nat
   const env = setup()
   env.imagePath.mockRejectedValueOnce(new Error('network'))
   await env.mounted.exposed.value.show()
-  env.mounted.exposed.value.manual(); await settle()
+  env.manualQr(); await settle()
   expect(env.available).toHaveBeenLastCalledWith(true)
   expect(text(env.mounted.root)).toContain('二维码加载失败')
   expect(text(env.mounted.root)).not.toContain('展示配置加载失败')
@@ -195,7 +226,7 @@ it('ignores a download that completes after the QR expires', async () => {
   const env = setup({ ends_at: '2026-11-30T04:00:01Z', popup_strategy: 'always' }), download = deferred<string>()
   env.imagePath.mockReturnValueOnce(download.promise)
   const showing = env.mounted.exposed.value.show(); await settle()
-  env.mounted.exposed.value.manual(); await settle()
+  env.manualQr(); await settle()
   await vi.advanceTimersByTimeAsync(1100)
   download.resolve('/expired'); await showing; await settle()
   expect(env.available).toHaveBeenLastCalledWith(false)
@@ -236,7 +267,7 @@ it.each(['daily', 'interval', 'always'])('preserves the %s automatic popup polic
   const env = setup({ popup_strategy: strategy })
   await env.mounted.exposed.value.show(); await settle()
   expect(!!qrImage(env.mounted.root)).toBe(strategy === 'always')
-  env.mounted.exposed.value.hide()
+  env.mounted.exposed.value.hide(); await settle()
   env.getStorageSync.mockReturnValue(0)
   await env.mounted.exposed.value.show(); await settle()
   expect(qrImage(env.mounted.root)).toBeDefined()
@@ -356,7 +387,7 @@ it('queues repeated QR requests behind a banner preview and never mounts two dia
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root)
   imageEvent(image, 'onLoad'); tap(image); await settle()
-  env.mounted.exposed.value.manual(); env.mounted.exposed.value.manual(); await settle()
+  env.manualQr(); env.manualQr(); await settle()
   expect(dialogs(env.mounted.root)).toHaveLength(1)
   expect(qrImage(env.mounted.root)).toBeUndefined()
   expect(env.setStorageSync).not.toHaveBeenCalled()
@@ -437,7 +468,7 @@ it.each(['expiry', 'scope', 'hide'])('drops a QR queued behind a banner after %s
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root)
   imageEvent(image, 'onLoad'); tap(image); await settle()
-  env.mounted.exposed.value.manual(); await settle()
+  env.manualQr(); await settle()
   if (reason === 'expiry') { await vi.advanceTimersByTimeAsync(1010); close(env.mounted.root) }
   else if (reason === 'scope') env.change()
   else env.mounted.exposed.value.hide()
@@ -474,7 +505,7 @@ it('rejects old native events immediately on a scope change before the next comp
   const oldQr = qrImage(env.mounted.root), oldBanner = bannerImage(env.mounted.root)
   env.change()
   imageEvent(oldQr, 'onLoad'); imageEvent(oldBanner, 'onLoad'); tap(oldBanner)
-  env.mounted.exposed.value.manual()
+  env.manualQr()
   await settle()
   expect(env.setStorageSync).not.toHaveBeenCalled()
   expect(env.event).not.toHaveBeenCalled()
@@ -504,7 +535,7 @@ it('does not create a new automatic popup opportunity when QR configuration firs
   expect(env.available).toHaveBeenLastCalledWith(true)
   expect(dialogs(env.mounted.root)).toHaveLength(0)
   expect(env.imagePath).toHaveBeenCalledOnce()
-  env.mounted.exposed.value.manual(); await settle()
+  env.manualQr(); await settle()
   expect(dialogs(env.mounted.root)).toHaveLength(1)
   expect(env.imagePath).toHaveBeenCalledTimes(2)
 })
