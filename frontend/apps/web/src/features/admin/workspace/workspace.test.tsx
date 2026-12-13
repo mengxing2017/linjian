@@ -12,6 +12,8 @@ import { ApiError } from '../../identity/api'
 import { readFileSync } from 'node:fs'
 import { URL as NodeURL } from 'node:url'
 import { messageAdvertisements, type MessageAdvertisement } from '../message-advertisements/api'
+import { schoolChanges } from '../school-changes/api'
+vi.mock('../school-changes/api', () => ({ schoolChanges: { list: vi.fn() } }))
 const registrationBlockApi = vi.hoisted(() => ({ registrationBlocks: vi.fn(), cancellationReviews: vi.fn() }))
 vi.mock('../miniapp-users/api/client', () => ({ registrationBlocksKey: ['linjian', 'registration-blocks'], registrationBlockApi }))
 vi.mock('../message-advertisements/api', async original => ({
@@ -63,6 +65,16 @@ function showManagement(view: string, platformAdmin = true, role: 'member' | 'op
   const client = new QueryClient({defaultOptions:{queries:{retry:false}}})
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/admin?school=school&view=${view}`]}><Workspace/><LocationProbe/></MemoryRouter></QueryClientProvider>)
 }
+
+it('clears only the account filter from the school change review URL', async () => {
+  vi.mocked(schoolChanges.list).mockResolvedValue({ items: [], page: { number: 1, size: 30, has_more: false } })
+  showManagement('school-changes&school-change-account=student', true, 'none', [])
+  fireEvent.click(await screen.findByRole('button', { name: '查看全部账号' }))
+  await waitFor(() => expect(screen.getByTestId('location').textContent).not.toContain('school-change-account'))
+  expect(screen.getByTestId('location').textContent).toContain('view=school-changes')
+  await waitFor(() => expect(schoolChanges.list).toHaveBeenLastCalledWith(expect.objectContaining({ account_id: undefined, page: 1, status: 'pending' }), expect.any(AbortSignal)))
+  expect(schoolChanges.list).toHaveBeenCalledWith(expect.objectContaining({ account_id: 'student' }), expect.any(AbortSignal))
+})
 
 it('switches the operations report between platform and school contexts', async () => {
   showManagement('operation-reports')
