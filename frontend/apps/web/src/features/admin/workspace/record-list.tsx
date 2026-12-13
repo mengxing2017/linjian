@@ -36,11 +36,12 @@ interface RecordListProps<T extends Row = Row> {
   showCreatedAt?: boolean
   searchPlaceholder?: string
   scrollWidth?: number
+  actionWidth?: number
 }
 
 export function RecordList<T extends Row = Row>({
   school, resource, columns, detail, status, onStatusChange, filters, actions, extraQuery,
-  rowActions, paginated = true, scrollWidth = 1030, loader, showCreatedAt = true, searchPlaceholder = '搜索标题或正文',
+  rowActions, paginated = true, scrollWidth = 1030, actionWidth = 150, loader, showCreatedAt = true, searchPlaceholder = '搜索标题或正文',
 }: RecordListProps<T>) {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
@@ -78,7 +79,7 @@ export function RecordList<T extends Row = Row>({
           columns={[
             ...columns(setSelectedId),
             ...(showCreatedAt ? [{ title: '创建时间', key: 'created', width: 180, render: (_: unknown, row: T) => formatAdminDateTime(row.created_at) }] : []),
-            { title: '操作', key: 'actions', width: 150, fixed: 'right', render: (_, row) => <Space size={0}>
+            { title: '操作', key: 'actions', width: actionWidth, fixed: 'right', render: (_, row) => <Space size={0}>
               <Button type="link" onClick={() => setSelectedId(row.id)}>详情</Button>
               {rowActions?.(row, close)}
             </Space> },

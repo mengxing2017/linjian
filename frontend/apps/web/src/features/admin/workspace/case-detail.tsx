@@ -5,6 +5,7 @@ import { Alert, Button, Descriptions, Form, Input, Select, Space } from 'antd'
 import { workspace, ApiError, type CaseManagementView, type ResolveCaseInput } from './api'
 import type { RecordDetailProps } from './record-list'
 import { CaseStateTag } from './case-columns'
+import { CasePostOriginalDisclosure, casePostId } from './case-post-original'
 import { ReviewImage } from './review-image'
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { notifySuccess } from '../../../shared/notify'
@@ -13,6 +14,7 @@ import { useOperationScope } from '../../../shared/use-operation-scope'
 
 export function CaseDetail({ school, record, reload, refresh }: RecordDetailProps<CaseManagementView> & { school: string; refresh: () => Promise<void> }) {
   const can = useSchoolPermission()
+  const postId = casePostId(record, school)
   const [form] = Form.useForm<Omit<ResolveCaseInput, 'revision'>>()
   const [busy, setBusy] = useState(false)
   const [conflict, setConflict] = useState(false)
@@ -44,7 +46,12 @@ export function CaseDetail({ school, record, reload, refresh }: RecordDetailProp
   }
   return <>
     <Descriptions title="基本信息" column={1} bordered items={[
-      { key: 'title', label: '内容概览 / 名称', children: record.kind === 'report' ? <EmojiText text={record.post_display_label || '举报内容不可用'} segments={record.post_display_label_segments} /> : record.title },
+      { key: 'title', label: '内容概览 / 名称', children: record.kind === 'report' ? <div>
+        <EmojiText text={record.post_display_label || '举报内容不可用'} segments={record.post_display_label_segments} />
+        {postId && can('content.case.read') && can('content.post.read')
+          ? <CasePostOriginalDisclosure key={`${school}:${postId}`} school={school} postId={postId} />
+          : <div>{record.school_id !== school ? '帖子原文不可用' : postId ? '无权限查看帖子原文' : '未关联帖子'}</div>}
+      </div> : record.title },
       { key: 'reporter', label: '举报人', children: record.reporter_name },
       { key: 'school', label: '学校', children: record.school_name },
       { key: 'state', label: '处理状态', children: <CaseStateTag state={record.state} /> },
