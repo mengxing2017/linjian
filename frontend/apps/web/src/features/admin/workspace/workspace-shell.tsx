@@ -86,6 +86,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     await cache.invalidateQueries({ queryKey: ['linjian', 'school-management'] })
   }
   function renderPage() {
+    if (tab === 'members' && leavingSession) return <Alert type="info" title="正在退出登录…" />
     if (school && !user.platform_admin && authorization.isPending) return <Alert type="info" title="正在加载本校有效权限…" />
     const fallback = () => navigate(allowedKeys[0] ?? 'posts')
     if (!tab) {
