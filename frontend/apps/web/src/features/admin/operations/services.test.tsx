@@ -196,6 +196,31 @@ it('saves a pasted short link under the current school without extra fields', as
   await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith('school', 'home-shortcuts', expect.objectContaining({ action: { kind: 'external', config: { action: { kind: 'mini_program', short_link: '#小程序://校园图书馆/FixtureToken' } } } }), undefined))
 })
 
+it('shows the selected post label instead of its ID, and searches by content', async () => {
+  const listing = await serviceApi.list('school', 'home-shortcuts')
+  const entry = { ...listing.items[0], school_id: 'school', action: { kind: 'internal_page' as const, page: 'post' as const, object_id: 'post-one' } }
+  vi.mocked(serviceApi.list).mockResolvedValue({ ...listing, items: [entry] })
+  let resolveInitial!: (value: Awaited<ReturnType<typeof serviceApi.postOptions>>) => void
+  vi.mocked(serviceApi.postOptions).mockReturnValueOnce(new Promise(resolve => { resolveInitial = resolve }))
+  const original = { id: 'post-one', title: '', display_label: '周五办理校园卡' }
+  const match = { id: 'post-two', title: '校内通知', display_label: '校内通知' }
+  vi.mocked(serviceApi.postOptions).mockResolvedValue({ id: 'current', items: [original, match] })
+  show(<OperationServices school="school" />, 'admin')
+  fireEvent.click(await screen.findByRole('button', { name: /^编\s*辑$/ }))
+  const drawer = within(await screen.findByRole('dialog'))
+  const picker = drawer.getByRole('combobox', { name: '目标帖子' })
+  expect(drawer.getByText('正在加载帖子…')).toBeTruthy()
+  expect(drawer.queryByText('post-one')).toBeNull()
+  await act(async () => resolveInitial({ id: 'current', items: [original] }))
+  expect(drawer.getByText(original.display_label)).toBeTruthy()
+  fireEvent.change(picker, { target: { value: '图书馆借阅规则' } })
+  await waitFor(() => expect(serviceApi.postOptions).toHaveBeenCalledWith('school', '图书馆借阅规则', 'post-one'))
+  await selectOption(picker, match.display_label)
+  expect(picker.closest('.ant-select-content')?.getAttribute('title')).toBe(match.display_label)
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
+  await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith('school', 'home-shortcuts', expect.objectContaining({ action: { kind: 'internal_page', page: 'post', object_id: 'post-two' } }), entry.id))
+})
+
 it('changes only the current school visibility of a platform entry', async () => {
   const row = { id: 'platform-entry', title: '平台入口', visible: true, revision: 0, hidden_reason: null, can_change: true }
   vi.mocked(serviceApi.listVisibility)
