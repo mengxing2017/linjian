@@ -308,44 +308,18 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .unwrap();
     assert_eq!(other_catalog["items"][0]["id"], json!(id));
-    assert!(
-        ops.execute(
+    let detail = ops
+        .execute(
             &root,
             Some(school),
-            Command::Services(ServiceCommand::Resolve {
-                id,
-                version: Some(Uuid::new_v4()),
-                channel: Some("mini_program".into())
-            })
+            Command::Services(ServiceCommand::Detail(id)),
         )
         .await
-        .is_err()
-    );
-    assert!(
-        ops.execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::Resolve {
-                id,
-                version: Some(version),
-                channel: Some("unknown".into())
-            })
-        )
-        .await
-        .is_err()
-    );
-    assert!(
-        ops.execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::Resolve {
-                id,
-                version: Some(version),
-                channel: Some("mini_program".into())
-            })
-        )
-        .await
-        .is_ok()
+        .unwrap();
+    assert_eq!(detail["action"]["version_id"], json!(version));
+    assert_eq!(
+        detail["destination"]["action"],
+        input["action"]["config"]["action"]
     );
     let catalog = ops
         .execute(
@@ -537,25 +511,21 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     assert_ne!(new_version, version);
     assert_eq!(changed["versions"][0]["state"], "draft");
     assert_eq!(changed["versions"][1]["state"], "withdrawn");
+    assert!(matches!(
+        ops.execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::Detail(id))
+        )
+        .await,
+        Err(Error::NotFound)
+    ));
     ops.execute(&root, None, decision(id, 6, new_version, 1, "submit"))
         .await
         .unwrap();
     ops.execute(&reviewer, None, decision(id, 7, new_version, 2, "approve"))
         .await
         .unwrap();
-    assert!(
-        ops.execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::Resolve {
-                id,
-                version: Some(version),
-                channel: None
-            })
-        )
-        .await
-        .is_err()
-    );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
             .fetch_one(&pool)
@@ -600,6 +570,40 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         );
     }
     let router = linjian_api::http::app_router(app.clone());
+    let detail_path = format!("/api/v1/schools/{school}/operation-services/{id}");
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(&detail_path)
+                .header("cookie", format!("linjian_session={token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let detail: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 100000).await.unwrap()).unwrap();
+    assert_eq!(detail["data"]["type"], "operation-services");
+    let attributes = &detail["data"]["attributes"];
+    assert_eq!(attributes["action"]["version_id"], json!(new_version));
+    assert_eq!(
+        attributes["destination"]["action"],
+        json!({"kind":"mini_program","short_link":"mp://UpdatedFixtureToken"})
+    );
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{detail_path}/resolve?version={new_version}"))
+                .header("cookie", format!("linjian_session={token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     for (method, path) in [
         (
             "GET",
