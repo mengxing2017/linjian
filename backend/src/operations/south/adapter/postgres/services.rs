@@ -31,7 +31,6 @@ pub(super) fn read_command(command: &ServiceCommand) -> bool {
             | ServiceCommand::ManageList { .. }
             | ServiceCommand::Catalog(_)
             | ServiceCommand::Detail(_)
-            | ServiceCommand::Resolve { .. }
             | ServiceCommand::ListVisibility(_)
             | ServiceCommand::ReadReport { .. }
     )
@@ -113,11 +112,6 @@ pub(super) async fn execute(
         ServiceCommand::Catalog(query) => catalog::catalog(context, query).await,
         ServiceCommand::ListVisibility(query) => catalog::list_visibility(context, query).await,
         ServiceCommand::Detail(id) => catalog::detail(context, id).await,
-        ServiceCommand::Resolve {
-            id,
-            version,
-            channel,
-        } => catalog::resolve(context, id, version, channel).await,
         ServiceCommand::SetVisibility { id, input } => {
             shortcut::set_visibility(context, id, input).await
         }

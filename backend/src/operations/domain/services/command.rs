@@ -29,11 +29,6 @@ pub enum ServiceCommand {
     },
     Catalog(CatalogQuery),
     Detail(Uuid),
-    Resolve {
-        id: Uuid,
-        version: Option<Uuid>,
-        channel: Option<String>,
-    },
     SetVisibility {
         id: Uuid,
         input: VisibilityInput,

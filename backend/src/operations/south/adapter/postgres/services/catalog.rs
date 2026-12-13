@@ -205,31 +205,6 @@ pub(super) async fn detail(context: CommandContext<'_, '_>, id: Uuid) -> Result<
     Ok(result)
 }
 
-pub(super) async fn resolve(
-    context: CommandContext<'_, '_>,
-    id: Uuid,
-    version: Option<Uuid>,
-    channel: Option<String>,
-) -> Result<Value> {
-    let CommandContext {
-        tx, actor, scope, ..
-    } = context;
-    let scope = school(scope)?;
-    auth_read(tx, actor, Some(scope), "member").await?;
-    let mut result = selected(tx, scope, id).await?;
-    if result["action"]["kind"] == "external" || version.is_some() {
-        require(
-            version.is_some_and(|version| result["action"]["version_id"] == version.to_string()),
-            "入口版本已变化，请刷新",
-        )?;
-    }
-    if let Some(channel) = channel {
-        require(result["destination"]["key"] == channel, "外部动作已不可用")?;
-    }
-    result["server_time"] = json!(Utc::now());
-    Ok(result)
-}
-
 pub(super) async fn media(
     context: CommandContext<'_, '_>,
     id: Uuid,

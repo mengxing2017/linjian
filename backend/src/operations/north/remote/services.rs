@@ -11,7 +11,7 @@ mod metrics;
 mod reports;
 mod shortcut;
 
-use catalog::{catalog, detail, media, resolve};
+use catalog::{catalog, detail, media};
 use management::{decision, list, manage_detail, post_options, remove, save};
 use metrics::{metric, outcome};
 use reports::{
@@ -74,10 +74,6 @@ pub(super) fn router() -> Router<Application> {
         .route(
             "/api/v1/schools/{school}/operation-services/{id}",
             get(detail),
-        )
-        .route(
-            "/api/v1/schools/{school}/operation-services/{id}/resolve",
-            get(resolve),
         )
         .route(
             "/api/v1/schools/{school}/operation-services/{id}/media/{asset}",

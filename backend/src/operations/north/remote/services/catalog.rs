@@ -32,25 +32,6 @@ pub(super) async fn detail(
     )
     .await
 }
-pub(super) async fn resolve(
-    State(app): State<Application>,
-    actor: Actor,
-    Path((school, id)): Path<(Uuid, Uuid)>,
-    Params(query): Params<ResolveInput>,
-) -> Result<ApiResponse> {
-    run(
-        app,
-        actor,
-        Some(school),
-        ServiceCommand::Resolve {
-            id,
-            version: query.version,
-            channel: query.channel,
-        },
-        "operation-service-resolutions",
-    )
-    .await
-}
 pub(super) async fn media(
     State(app): State<Application>,
     actor: Actor,
@@ -72,13 +53,6 @@ pub(super) async fn media(
             .await?,
     )
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct ResolveInput {
-    version: Option<Uuid>,
-    channel: Option<String>,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct MediaQuery {
