@@ -130,6 +130,17 @@ it('preserves comment and post tab URLs through browser history', async () => {
   expect(await screen.findByRole('tab', { name: '评论管理', selected: true })).toBeTruthy()
 })
 
+it.each([
+  { resource: 'posts', permission: 'content.post.read', forbidden: 'comments' },
+  { resource: 'comments', permission: 'content.comment.read', forbidden: 'posts' },
+])('shows only the permitted $resource content without single-item tabs', async ({ resource, permission, forbidden }) => {
+  permissions.mine.mockResolvedValue({ effective_permissions: [permission] })
+  showManagement(`posts&subview=${forbidden}`, false, 'operator')
+  await waitFor(() => expect(workspace.list).toHaveBeenCalledWith('school', resource, expect.any(String), expect.any(AbortSignal)))
+  expect(screen.queryByRole('tablist')).toBeNull()
+  expect(workspace.list).not.toHaveBeenCalledWith('school', forbidden, expect.anything(), expect.anything())
+})
+
 it('does not redirect the removed comment review URL', async () => {
   showManagement('comments', false, 'member')
   expect(await screen.findByText('页面不存在')).toBeTruthy()
