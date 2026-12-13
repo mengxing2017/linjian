@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import * as concurrency from '../src/shared/concurrency'
 import * as pageWindow from '../src/shared/page-window'
 import { component, findAll, mount, tap, text } from './support/vue-component'
@@ -16,9 +16,8 @@ function setup() {
   const metric = vi.fn().mockResolvedValue(undefined)
   const catalog = vi.fn(async (_school: string, query: { page: number }) => ({
     server_time: new Date().toISOString(), has_more: true,
-    items: [{ id: `service-${query.page}`, title: `服务${query.page}`, subtitle: '', badge: '', image_url: `image-${query.page}` }],
+    items: [{ id: `service-${query.page}`, title: `服务${query.page}`, icon: 'service' }],
   }))
-  const releaseImages = vi.fn()
   vi.stubGlobal('uni', {
     pageScrollTo: vi.fn(), navigateTo: vi.fn(),
     createIntersectionObserver: () => {
@@ -35,7 +34,11 @@ function setup() {
   const screen = component(new URL('../src/pages/operations/features/operations/Services.vue', import.meta.url), {
     './api': { serviceApi: { catalog } },
     '../school-context/context': { schoolContext: { id: 'school' }, scopeKey: () => 'scope', requireSchool: vi.fn().mockResolvedValue(true), onScopeChange: () => vi.fn() },
-    '../media/files': { imagePath: vi.fn(async (_school, source) => source), releaseImages },
+    '../../../../features/operations/ServiceIcon.vue': { default: defineComponent({
+      emits: ['load'],
+      setup: (_, { emit }) => () => h('image', { onLoad: () => emit('load') }),
+    }) },
+    './actions': { executeResourceAction: vi.fn() },
     '../../shared/concurrency': concurrency,
     '../../shared/page-window': pageWindow,
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
@@ -48,7 +51,7 @@ function setup() {
     ;(image.props.onLoad as () => void)()
     await nextTick()
   }
-  return { mounted, catalog, metric, observers, releaseImages, imageLoaded }
+  return { mounted, catalog, metric, observers, imageLoaded }
 }
 
 it('keeps unexposed earlier-page observers live across appends and disconnects after one impression', async () => {
@@ -65,19 +68,18 @@ it('keeps unexposed earlier-page observers live across appends and disconnects a
   expect(observers[1].disconnect).toHaveBeenCalledOnce()
 })
 
-it('replaces a full group, releases old resources and rejects stale exposure callbacks', async () => {
-  const { mounted, metric, observers, releaseImages, catalog, imageLoaded } = setup()
+it('replaces a full group, disconnects observers and rejects stale exposure callbacks', async () => {
+  const { mounted, metric, observers, catalog, imageLoaded } = setup()
   await mounted.exposed.value.show(); await nextTick()
   await imageLoaded(0)
   await mounted.exposed.value.loadMore()
   await mounted.exposed.value.loadMore(); await nextTick()
   expect(findAll(mounted.root, target => target.type === 'image')).toHaveLength(3)
   expect(text(mounted.root)).toContain('下一组')
-  const releases = releaseImages.mock.calls.length
   await mounted.exposed.value.loadMore(); await nextTick()
   expect(findAll(mounted.root, target => target.type === 'image')).toHaveLength(1)
   expect(text(mounted.root)).not.toContain('服务1')
-  expect(releaseImages.mock.calls.length).toBeGreaterThan(releases)
+  expect(observers[0].disconnect).toHaveBeenCalledOnce()
   observers[0].callback!({ intersectionRatio: 1 })
   expect(metric).not.toHaveBeenCalled()
   tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '上一组')[0])
