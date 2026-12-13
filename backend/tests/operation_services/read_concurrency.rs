@@ -140,7 +140,7 @@ async fn operation_reads_use_snapshots_without_creating_or_locking_configuration
         },
         Command::FeedbackList(Query::default()),
         Command::Services(ServiceCommand::Catalog(CatalogQuery::default())),
-        Command::Services(ServiceCommand::Preview(CatalogQuery::default())),
+        Command::Services(ServiceCommand::ListVisibility(CatalogQuery::default())),
         Command::Services(ServiceCommand::ManageList {
             entity: "home-shortcuts".into(),
             query: CatalogQuery::default(),

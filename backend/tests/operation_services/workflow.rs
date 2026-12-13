@@ -123,7 +123,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .unwrap();
     let ops = Service(Repository(pool.clone(), Default::default()));
-    let input = json!({"revision":0,"title":"图书服务","subtitle":"图书查询","badge":"免费","image_ref":asset["image_ref"],"note":"仅平台联系人","action":{"kind":"external","config":{"school_ids":[school,other],"promoted":true,"provider":"示例提供方","purpose":"查询图书","disclosure":"访问第三方服务","contact":"站内客服","complaint":"学校投诉入口","action":{"kind":"copy_link","url":"https://library.example.com/service"}}},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
+    let input = json!({"revision":0,"title":"图书服务","subtitle":"","badge":"","image_ref":{"kind":"builtin","name":"posts"},"note":"仅平台联系人","action":{"kind":"external","config":{"school_ids":[school,other],"promoted":false,"provider":"示例提供方","purpose":"","disclosure":"","contact":"","complaint":"","action":{"kind":"mini_program","app_id":"wx1234567890abcdef","path":"pages/library/index"}}},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
     let shortcut = ops
         .execute(&root, None, save("home-shortcuts", input.clone(), None))
         .await
@@ -157,6 +157,8 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     let mut note_edit = input.clone();
     note_edit["revision"] = json!(3);
     note_edit["note"] = json!("更新后台备注");
+    note_edit["active"] = json!(true);
+    note_edit["featured"] = json!(true);
     let saved = ops
         .execute(&root, None, save("home-shortcuts", note_edit, Some(id)))
         .await
@@ -179,7 +181,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
             Command::Services(ServiceCommand::Resolve {
                 id,
                 version: Some(Uuid::new_v4()),
-                channel: Some("copy_link".into())
+                channel: Some("mini_program".into())
             })
         )
         .await
@@ -205,7 +207,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
             Command::Services(ServiceCommand::Resolve {
                 id,
                 version: Some(version),
-                channel: Some("copy_link".into())
+                channel: Some("mini_program".into())
             })
         )
         .await
@@ -220,7 +222,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .unwrap();
     assert_eq!(catalog["featured"][0]["id"], shortcut["id"]);
-    assert_eq!(catalog["items"][0]["badge"], "合作推广");
+    assert_eq!(catalog["items"][0]["icon"], "posts");
     assert!(!catalog.to_string().contains("更新后台备注"));
     assert!(catalog["items"][0]["destination"].is_null());
     assert!(
@@ -232,21 +234,22 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .is_err()
     );
-    let overlay = OverrideInput {
+    let visibility = VisibilityInput {
         revision: 0,
         token: catalog["token"].as_str().unwrap().into(),
-        presentation: Presentation {
-            active: Some(false),
-            ..Default::default()
-        },
+        active: false,
     };
-    ops.execute(
-        &root,
-        Some(school),
-        Command::Services(ServiceCommand::Override { id, input: overlay }),
-    )
-    .await
-    .unwrap();
+    let hidden = ops
+        .execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::SetVisibility {
+                id,
+                input: visibility,
+            }),
+        )
+        .await
+        .unwrap();
     assert!(
         ops.execute(
             &root,
@@ -268,7 +271,14 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     ops.execute(
         &root,
         Some(school),
-        Command::Services(ServiceCommand::Reset { id, revision: 1 }),
+        Command::Services(ServiceCommand::SetVisibility {
+            id,
+            input: VisibilityInput {
+                revision: 1,
+                token: hidden["token"].as_str().unwrap().into(),
+                active: true,
+            },
+        }),
     )
     .await
     .unwrap();
@@ -280,14 +290,14 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         attempt_id: Some(Uuid::new_v4()),
         display_cycle: Uuid::new_v4(),
         occurred_at: chrono::Utc::now(),
-        channel: Some("copy_link".into()),
+        channel: Some("mini_program".into()),
         target_version_id: Some(version),
     };
     let result = OutcomeInput {
         event_id: Uuid::new_v4(),
         click_id: click.event_id,
-        outcome: "copy_success".into(),
-        stage: "clipboard_api".into(),
+        outcome: "api_success".into(),
+        stage: "navigation_api".into(),
         attempt_id: click.attempt_id.unwrap(),
         occurred_at: chrono::Utc::now(),
     };
@@ -376,11 +386,11 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .is_err()
     );
-    let counts:(i64,i64)=sqlx::query_as("SELECT clicks,copy_success FROM operation_daily_metrics WHERE school_id=$1 AND resource_id=$2").bind(school).bind(id).fetch_one(&pool).await.unwrap();
+    let counts:(i64,i64)=sqlx::query_as("SELECT clicks,api_success FROM operation_daily_metrics WHERE school_id=$1 AND resource_id=$2").bind(school).bind(id).fetch_one(&pool).await.unwrap();
     assert_eq!(counts, (1, 1));
     let mut changed = input;
     changed["revision"] = json!(5);
-    changed["action"]["config"]["action"]["url"] = json!("https://library.example.com/updated");
+    changed["action"]["config"]["action"]["path"] = json!("pages/library/updated");
     let changed = ops
         .execute(&root, None, save("home-shortcuts", changed, Some(id)))
         .await
@@ -455,6 +465,61 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
             "missing {key}"
         );
     }
+    let router = linjian_api::http::app_router(app.clone());
+    for (method, path) in [
+        (
+            "GET",
+            format!("/api/v1/schools/{school}/home-shortcuts/preview"),
+        ),
+        ("POST", "/api/v1/platform/home-shortcuts/preview".into()),
+        (
+            "POST",
+            format!("/api/v1/schools/{school}/home-shortcuts/preview"),
+        ),
+        (
+            "POST",
+            format!("/api/v1/schools/{school}/home-shortcuts/order"),
+        ),
+        (
+            "POST",
+            format!("/api/v1/schools/{school}/home-shortcuts/batch-status"),
+        ),
+        (
+            "PATCH",
+            format!("/api/v1/schools/{school}/home-shortcut-overrides/{id}"),
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("cookie", format!("linjian_session={token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            response.status(),
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+        ));
+    }
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/schools/{school}/home-shortcut-visibility"))
+                .header("cookie", format!("linjian_session={token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 100000).await.unwrap()).unwrap();
+    assert_eq!(body["data"]["type"], "home-shortcut-visibility");
     let snapshot = migration::export(&pool, &Default::default()).await.unwrap();
     let target_schema = format!("service_restore_{}", Uuid::new_v4().simple());
     let target_pool = isolated(&admin, &target_schema).await;
@@ -462,7 +527,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     migration::import(&target_pool, &snapshot, false, &Default::default())
         .await
         .unwrap();
-    let restored:(i64,i64)=sqlx::query_as("SELECT clicks,copy_success FROM operation_daily_metrics WHERE school_id=$1 AND resource_id=$2").bind(school).bind(id).fetch_one(&target_pool).await.unwrap();
+    let restored:(i64,i64)=sqlx::query_as("SELECT clicks,api_success FROM operation_daily_metrics WHERE school_id=$1 AND resource_id=$2").bind(school).bind(id).fetch_one(&target_pool).await.unwrap();
     assert_eq!(restored, (1, 1));
     target_pool.close().await;
     pool.close().await;
@@ -481,22 +546,22 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn draft_preview_batch_atomicity_and_reports_are_scoped() {
+async fn shortcut_visibility_and_reports_are_scoped() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
     .await
     .unwrap();
-    let schema = format!("service_batches_{}", Uuid::new_v4().simple());
+    let schema = format!("service_visibility_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &schema).await;
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
-    let root = actor(&app, "batch-root").await;
+    let root = actor(&app, "visibility-root").await;
     let school: Uuid = app
         .schools
         .create(
             &root,
-            "批量操作学校",
+            "本校显隐学校",
             23.1,
             113.3,
             ["广东省", "广州市", "天河区"],
@@ -533,21 +598,13 @@ async fn draft_preview_batch_atomicity_and_reports_are_scoped() {
         .upload(&root, None, png.get_ref().clone(), Default::default())
         .await
         .unwrap();
-    let local_asset = media
-        .upload(&root, Some(school), png.into_inner(), Default::default())
-        .await
-        .unwrap();
     let ops = Service(Repository(pool.clone(), Default::default()));
-    let input = |image: Value, title: &str| json!({"revision":0,"title":title,"subtitle":"","badge":"","image_ref":image,"note":null,"action":{"kind":"none"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
+    let input = |name: &str, title: &str| json!({"revision":0,"title":title,"subtitle":"","badge":"","image_ref":{"kind":"builtin","name":name},"note":null,"action":{"kind":"internal_page","page":"feed"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
     let global = ops
         .execute(
             &root,
             None,
-            save(
-                "home-shortcuts",
-                input(platform_asset["image_ref"].clone(), "平台服务"),
-                None,
-            ),
+            save("home-shortcuts", input("service", "平台服务"), None),
         )
         .await
         .unwrap();
@@ -555,68 +612,39 @@ async fn draft_preview_batch_atomicity_and_reports_are_scoped() {
         .execute(
             &root,
             Some(school),
-            save(
-                "home-shortcuts",
-                input(local_asset["image_ref"].clone(), "本校一"),
-                None,
-            ),
+            save("home-shortcuts", input("school", "本校一"), None),
         )
         .await
         .unwrap();
-    let second = ops
+    ops.execute(
+        &root,
+        Some(school),
+        save("home-shortcuts", input("school", "本校二"), None),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE operation_resources SET active=true WHERE kind='shortcut'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let global_id = global["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let first_id = first["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let visibility = ops
         .execute(
             &root,
             Some(school),
-            save(
-                "home-shortcuts",
-                input(local_asset["image_ref"].clone(), "本校二"),
-                None,
-            ),
+            Command::Services(ServiceCommand::ListVisibility(CatalogQuery {
+                size: Some(1),
+                ..Default::default()
+            })),
         )
         .await
         .unwrap();
-    let preview = ops
-        .execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::Preview(CatalogQuery::default())),
-        )
-        .await
-        .unwrap();
-    assert_eq!(preview["preview"], true);
-    let token = preview["token"].as_str().unwrap().to_owned();
-    let draft = DraftPreviewInput {
-        token: token.clone(),
-        at: chrono::Utc::now(),
-        resource_id: None,
-        platform_default: false,
-        draft: serde_json::from_value(input(local_asset["image_ref"].clone(), "未保存草稿"))
-            .unwrap(),
-    };
-    let result = ops
-        .execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::DraftPreview(draft)),
-        )
-        .await
-        .unwrap();
-    assert!(
-        result["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["title"] == "未保存草稿")
-    );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM operation_resources WHERE kind='shortcut'"
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap(),
-        3
+        visibility["items"],
+        json!([{"id": global_id, "title": "平台服务", "visible": true, "hidden_reason": null, "can_change": true, "revision": 0}])
     );
+    assert_eq!(visibility["has_more"], false);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM operation_metric_events")
             .fetch_one(&pool)
@@ -624,114 +652,57 @@ async fn draft_preview_batch_atomicity_and_reports_are_scoped() {
             .unwrap(),
         0
     );
-    let global_id = global["id"].as_str().unwrap().parse::<Uuid>().unwrap();
-    let first_id = first["id"].as_str().unwrap().parse::<Uuid>().unwrap();
-    let second_id = second["id"].as_str().unwrap().parse::<Uuid>().unwrap();
-    let bad = BatchInput {
-        token: token.clone(),
-        items: vec![
-            BatchItem {
-                id: global_id,
-                revision: 0,
-                active: None,
+    let change = |id, token: &str, revision, active| {
+        Command::Services(ServiceCommand::SetVisibility {
+            id,
+            input: VisibilityInput {
+                revision,
+                token: token.into(),
+                active,
             },
-            BatchItem {
-                id: first_id,
-                revision: 1,
-                active: None,
-            },
-            BatchItem {
-                id: second_id,
-                revision: 9,
-                active: None,
-            },
-        ],
+        })
     };
+    let token = visibility["token"].as_str().unwrap();
+    assert!(matches!(
+        ops.execute(&root, Some(school), change(global_id, token, 9, false))
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        ops.execute(&root, Some(school), change(first_id, token, 0, false))
+            .await,
+        Err(Error::NotFound)
+    ));
+    let hidden = ops
+        .execute(&root, Some(school), change(global_id, token, 0, false))
+        .await
+        .unwrap();
+    assert_ne!(hidden["token"], token);
     assert!(matches!(
         ops.execute(
             &root,
             Some(school),
-            Command::Services(ServiceCommand::Batch {
-                reorder: true,
-                input: bad
-            })
+            Command::Services(ServiceCommand::Detail(global_id))
         )
         .await,
-        Err(Error::Conflict)
+        Err(Error::NotFound)
     ));
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM school_shortcut_overrides")
-            .fetch_one(&pool)
-            .await
-            .unwrap(),
-        0
-    );
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT revision FROM operation_resources WHERE id=$1")
-            .bind(first_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap(),
-        1
-    );
-    let good = BatchInput {
-        token: token.clone(),
-        items: vec![
-            BatchItem {
-                id: global_id,
-                revision: 0,
-                active: None,
-            },
-            BatchItem {
-                id: first_id,
-                revision: 1,
-                active: None,
-            },
-            BatchItem {
-                id: second_id,
-                revision: 1,
-                active: None,
-            },
-        ],
-    };
     ops.execute(
         &root,
         Some(school),
-        Command::Services(ServiceCommand::Batch {
-            reorder: true,
-            input: good,
-        }),
+        change(global_id, hidden["token"].as_str().unwrap(), 1, true),
     )
     .await
     .unwrap();
-    let catalog = ops
-        .execute(
+    assert!(
+        ops.execute(
             &root,
             Some(school),
-            Command::Services(ServiceCommand::Catalog(CatalogQuery::default())),
+            Command::Services(ServiceCommand::Detail(global_id))
         )
         .await
-        .unwrap();
-    assert_eq!(catalog["items"][0]["id"], global["id"]);
-    assert_ne!(catalog["token"], token);
-    let overlay = OverrideInput {
-        revision: 1,
-        token: catalog["token"].as_str().unwrap().into(),
-        presentation: Presentation {
-            subtitle: Some(String::new()),
-            ..Default::default()
-        },
-    };
-    ops.execute(
-        &root,
-        Some(school),
-        Command::Services(ServiceCommand::Override {
-            id: global_id,
-            input: overlay,
-        }),
-    )
-    .await
-    .unwrap();
+        .is_ok()
+    );
     assert!(
         ops.download(
             &root,
@@ -748,7 +719,7 @@ async fn draft_preview_batch_atomicity_and_reports_are_scoped() {
             }
         )
         .await
-        .is_ok()
+        .is_err()
     );
     let event = MetricInput {
         event_id: Uuid::new_v4(),

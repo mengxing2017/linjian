@@ -3,7 +3,7 @@ use crate::{PgPool, Uuid, Value, bootstrap, database, isolated, json};
 use linjian_api::{
     business::Actor,
     operations::{
-        domain::services::{CatalogQuery, OverrideInput, Presentation, ServiceCommand},
+        domain::services::{CatalogQuery, ServiceCommand, VisibilityInput},
         north::local::Service,
         south::{adapter::postgres::Repository, port::Command},
     },
@@ -35,29 +35,14 @@ async fn setup() -> (PgPool, PgPool, String, Actor, Uuid, Value, Value) {
         .unwrap()
         .parse()
         .unwrap();
-    let media = linjian_api::schools::north::artwork::Service(
-        linjian_api::schools::south::adapter::postgres::Repository(pool.clone()),
-    );
-    let mut png = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::new_rgb8(2, 2)
-        .write_to(&mut png, image::ImageFormat::Png)
-        .unwrap();
-    let platform = media
-        .upload(&root, None, png.get_ref().clone(), Default::default())
-        .await
-        .unwrap();
-    let local = media
-        .upload(&root, Some(school), png.into_inner(), Default::default())
-        .await
-        .unwrap();
     (
         admin,
         pool,
         schema,
         root,
         school,
-        platform["image_ref"].clone(),
-        local["image_ref"].clone(),
+        json!({"kind":"builtin","name":"service"}),
+        json!({"kind":"builtin","name":"school"}),
     )
 }
 
@@ -71,7 +56,7 @@ async fn finish(admin: PgPool, pool: PgPool, schema: String) {
 }
 
 fn shortcut(image: Value) -> Value {
-    json!({"revision":0,"title":"删除测试入口","subtitle":"","badge":"","image_ref":image,"note":null,"action":{"kind":"none"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null})
+    json!({"revision":0,"title":"删除测试入口","subtitle":"","badge":"","image_ref":image,"note":null,"action":{"kind":"internal_page","page":"feed"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null})
 }
 
 fn delete(entity: &str, id: Uuid, revision: i64) -> Command {
@@ -104,6 +89,11 @@ async fn shortcut_deletion_releases_live_overrides_and_preserves_publications() 
         .await
         .unwrap();
     let id: Uuid = global_entry["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE operation_resources SET active=true WHERE id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
     let catalog = ops
         .execute(
             &root,
@@ -115,15 +105,12 @@ async fn shortcut_deletion_releases_live_overrides_and_preserves_publications() 
     ops.execute(
         &root,
         Some(school),
-        Command::Services(ServiceCommand::Override {
+        Command::Services(ServiceCommand::SetVisibility {
             id,
-            input: OverrideInput {
+            input: VisibilityInput {
                 revision: 0,
                 token: catalog["token"].as_str().unwrap().into(),
-                presentation: Presentation {
-                    image_ref: Some(serde_json::from_value(local.clone()).unwrap()),
-                    ..Default::default()
-                },
+                active: false,
             },
         }),
     )
@@ -168,15 +155,12 @@ async fn shortcut_deletion_releases_live_overrides_and_preserves_publications() 
     ops.execute(
         &root,
         Some(other),
-        Command::Services(ServiceCommand::Override {
+        Command::Services(ServiceCommand::SetVisibility {
             id,
-            input: OverrideInput {
+            input: VisibilityInput {
                 revision: 0,
                 token: other_catalog["token"].as_str().unwrap().into(),
-                presentation: Presentation {
-                    title: Some("另一学校的标题".into()),
-                    ..Default::default()
-                },
+                active: false,
             },
         }),
     )
