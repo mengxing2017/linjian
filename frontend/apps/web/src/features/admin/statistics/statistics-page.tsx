@@ -18,14 +18,16 @@ import {
   Tag,
 } from 'antd'
 import {
+  ApiError,
   statisticsApi,
   type StatisticsQuery,
   type Period,
+  type StatisticsReport,
   type StatisticsView,
 } from './api'
 import { changeLabel, metricNames, shanghai } from './metrics'
 import { titles, metricGroups, coverageReasons } from './views'
-import { PeriodPanel } from './period-panel'
+import { ActivityPanel } from './activity-panel'
 import { ContentPanel } from './content-panel'
 import { RegistrationPanel } from './registration-panel'
 import { OverviewPanel, overviewViews, type OverviewMetric, type OverviewView } from './overview-panel'
@@ -80,7 +82,8 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
   const overview = view === 'overview'
   const content = view === 'content'
   const registration = view === 'registration'
-  const compact = overview || content || registration
+  const activity = view === 'activity'
+  const compact = overview || content || registration || activity
   const metricKeys = metricGroups[view]
 
   const authorized = schools.filter(
@@ -123,14 +126,20 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
         query.start_date! > query.end_date! ||
         query.end_date! > date() ||
         (Date.parse(query.end_date!) - Date.parse(query.start_date!)) / 86400000 >= 366 ||
-        ((content || registration) && !['day', 'week', 'month'].includes(query.granularity ?? ''))
+        ((content || registration || activity) && !['day', 'week', 'month'].includes(query.granularity ?? ''))
       : !isCalendarDate(query.anchor_date) || query.anchor_date! > date()
 
   if (!scope && user.platform_admin && params.get('statistics_status'))
     query.school_status = params.get('statistics_status') as StatisticsQuery['school_status']
   const options = reportOptions(user.id, scope, query)
   const q = useQuery({ ...options, enabled: allowed && !invalidDates })
-  const r = invalidDates || q.error || !allowed ? undefined : q.data
+  const accessError = q.error instanceof ApiError && [401, 403].includes(q.error.status)
+  const [deniedSnapshots] = useState(() => new WeakSet<StatisticsReport>())
+  useEffect(() => {
+    if (activity && accessError && q.data) deniedSnapshots.add(q.data)
+  }, [activity, accessError, q.data, deniedSnapshots])
+  const r = invalidDates || !allowed || (q.error && !activity) || accessError ||
+    (activity && q.data && deniedSnapshots.has(q.data)) ? undefined : q.data
   const trend = useQuery({
     ...reportOptions(user.id, scope, { ...query, view: overviewViews[selectedMetric], comparison: 'none' }),
     enabled: overview && !!r,
@@ -174,14 +183,14 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
       a.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      setExportError(error instanceof Error ? error.message : '导出失败')
+      if (snapshotRef.current === r.id) setExportError(error instanceof Error ? error.message : '导出失败')
     } finally {
       setExporting(false)
     }
   }
   const drill = (value: string) => {
     if (period === 'day') return
-    update({ period: period === 'year' ? 'month' : 'day', date: date(new Date(value)) })
+    update({ period: period === 'year' || (activity && r?.granularity === 'month') ? 'month' : 'day', date: date(new Date(value)) })
   }
   const shiftedDate = (amount: number) => {
     const d = new Date(`${query.anchor_date ?? date()}T00:00:00Z`)
@@ -316,19 +325,6 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
               />
             </>
           ) : compact ? <div className="statistics-compact-dates">{standardDates}</div> : standardDates}
-          {!compact && view !== 'schools' && (
-            <Select
-              aria-label="图表对比期"
-              style={{ width: 140 }}
-              value={comparison}
-              options={[
-                { value: 'previous', label: '环比' },
-                { value: 'year', label: '同比' },
-                { value: 'none', label: '不显示对比' },
-              ]}
-              onChange={setComparison}
-            />
-          )}
     </>
   )
   if (!allowed) {
@@ -417,6 +413,18 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
           onExport={() => void download('periods')}
         />
       )}
+      {activity && (
+        <ActivityPanel
+          key={`${user.id}-${scope}`}
+          report={r}
+          comparison={comparison}
+          onComparison={setComparison}
+          onSelect={drill}
+          exporting={exporting}
+          canExport={canExport}
+          onExport={() => void download('periods')}
+        />
+      )}
       {!compact && r && (
         <>
           <p>
@@ -463,19 +471,6 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
               </Col>
             ))}
           </Row>
-          {view === 'activity' && !r.coverage.activity && (
-            <Alert type="info" title="所选期间的访问数据尚不完整，暂不显示相关人数和增长率。" />
-          )}
-          <PeriodPanel
-            key={`period-${view}-${user.id}-${scope}`}
-            report={r}
-            view={view}
-            comparison={comparison}
-            onSelect={drill}
-            exporting={exporting}
-            canExport={canExport}
-            onExport={() => void download('periods')}
-          />
           {view === 'schools' && (
             <SchoolComparison
               key={`schools-${r.id}`}

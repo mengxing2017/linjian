@@ -1,13 +1,12 @@
-import { useState } from 'react'
-import { Button, Space, Table } from 'antd'
-import type { Metrics, StatisticsReport, StatisticsView } from './api'
+import { Button, Table } from 'antd'
+import type { Metrics, StatisticsReport } from './api'
 import { metricNames, metricUnit, formatValue, shanghai } from './metrics'
-import { TrendPanel } from './charts/trend-panel'
-import { labels, metricGroups } from './views'
+import { labels } from './views'
 
-export function PeriodTable({ report, metricKeys, onSelect, compact, showUnits }: {
+export function PeriodTable({ report, metricKeys, columnNames, onSelect, compact, showUnits }: {
   report: StatisticsReport
   metricKeys: (keyof Metrics)[]
+  columnNames?: Partial<Record<keyof Metrics, string>>
   onSelect?: (date: string) => void
   compact?: boolean
   showUnits?: boolean
@@ -29,7 +28,7 @@ export function PeriodTable({ report, metricKeys, onSelect, compact, showUnits }
         },
       },
       ...metricKeys.map((key) => ({
-        title: metricNames[key], key,
+        title: columnNames?.[key] ?? metricNames[key], key,
         render: (_: unknown, bucket: (typeof report.buckets)[number]) => {
           if (compact && bucket.state === 'future') return ''
           const value = bucket.metrics[key]
@@ -38,50 +37,4 @@ export function PeriodTable({ report, metricKeys, onSelect, compact, showUnits }
       })),
     ]}
   />
-}
-
-export function PeriodPanel({
-  report: r,
-  view,
-  comparison,
-  onSelect: drill,
-  exporting,
-  canExport = true,
-  onExport,
-}: {
-  report: StatisticsReport
-  view: StatisticsView
-  comparison: string
-  onSelect: (date: string) => void
-  canExport?: boolean
-  exporting: boolean
-  onExport: () => void
-}) {
-  const metricKeys = metricGroups[view]
-  const [detailOpen, setDetailOpen] = useState(false)
-  return (
-    <>
-      {view === 'activity' && (
-          <>
-            <TrendPanel
-              report={r}
-              view={view}
-              comparison={comparison}
-              onSelect={r.granularity === 'hour' ? undefined : drill}
-            />
-            <Space style={{ margin: '16px 0' }}>
-              <Button onClick={() => setDetailOpen(!detailOpen)}>
-                {detailOpen ? '收起周期明细' : '查看周期明细'}
-              </Button>
-              <Button disabled={!canExport} loading={exporting} onClick={onExport}>
-                导出当前周期 CSV
-              </Button>
-            </Space>
-            {detailOpen && (
-              <PeriodTable report={r} metricKeys={metricKeys} onSelect={r.granularity === 'hour' ? undefined : drill} />
-            )}
-          </>
-      )}
-    </>
-  )
 }

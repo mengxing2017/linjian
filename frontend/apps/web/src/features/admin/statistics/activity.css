@@ -1,0 +1,22 @@
+.statistics-activity-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.statistics-activity-metric {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+.statistics-activity-label { font-weight: 600; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.statistics-activity-value { font-size: var(--font-size-2xl); line-height: 1.35; font-weight: 700; font-variant-numeric: tabular-nums; }
+.statistics-activity-note { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.statistics-activity-warning { font-size: var(--font-size-xs); color: var(--color-warning); }
+.statistics-activity-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.statistics-activity-legend { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-inline-end: 4px; }
+.statistics-activity-export { margin-block-end: var(--space-2); }
+.statistics-activity .ant-card-head-wrapper { padding-block: var(--space-1); }
+.statistics-activity .ant-card-extra { max-width: 100%; }
+@container (max-width: 440px) {
+  .statistics-activity-metric { padding: var(--space-2); }
+  .statistics-activity-value { font-size: var(--font-size-lg); }
+}
