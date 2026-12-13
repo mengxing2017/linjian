@@ -17,11 +17,28 @@ beforeEach(() => {
     removeStorageSync: vi.fn(key => storage.delete(key)),
     login: vi.fn().mockResolvedValue({ code: 'wechat' }),
     reLaunch: vi.fn().mockResolvedValue(undefined),
+    setClipboardData: vi.fn(),
   })
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 const settle = async () => { for (let i = 0; i < 12; i++) await nextTick() }
 function button(root: TestNode, label: string) { return findAll(root, node => node.type === 'button' && text(node) === label)[0] }
+
+it('copies only the receipt ID and removes it when the lookup expires', async () => {
+  vi.useFakeTimers()
+  const state = setup(), mounted = state.result()
+  saveCancellation({ input, accountScope: 'account', expiresAt: Date.now() + 3000, receipt })
+  await mounted.exposed.value.show()
+  await settle()
+  expect(text(mounted.root)).toContain('注销回执编号：request')
+  tap(button(mounted.root, '复制回执编号'))
+  expect(uni.setClipboardData).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ data: receipt.id }))
+  await vi.advanceTimersByTimeAsync(3000)
+  await settle()
+  expect(button(mounted.root, '复制回执编号')).toBeUndefined()
+  expect(text(mounted.root)).not.toContain(receipt.id)
+  mounted.unmount()
+})
 function setup() {
   const user = { id: 'account', display_name: '成员', bound_school_id: 'school' }
   const session = reactive({ user, state: 'authenticated' })
