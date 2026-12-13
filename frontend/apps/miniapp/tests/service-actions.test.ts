@@ -3,11 +3,17 @@ import { executeServiceChannel } from '../src/pages/operations/features/operatio
 afterEach(()=>vi.unstubAllGlobals())
 it('invokes mini-program navigation synchronously in the user gesture stack',()=>{
   const navigateToMiniProgram=vi.fn(),done=vi.fn()
-  vi.stubGlobal('uni',{navigateToMiniProgram})
-  executeServiceChannel({key:'mini',label:'访问服务',action:{kind:'mini_program',app_id:'wx0123456789abcdef',path:'pages/index'}},'resource',undefined,done)
-  expect(navigateToMiniProgram).toHaveBeenCalledTimes(1)
+  vi.stubGlobal('wx',{navigateToMiniProgram})
+  executeServiceChannel({key:'mini',label:'访问服务',action:{kind:'mini_program',short_link:'#小程序://校园图书馆/FixtureToken'}},'resource',undefined,done)
+  expect(navigateToMiniProgram).toHaveBeenCalledExactlyOnceWith({shortLink:'#小程序://校园图书馆/FixtureToken',success:expect.any(Function),fail:expect.any(Function)})
   navigateToMiniProgram.mock.calls[0][0].fail({errMsg:'navigateToMiniProgram:fail cancel'})
   expect(done).toHaveBeenCalledWith('cancel')
+})
+it('reports failure without falling back to a web link if native navigation is unavailable',()=>{
+  vi.stubGlobal('wx',{})
+  const done=vi.fn()
+  executeServiceChannel({key:'mini',label:'访问服务',action:{kind:'mini_program',short_link:'mp://FixtureToken'}},'resource',undefined,done)
+  expect(done).toHaveBeenCalledExactlyOnceWith('fail')
 })
 it('reports clipboard success rather than claiming the browser or service opened',()=>{
   const setClipboardData=vi.fn(),done=vi.fn()
