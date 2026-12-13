@@ -2,7 +2,6 @@ use super::*;
 
 pub(super) async fn validate_shortcut(
     tx: &mut Transaction<'_, Postgres>,
-    actor: &Actor,
     scope: Option<Uuid>,
     input: &ShortcutInput,
 ) -> Result<()> {
@@ -18,11 +17,7 @@ pub(super) async fn validate_shortcut(
             )
             .await?
         }
-        ShortcutAction::External { .. } => {
-            actor.platform()?;
-            require(scope.is_none(), "本校入口不能配置外部动作")?;
-        }
-        ShortcutAction::None => {}
+        ShortcutAction::External { .. } | ShortcutAction::None => {}
     }
     Ok(())
 }
@@ -33,13 +28,9 @@ pub(super) async fn write_shortcut(
     scope: Option<Uuid>,
     object: Uuid,
     value: &ShortcutInput,
-    files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<()> {
     let external = match &value.action {
-        ShortcutAction::External { config } => {
-            validate_target(tx, config, files).await?;
-            Some(json!(config))
-        }
+        ShortcutAction::External { config } => Some(json!(config)),
         _ => None,
     };
     let current: Option<(Uuid, Value)> = sqlx::query_as("SELECT v.id,v.config FROM operation_resources r JOIN operation_entry_versions v ON v.id=r.target_version_id AND v.entry_id=r.id WHERE r.id=$1")

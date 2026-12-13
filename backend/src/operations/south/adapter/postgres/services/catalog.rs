@@ -33,44 +33,22 @@ pub(super) async fn select(
             }
         }
         let mut destination = Value::Null;
-        let mut disclosure = Value::Null;
-        let mut promoted = false;
         if row["action"]["kind"] == "external" {
             if row["version_state"] != "approved" {
                 reason = Some("外部动作未批准或已撤回");
             }
             if let Ok(config) = decode::<TargetInput>(&row["target_config"]) {
-                if config
-                    .school_ids
-                    .as_ref()
-                    .is_some_and(|ids| !ids.contains(&scope))
+                if !matches!(config.action, ChannelAction::MiniProgram { .. })
+                    || config.validate().is_err()
                 {
-                    reason = Some("入口不适用于当前学校");
-                }
-                disclosure = json!({"provider":config.provider});
-                promoted = config.promoted;
-                if !matches!(config.action, ChannelAction::MiniProgram { .. }) || promoted {
                     reason = Some("当前不支持此外部动作");
                 }
-                let mut action = json!(config.action);
-                let key = action["kind"]
-                    .as_str()
-                    .ok_or(Error::Unavailable)?
-                    .to_owned();
+                let key = "mini_program";
                 let version = row["target_version_id"]
                     .as_str()
                     .ok_or(Error::Unavailable)?;
-                let entry = row["id"].as_str().ok_or(Error::Unavailable)?;
-                let label = match config.action {
-                    ChannelAction::QrCode { asset_id } => {
-                        action = json!({"kind":"qr_code","image_url":format!("/api/v1/schools/{scope}/operation-services/{entry}/media/{asset_id}?channel={key}&version={version}")});
-                        "查看服务二维码"
-                    }
-                    ChannelAction::CopyLink { .. } => "复制服务链接",
-                    _ => "打开服务",
-                };
                 row["action"] = json!({"kind":"external","version_id":version,"channel":key});
-                destination = json!({"key":key,"label":label,"action":action});
+                destination = json!({"key":key,"label":"打开第三方小程序","action":config.action});
             } else {
                 reason = Some("外部动作不可用");
             }
@@ -86,7 +64,7 @@ pub(super) async fn select(
         if reason.is_some() && !preview {
             continue;
         }
-        let mut value = json!({"id":row["id"],"school_id":row["school_id"],"title":row["title"],"subtitle":row["subtitle"],"badge":if promoted { json!("合作推广") } else { row["badge"].clone() },"icon":row["image_ref"]["name"],"featured":row["featured"],"sort_order":row["sort_order"],"starts_at":row["starts_at"],"ends_at":row["ends_at"],"action":row["action"],"destination":destination,"disclosure":disclosure,"promoted":promoted,"revision":row["revision"],"override_revision":row["override_revision"]});
+        let mut value = json!({"id":row["id"],"school_id":row["school_id"],"title":row["title"],"subtitle":row["subtitle"],"badge":row["badge"],"icon":row["image_ref"]["name"],"featured":row["featured"],"sort_order":row["sort_order"],"starts_at":row["starts_at"],"ends_at":row["ends_at"],"action":row["action"],"destination":destination,"disclosure":null,"promoted":false,"revision":row["revision"],"override_revision":row["override_revision"]});
         if preview {
             value["destination"] = Value::Null;
             value["hidden_reason"] = json!(reason);

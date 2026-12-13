@@ -110,21 +110,21 @@ pub(super) async fn remove(
 pub(super) async fn decision(
     State(app): State<Application>,
     actor: Actor,
-    Path((target, action)): Path<(Uuid, String)>,
+    Path(keys): Keys,
     input: Input,
 ) -> Result<ApiResponse> {
     let request: DecisionRequest = input.decode("operation-entry-reviews")?;
     run(
         app,
         actor,
-        None,
+        scope(&keys)?,
         ServiceCommand::TargetDecision {
             id: request.version_id,
             input: DecisionInput {
-                entry_id: target,
+                entry_id: key(&keys, "target")?,
                 entry_revision: request.revision,
                 revision: request.version_revision,
-                decision: action,
+                decision: keys.get("action").cloned().ok_or(Error::NotFound)?,
                 reason: request.reason,
             },
         },

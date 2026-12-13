@@ -79,18 +79,6 @@ impl ShortcutInput {
                     matches!(config.action, ChannelAction::MiniProgram { .. }),
                     "只支持跳转第三方小程序",
                 )?;
-                require(
-                    !config.promoted
-                        && [
-                            &config.purpose,
-                            &config.disclosure,
-                            &config.contact,
-                            &config.complaint,
-                        ]
-                        .iter()
-                        .all(|value| value.is_empty()),
-                    "首期不支持推广或额外披露配置",
-                )?;
                 config.validate()
             }
             ShortcutAction::None => require(false, "请选择入口跳转目标"),

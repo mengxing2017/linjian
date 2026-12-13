@@ -48,6 +48,10 @@ pub(super) fn router() -> Router<Application> {
             .route(
                 &format!("{root}/{entity}/{{id}}"),
                 get(manage_detail).patch(save).delete(remove),
+            )
+            .route(
+                &format!("{root}/{entity}/{{target}}/review/{{action}}"),
+                post(decision),
             );
     }
     router
@@ -65,10 +69,6 @@ pub(super) fn router() -> Router<Application> {
         .route(
             "/api/v1/platform/operation-reports/{id}/export",
             get(platform_export),
-        )
-        .route(
-            "/api/v1/platform/home-shortcuts/{target}/review/{action}",
-            post(decision),
         )
         .route("/api/v1/schools/{school}/operation-services", get(catalog))
         .route(

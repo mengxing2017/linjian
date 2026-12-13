@@ -17,33 +17,6 @@ pub(super) async fn channel_config(
     decode(&config)
 }
 
-pub(super) async fn validate_schools(
-    tx: &mut Transaction<'_, Postgres>,
-    schools: &[Uuid],
-) -> Result<()> {
-    let unique: std::collections::HashSet<_> = schools.iter().collect();
-    require(unique.len() == schools.len(), "学校范围不能重复")?;
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM schools WHERE id=ANY($1)")
-        .bind(schools)
-        .fetch_one(&mut **tx)
-        .await?;
-    require(count == schools.len() as i64, "学校范围不存在")
-}
-
-pub(super) async fn validate_target(
-    tx: &mut Transaction<'_, Postgres>,
-    config: &TargetInput,
-    files: &crate::media::south::adapter::filesystem::Files,
-) -> Result<()> {
-    if let Some(schools) = &config.school_ids {
-        validate_schools(tx, schools).await?;
-    }
-    if let ChannelAction::QrCode { asset_id } = config.action {
-        super::super::check_qr(tx, files, None, asset_id).await?;
-    }
-    Ok(())
-}
-
 pub(super) async fn withdraw_versions(
     tx: &mut Transaction<'_, Postgres>,
     actor: &Actor,
@@ -60,15 +33,14 @@ pub(super) async fn decide(
     input: DecisionInput,
 ) -> Result<Value> {
     let CommandContext {
-        tx,
-        actor,
-        scope,
-        repository,
+        tx, actor, scope, ..
     } = context;
-    actor.platform()?;
-    require(scope.is_none(), "外部动作审核仅限平台")?;
-    revision(tx, None, true).await?;
-    let entry = get_manage(tx, None, "home-shortcuts", input.entry_id).await?;
+    if input.decision != "submit" {
+        actor.platform()?;
+    }
+    auth(tx, actor, scope, "operation.shortcut.update").await?;
+    revision(tx, scope, true).await?;
+    let entry = get_manage(tx, scope, "home-shortcuts", input.entry_id).await?;
     if entry["revision"] != input.entry_revision
         || entry["action"]["kind"] != "external"
         || entry["target_version_id"] != json!(id)
@@ -93,7 +65,12 @@ pub(super) async fn decide(
                         .bind(id)
                         .fetch_one(&mut **tx)
                         .await?;
-                validate_target(tx, &decode::<TargetInput>(&config)?, &repository.1).await?;
+                let config = decode::<TargetInput>(&config)?;
+                require(
+                    matches!(config.action, ChannelAction::MiniProgram { .. }),
+                    "只支持跳转第三方小程序",
+                )?;
+                config.validate()?;
                 "approved"
             } else {
                 "rejected"
@@ -108,11 +85,11 @@ pub(super) async fn decide(
         .bind(input.entry_id)
         .execute(&mut **tx)
         .await?;
-    bump(tx, None).await?;
+    bump(tx, scope).await?;
     audit(
         tx,
         actor,
-        None,
+        scope,
         "operation.entry.review",
         id,
         json!({"state":next}),

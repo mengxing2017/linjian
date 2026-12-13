@@ -106,10 +106,7 @@ pub(super) async fn save(
     input: Value,
 ) -> Result<Value> {
     let CommandContext {
-        tx,
-        actor,
-        scope,
-        repository,
+        tx, actor, scope, ..
     } = context;
     manage_auth(
         tx,
@@ -147,8 +144,8 @@ pub(super) async fn save(
                 value.active = false;
                 value.featured = false;
             }
-            validate_shortcut(tx, actor, scope, &value).await?;
-            write_shortcut(tx, actor, scope, object, &value, &repository.1).await?;
+            validate_shortcut(tx, scope, &value).await?;
+            write_shortcut(tx, actor, scope, object, &value).await?;
             let snapshot: Value = sqlx::query_scalar(
                 "SELECT to_jsonb(r)-'note' FROM operation_resources r WHERE id=$1",
             )
