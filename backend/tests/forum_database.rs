@@ -24,6 +24,7 @@ mod audit_tests;
 mod banner_carousel_tests;
 #[path = "comment_threads/mod.rs"]
 mod comment_threads_tests;
+mod home_entries;
 #[path = "hot_posts/mod.rs"]
 mod hot_posts_tests;
 #[path = "legal_onboarding/mod.rs"]
