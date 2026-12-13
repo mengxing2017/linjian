@@ -42,7 +42,7 @@ function scheduleMeasure() {
   scheduled = setTimeout(() => { scheduled = undefined; measure() }, 0)
 }
 function cancelMeasure() {
-  if (scheduled !== undefined) { clearTimeout(scheduled); scheduled = undefined }
+  if (scheduled !== undefined) { globalThis.clearTimeout(scheduled); scheduled = undefined }
 }
 function keyboardChanged(height: number) {
   if (!props.open || disposed || emojiOpen.value) return
