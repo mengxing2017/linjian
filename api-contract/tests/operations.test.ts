@@ -2,6 +2,21 @@ import { expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createClient } from '../src/http/client'
 import { createOperationsClient } from '../src/modules/operations'
+it('uses revisioned school shortcut publish, preview and resolve forms', async () => {
+  const outgoing = { revision: 2, carousel: { autoplay: false, interval_seconds: 6 }, items: [] }
+  const at = '2026-12-14T03:00:00Z'
+  const body = { data: { type: 'home-entry-config', id: 'school', attributes: { config: outgoing } } }
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
+  const api = createOperationsClient(createClient(transport))
+  await expect(api.publishHomeEntries('school', outgoing)).resolves.toMatchObject({ config: outgoing })
+  await api.previewHomeEntries('school', outgoing, at)
+  await api.resolveHomeEntry('school', 'entry', 2)
+  expect(transport.mock.calls.map(([request]) => [request.method, request.path, JSON.parse(request.body).data])).toEqual([
+    ['PUT', '/api/v1/schools/school/home-entry-config', { type: 'home-entry-config', attributes: outgoing }],
+    ['POST', '/api/v1/schools/school/home-entry-config/preview', { type: 'home-entry-preview', attributes: { config: outgoing, at } }],
+    ['POST', '/api/v1/schools/school/home-entries/entry/resolve', { type: 'home-entry-resolve', attributes: { revision: 2 } }],
+  ])
+})
 it.each(['enabled', 'empty'])('preserves enabled customer paths and null entries from the %s fixture', async state => {
   const body = JSON.parse(readFileSync(new URL(`../fixtures/operations-display-customer-${state}.json`, import.meta.url), 'utf8'))
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })

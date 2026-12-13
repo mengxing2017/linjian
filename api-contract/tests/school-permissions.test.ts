@@ -7,11 +7,11 @@ const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/$
 it('provides all current leaves with valid dependencies and separate role defaults', () => {
   const catalog = fixture('school-permission-catalog').data.attributes
   const keys = new Set(catalog.permissions.map((item: { key: string }) => item.key))
-  expect(keys.size).toBe(53)
+  expect(keys.size).toBe(55)
   expect([...keys]).not.toContain('operation.marketing.read')
   expect([...keys]).not.toContain('operation.marketing.update')
   for (const definition of catalog.permissions) {
-    expect(definition.default_by_role.admin).toBe(definition.key !== 'operation.report.export' && !definition.key.startsWith('operation.banner.'))
+    expect(definition.default_by_role.admin).toBe(definition.key !== 'operation.report.export' && !definition.key.startsWith('operation.banner.') && !definition.key.startsWith('operation.home_entry.'))
     for (const dependency of definition.requires) expect(keys.has(dependency)).toBe(true)
   }
   expect(catalog.permissions.find((item: { id: string }) => item.id === 'P43').applicable_roles).toEqual(['admin'])
