@@ -118,12 +118,6 @@
             "navigationBarTitleText": "服务说明",
             "enablePullDownRefresh": true
           }
-        },
-        {
-          "path": "webview",
-          "style": {
-            "navigationBarTitleText": "第三方服务"
-          }
         }
       ]
     },

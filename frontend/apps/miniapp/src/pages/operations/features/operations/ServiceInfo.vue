@@ -58,13 +58,13 @@ async function access(channel?: EffectiveChannel) {
       return
     }
   }
-  executeServiceChannel(channel, value.id, qrPaths.value[channel.key], outcome => {
+  executeServiceChannel(channel, qrPaths.value[channel.key], outcome => {
     if (scope !== scopeKey()) return
     sendServiceOutcome(school, scope, click.accepted, { event_id: uuid(), click_id: click.event_id, attempt_id:click.event_id,stage:channel.action.kind==='copy_link'?'clipboard_api':channel.action.kind==='qr_code'?'qr_display':'navigation_api',outcome, occurred_at: new Date(Date.now() + clockOffset).toISOString() })
     if (turn !== generation) return
     busy.value = false
     if (outcome === 'fail') uni.showToast({ title: '服务打开失败，可重试', icon: 'none' })
-  },{version_id:value.action.kind==='external'?value.action.version_id:'',click_id:click.event_id})
+  })
 }
 function complaint() { const value=service.value; if(value) uni.navigateTo({url:`/pages/user/feedback?service_id=${encodeURIComponent(value.id)}&service_title=${encodeURIComponent(value.title)}`}) }
 defineExpose({ show, hide, refresh: show })
