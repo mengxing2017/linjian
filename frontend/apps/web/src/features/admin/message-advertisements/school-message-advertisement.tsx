@@ -149,7 +149,6 @@ function SchoolAdvertisementWorkspace({ school, canManage }: { school: string; c
   return <>
     {contextHolder}
     <Card>
-      <Typography.Paragraph type="secondary">在来源推送消息末尾追加文案。新增或修改须经平台审核。时间均为北京时间。</Typography.Paragraph>
       <Tabs activeKey={tab} onChange={changeTab} destroyOnHidden items={[
         { key: 'copy', label: '文案管理', children: <Flex vertical gap={16}>
           {!editorOpen && <>{readFailure}{writeFailure}</>}
@@ -180,9 +179,7 @@ function SchoolAdvertisementWorkspace({ school, canManage }: { school: string; c
                 </Flex>}
               </Flex>
               <Typography.Paragraph style={copyStyle}>{candidate?.content ?? '暂无候选文案。'}</Typography.Paragraph>
-              <Typography.Text type="secondary">{candidate
-                ? `${pending ? `审核期间，${candidate.submitted_at ? `提交时间：${formatAdminDateTime(candidate.submitted_at)}。` : ''}` : '草稿尚未生效。'}${current ? `消息继续使用已通过的 v${current.number}。` : '消息暂不追加广告。'}`
-                : '新增或修改需先保存草稿，再提交平台审核。审核结果可在「修订与审核」查看。'}</Typography.Text>
+              {candidate && <Typography.Text type="secondary">{`${pending ? `审核期间，${candidate.submitted_at ? `提交时间：${formatAdminDateTime(candidate.submitted_at)}。` : ''}` : '草稿尚未生效。'}${current ? `消息继续使用已通过的 v${current.number}。` : '消息暂不追加广告。'}`}</Typography.Text>}
             </Card>
           </>}
         </Flex> },

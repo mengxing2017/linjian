@@ -4,6 +4,7 @@
 .school-change-field { display: grid; gap: 6px; min-width: 0; font-weight: 600; }
 .school-change-field .ant-select, .school-change-field .ant-input { width: 100%; min-width: 0; height: 40px; font-weight: normal; }
 .school-change-filter-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.school-change-filters ~ .school-change-filter-actions .school-change-scope { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .school-change-table { min-width: 0; overflow-x: auto; }
 .school-change-account, .school-change-schools, .school-change-drawer .ant-descriptions-item-content { overflow-wrap: anywhere; }
 .school-change-time { white-space: nowrap; font-variant-numeric: tabular-nums; }

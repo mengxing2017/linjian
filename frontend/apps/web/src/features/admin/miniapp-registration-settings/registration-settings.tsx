@@ -61,7 +61,7 @@ export function MiniappRegistrationSettings() {
       if (turn !== generation.current) return
       setSettings(value)
       setPrefix(value.nickname_prefix)
-      notifySuccess('注册昵称前缀已保存，仅影响后续新注册用户')
+      notifySuccess('注册昵称前缀已保存，仅影响后续生成的占位昵称')
     } catch (failure) {
       if (turn !== generation.current) return
       setConflict(!!failure && typeof failure === 'object' && 'status' in failure && failure.status === 409)
@@ -78,13 +78,13 @@ export function MiniappRegistrationSettings() {
 
   return <Card title="新用户注册昵称" loading={busy && !settings}>
     <Space orientation="vertical" style={{ width: '100%' }}>
-      <Alert type="info" title="新用户无需填写昵称，自动使用前缀加随机九位数字。用户之后可自行修改，手动昵称允许重名。" />
       {error && <Alert type="error" title={conflict ? '配置已变化，当前输入已保留，请重新加载后编辑' : error} />}
       <label htmlFor="registration-prefix">新用户昵称前缀</label>
       <Input id="registration-prefix" value={prefix} disabled={busy || !settings} onChange={(event) => setPrefix(event.target.value)} />
-      <span>{length}/91 个字符；示例：{normalized}583194726</span>
+      <span>{length}/91 个字符；占位昵称示例：{normalized}583194726</span>
       {!valid && settings && <Alert type="warning" title="请输入 1～91 个字符，不能包含换行或控制字符" />}
       {settings && <span>修订号：{settings.revision}；修改时间：{formatAdminDateTime(settings.updated_at)}；操作人：{settings.updated_by_name || '系统初始化'}</span>}
+      <span>保存仅影响后续生成的占位昵称，不修改已保存的用户昵称。</span>
       <Space>
         <Button type="primary" loading={busy} disabled={!settings || !valid || !dirty || conflict} onClick={() => void save()}>保存前缀</Button>
         <Button disabled={busy} onClick={reload}>重新加载</Button>

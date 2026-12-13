@@ -29,7 +29,6 @@ export function PlatformMessageAdvertisementReviews() {
     return () => controller.abort()
   }, [school, status, page, from, to, refresh])
   return <Space orientation="vertical" style={{ width: '100%' }}>
-    <Alert type="info" title="学校消息尾部广告审核。请打开详情核对全文与当前文案，审核不修改帖子，也不补发历史消息。" />
     {error && <Alert type="error" title={error} />}
     <Space wrap>
       <Select aria-label="广告所属学校" allowClear placeholder="全部学校" style={{ minWidth: 180 }} value={school} options={schools.data?.map(item => ({ value: item.id, label: item.name }))} onChange={value => { setSchool(value); setPage(1); setSelected(null) }} />

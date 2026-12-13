@@ -25,10 +25,6 @@ export function SourceConnections() {
   }
   return (
     <Card title="WeKeeper 连接">
-      <Alert
-        type="info"
-        title="WeKeeper 地址和调用方凭据由部署配置统一管理。此处只查看连接和验证凭据，secret 不在页面填写或显示。"
-      />
       {q.error && <Alert type="error" title={q.error.message} />}
       {q.data?.configured ? (
         <>

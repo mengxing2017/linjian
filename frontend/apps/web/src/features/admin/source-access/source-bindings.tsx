@@ -40,10 +40,6 @@ export function SourceBindings({
   }
   return (
     <Card title="学校消息路由">
-      <Alert
-        type="info"
-        title="每所学校只维护一条消息路由；所有学校统一使用部署配置中的 WeKeeper，各校使用独立的 route_id。保存会更新本校路由。"
-      />
       {q.error && <Alert type="error" title={q.error.message} />}
       {current && (
         <Descriptions

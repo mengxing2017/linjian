@@ -55,14 +55,11 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
     void run(() => api.order(school, ids, q.data!.order_revision), '屏蔽词排序已保存')
   }
   return <section>
-    <Alert showIcon type="info" title={school
-      ? '本校启用词条与平台启用词条共同生效，命中时不能发布。本校配置不能覆盖平台规则。'
-      : '平台屏蔽词启用后对所有学校生效，命中时不能发布。'} />
-    {school && global && platformAdmin && <Link to={{ search: `?${platformParams}` }}>前往平台屏蔽词管理</Link>}
     {(error || q.error) && <Alert type="error" title={error || q.error?.message} />}
     <Card title={school ? (global ? '平台屏蔽词（只读）' : `学校屏蔽词 · ${schoolName ?? school}`) : '平台屏蔽词管理'} extra={editable && <Space><Upload disabled={!importable} accept=".csv,.xlsx" showUploadList={false} beforeUpload={file=>{void runDrawer(async()=>setPreview(await requestMultipart<BlockedWordImport>(`${school?`/api/v1/schools/${encodeURIComponent(school)}`:'/api/v1/platform'}/blocked-word-imports`,file)));return false}}><Button>导入</Button></Upload><Button onClick={()=>{const url=URL.createObjectURL(new Blob(['\ufeff屏蔽词,备注,状态\r\n'],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='blocked-words-template.csv';a.click();URL.revokeObjectURL(url)}}>下载模板</Button><Button type="primary" onClick={() => edit()}>添加屏蔽词</Button></Space>}>
       <Space wrap>
         {school && <Select aria-label="范围" style={{ width: 180 }} popupMatchSelectWidth={false} value={global ? 'global' : 'school'} onChange={v => {setGlobal(v === 'global');setPage(1);setOrdering(false)}} options={[{value:'school',label:'本校词条'},{value:'global',label:'平台词条（只读）'}]} />}
+        {school && global && platformAdmin && <Link to={{ search: `?${platformParams}` }}>前往平台屏蔽词管理</Link>}
         <Input aria-label="查询屏蔽词或备注" placeholder="屏蔽词或备注" disabled={ordering} value={search} onChange={e => {setSearch(e.target.value);setPage(1)}} />
         <Select aria-label="状态筛选" disabled={ordering} value={status} onChange={v=>{setStatus(v);setPage(1)}} options={[{value:'all',label:'全部状态'},{value:'active',label:'启用'},{value:'inactive',label:'停用'}]} />
         {reorderable && <Button onClick={()=>{setSearch('');setStatus('all');setPage(1);setOrdering(!ordering)}}>{ordering?'退出排序':'排序模式'}</Button>}
@@ -87,6 +84,7 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
       footer={
         <Space orientation="vertical" className="full-width">
           {drawerError && <Alert type="error" title={drawerError} />}
+          {!school && active && editing !== undefined && <span>保存后，启用状态的词条对所有学校生效。</span>}
           <Space>
             <Button onClick={() => setEditing(undefined)}>取消</Button>
             <Button
@@ -125,6 +123,7 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
       footer={
         <Space orientation="vertical" className="full-width">
           {drawerError && <Alert type="error" title={drawerError} />}
+          {!school && preview?.rows.some(row => row.active) && <span>导入后，启用状态的词条对所有学校生效。</span>}
           <Space>
             <Button onClick={() => setPreview(undefined)}>取消</Button>
             <Button

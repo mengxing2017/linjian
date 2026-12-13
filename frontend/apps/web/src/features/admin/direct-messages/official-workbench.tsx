@@ -158,7 +158,6 @@ export function OfficialWorkbench({ adminId, targetAccount }: { adminId: string;
     setEvidence(undefined); await loadReports()
   }
   return <Space orientation="vertical" style={{ width: '100%' }}>
-    <Alert type="info" title="邻间管理号 · 官方一对一纯文字私信" description="不支持群发、附件或读取普通用户私聊。首次联系需要事由和内部依据；详情读取、发送和授权均留审计。" />
     {error && <Alert type="error" title={error} showIcon />}
     <Card title="管理号操作授权（默认关闭）">
       <Space wrap><Input aria-label="授权管理员账号 ID" placeholder="平台管理员账号 ID" value={grantTarget} onChange={event => { setGrantTarget(event.target.value); setGrant(undefined) }} /><Button disabled={busy || !grantTarget} onClick={() => void run(async () => { const id = grantTarget; const result = await directMessagesApi.agent(id); if (id === currentGrantTarget.current) setGrant(result) })}>读取授权</Button></Space>

@@ -12,7 +12,9 @@ export function StatusTag({ status }: { status: SchoolChangeStatus }) {
   return <Tag color={statusColors[status]}>{statusLabels[status]}</Tag>
 }
 
-export function QueueFilterForm({ disabled, onApply }: { disabled: boolean; onApply: (value: QueueFilters) => void }) {
+export function QueueFilterForm({ disabled, onApply, accountId, onClearAccount }: {
+  disabled: boolean; onApply: (value: QueueFilters) => void; accountId?: string; onClearAccount?: () => void
+}) {
   const id = useId()
   const [draft, setDraft] = useState(initialFilters)
   const [invalid, setInvalid] = useState(false)
@@ -49,6 +51,10 @@ export function QueueFilterForm({ disabled, onApply }: { disabled: boolean; onAp
         </div>
       </div>
       <p className="school-change-muted" id={`${id}-help`}>按浏览器本地日期筛选，包含起始日与截止日；留空表示不限。</p>
+      {accountId && <div className="school-change-filter-actions">
+        <Tag className="school-change-scope">当前仅查看账号 {accountId}</Tag>
+        {onClearAccount && <Button size="small" type="link" disabled={disabled} onClick={onClearAccount}>查看全部账号</Button>}
+      </div>}
       {invalid && <Alert id={`${id}-error`} type="error" title="提交截止日不能早于提交起始日。" />}
     </form>
   </Card>

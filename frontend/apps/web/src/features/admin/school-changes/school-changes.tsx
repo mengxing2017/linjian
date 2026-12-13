@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { Alert, App, Button } from 'antd'
+import { Alert, App } from 'antd'
 import { schoolChanges, type SchoolChangeRequest, type SchoolChangeSummary } from './api'
 import { initialFilters, QueueFilterForm, QueueList, statusLabels, type QueueFilters } from './school-change-queue'
 import { canReview, SchoolChangeReviewDrawer, type ReviewDetail } from './school-change-review-drawer'
@@ -115,10 +115,7 @@ export function SchoolChanges({ reviewerId, accountId, onClearAccount }: { revie
   }
   const current = result?.query === query ? result : undefined
   return <div className="school-change-page">
-    <Alert type="info" showIcon title="审核规则" description="仅接受目标学校在读或新生关系，不是全平台实名认证。禁止审核本人申请；超过截止时间未完成审核的申请由系统自动驳回。" />
-    {accountId && <Alert type="info" showIcon title={<span className="school-change-account">当前仅查看账号 {accountId} 的换校申请，可切换状态查询历史结果。</span>}
-      description={onClearAccount && <Button type="link" disabled={busy} onClick={onClearAccount}>查看全部账号</Button>} />}
-    <QueueFilterForm disabled={busy} onApply={apply} />
+    <QueueFilterForm disabled={busy} onApply={apply} accountId={accountId} onClearAccount={onClearAccount} />
     {success && <Alert type="success" showIcon title={<span role="status">{success}</span>} closable onClose={() => setSuccess('')} />}
     <QueueList filters={query.filters} rows={current?.rows ?? []} page={query.page} more={current?.more ?? false} loading={!current} busy={busy}
       error={current?.error ?? ''} refreshRef={refreshButton} onRefresh={refresh} onPage={page => { if (!submitting.current) setQuery(value => ({ ...value, page, backtrack: false })) }} onOpen={openDetail} />

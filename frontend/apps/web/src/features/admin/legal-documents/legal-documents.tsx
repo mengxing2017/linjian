@@ -14,7 +14,7 @@ export function LegalDocuments() {
     if (dirty) modal.confirm({ title: '放弃未保存的正文？', onOk: () => { setDirty(false); setKind(next) } })
     else setKind(next)
   }
-  return <section><Alert type="info" showIcon title="平台统一配置，所有人可公开阅读。保存即生效，未配置的条目在用户端隐藏。" />
+  return <section>
     <Tabs activeKey={kind} onChange={change} items={Object.entries(legalTitles).map(([key, label]) => ({ key, label }))} />
     <Editor key={kind} kind={kind} dirtyChanged={setDirty} />
   </section>

@@ -106,7 +106,6 @@ export function Members({ school, platformAdmin, currentUserId, refresh }: { sch
   return <Space orientation="vertical" style={{ width: '100%' }}>
     {contextHolder}
     <Typography.Title level={4}>{school.name} · 学校成员与权限</Typography.Title>
-    <Alert type="info" title="本页仅管理后台职责与学校业务权限；小程序用户请前往用户管理。" />
     {(error || records.error || catalog.error) && <Alert type="error" title={error || records.error?.message || catalog.error?.message} />}
     {error.includes('刷新失败') && <Button onClick={() => {
       const active = capture()
