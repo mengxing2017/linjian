@@ -7,7 +7,7 @@ import { AppShell } from '../../../app/shell'
 import { UnsavedChangesContext } from '../../../shared/unsaved-changes'
 import { useSchools } from '../../school-context'
 import { StatisticsPage } from '../statistics'
-import { MiniappUsers } from '../miniapp-users'
+import { MiniappAccountGovernance, MiniappUsers } from '../miniapp-users'
 import { OfficialWorkbench } from '../direct-messages'
 import { SchoolChanges } from '../school-changes'
 import { PlatformMessageAdvertisementReviews } from '../message-advertisements'
@@ -103,7 +103,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     if (tab === 'group-qrcodes' || tab === 'home-banners') return <OperationResources key={`${school?.id}:${tab}`} module={tab} school={school?.id} platformAdmin={user.platform_admin} schoolAdmin={can('school.profile.update')} />
     if (tab === 'feedback' && school) return <OperationFeedback key={school.id} school={school.id} canDelete={can('operation.feedback.delete')} />
     if (tab === 'miniapp-users') {
-      return <MiniappUsers key={school?.id ?? 'no-school'} school={school?.id}
+      return <MiniappUsers key={JSON.stringify([user.id, school?.id, user.platform_admin, can('school.user.status.update')])} school={school?.id}
         operatorId={user.id} onOfficialContact={accountId => void guard(() => setParams({ view: 'official-direct-messages', 'dm-target': accountId }))}
         onViewSchoolChanges={accountId => void guard(() => setParams({ view: 'school-changes', 'school-change-account': accountId }))}
         platformAdmin={user.platform_admin} schoolAdmin={can('school.user.status.update')} schools={q.data ?? []} />
@@ -134,6 +134,8 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
           return <LegalDocuments key={tab} />
         case 'miniapp-registration-settings':
           return <MiniappRegistrationSettings key={tab} />
+        case 'miniapp-account-governance':
+          return <MiniappAccountGovernance key={user.id} onLocate={() => navigate('miniapp-users')} />
       }
     }
     if (q.isPending) return <Empty className="empty-state" description="正在加载学校…" />

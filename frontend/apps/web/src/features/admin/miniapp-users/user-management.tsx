@@ -1,16 +1,23 @@
 import dayjs from 'dayjs'
-import { RegistrationBlocks } from './registration-blocks'
+import { RegistrationBlockConfirmation } from './registration-block-confirmation'
+import { registrationBlocksKey } from './api/client'
 import { DatePicker } from '../../../shared/date-picker'
 import { UserAvatar } from './user-avatar'
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Alert, Button, Card, Descriptions, Drawer, Input, Select, Space, Table, Tag } from 'antd'
+import { useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, Button, Descriptions, Drawer, Empty, Input, Modal, Select, Space, Table, Tag } from 'antd'
 import { miniappUsers, type MiniappUser, type UserFilters } from './api'
 import { formatDate } from '../../../shared/format-date'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
+import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { useOperationScope } from '../../../shared/use-operation-scope'
 import { directMessagesApi } from '../direct-messages/api'
+
+type UserAction = 'ban' | 'unban' | 'mobile' | 'school'
+const titles = { ban: '封禁账号', unban: '解除封禁', mobile: '纠正手机号', school: '纠正所属学校' }
+
 export function MiniappUsers({
   school,
   platformAdmin,
@@ -28,15 +35,21 @@ export function MiniappUsers({
   operatorId?: string
   onOfficialContact?: (accountId: string) => void
 }) {
+  const cache = useQueryClient()
+  const locked = useRef(false)
   const [filters, setFilters] = useState<UserFilters>({}),
     [global, setGlobal] = useState(false),
+    [moreFilters, setMoreFilters] = useState(false),
     [selected, setSelected] = useState<string>(),
     [error, setError] = useState('')
-  const [action, setAction] = useState<'status' | 'mobile' | 'school'>(),
+  const [operation, setOperation] = useState<{ action: UserAction; target: MiniappUser }>(),
+    [creatingBlock, setCreatingBlock] = useState<MiniappUser>(),
+    [reload, setReload] = useState<'verify' | 'committed'>(),
     [reason, setReason] = useState(''),
     [value, setValue] = useState(''),
     [busy, setBusy] = useState(false)
   const scope = platformAdmin && global ? undefined : school
+  const capture = useOperationScope(JSON.stringify([school, scope, global, selected, platformAdmin, schoolAdmin]))
   const officialAgent = useQuery({ queryKey: ['linjian', 'official-agent', operatorId], queryFn: () => directMessagesApi.agent(operatorId!), enabled: platformAdmin && !!operatorId, staleTime: 0, retry: false })
   const enabled = !!scope || (platformAdmin && global)
   const q = useQuery({
@@ -49,50 +62,78 @@ export function MiniappUsers({
     queryFn: ({ signal }) => miniappUsers.detail(scope, selected!, signal),
     enabled: enabled && !!selected,
   })
-  const change = (v: Partial<UserFilters>) => {
+  function closeAction() {
+    setOperation(undefined)
+    setError('')
+    setReload(undefined)
+    setReason('')
+    setValue('')
+  }
+  function closeDetail() {
     setSelected(undefined)
+    setCreatingBlock(undefined)
+    closeAction()
+  }
+  const change = (v: Partial<UserFilters>) => {
+    closeDetail()
     setFilters((old) => ({ ...old, ...v, page: 1 }))
   }
+  const refresh = () => Promise.all([q.refetch(), detail.refetch()])
+  async function refreshAction(active: () => boolean, committed: boolean) {
+    const ok = await refreshAfterWrite(refresh, () => {
+      if (active()) setError(committed ? '账号操作已完成，刷新失败，请重试刷新。' : '重新加载失败，请重试刷新。')
+    })
+    if (ok && active()) closeAction()
+  }
+  function startAction(action: UserAction, target: MiniappUser, initialValue = '') {
+    closeAction()
+    setOperation({ action, target })
+    setValue(initialValue)
+  }
   async function save() {
-      if (!detail.data || !action || !reason.trim() || (detail.data.lifecycle_state && detail.data.lifecycle_state !== 'active')) return
+    if (!operation || locked.current || (!reload && !reason.trim())) return
+    const { action, target } = operation
+    if (target.id !== selected) return
+    const active = capture()
+    locked.current = true
     setBusy(true)
     setError('')
     try {
-      if (action === 'status')
-        await miniappUsers.status(
-          scope,
-          detail.data,
-          detail.data.status === 'normal' ? 'banned' : 'normal',
-          reason.trim(),
-        )
-      else if (action === 'mobile')
-        await miniappUsers.correctMobile(detail.data, value, reason.trim())
-      else await miniappUsers.correctSchool(detail.data, value, reason.trim())
-      notifySuccess(
-        action === 'status'
-          ? '用户状态已更新'
-          : action === 'mobile'
-            ? '手机号已纠正'
-            : '所属学校已纠正',
-      )
-      setAction(undefined)
-      await q.refetch()
-      await detail.refetch()
-    } catch (e) {
-      setError((e as Error).message)
-      await detail.refetch()
+      if (reload) {
+        await refreshAction(active, reload === 'committed')
+        return
+      }
+      try {
+        if (action === 'ban' || action === 'unban') await miniappUsers.status(scope, target, action === 'ban' ? 'banned' : 'normal', reason.trim())
+        else if (action === 'mobile') await miniappUsers.correctMobile(target, value, reason.trim())
+        else await miniappUsers.correctSchool(target, value, reason.trim())
+      } catch (failure) {
+        if (!active()) return
+        const status = (failure as { status?: number } | null)?.status
+        if (status === 409 || !status || status >= 500) {
+          setReload('verify')
+          setError(status === 409 ? '账号记录已变更。请重新加载并核对后再操作。' : '未能确认操作结果。请重新加载并核对，勿重复提交。')
+        } else setError(failure instanceof Error ? failure.message : '操作失败')
+        return
+      }
+      void cache.invalidateQueries({ queryKey: ['linjian', 'miniapp-users'], refetchType: 'none' })
+      void cache.invalidateQueries({ queryKey: ['linjian', 'miniapp-user'], refetchType: 'none' })
+      if (action === 'ban') void cache.invalidateQueries({ queryKey: registrationBlocksKey, refetchType: 'none' })
+      if (!active()) return
+      notifySuccess({ ban: '账号已封禁', unban: '账号封禁已解除', mobile: '手机号已纠正', school: '所属学校已纠正' }[action])
+      setReload('committed')
+      await refreshAction(active, true)
     } finally {
-      setBusy(false)
+      locked.current = false
+      if (active()) setBusy(false)
     }
   }
-  const titles = { status: '变更用户状态', mobile: '纠正手机号', school: '纠正所属学校' }
+  const user = detail.data
+  const action = operation?.action
+  const advancedCount = [filters.account_kind === 'simulated', filters.created_from, filters.created_to].filter(Boolean).length
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>
-      {platformAdmin && <RegistrationBlocks accountId={selected} />}
-      <p>用户由微信小程序注册。封禁会撤销小程序会话并禁止同一微信重新注册；不影响后台登录身份，也不会自动下架历史帖子。解封账号不会自动解除注册禁令。</p>
-      {(error || q.error || detail.error) && (
-        <Alert type="error" title={error || q.error?.message || detail.error?.message} />
-      )}
+      {q.error && <Alert type="error" title={q.error.message} />}
       <Space wrap>
         {platformAdmin && (
           <Select
@@ -102,7 +143,7 @@ export function MiniappUsers({
             value={global ? 'global' : 'school'}
             options={[
               { value: 'school', label: '当前学校' },
-              { value: 'global', label: '全部学校 / 未绑定' },
+              { value: 'global', label: '全部学校（含未绑定）' },
             ]}
             onChange={(v) => {
               setGlobal(v === 'global')
@@ -145,7 +186,6 @@ export function MiniappUsers({
           maxLength={11}
           onChange={(e) => change({ mobile: e.target.value })}
         />
-        <Select aria-label="账号类型" value={filters.account_kind ?? "ordinary"} onChange={(account_kind) => change({account_kind})} options={[{value:"ordinary",label:"普通账号"},{value:"simulated",label:"模拟作者"}]} />
         <Select
           aria-label="状态"
           allowClear
@@ -158,7 +198,16 @@ export function MiniappUsers({
           ]}
           onChange={(status) => change({ status })}
         />
-        <DatePicker
+        <Button aria-expanded={moreFilters} aria-controls="miniapp-user-filters" onClick={() => setMoreFilters(!moreFilters)}>更多筛选{advancedCount ? `（${advancedCount}）` : ''}</Button>
+        <Button onClick={() => { closeDetail(); setFilters({}) }}>重置</Button>
+        <Button onClick={() => void q.refetch()} disabled={!enabled}>
+          刷新用户
+        </Button>
+      </Space>
+      <div id="miniapp-user-filters" hidden={!moreFilters}>
+        <Space wrap>
+          <Select aria-label="账号类型" value={filters.account_kind ?? 'ordinary'} onChange={(account_kind) => change({ account_kind })} options={[{ value: 'ordinary', label: '普通账号' }, { value: 'simulated', label: '模拟作者' }]} />
+          <DatePicker
           aria-label="注册开始日期"
           format="YYYY-MM-DD"
           value={filters.created_from ? dayjs(filters.created_from.slice(0, 10)) : null}
@@ -174,12 +223,10 @@ export function MiniappUsers({
             created_to: date ? date.format('YYYY-MM-DD') + 'T23:59:59.999+08:00' : undefined,
           })}
         />
-        <Button onClick={() => void q.refetch()} disabled={!enabled}>
-          刷新用户
-        </Button>
-      </Space>
+        </Space>
+      </div>
       {!enabled ? (
-        <Alert type="info" title="请选择学校，或由平台管理员切换到全部学校范围。" />
+        <Empty description={platformAdmin ? '请先选择学校，或切换到全部学校范围。' : '请先选择学校。'} />
       ) : (
         <Table<MiniappUser>
           className="linjian-data-table"
@@ -240,21 +287,19 @@ export function MiniappUsers({
           ]}
         />
       )}
-      <PaginationControls
+      {enabled && <PaginationControls
         page={filters.page ?? 1}
         more={q.data?.page?.has_more}
         busy={q.isFetching}
-        change={(page) => setFilters((v) => ({ ...v, page }))}
-      />
+        change={(page) => { closeDetail(); setFilters((v) => ({ ...v, page })) }}
+      />}
       <Drawer
         title="小程序用户详情"
         size="large"
         open={!!selected}
-        onClose={() => {
-          setSelected(undefined)
-          setAction(undefined)
-        }}
+        onClose={closeDetail}
       >
+        {detail.error && <Alert type="error" title={detail.error.message} action={<Button onClick={() => void detail.refetch()}>重试读取</Button>} />}
         {detail.data && (
           <>
             <Descriptions
@@ -278,36 +323,29 @@ export function MiniappUsers({
               ]}
             />
             <Space wrap>
-              {(schoolAdmin || platformAdmin) && (!detail.data.lifecycle_state || detail.data.lifecycle_state === 'active') && (
+              {user && (schoolAdmin || platformAdmin) && (!user.lifecycle_state || user.lifecycle_state === 'active') && (
                 <Button
                   danger={detail.data.status === 'normal'}
-                  onClick={() => {
-                    setAction('status')
-                    setReason('')
-                  }}
+                  disabled={detail.isError || detail.isFetching}
+                  onClick={() => startAction(user.status === 'normal' ? 'ban' : 'unban', user)}
                 >
-                  {detail.data.status === 'normal' ? '封禁用户' : '解除封禁'}
+                  {user.status === 'normal' ? '封禁账号' : '解除封禁'}
                 </Button>
               )}
-              {platformAdmin && (!detail.data.lifecycle_state || detail.data.lifecycle_state === 'active') && (
+              {user && platformAdmin && (!user.lifecycle_state || user.lifecycle_state === 'active') && (
                 <>
+                  {user.account_kind === 'ordinary' && <Button disabled={detail.isError || detail.isFetching} onClick={() => setCreatingBlock(user)}>禁止该微信身份注册</Button>}
                   {onViewSchoolChanges && <Button onClick={() => onViewSchoolChanges(detail.data!.id)}>查看换校申请</Button>}
                   {officialAgent.data?.can_contact && onOfficialContact && <Button onClick={() => onOfficialContact(detail.data!.id)}>管理号联系</Button>}
                   <Button
-                    onClick={() => {
-                      setAction('mobile')
-                      setReason('')
-                      setValue(detail.data!.mobile ?? '')
-                    }}
+                    disabled={detail.isError || detail.isFetching}
+                    onClick={() => startAction('mobile', user, user.mobile ?? '')}
                   >
                     纠正手机号
                   </Button>
                   <Button
-                    onClick={() => {
-                      setAction('school')
-                      setReason('')
-                      setValue(detail.data!.school_id ?? '')
-                    }}
+                    disabled={detail.isError || detail.isFetching}
+                    onClick={() => startAction('school', user, user.school_id ?? '')}
                   >
                     纠正所属学校
                   </Button>
@@ -321,15 +359,29 @@ export function MiniappUsers({
                 {record.reason} · 操作者 {record.actor_id}
               </p>
             ))}
-            {action && (
-              <Card size="small" title={titles[action]} className="user-action-panel">
-                {action === 'status' && <p>封禁将同步禁止同一微信身份重新注册，注销也不能绕过；解封后须重新登录，且不会自动解除注册禁令。封禁不会自动下架历史内容。</p>}
+          </>
+        )}
+      {action && operation && (
+        <Modal open title={titles[action]} onCancel={() => { if (!locked.current) closeAction() }} closable={!busy}
+          keyboard={!busy} mask={{ closable: false }} footer={<Space>
+            <Button disabled={busy} onClick={closeAction}>{reload ? '关闭' : '取消'}</Button>
+            <Button type="primary" danger={!reload && action === 'ban'} loading={busy}
+              disabled={!reload && (!reason.trim() || ((action === 'school' || action === 'mobile') && !value))}
+              onClick={() => void save()}>{reload ? '重试刷新' : titles[action]}</Button>
+          </Space>}>
+          <Space orientation="vertical" style={{ width: '100%' }}>
+                <p>目标账号：{operation.target.nickname} · {operation.target.id} · {operation.target.school_name || '未绑定学校'}</p>
+                {error && <Alert type={reload === 'committed' ? 'warning' : 'error'} title={error} />}
+                {!reload && <>
+                {action === 'ban' && <Alert type="warning" title="将撤销该账号的小程序会话，并禁止同一微信身份重新注册。不会自动下架历史内容，也不影响后台登录身份。" />}
+                {action === 'unban' && <Alert type="warning" title="只解除原账号封禁，不解除微信注册禁令，也不恢复旧会话。" />}
                 {action === 'mobile' && <p>这里只纠正历史联系号码，不改变微信手机号认证状态，也不授予普通用户发布资格。</p>}
                 {action === 'mobile' && (
                   <Input
                     aria-label="新手机号"
                     value={value}
                     maxLength={11}
+                    disabled={busy}
                     onChange={(e) => setValue(e.target.value)}
                   />
                 )}
@@ -345,6 +397,7 @@ export function MiniappUsers({
                       style={{ width: '100%' }}
                       options={schools.map((s) => ({ value: s.id, label: s.name }))}
                       onChange={setValue}
+                      disabled={busy}
                     />
                   </>
                 )}
@@ -353,25 +406,15 @@ export function MiniappUsers({
                   placeholder="请填写原因"
                   value={reason}
                   maxLength={500}
+                  disabled={busy}
                   onChange={(e) => setReason(e.target.value)}
                 />
-                <Space>
-                  <Button disabled={busy} onClick={() => setAction(undefined)}>
-                    取消
-                  </Button>
-                  <Button
-                    type="primary"
-                    loading={busy}
-                    disabled={!reason.trim() || (action !== 'status' && !value)}
-                    onClick={() => void save()}
-                  >
-                    保存
-                  </Button>
-                </Space>
-              </Card>
-            )}
-          </>
-        )}
+                </>}
+          </Space>
+        </Modal>
+      )}
+      {creatingBlock && platformAdmin && <RegistrationBlockConfirmation target={{ kind: 'create', id: creatingBlock.id, nickname: creatingBlock.nickname, school: creatingBlock.school_name || '未绑定学校' }}
+        onClose={() => setCreatingBlock(undefined)} refresh={refresh} />}
       </Drawer>
     </Space>
   )

@@ -189,6 +189,15 @@ export const navigation: NavigationItem[] = [
     capability: 'global.manage',
   },
   {
+    key: 'miniapp-account-governance',
+    icon: <SafetyCertificateOutlined />,
+    label: '小程序账号治理',
+    description: '查看微信注册禁令与注销清理复核。',
+    domain: 'administration',
+    scope: 'global',
+    capability: 'global.manage',
+  },
+  {
     key: 'audit',
     icon: <AuditOutlined />,
     label: '操作审计',
