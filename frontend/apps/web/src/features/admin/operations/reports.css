@@ -1,8 +1,9 @@
 .operation-report { display: grid; gap: 16px; min-width: 0; }
 .operation-report h2, .operation-report h3 { margin: 0 0 6px; }
 .operation-report p { margin: 8px 0; }
-.operation-report-filters, .operation-report-metrics { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
-.operation-report-filters label, .operation-report-advanced label { display: grid; gap: 4px; min-width: 0; }
+.operation-report-metrics { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.operation-report-position, .operation-report-advanced label { display: grid; gap: 4px; min-width: 0; }
+.operation-report-position { max-width: 360px; }
 .operation-report-advanced { margin: 10px 0; }
 .operation-report-advanced label { max-width: 360px; }
 .operation-report-heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px; }

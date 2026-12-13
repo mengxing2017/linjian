@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Alert, Button, Empty, Input, Select, Space, Spin, Tag } from 'antd'
-import { AdminPageTabs } from '../admin-page-tabs'
+import { Alert, Button, Empty, Input, Select, Spin } from 'antd'
 import { ApiError, serviceApi, type OperationReport } from './api'
 import { useSchoolPermission } from '../workspace/permissions-context'
 import { toBeijingInput } from '../../../shared/beijing-time'
 import { ReportResults, placementLabels, type Placement } from './report-results'
 import './reports.css'
+import './filter-grid.css'
 
 const dayMs = 86_400_000
 const snapshotMs = 600_000
@@ -46,27 +46,29 @@ function reportFailure(cause: unknown, action: Status): Failure {
   return { kind: 'error', message: cause instanceof Error && cause.message ? `${label}：${cause.message}` : label }
 }
 
-function ReportFilters({ school, schools = [], draft, update, scene, position, setPosition, advanced, setAdvanced, submit, generating }:
-  ReportProps & { draft: Filters; update: (draft: Filters) => void; scene: Scene; position: ServicePlacement; setPosition: (value: ServicePlacement) => void; advanced: boolean; setAdvanced: (value: boolean) => void; submit: () => void; generating: boolean }) {
+function ReportFilters({ school, schools = [], draft, update, scene, setScene, position, setPosition, advanced, setAdvanced, submit, generating }:
+  ReportProps & { draft: Filters; update: (draft: Filters) => void; scene: Scene; setScene: (value: Scene) => void; position: ServicePlacement; setPosition: (value: ServicePlacement) => void; advanced: boolean; setAdvanced: (value: boolean) => void; submit: () => void; generating: boolean }) {
   const invalid = validate(draft)
-  return <div>
-    <p>{scene === 'banner' ? '横幅点击包含点图放大和「查看详情」，现有数据不区分两者。' : '按访问发生时的学校记账；同一平台横幅可分别计入不同学校。'}</p>
+  return <div className="admin-filter-layout">
     <form onSubmit={event => { event.preventDefault(); submit() }}>
-      <div className="operation-report-filters">
-        {!school && <label>统计学校<Select aria-label="统计学校" showSearch optionFilterProp="label" value={draft.schoolId}
+      <div className="admin-filter-grid">
+        <label>场景<select className="ant-input admin-filter-select" value={scene} onChange={event => setScene(event.target.value as Scene)}>
+          {scenes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+        {school ? <label>统计学校<Input value={schools.find(item => item.id === school)?.name ?? school} readOnly /></label> : <label>统计学校<Select aria-label="统计学校" showSearch optionFilterProp="label" value={draft.schoolId}
           options={[{ value: '', label: '全部学校' }, ...schools.map(({ id, name }) => ({ value: id, label: name }))]}
           onChange={schoolId => update({ ...draft, schoolId })} /></label>}
-        {scene === 'service' && <label>展示位置<Select aria-label="展示位置" value={position}
-          options={servicePositions.map(value => ({ value, label: placementLabels[value] }))} onChange={setPosition} /></label>}
         <label>开始日<Input type="date" value={draft.start} onChange={event => update({ ...draft, start: event.target.value })} /></label>
         <label>结束日（含）<Input type="date" value={draft.end} onChange={event => update({ ...draft, end: event.target.value })} /></label>
+        <Button type="primary" htmlType="submit" loading={generating} disabled={Boolean(invalid)}>生成报告</Button>
       </div>
-      <p>日期按北京时间统计，包含开始日和结束日，可以查询同一天。</p>
+      <small className="admin-filter-hint">日期按北京时间统计，包含开始日和结束日，可以查询同一天。</small>
+      {scene === 'service' && <label className="operation-report-position">展示位置<Select aria-label="展示位置" value={position}
+        options={servicePositions.map(value => ({ value, label: placementLabels[value] }))} onChange={setPosition} /></label>}
       <details className="operation-report-advanced" open={advanced} onToggle={event => setAdvanced(event.currentTarget.open)}><summary>高级筛选</summary>
         <label>资源 ID<Input value={draft.resourceId} onChange={event => update({ ...draft, resourceId: event.target.value })} /></label>
       </details>
       {invalid && <Alert type="warning" title={invalid} />}
-      <Button type="primary" htmlType="submit" loading={generating} disabled={Boolean(invalid)}>生成报告</Button>
     </form>
   </div>
 }
@@ -171,8 +173,8 @@ function ReportPage({ school, schools, canExport }: ReportProps & { canExport: b
   const schoolName = (id: string) => schools?.find(entry => entry.id === id)?.name ?? id
   const applied = submitted ?? defaults
   const pending = draft.start !== applied.start || draft.end !== applied.end || draft.schoolId !== applied.schoolId || draft.resourceId !== applied.resourceId
-  const panel = <div className="operation-report">
-    <ReportFilters school={school} schools={schools} draft={draft} update={setDraft} scene={scene} position={position}
+  return <section className="operation-report">
+    <ReportFilters school={school} schools={schools} draft={draft} update={setDraft} scene={scene} setScene={chooseScene} position={position}
       advanced={advanced} setAdvanced={setAdvanced} setPosition={value => chooseScene('service', value)}
       submit={() => void generate({ ...draft, placement: scene === 'banner' ? 'home_banner' : scene === 'service' ? position : undefined })} generating={status === 'generate'} />
     {pending && <p role="status">筛选修改尚未应用，请点击「生成报告」。</p>}
@@ -181,12 +183,5 @@ function ReportPage({ school, schools, canExport }: ReportProps & { canExport: b
     {!snapshot && !failure && status === 'idle' && <Empty description="尚未生成报告，请选择场景或点击「生成报告」。" />}
     {snapshot && <ReportResults key={snapshot.data.id} data={snapshot.data} criteria={snapshot.criteria} school={school} schoolName={schoolName}
       canExport={canExport} status={status} onPage={page => void useSnapshot('page', page)} onExport={() => void useSnapshot('export')} />}
-  </div>
-  return <section className="operation-report">
-    <Space wrap><h2>运营效果报告</h2><Tag>{school ? `本校 · ${schoolName(school)}` : '平台范围'}</Tag></Space>
-    <AdminPageTabs activeKey={scene} onTabClick={key => {
-      const value = scenes.find(([id]) => id === key)?.[0]
-      if (value && (value !== scene || !submitted)) chooseScene(value)
-    }} items={scenes.map(([value, label]) => ({ key: value, label, children: value === scene ? panel : undefined }))} />
   </section>
 }
