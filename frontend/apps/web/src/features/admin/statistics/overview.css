@@ -1,11 +1,11 @@
-.statistics-overview {
+.statistics-compact {
   container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--space-3);
 }
-.statistics-overview-filters {
+.statistics-compact-filters {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
@@ -16,30 +16,30 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
 }
-.statistics-overview-filter-controls {
+.statistics-compact-filter-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
-.statistics-overview-scope { width: 160px; max-width: 100%; }
-.statistics-overview-period { min-width: 88px; }
-.statistics-overview-dates {
+.statistics-compact-scope { width: 160px; max-width: 100%; }
+.statistics-compact-period { min-width: 88px; }
+.statistics-compact-dates {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   margin-inline-start: auto;
 }
-.statistics-overview-filters label {
+.statistics-compact-filters label {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   column-gap: var(--space-1);
   max-width: 100%;
 }
-.statistics-overview-filters .ant-picker { width: 132px; max-width: 100%; }
-.statistics-overview-meta {
+.statistics-compact-filters .ant-picker { width: 132px; max-width: 100%; }
+.statistics-compact-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -47,7 +47,7 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
-.statistics-overview-meta .ant-tag { margin: 0; }
+.statistics-compact-meta .ant-tag { margin: 0; }
 .statistics-overview-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -111,7 +111,7 @@
 .statistics-overview-detail.ant-btn { height: auto; padding-inline: 0; white-space: normal; }
 .statistics-overview-rules p:last-child { margin-bottom: 0; }
 @container (max-width: 640px) {
-  .statistics-overview-dates { margin-inline-start: 0; }
+  .statistics-compact-dates { margin-inline-start: 0; }
   .statistics-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
   .statistics-overview-metric-value { font-size: var(--font-size-xl); }
 }

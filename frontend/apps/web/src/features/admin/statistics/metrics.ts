@@ -1,4 +1,10 @@
-import type { Metrics, Bucket } from './api'
+import type { Metrics, Bucket, Change } from './api'
+
+export function changeLabel(change?: Change) {
+  if (!change || change.state === 'unavailable') return '不可比'
+  const label = change.state === 'new' ? '新增' : change.state === 'unchanged' ? '持平' : `${change.percent}%`
+  return `${label}（${(change.delta ?? 0) > 0 ? '+' : ''}${change.delta ?? 0}）`
+}
 export const metricNames: Record<keyof Metrics, string> = {
   daily_posts: '日均发帖',
   daily_comments: '日均评论',

@@ -29,12 +29,14 @@ export function ChartCard({
   onSelect,
   controls,
   extra,
+  footer,
   compact = false,
 }: {
   model: ChartModel
   onSelect?: (id: string) => void
   controls?: ReactNode
   extra?: ReactNode
+  footer?: ReactNode
   compact?: boolean
 }) {
   const [attempt, setAttempt] = useState(0)
@@ -76,9 +78,12 @@ export function ChartCard({
           </div>
         )}
       </figure>
-      <Button type="link" aria-expanded={details} onClick={() => setDetails(!details)}>
-        {details ? '收起图表数据' : '查看图表数据'}
-      </Button>
+      <div className={footer ? 'linjian-statistics-chart-footer' : undefined}>
+        <Button type="link" aria-expanded={details} onClick={() => setDetails(!details)}>
+          {details ? '收起图表数据' : '查看图表数据'}
+        </Button>
+        {footer && <span>{footer}</span>}
+      </div>
       {details && (
         <Table
           size="small"

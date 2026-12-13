@@ -21,17 +21,18 @@ import {
   statisticsApi,
   type StatisticsQuery,
   type Period,
-  type Change,
   type StatisticsView,
 } from './api'
-import { metricNames, shanghai } from './metrics'
+import { changeLabel, metricNames, shanghai } from './metrics'
 import { titles, metricGroups, coverageReasons } from './views'
 import { PeriodPanel } from './period-panel'
+import { ContentPanel } from './content-panel'
 import { OverviewPanel, overviewViews, type OverviewMetric, type OverviewView } from './overview-panel'
 import { SchoolComparison } from './school-comparison'
 import { DatePicker } from '../../../shared/date-picker'
 import { ReloadOutlined } from '@ant-design/icons'
 import './overview.css'
+import './content.css'
 
 interface Props {
   view?: StatisticsView
@@ -71,15 +72,13 @@ function date(value = new Date()) {
   }).formatToParts(value)
   return ['year', 'month', 'day'].map((key) => parts.find((p) => p.type === key)?.value).join('-')
 }
-function changeLabel(c?: Change) {
-  if (!c || c.state === 'unavailable') return '不可比'
-  return `${c.state === 'new' ? '新增' : c.state === 'unchanged' ? '持平' : `${c.percent}%`}（${(c.delta ?? 0) > 0 ? '+' : ''}${c.delta ?? 0}）`
-}
 export function StatisticsPage({ user, schools, view = 'overview', onOpenView }: Props) {
   const [params, setParams] = useSearchParams()
   const [comparison, setComparison] = useState('none')
   const [selectedMetric, setSelectedMetric] = useState<OverviewMetric>('posts')
   const overview = view === 'overview'
+  const content = view === 'content'
+  const compact = overview || content
   const metricKeys = metricGroups[view]
 
   const authorized = schools.filter(
@@ -121,7 +120,8 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
         !isCalendarDate(query.end_date) ||
         query.start_date! > query.end_date! ||
         query.end_date! > date() ||
-        (Date.parse(query.end_date!) - Date.parse(query.start_date!)) / 86400000 >= 366
+        (Date.parse(query.end_date!) - Date.parse(query.start_date!)) / 86400000 >= 366 ||
+        (content && !['day', 'week', 'month'].includes(query.granularity ?? ''))
       : !isCalendarDate(query.anchor_date) || query.anchor_date! > date()
 
   if (!scope && user.platform_admin && params.get('statistics_status'))
@@ -209,8 +209,8 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
         ) : user.platform_admin || authorized.length > 1 ? (
           <Select
             aria-label="学校范围"
-            style={overview ? undefined : { minWidth: 200 }}
-            className={overview ? 'statistics-overview-scope' : undefined}
+            style={compact ? undefined : { minWidth: 200 }}
+            className={compact ? 'statistics-compact-scope' : undefined}
             popupMatchSelectWidth={false}
             showSearch
             optionFilterProp="label"
@@ -230,7 +230,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
         {!scope && user.platform_admin && (
           <Select
             aria-label="状态筛选"
-            style={overview ? undefined : { width: 160 }}
+            style={compact ? undefined : { width: 160 }}
             value={query.school_status ?? ''}
             options={[
               { value: '', label: '全部学校状态' },
@@ -241,7 +241,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
           />
         )}
 
-        {!overview && <Button onClick={() => void q.refetch()} loading={q.isFetching}>
+        {!compact && <Button onClick={() => void q.refetch()} loading={q.isFetching}>
           刷新
         </Button>}
     </>
@@ -262,10 +262,10 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
   )
   const periodFilters = (
     <>
-          {overview ? (
+          {compact ? (
             <Select
               aria-label="报表周期"
-              className="statistics-overview-period"
+              className="statistics-compact-period"
               value={period}
               options={[...periods]}
               onChange={(value) => update({ period: value, date: date() })}
@@ -313,8 +313,8 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
                 onChange={(value) => update({ granularity: value })}
               />
             </>
-          ) : overview ? <div className="statistics-overview-dates">{standardDates}</div> : standardDates}
-          {view !== 'overview' && view !== 'schools' && (
+          ) : compact ? <div className="statistics-compact-dates">{standardDates}</div> : standardDates}
+          {!compact && view !== 'schools' && (
             <Select
               aria-label="图表对比期"
               style={{ width: 140 }}
@@ -336,18 +336,18 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
       <Alert
         type="warning"
         title="无权查看该学校统计，请选择有管理授权的学校。"
-        description={overview && alternatives.length > 1 ? scopeFilters : undefined}
-        action={alternatives.length === 1 || (!overview && alternatives.length > 0) ? (
+        description={compact && alternatives.length > 1 ? scopeFilters : undefined}
+        action={alternatives.length === 1 || (!compact && alternatives.length > 0) ? (
           <Button onClick={() => update({ school: alternatives[0].id })}>返回已授权学校</Button>
         ) : undefined}
       />
     )
   }
   return (
-    <div className={overview ? 'business-panel statistics-overview' : 'business-panel'} aria-label={titles[view]}>
-      {overview ? (
-        <div role="group" aria-label="统计筛选" className="statistics-overview-filters">
-          <div className="statistics-overview-filter-controls">{scopeFilters}{periodFilters}</div>
+    <div className={compact ? `business-panel statistics-compact${content ? ' statistics-content' : ''}` : 'business-panel'} aria-label={titles[view]}>
+      {compact ? (
+        <div role="group" aria-label="统计筛选" className="statistics-compact-filters">
+          <div className="statistics-compact-filter-controls">{scopeFilters}{periodFilters}</div>
           <Button
             aria-label="刷新"
             title="刷新"
@@ -391,7 +391,19 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
           onOpenView={openSpecialty}
         />
       )}
-      {!overview && r && (
+      {content && (
+        <ContentPanel
+          key={`${user.id}-${scope}`}
+          report={r}
+          comparison={comparison}
+          onComparison={setComparison}
+          onSelect={period === 'day' ? undefined : drill}
+          exporting={exporting}
+          canExport={canExport}
+          onExport={() => void download('periods')}
+        />
+      )}
+      {!compact && r && (
         <>
           <p>
             {r.full_site ? '全站' : r.school_names.join('、') || '全站（已筛选）'} ·{' '}
@@ -438,12 +450,6 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
               </Col>
             ))}
           </Row>
-          {view === 'content' && !r.coverage.content && (
-            <Alert
-              type="info"
-              title="所选期间的内容数据存在缺口，仅展示现有记录，不计算增长率。"
-            />
-          )}
           {view === 'registration' && !r.coverage.registration && (
             <Alert type="info" title="所选期间的注册数据存在缺口或时间异常，仅展示时间有效的记录。" />
           )}

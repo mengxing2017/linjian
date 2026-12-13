@@ -1,13 +1,42 @@
 import { useState } from 'react'
 import { Button, Collapse, Space, Table } from 'antd'
-import type { StatisticsReport, StatisticsView } from './api'
+import type { Metrics, StatisticsReport, StatisticsView } from './api'
 import { metricNames, formatValue, shanghai } from './metrics'
 import { TrendPanel } from './charts/trend-panel'
-import {
-  ContentStateCharts,
-  RegistrationDistribution,
-} from './charts/distributions'
+import { RegistrationDistribution } from './charts/distributions'
 import { labels, metricGroups } from './views'
+
+export function PeriodTable({ report, metricKeys, onSelect, compact }: {
+  report: StatisticsReport
+  metricKeys: (keyof Metrics)[]
+  onSelect?: (date: string) => void
+  compact?: boolean
+}) {
+  return <Table
+    size="small"
+    rowKey="key"
+    dataSource={report.buckets}
+    pagination={{ pageSize: 20, showSizeChanger: false }}
+    scroll={{ x: compact ? 200 + metricKeys.length * 105 : 850 }}
+    columns={[
+      {
+        title: '周期（北京时间）', key: 'period', width: 200,
+        render: (_, bucket) => {
+          const text = `${shanghai(bucket.start_at)}${bucket.state !== 'complete' ? `（${labels[bucket.state] ?? bucket.state}）` : ''}`
+          return compact && (!onSelect || bucket.state === 'future') ? text : (
+            <Button type="link" disabled={!onSelect || bucket.state === 'future'} onClick={() => onSelect?.(bucket.start_at)}>{text}</Button>
+          )
+        },
+      },
+      ...metricKeys.map((key) => ({
+        title: metricNames[key], key,
+        render: (_: unknown, bucket: (typeof report.buckets)[number]) =>
+          compact && bucket.state === 'future' ? '' : formatValue(bucket.metrics[key]),
+      })),
+    ]}
+  />
+}
+
 export function PeriodPanel({
   report: r,
   view,
@@ -29,7 +58,7 @@ export function PeriodPanel({
   const [detailOpen, setDetailOpen] = useState(false)
   return (
     <>
-      {view !== 'overview' && view !== 'schools' && (
+      {(view === 'registration' || view === 'activity') && (
           <>
             <TrendPanel
               report={r}
@@ -46,47 +75,7 @@ export function PeriodPanel({
               </Button>
             </Space>
             {detailOpen && (
-              <Table
-                size="small"
-                rowKey="key"
-                dataSource={r.buckets}
-                pagination={{ pageSize: 20, showSizeChanger: false }}
-                scroll={{ x: 850 }}
-                columns={[
-                  {
-                    title: '周期（北京时间）',
-                    key: 'period',
-                    width: 200,
-                    render: (_, b) => (
-                      <Button
-                        type="link"
-                        disabled={b.state === 'future' || r.granularity === 'hour'}
-                        onClick={() => drill(b.start_at)}
-                      >
-                        {shanghai(b.start_at)}
-                        {b.state !== 'complete' ? `（${labels[b.state] ?? b.state}）` : ''}
-                      </Button>
-                    ),
-                  },
-                  ...metricKeys.map((key) => ({
-                    title: metricNames[key],
-                    key,
-                    render: (_: unknown, b: (typeof r.buckets)[number]) =>
-                      formatValue(b.metrics[key]),
-                  })),
-                ]}
-              />
-            )}
-            {view === 'content' && (
-              <Collapse
-                items={[
-                  {
-                    key: 'state',
-                    label: '查看本期创建内容的当前状态',
-                    children: <ContentStateCharts report={r} />,
-                  },
-                ]}
-              />
+              <PeriodTable report={r} metricKeys={metricKeys} onSelect={r.granularity === 'hour' ? undefined : drill} />
             )}
             {view === 'registration' && r.full_site && (
               <Collapse

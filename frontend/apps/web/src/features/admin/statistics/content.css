@@ -1,0 +1,33 @@
+.statistics-content-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.statistics-content-metric {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+.statistics-content-metric-label { font-weight: 600; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.statistics-content-metric-value { font-size: var(--font-size-2xl); line-height: 1.35; font-weight: 700; font-variant-numeric: tabular-nums; }
+.statistics-content-unit, .statistics-content-note { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.statistics-content-warning { font-size: var(--font-size-xs); color: var(--color-warning); }
+.statistics-content-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.statistics-content-tools .ant-radio-group { display: flex; flex-wrap: wrap; }
+.statistics-content-detail-tools { margin-bottom: var(--space-2); }
+.statistics-content .ant-card-head-wrapper { padding-block: var(--space-1); }
+.statistics-content .ant-card-extra { max-width: 100%; }
+.statistics-content-legend { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-inline-end: 4px; }
+.statistics-content-distribution { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.statistics-content-distribution th, .statistics-content-distribution td { padding: 6px 8px; border-block-end: 1px solid var(--color-border); text-align: start; }
+.statistics-content-distribution thead, .statistics-content-distribution tbody + tbody { border-block-start: 1px solid var(--color-border-strong); }
+.statistics-content-distribution tbody th { font-weight: 400; }
+.statistics-content-rules p:last-child { margin-bottom: 0; }
+@container (max-width: 440px) {
+  .statistics-content-metric { padding: var(--space-2) var(--space-1); }
+  .statistics-content-metric-value { font-size: var(--font-size-lg); }
+  .statistics-content-metric-label { font-size: var(--font-size-xs); }
+}

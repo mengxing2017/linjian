@@ -6,14 +6,6 @@ import { ChartCard } from './chart-card'
 import { chartColors, trendModel } from './chart-model'
 
 const modes: Record<string, { value: string; label: string; keys: (keyof Metrics)[] }[]> = {
-  content: [
-    { value: 'volume', label: '内容量', keys: ['posts', 'comments'] },
-    {
-      value: 'people',
-      label: '参与人数',
-      keys: ['post_authors', 'comment_authors', 'participants'],
-    },
-  ],
   registration: [
     { value: 'new', label: '新增注册', keys: ['registrations'] },
     { value: 'total', label: '累计注册（截至该时段结束）', keys: ['cumulative_registrations'] },

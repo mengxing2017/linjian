@@ -23,6 +23,8 @@
   display: grid;
   place-items: center;
 }
+.linjian-statistics-chart-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.linjian-statistics-chart-footer span { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
 .linjian-statistics-figure figcaption {
   color: #595959;
   padding-top: 8px;

@@ -1,38 +1,7 @@
-import { Col, Row } from 'antd'
 import type { StatisticsReport } from '../api'
 import { shanghai } from '../metrics'
-import { labels } from '../views'
 import { ChartCard } from './chart-card'
 import { categoryModel } from './chart-model'
-
-export function ContentStateCharts({ report: r }: { report: StatisticsReport }) {
-  return (
-    <Row gutter={16}>
-      {(['posts', 'comments'] as const).map((kind) => (
-        <Col xs={24} lg={12} key={kind}>
-          {(['audit', 'visibility'] as const).map((dimension) => (
-            <ChartCard
-              key={dimension}
-              model={categoryModel(
-                `${kind === 'posts' ? '帖子' : '评论'}当前${dimension === 'audit' ? '审核' : '展示'}分布`,
-                Object.entries(r.current_state[kind]?.[dimension] ?? {}).map(([key, value]) => ({
-                  id: key,
-                  name: labels[key] ?? key,
-                  value,
-                })),
-                kind === 'posts' ? '帖' : '条',
-                `显示本期新增${kind === 'posts' ? '帖子' : '评论'}截至 ${shanghai(r.as_of)} 的审核和展示状态，不统计历史审核次数或展示次数。${!r.coverage.content ? '数据存在缺口，仅展示现有记录。' : ''}`,
-              )}
-            />
-          ))}
-          <p>
-            当前公开：{r.current_state[kind]?.public ?? '—'}。该数量与上方审核、展示状态可能重复，请勿相加。
-          </p>
-        </Col>
-      ))}
-    </Row>
-  )
-}
 
 export function RegistrationDistribution({ report: r }: { report: StatisticsReport }) {
   const names: Record<string, string> = {

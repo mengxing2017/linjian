@@ -63,7 +63,7 @@ export function OverviewPanel({ report, metric, onMetric, trend, trendError, ret
   }
   return (
     <>
-      <div className="statistics-overview-meta" role="status">
+      <div className="statistics-compact-meta" role="status">
         <span>{scope}</span>
         <span>{shanghai(report.window.start_at)} 至 {shanghai(report.window.actual_end_at)} · 北京时间</span>
         {report.window.state === 'in_progress' && <Tag color="blue">进行中</Tag>}
