@@ -28,6 +28,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   const q = useSchools()
   const [params, setParams] = useSearchParams()
   const [governanceAccount, setGovernanceAccount] = useState<string>()
+  const [leavingSession, setLeavingSession] = useState(false)
   const dirty = useRef(false)
   const setDirty = useCallback((value: boolean) => {
     dirty.current = value
@@ -63,6 +64,8 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   const tab = requestedTab
   const denied = !allowedKeys.includes(tab)
   const globalScope = knownPage?.scope === 'global'
+  const reportScopePicker = tab === 'operation-reports' && user.platform_admin
+  const platformReport = reportScopePicker && params.get('operation-scope') === 'platform'
   const navigate = (key: string, accountId?: string) =>
     void guard(() => {
       setGovernanceAccount(key === 'miniapp-users' && user.platform_admin ? accountId : undefined)
@@ -101,7 +104,13 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     if (isStatistics) return <StatisticsPage key={tab} view={statisticsView as 'overview' | 'content' | 'registration' | 'activity' | 'schools'} user={user} schools={q.data ?? []} />
     if (tab === 'customer-config' && user.platform_admin) return <CustomerConfiguration />
     if (tab === 'home-shortcuts') return <OperationServices key={school?.id ?? 'platform'} school={school?.id} />
-    if (tab === 'operation-reports') return <OperationReports key={school?.id??'platform'} school={school?.id} />
+    if (tab === 'operation-reports') {
+      if (leavingSession) return <Alert type="info" title="正在退出登录…" />
+      if (!platformReport && q.isPending) return <Empty className="empty-state" description="正在加载学校…" />
+      if (!platformReport && !school) return <Empty className="empty-state" description={user.platform_admin ? '请选择学校或切换到平台范围。' : '请选择当前学校。'} />
+      const reportSchool = platformReport ? undefined : school?.id
+      return <OperationReports key={JSON.stringify([user.id, user.platform_admin, reportSchool])} school={reportSchool} schools={visibleSchools} />
+    }
     if (tab === 'group-qrcodes' || tab === 'home-banners') return <OperationResources key={`${school?.id}:${tab}`} module={tab} school={school?.id} platformAdmin={user.platform_admin} schoolAdmin={can('school.profile.update')} />
     if (tab === 'feedback' && school) return <OperationFeedback key={school.id} school={school.id} canDelete={can('operation.feedback.delete')} />
     if (tab === 'miniapp-users') {
@@ -169,18 +178,33 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
           <div className="scope-toolbar">
             {isStatistics ? <Tag>数据统计</Tag> : globalScope ? <Tag>范围：全平台</Tag> : <>
               <div>
-                <span className="field-caption">当前学校</span>
+                <span className="field-caption">{reportScopePicker ? '报表范围' : '当前学校'}</span>
                 <Select
-                  aria-label="当前学校"
+                  aria-label={reportScopePicker ? '报表范围' : '当前学校'}
                   className="school-select"
                   loading={q.isPending}
                   showSearch
                   optionFilterProp="label"
                   popupMatchSelectWidth={false}
-                  value={school?.id}
-                  options={visibleSchools?.map((s) => ({ value: s.id, label: s.name }))}
+                  value={platformReport ? 'platform' : school?.id}
+                  options={[
+                    ...(reportScopePicker ? [{ value: 'platform', label: '平台范围' }] : []),
+                    ...(visibleSchools?.map((s) => ({ value: s.id, label: s.name })) ?? []),
+                  ]}
                   placeholder="选择学校"
                   onChange={(s) => void guard(async () => {
+                    if (reportScopePicker) {
+                      setParams((previous) => {
+                        const next = new URLSearchParams(previous)
+                        if (s === 'platform') next.set('operation-scope', 'platform')
+                        else {
+                          next.delete('operation-scope')
+                          next.set('school', s)
+                        }
+                        return next
+                      })
+                      return
+                    }
                     await cache.cancelQueries()
                     cache.removeQueries({ queryKey: ['business'] })
                     cache.removeQueries({ queryKey: ['linjian'] })
@@ -196,7 +220,9 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
           </div>
         }
         onLogout={async () => {
-          if (await confirmLeave()) await logout()
+          if (!(await confirmLeave())) return
+          setLeavingSession(true)
+          try { await logout() } finally { setLeavingSession(false) }
         }}
       >
         {q.error && <Alert type="error" title={q.error.message} showIcon />}
