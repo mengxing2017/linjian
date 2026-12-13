@@ -1,9 +1,17 @@
 import type { EffectiveChannel, ActionOutcome } from '../../../../features/operations/api'
+
+declare const wx: { navigateToMiniProgram?: (options: {
+  shortLink: string
+  success: () => void
+  fail: (error: { errMsg?: string }) => void
+}) => void }
+
 export function executeServiceChannel(channel: EffectiveChannel, service: string, qrPath: string | undefined, done: (outcome: ActionOutcome) => void, context?: {version_id:string;click_id:string}) {
   const failure = (error: { errMsg?: string }) => done(error.errMsg?.toLowerCase().includes('cancel') ? 'cancel' : 'fail')
   try { switch (channel.action.kind) {
     case 'mini_program':
-      uni.navigateToMiniProgram({ appId: channel.action.app_id, path: channel.action.path, envVersion: 'release', success: () => done('api_success'), fail: failure })
+      if (typeof wx === 'undefined' || !wx.navigateToMiniProgram) { done('fail'); break }
+      wx.navigateToMiniProgram({ shortLink: channel.action.short_link, success: () => done('api_success'), fail: failure })
       break
     case 'web_view':
       if(!context) {done('fail');return}

@@ -72,7 +72,6 @@ defineExpose({ show, hide, refresh: show })
 <template><view class="page">
   <view v-if="error" @tap="show">{{ error }}，点击重试</view>
   <view v-if="service" class="service-info"><text class="heading">{{ service.title }}</text>
-    <view v-if="service.disclosure">服务提供方：{{ service.disclosure.provider }}</view>
     <button size="mini" @tap="complaint">反馈此服务</button>
     <view v-if="service.destination">继续将离开当前小程序，打开第三方服务。</view>
     <button v-if="service.destination" class="lj-button--multiline" :disabled="busy" @tap="access(service.destination)">{{ service.destination.label }}</button>
