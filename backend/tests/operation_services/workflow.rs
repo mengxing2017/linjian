@@ -123,6 +123,53 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .unwrap();
     let ops = Service(Repository(pool.clone(), Default::default()));
+    let post = Uuid::new_v4();
+    let titled_post = Uuid::new_v4();
+    let pending_post = Uuid::new_v4();
+    let other_post = Uuid::new_v4();
+    for (post_id, post_school, title, content) in [
+        (post, school, "", "周五办理校园卡"),
+        (titled_post, school, "办事指南", "周一去大厅"),
+        (pending_post, school, "待审", "周五办理校园卡"),
+        (other_post, other, "外校通知", "周五办理校园卡"),
+    ] {
+        sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,$4,$5)")
+            .bind(post_id).bind(post_school).bind(root.id).bind(title).bind(content).execute(&pool).await.unwrap();
+        if post_id != pending_post {
+            crate::approve_post(&pool, &root, post_id).await;
+        }
+    }
+    let outbox_before_service_operations =
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    for (search, selected, expected) in [
+        (
+            "校园卡",
+            Some(other_post),
+            json!([{"id":post,"title":"","display_label":"周五办理校园卡"}]),
+        ),
+        (
+            "办事指南",
+            Some(post),
+            json!([{"id":post,"title":"","display_label":"周五办理校园卡"},{"id":titled_post,"title":"办事指南","display_label":"办事指南"}]),
+        ),
+        ("无匹配", Some(pending_post), json!([])),
+    ] {
+        let options = ops
+            .execute(
+                &root,
+                Some(school),
+                Command::Services(ServiceCommand::PostOptions {
+                    search: search.into(),
+                    selected,
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(options["items"], expected);
+    }
     let input = json!({"revision":0,"title":"图书服务","subtitle":"","badge":"","image_ref":{"kind":"builtin","name":"posts"},"note":"仅平台联系人","action":{"kind":"external","config":{"action":{"kind":"mini_program","short_link":"#小程序://图书服务/FixtureToken"}}},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
     let local = ops
         .execute(
@@ -514,7 +561,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
             .fetch_one(&pool)
             .await
             .unwrap(),
-        0
+        outbox_before_service_operations
     );
     let (token, _) = app
         .identity
