@@ -57,7 +57,7 @@ it('opens complete identifiers and errors from the compact list in the detail di
   event_type: 'content.upsert' as const, attempts: 1, next_attempt_at: '2026-11-16T00:00:00Z',
   receipt_id: null, receipt_status: null, receipt_summary: null, schema_version: 2,
   route_id: `route-${'b'.repeat(80)}`, blocked_reason: '来源配置受阻'.repeat(20),
-  last_error: '接收端响应信息'.repeat(40), accepted_at: null, frozen_at: null,
+  last_error: '接收端响应信息'.repeat(40), accepted_at: null, frozen_at: '2026-12-13T06:00:30.175614+00:00',
   binding_version: null, recovery_reason: null, delivery_state: 'blocked' as const,
   recoverable: true, created_at: '2026-11-16T00:00:00Z',
   related_events: [{ id: 'related-event', route_id: 'original-route', sequence: 1, event_type: 'content.upsert', receipt_status: null }],
@@ -70,6 +70,7 @@ it('opens complete identifiers and errors from the compact list in the detail di
  const dialog = within(await screen.findByRole('dialog'))
  expect(dialog.getByText('详情')).toBeTruthy()
  expect(await dialog.findByText(event.last_error)).toBeTruthy()
+ expect(dialog.getByText('2026-12-13 14:00:30')).toBeTruthy()
  expect(dialog.getByText(event.blocked_reason)).toBeTruthy()
  expect(dialog.getByText(event.id)).toBeTruthy()
  expect(dialog.getByText(event.route_id)).toBeTruthy()

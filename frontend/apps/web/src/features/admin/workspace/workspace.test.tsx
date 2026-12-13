@@ -275,28 +275,30 @@ it.each([
   if (platform) permissions.mine.mockResolvedValue({ effective_permissions: [] })
   showManagement('message-advertisements', platform, role)
   await screen.findByText('暂无已通过广告，原消息正常推送')
+  fireEvent.click(screen.getByRole('button', { name: '新建文案' }))
   const editor = screen.getByLabelText('广告文案')
   expect(editor).toHaveProperty('disabled', false)
   fireEvent.change(editor, { target: { value: content } })
   fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
   await waitFor(() => expect(messageAdvertisements.create).toHaveBeenCalledWith('school', content))
   await screen.findByRole('button', { name: '提交平台审核' })
-  fireEvent.change(editor, { target: { value: editedContent } })
+  fireEvent.click(screen.getByRole('button', { name: '编辑草稿' }))
+  fireEvent.change(screen.getByLabelText('广告文案'), { target: { value: editedContent } })
   fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
   await waitFor(() => expect(messageAdvertisements.saveDraft).toHaveBeenCalledWith('school', created, editedContent))
   await waitFor(() => expect(screen.getByRole('button', { name: '提交平台审核' })).toHaveProperty('disabled', false))
   fireEvent.click(screen.getByRole('button', { name: '提交平台审核' }))
   await waitFor(() => expect(messageAdvertisements.submit).toHaveBeenCalledWith('school', saved, saved.candidate))
-  await screen.findByText('候选文案 · 待平台审核')
-  expect(editor).toHaveProperty('disabled', true)
+  await screen.findByText(/· 待平台审核/)
+  expect(screen.queryByRole('button', { name: '编辑草稿' })).toBeNull()
   expect(screen.queryByRole('button', { name: '保存草稿' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '撤回候选文案' }))
+  fireEvent.click(screen.getByRole('button', { name: '撤回候选' }))
   await waitFor(() => expect(messageAdvertisements.withdraw).toHaveBeenCalledWith('school', submitted, submitted.candidate))
-  await waitFor(() => expect(editor).toHaveProperty('disabled', false))
-  fireEvent.click(screen.getByRole('button', { name: '删除广告' }))
-  fireEvent.click(within(await screen.findByRole('tooltip')).getByRole('button', { name: 'OK' }))
+  fireEvent.click(await screen.findByRole('button', { name: '更多操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除本校广告' }))
+  fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
   await waitFor(() => expect(messageAdvertisements.remove).toHaveBeenCalledWith('school', withdrawn))
-  await waitFor(() => expect(screen.queryByRole('button', { name: '删除广告' })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull())
 }, 15000)
 
 it.each([
@@ -313,10 +315,10 @@ it.each([
     await screen.findByText('当前账号没有此功能的访问权限')
     expect(messageAdvertisements.current).not.toHaveBeenCalled()
   } else {
-    await screen.findByText('通过时间：2026-11-24T00:00:00Z')
-    expect(screen.getByLabelText('广告文案')).toHaveProperty('disabled', true)
+    await screen.findByText('通过时间：2026-11-24 08:00:00')
+    expect(screen.queryByLabelText('广告文案')).toBeNull()
   }
-  for (const name of ['保存草稿', '提交平台审核', '撤回候选文案', '删除广告']) {
+  for (const name of ['编辑文案', '保存草稿', '提交平台审核', '撤回候选', '更多操作']) {
     expect(screen.queryByRole('button', { name })).toBeNull()
   }
   for (const action of ['create', 'saveDraft', 'submit', 'withdraw', 'remove'] as const) {

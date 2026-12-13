@@ -34,6 +34,7 @@ async function mount(overrides: Partial<SchoolChangeRequest> = {}, reviewerId = 
 }
 it('keeps personal details out of the list and disables self-review', async () => {
   await mount({}, 'student')
+  expect(screen.getAllByText('2026-11-22 08:00:00')).toHaveLength(2)
   expect(screen.getByText('不能审核本人申请')).toBeTruthy()
   expect((screen.getByRole('button', { name: '批准并换校' }) as HTMLButtonElement).disabled).toBe(true)
   expect((screen.getByRole('button', { name: /驳\s*回/ }) as HTMLButtonElement).disabled).toBe(true)

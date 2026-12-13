@@ -65,7 +65,7 @@ it('confirms the platform decision before closing its detail', async () => {
 
 it('keeps school read-only access separate from management', async () => {
   render(<SchoolMessageAdvertisement school="school-a" canManage={false} />)
-  await screen.findByText('通过时间：2026-11-24T00:00:00Z')
+  await screen.findByText('通过时间：2026-11-24 08:00:00')
   expect(screen.queryByRole('textbox', { name: '广告文案' })).toBeNull()
   expect(screen.queryByRole('button', { name: '编辑文案' })).toBeNull()
   expect(screen.queryByRole('button', { name: '保存草稿' })).toBeNull()
@@ -91,7 +91,7 @@ it('shows the approved version while a different candidate waits for platform re
 it('preserves edited text on conflict and requires explicit reload before manual retry', async () => {
   vi.mocked(messageAdvertisements.saveDraft).mockRejectedValue(Object.assign(new Error('版本冲突'), { status: 409 }))
   render(<SchoolMessageAdvertisement school="school-a" canManage />)
-  await screen.findByText('通过时间：2026-11-24T00:00:00Z')
+  await screen.findByText('通过时间：2026-11-24 08:00:00')
   fireEvent.change(openEditor(), { target: { value: '【广告】保留输入' } })
   fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
   await screen.findByText('数据已变化，当前文案已保留。请重新加载并核对，再手动保存或提交。')
@@ -144,7 +144,7 @@ it('does not let a completed old-school mutation clear the next school form', as
   let resolve!: (value: MessageAdvertisement) => void
   vi.mocked(messageAdvertisements.saveDraft).mockReturnValue(new Promise(done => { resolve = done }))
   const view = render(<SchoolMessageAdvertisement school="school-a" canManage />)
-  await screen.findByText('通过时间：2026-11-24T00:00:00Z')
+  await screen.findByText('通过时间：2026-11-24 08:00:00')
   fireEvent.change(openEditor(), { target: { value: '【广告】旧校修改' } })
   fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
   vi.mocked(messageAdvertisements.current).mockResolvedValueOnce(null)
@@ -164,7 +164,7 @@ it('loads history on demand, retries locally, and opens the selected page revisi
     .mockResolvedValueOnce({ items: [first], page: { number: 1, size: 1, has_more: true } })
     .mockResolvedValueOnce({ items: [rejected], page: { number: 2, size: 1, has_more: false } })
   render(<SchoolMessageAdvertisement school="school-a" canManage />)
-  await screen.findByText('通过时间：2026-11-24T00:00:00Z')
+  await screen.findByText('通过时间：2026-11-24 08:00:00')
   expect(messageAdvertisements.history).not.toHaveBeenCalled()
   expect(screen.queryByRole('textbox', { name: '广告文案' })).toBeNull()
   switchTo('修订与审核')
@@ -181,15 +181,17 @@ it('loads history on demand, retries locally, and opens the selected page revisi
 
 it('refreshes usage when opened and does not display stale records after a failed refresh', async () => {
   const config = { ...fixture(), recent_usage: [
-    { event_id: 'event-a', result: 'applied' as const, revision_id: fixture().current_revision!.id, base_length: 62, final_length: 74, frozen_at: '2026-11-24T10:00:00Z' },
+    { event_id: 'event-a', result: 'applied' as const, revision_id: fixture().current_revision!.id, base_length: 62, final_length: 74, frozen_at: '2026-12-13T06:00:30.175614+00:00' },
     { event_id: 'event-b', result: 'message_budget_exceeded' as const, revision_id: null, base_length: 195, final_length: 195, frozen_at: '2026-11-24T11:00:00Z' },
     { event_id: 'event-c', result: 'no_approved_advertisement' as const, revision_id: null, base_length: 90, final_length: 90, frozen_at: '2026-11-24T12:00:00Z' },
   ] }
   vi.mocked(messageAdvertisements.current).mockResolvedValueOnce(fixture()).mockResolvedValueOnce(config).mockRejectedValueOnce(new Error('刷新失败'))
   render(<SchoolMessageAdvertisement school="school-a" canManage />)
-  await screen.findByText('通过时间：2026-11-24T00:00:00Z')
+  await screen.findByText('通过时间：2026-11-24 08:00:00')
   switchTo('最近采用')
   await screen.findByText('已追加')
+  expect(screen.getByText('2026-12-13 14:00:30')).toBeTruthy()
+  expect(screen.queryByText('2026-12-13T06:00:30.175614+00:00')).toBeNull()
   expect(screen.getByText('消息剩余字数不足，未追加广告')).toBeTruthy()
   expect(screen.getByText('无已通过广告')).toBeTruthy()
   expect(screen.getByText(/非送达回执/)).toBeTruthy()
