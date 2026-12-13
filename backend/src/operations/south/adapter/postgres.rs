@@ -7,6 +7,7 @@ use crate::{
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
+mod home_entries;
 mod media;
 mod services;
 impl Repository {
@@ -78,7 +79,8 @@ fn read_command(command: &Command) -> bool {
             | Command::FeedbackList(_)
             | Command::FeedbackGet(_)
             | Command::Display
-    ) || matches!(command, Command::Services(command) if services::read_command(command))
+    ) || matches!(command, Command::HomeEntries(command) if !matches!(command, crate::operations::domain::home_entries::Command::Publish(_)))
+        || matches!(command, Command::Services(command) if services::read_command(command))
 }
 async fn auth(
     tx: &mut Transaction<'_, Postgres>,
@@ -289,11 +291,14 @@ impl Store for Repository {
             crate::media::south::adapter::lifecycle::begin(&self.0).await?
         };
         let result = match c {
+            Command::HomeEntries(command) => home_entries::execute(&mut tx, a, s, command).await?,
             Command::Services(command) => services::execute(self, &mut tx, a, s, command).await?,
             Command::PostOptions { page, context } => {
                 if !matches!(
                     context.as_str(),
-                    "operation.banner.create" | "operation.banner.update"
+                    "operation.banner.create"
+                        | "operation.banner.update"
+                        | "operation.home_entry.read"
                 ) {
                     return Err(Error::Forbidden);
                 }
@@ -594,7 +599,10 @@ impl Store for Repository {
                     }
                 }
                 let home = services::home_catalog(&mut tx, s).await?;
-                json!({"id":"current","server_time":chrono::Utc::now(),"shortcuts":home["shortcuts"],"config_token":home["token"],"qrcode":rows.iter().find(|r|r["kind"]=="qrcode"),"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
+                let now = chrono::Utc::now();
+                let config = home_entries::config(&mut tx, s).await?;
+                let entries = home_entries::display(&mut tx, s, &config, now, false).await?;
+                json!({"id":"current","server_time":now,"home_entries":entries,"shortcuts":home["shortcuts"],"config_token":home["token"],"qrcode":rows.iter().find(|r|r["kind"]=="qrcode"),"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
             }
         };
         tx.commit().await?;

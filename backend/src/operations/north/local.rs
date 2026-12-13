@@ -15,6 +15,12 @@ impl<R: Store> Service<R> {
     }
     pub async fn execute(&self, a: &Actor, s: Option<Uuid>, mut c: Command) -> Result<Value> {
         match &mut c {
+            Command::HomeEntries(crate::operations::domain::home_entries::Command::Publish(
+                config,
+            )) => config.validate()?,
+            Command::HomeEntries(crate::operations::domain::home_entries::Command::Preview(
+                preview,
+            )) => preview.config.validate()?,
             Command::Services(command) => command.validate()?,
             Command::List { q, .. } | Command::FeedbackList(q) => q.validate()?,
             Command::Save { kind, input, .. } => input.validate(kind)?,

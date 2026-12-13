@@ -13,6 +13,9 @@ impl Repository {
         let mut tx = read_transaction(&self.0).await?;
         let pool_wait_ms = started.elapsed().as_millis() as u64;
         let asset: Uuid = match request {
+            MediaRequest::HomeEntry { id, revision } => {
+                home_entries::image(&mut tx, actor, scope, *id, *revision).await?
+            }
             MediaRequest::Published(id) => {
                 auth_read(&mut tx, actor, Some(scope), "member").await?;
                 let resources = effective_resources_with(&mut *tx, scope).await?;

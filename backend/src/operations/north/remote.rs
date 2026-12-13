@@ -14,6 +14,7 @@ use axum::{
 use std::{collections::HashMap, net::SocketAddr};
 use uuid::Uuid;
 type Keys = Path<HashMap<String, String>>;
+mod home_entries;
 mod services;
 fn key(p: &HashMap<String, String>, k: &str) -> Result<Uuid> {
     p.get(k).and_then(|v| v.parse().ok()).ok_or(Error::NotFound)
@@ -347,6 +348,7 @@ pub fn router() -> Router<Application> {
         )
         .route("/api/v1/schools/{school}/operations-display", get(display))
         .merge(services::router())
+        .merge(home_entries::router())
         .route(
             "/api/v1/schools/{school}/customer-images/{kind}",
             get(customer_media),

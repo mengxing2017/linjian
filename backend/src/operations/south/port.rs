@@ -5,6 +5,7 @@ use crate::{
 use serde_json::Value;
 use uuid::Uuid;
 pub enum Command {
+    HomeEntries(home_entries::Command),
     Services(crate::operations::domain::services::ServiceCommand),
     PostOptions {
         page: crate::business::Page,
@@ -44,6 +45,10 @@ pub enum Command {
 }
 #[derive(Clone)]
 pub enum MediaRequest {
+    HomeEntry {
+        id: Uuid,
+        revision: i64,
+    },
     Published(Uuid),
     Service {
         id: Uuid,
