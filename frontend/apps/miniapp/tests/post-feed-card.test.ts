@@ -33,7 +33,7 @@ const post: CommunityPost = {
 const preview = vi.fn()
 
 it.each([
-  ['../src/features/community/post-presentation/PostCard.vue', 'author-name-button'],
+  ['../src/features/community/post-presentation/post-card/PostCard.vue', 'author-name-button'],
   ['../src/pages/index/features/community/Detail.vue', 'post-author-name'],
   ['../src/pages/index/features/community/CommentItem.vue', 'comment-name'],
 ])('left-aligns author names in %s instead of inheriting centered button content', (path, selector) => {
@@ -78,17 +78,17 @@ const image = defineComponent({
       },
     }),
 })
-const actions = component(new URL('../src/features/community/post-presentation/PostActions.vue', import.meta.url), {
-  '../sharing': sharing, '../../../shared/AppIcon.vue': { default: icon },
+const actions = component(new URL('../src/features/community/post-presentation/post-actions/PostActions.vue', import.meta.url), {
+  '../../sharing': sharing, '../../../../shared/AppIcon.vue': { default: icon },
 })
-const card = component(new URL('../src/features/community/post-presentation/PostCard.vue', import.meta.url), {
-  './api': { isPersonallyHidden },
-  './AuthorAvatar.vue': { default: defineComponent({ props: ['source', 'author', 'version'], setup: props => () => h('view', { class: 'test-avatar', ...props }) }) },
-  './post-feed-card': copy,
-  '../../shared/content-date': contentDate,
-  './PostActions.vue': { default: actions },
-  '../../shared/AppIcon.vue': { default: icon },
-  '../media/PostGallery.vue': { default: component(new URL('../src/features/media/PostGallery.vue', import.meta.url), {
+const card = component(new URL('../src/features/community/post-presentation/post-card/PostCard.vue', import.meta.url), {
+  '../../api': { isPersonallyHidden },
+  '../../AuthorAvatar.vue': { default: defineComponent({ props: ['source', 'author', 'version'], setup: props => () => h('view', { class: 'test-avatar', ...props }) }) },
+  '../../post-feed-card': copy,
+  '../../../../shared/content-date': contentDate,
+  '../post-actions/PostActions.vue': { default: actions },
+  '../../../../shared/AppIcon.vue': { default: icon },
+  '../../../media/PostGallery.vue': { default: component(new URL('../src/features/media/PostGallery.vue', import.meta.url), {
     './PrivateImage.vue': { default: image },
     '@dcloudio/uni-app': { onShow: vi.fn(), onHide: vi.fn() },
   }) },

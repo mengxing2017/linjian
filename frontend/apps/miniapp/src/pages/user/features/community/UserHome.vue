@@ -14,7 +14,7 @@ import { provideContentClock } from '../../../../shared/use-content-clock'
 const contentClock = provideContentClock()
 const now = contentClock.now
 import CommunityUserAvatar from '../../../../features/community/CommunityUserAvatar.vue'
-import { PostCard } from '../../../../features/community/post-presentation'
+import PostCard from '../../../../features/community/post-presentation/post-card/PostCard.vue'
 import PageStatus from '../../../../shared/PageStatus.vue'
 import PageWindow from '../../../../shared/PageWindow.vue'
 import SelectionTabs from '../shared/SelectionTabs.vue'

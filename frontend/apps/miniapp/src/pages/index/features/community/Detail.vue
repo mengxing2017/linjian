@@ -6,7 +6,7 @@ import { provideContentClock } from '../../../../shared/use-content-clock'
 const contentClock = provideContentClock()
 const now = contentClock.now
 import PageWindow from '../../../../shared/PageWindow.vue'
-import { PostActions } from '../../../../features/community/post-presentation'
+import PostActions from '../../../../features/community/post-presentation/post-actions/PostActions.vue'
 import CommentItem from './CommentItem.vue'
 import AuthorAvatar from '../../../../features/community/AuthorAvatar.vue'
 import { openUserHome } from '../../../../features/community/user-home-navigation'

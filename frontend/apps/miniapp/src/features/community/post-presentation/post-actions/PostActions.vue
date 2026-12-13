@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import AppIcon from '../../../shared/AppIcon.vue'
-import { formatPostCount } from '../sharing'
+import AppIcon from '../../../../shared/AppIcon.vue'
+import { formatPostCount } from '../../sharing'
 
 defineProps<{
   likeCount: number; commentCount: number; liked?: boolean; busy?: boolean; canLike?: boolean;

@@ -82,7 +82,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     } },
     '../../shared/PageStatus.vue': { default: component(new URL('../src/shared/PageStatus.vue', import.meta.url)) },
     '../../shared/AppIcon.vue': { default: blank },
-    './post-presentation': { PostCard: card },
+    './post-presentation/post-card/PostCard.vue': { default: card },
   })
   invalidations.clearPostInvalidations()
   const mounted = mount(screen, props)

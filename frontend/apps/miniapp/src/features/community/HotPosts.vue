@@ -6,7 +6,7 @@ import { onPostInvalidated } from './post-invalidations'
 import { schoolContext, scopeKey } from '../school-context/context'
 import { session } from '../identity/session'
 import { handlePageError, navigate } from '../../shared/use-page'
-import { PostCard } from './post-presentation'
+import PostCard from './post-presentation/post-card/PostCard.vue'
 
 const props = defineProps<{ active: boolean }>()
 const board = createHotPosts({

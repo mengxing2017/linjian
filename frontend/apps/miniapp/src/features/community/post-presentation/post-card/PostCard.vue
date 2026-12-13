@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import AuthorAvatar from '../AuthorAvatar.vue'
-import EmojiText from '../../../shared/emoji/EmojiText.vue'
+import AuthorAvatar from '../../AuthorAvatar.vue'
+import EmojiText from '../../../../shared/emoji/EmojiText.vue'
 import { computed } from 'vue'
-import { formatContentTime, formatContentTimestamp } from '../../../shared/content-date'
-import { useContentClock } from '../../../shared/use-content-clock'
-import { isPersonallyHidden, type HotPostSummary, type PostListItem as CommunityPost } from '../api'
-import { postFeedCopy, postFeedStatus, postFeedTags, placeholderFeedPost } from '../post-feed-card'
-import AppIcon from '../../../shared/AppIcon.vue'
-import PostGallery from '../../media/PostGallery.vue'
-import PostActions from './PostActions.vue'
+import { formatContentTime, formatContentTimestamp } from '../../../../shared/content-date'
+import { useContentClock } from '../../../../shared/use-content-clock'
+import { isPersonallyHidden, type HotPostSummary, type PostListItem as CommunityPost } from '../../api'
+import { postFeedCopy, postFeedStatus, postFeedTags, placeholderFeedPost } from '../../post-feed-card'
+import AppIcon from '../../../../shared/AppIcon.vue'
+import PostGallery from '../../../media/PostGallery.vue'
+import PostActions from '../post-actions/PostActions.vue'
 const props = withDefaults(defineProps<{ post?: CommunityPost; compact?: HotPostSummary; school?: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; uncertain?: boolean; showTags?: boolean }>(), { post: () => placeholderFeedPost(), school: '' })
 const now = useContentClock()
 const emit = defineEmits<{ open: [post: CommunityPost]; 'open-compact': [post: HotPostSummary]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; dislike: [post: CommunityPost]; restore: [post: CommunityPost]; 'open-author': [author: string] }>()
