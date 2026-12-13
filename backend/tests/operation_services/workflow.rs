@@ -123,7 +123,94 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .unwrap();
     let ops = Service(Repository(pool.clone(), Default::default()));
-    let input = json!({"revision":0,"title":"图书服务","subtitle":"","badge":"","image_ref":{"kind":"builtin","name":"posts"},"note":"仅平台联系人","action":{"kind":"external","config":{"school_ids":[school,other],"promoted":false,"provider":"示例提供方","purpose":"","disclosure":"","contact":"","complaint":"","action":{"kind":"mini_program","app_id":"wx1234567890abcdef","path":"pages/library/index"}}},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
+    let input = json!({"revision":0,"title":"图书服务","subtitle":"","badge":"","image_ref":{"kind":"builtin","name":"posts"},"note":"仅平台联系人","action":{"kind":"external","config":{"action":{"kind":"mini_program","short_link":"#小程序://图书服务/FixtureToken"}}},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
+    let local = ops
+        .execute(
+            &root,
+            Some(school),
+            save("home-shortcuts", input.clone(), None),
+        )
+        .await
+        .unwrap();
+    let local_id = local["id"].as_str().unwrap().parse().unwrap();
+    let local_version = local["target_version_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        ops.execute(
+            &root,
+            Some(other),
+            decision(local_id, 1, local_version, 1, "submit")
+        )
+        .await
+        .is_err()
+    );
+    ops.execute(
+        &root,
+        Some(school),
+        decision(local_id, 1, local_version, 1, "submit"),
+    )
+    .await
+    .unwrap();
+    assert!(
+        ops.execute(
+            &reviewer,
+            None,
+            decision(local_id, 2, local_version, 2, "approve")
+        )
+        .await
+        .is_err()
+    );
+    ops.execute(
+        &reviewer,
+        Some(school),
+        decision(local_id, 2, local_version, 2, "approve"),
+    )
+    .await
+    .unwrap();
+    let mut enable_local = input.clone();
+    enable_local["revision"] = json!(3);
+    enable_local["featured"] = json!(false);
+    ops.execute(
+        &root,
+        Some(school),
+        save("home-shortcuts", enable_local, Some(local_id)),
+    )
+    .await
+    .unwrap();
+    let local_detail = ops
+        .execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::Detail(local_id)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        local_detail["destination"]["action"],
+        input["action"]["config"]["action"]
+    );
+    assert!(
+        ops.execute(
+            &root,
+            Some(other),
+            Command::Services(ServiceCommand::Detail(local_id))
+        )
+        .await
+        .is_err()
+    );
+    let mut disable_local = input.clone();
+    disable_local["revision"] = json!(4);
+    disable_local["active"] = json!(false);
+    ops.execute(
+        &root,
+        Some(school),
+        save("home-shortcuts", disable_local, Some(local_id)),
+    )
+    .await
+    .unwrap();
     let shortcut = ops
         .execute(&root, None, save("home-shortcuts", input.clone(), None))
         .await
@@ -173,7 +260,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         )
         .await
         .unwrap();
-    assert_eq!(other_catalog["items"], json!([]));
+    assert_eq!(other_catalog["items"][0]["id"], json!(id));
     assert!(
         ops.execute(
             &root,
@@ -229,7 +316,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         ops.execute(
             &root,
             Some(other),
-            save("home-shortcuts", input.clone(), None)
+            save("home-shortcuts", input.clone(), Some(local_id))
         )
         .await
         .is_err()
@@ -390,7 +477,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     assert_eq!(counts, (1, 1));
     let mut changed = input;
     changed["revision"] = json!(5);
-    changed["action"]["config"]["action"]["path"] = json!("pages/library/updated");
+    changed["action"]["config"]["action"]["short_link"] = json!("mp://UpdatedFixtureToken");
     let changed = ops
         .execute(&root, None, save("home-shortcuts", changed, Some(id)))
         .await
