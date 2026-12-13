@@ -1,6 +1,7 @@
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Drawer, Dropdown, Flex, Modal, Spin, Tabs, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Drawer, Dropdown, Flex, Modal, Spin, Tag, Typography } from 'antd'
+import { AdminPageTabs } from '../admin-page-tabs'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 import { notifySuccess } from '../../../shared/notify'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
@@ -148,8 +149,7 @@ function SchoolAdvertisementWorkspace({ school, canManage }: { school: string; c
   </>
   return <>
     {contextHolder}
-    <Card>
-      <Tabs activeKey={tab} onChange={changeTab} destroyOnHidden items={[
+    <AdminPageTabs activeKey={tab} onChange={changeTab} destroyOnHidden items={[
         { key: 'copy', label: '文案管理', children: <Flex vertical gap={16}>
           {!editorOpen && <>{readFailure}{writeFailure}</>}
           {!editorOpen && <Flex justify="end">
@@ -187,8 +187,7 @@ function SchoolAdvertisementWorkspace({ school, canManage }: { school: string; c
           : config === null ? <Alert type="info" title="暂无当前广告配置，无法查看修订历史" />
             : refreshing ? <Spin /> : <Flex vertical gap={12}>{readFailure}<Button onClick={() => void load()}>重试读取广告</Button></Flex> },
         { key: 'usage', label: '最近采用', children: <AdvertisementUsage config={config} refreshing={refreshing} error={readError} onRefresh={() => void load()} /> },
-      ]} />
-    </Card>
+    ]} />
     <Drawer title={editor?.title ?? '编辑文案'} size="min(480px, 100vw)" open={editorOpen} destroyOnHidden onClose={() => leaveEditor()}
       mask={{ closable: false }} footer={<Flex gap={8} justify="end" wrap>
         <Button autoInsertSpace={false} disabled={busy} onClick={() => leaveEditor()}>取消</Button>

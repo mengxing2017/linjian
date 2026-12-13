@@ -13,10 +13,10 @@
 }
 
 .service-list-head h3,
-.service-list-head p {
+.service-list-description {
   margin: 0;
 }
 
-.service-list-head p {
-  margin-top: 4px;
+.service-list-head .ant-btn {
+  margin-inline-start: auto;
 }

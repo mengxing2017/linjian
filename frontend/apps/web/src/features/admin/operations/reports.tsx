@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Empty, Input, Select, Space, Spin, Tag } from 'antd'
+import { Alert, Button, Empty, Input, Select, Space, Spin, Tag } from 'antd'
+import { AdminPageTabs } from '../admin-page-tabs'
 import { ApiError, serviceApi, type OperationReport } from './api'
 import { useSchoolPermission } from '../workspace/permissions-context'
 import { toBeijingInput } from '../../../shared/beijing-time'
@@ -45,13 +46,10 @@ function reportFailure(cause: unknown, action: Status): Failure {
   return { kind: 'error', message: cause instanceof Error && cause.message ? `${label}：${cause.message}` : label }
 }
 
-function ReportFilters({ school, schools = [], draft, update, scene, position, setScene, setPosition, submit, generating }:
-  ReportProps & { draft: Filters; update: (draft: Filters) => void; scene: Scene; position: ServicePlacement; setScene: (value: Scene) => void; setPosition: (value: ServicePlacement) => void; submit: () => void; generating: boolean }) {
+function ReportFilters({ school, schools = [], draft, update, scene, position, setPosition, advanced, setAdvanced, submit, generating }:
+  ReportProps & { draft: Filters; update: (draft: Filters) => void; scene: Scene; position: ServicePlacement; setPosition: (value: ServicePlacement) => void; advanced: boolean; setAdvanced: (value: boolean) => void; submit: () => void; generating: boolean }) {
   const invalid = validate(draft)
-  return <Card size="small">
-    <Space wrap role="group" aria-label="报表场景">
-      {scenes.map(([value, label]) => <Button key={value} aria-pressed={scene === value} type={scene === value ? 'primary' : 'default'} onClick={() => setScene(value)}>{label}</Button>)}
-    </Space>
+  return <div>
     <p>{scene === 'banner' ? '横幅点击包含点图放大和「查看详情」，现有数据不区分两者。' : '按访问发生时的学校记账；同一平台横幅可分别计入不同学校。'}</p>
     <form onSubmit={event => { event.preventDefault(); submit() }}>
       <div className="operation-report-filters">
@@ -64,13 +62,13 @@ function ReportFilters({ school, schools = [], draft, update, scene, position, s
         <label>结束日（含）<Input type="date" value={draft.end} onChange={event => update({ ...draft, end: event.target.value })} /></label>
       </div>
       <p>日期按北京时间统计，包含开始日和结束日，可以查询同一天。</p>
-      <details className="operation-report-advanced"><summary>高级筛选</summary>
+      <details className="operation-report-advanced" open={advanced} onToggle={event => setAdvanced(event.currentTarget.open)}><summary>高级筛选</summary>
         <label>资源 ID<Input value={draft.resourceId} onChange={event => update({ ...draft, resourceId: event.target.value })} /></label>
       </details>
       {invalid && <Alert type="warning" title={invalid} />}
       <Button type="primary" htmlType="submit" loading={generating} disabled={Boolean(invalid)}>生成报告</Button>
     </form>
-  </Card>
+  </div>
 }
 
 export function OperationReports(props: ReportProps) {
@@ -83,6 +81,7 @@ export function OperationReports(props: ReportProps) {
 function ReportPage({ school, schools, canExport }: ReportProps & { canExport: boolean }) {
   const [defaults] = useState(initialFilters)
   const [draft, setDraft] = useState(defaults)
+  const [advanced, setAdvanced] = useState(false)
   const [submitted, setSubmitted] = useState<Criteria>()
   const [scene, setScene] = useState<Scene>('all')
   const [position, setPosition] = useState<ServicePlacement>('home_shortcut')
@@ -172,10 +171,9 @@ function ReportPage({ school, schools, canExport }: ReportProps & { canExport: b
   const schoolName = (id: string) => schools?.find(entry => entry.id === id)?.name ?? id
   const applied = submitted ?? defaults
   const pending = draft.start !== applied.start || draft.end !== applied.end || draft.schoolId !== applied.schoolId || draft.resourceId !== applied.resourceId
-  return <section className="operation-report">
-    <Space wrap><h2>运营效果报告</h2><Tag>{school ? `本校 · ${schoolName(school)}` : '平台范围'}</Tag></Space>
+  const panel = <div className="operation-report">
     <ReportFilters school={school} schools={schools} draft={draft} update={setDraft} scene={scene} position={position}
-      setScene={value => { if (value !== scene || !submitted) chooseScene(value) }} setPosition={value => chooseScene('service', value)}
+      advanced={advanced} setAdvanced={setAdvanced} setPosition={value => chooseScene('service', value)}
       submit={() => void generate({ ...draft, placement: scene === 'banner' ? 'home_banner' : scene === 'service' ? position : undefined })} generating={status === 'generate'} />
     {pending && <p role="status">筛选修改尚未应用，请点击「生成报告」。</p>}
     {failure && <Alert showIcon type={failure.kind === 'expired' ? 'warning' : 'error'} title={failure.message} />}
@@ -183,5 +181,12 @@ function ReportPage({ school, schools, canExport }: ReportProps & { canExport: b
     {!snapshot && !failure && status === 'idle' && <Empty description="尚未生成报告，请选择场景或点击「生成报告」。" />}
     {snapshot && <ReportResults key={snapshot.data.id} data={snapshot.data} criteria={snapshot.criteria} school={school} schoolName={schoolName}
       canExport={canExport} status={status} onPage={page => void useSnapshot('page', page)} onExport={() => void useSnapshot('export')} />}
+  </div>
+  return <section className="operation-report">
+    <Space wrap><h2>运营效果报告</h2><Tag>{school ? `本校 · ${schoolName(school)}` : '平台范围'}</Tag></Space>
+    <AdminPageTabs activeKey={scene} onTabClick={key => {
+      const value = scenes.find(([id]) => id === key)?.[0]
+      if (value && (value !== scene || !submitted)) chooseScene(value)
+    }} items={scenes.map(([value, label]) => ({ key: value, label, children: value === scene ? panel : undefined }))} />
   </section>
 }

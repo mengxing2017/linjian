@@ -1,7 +1,8 @@
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Alert, Button, Drawer, Dropdown, Input, Radio, Select, Space, Switch, Table, Tabs, Tag, Typography, type MenuProps } from 'antd'
+import { Alert, Button, Drawer, Dropdown, Input, Radio, Select, Space, Switch, Table, Tag, Typography, type MenuProps } from 'antd'
+import { AdminPageTabs } from '../admin-page-tabs'
 import { serviceApi, type TargetVersion, type ShortcutInput, type SchoolServiceVisibility } from './api'
 import { ServiceIconPicker } from './service-icon-picker'
 import { SchoolPermissionsContext, useSchoolPermission } from '../workspace/permissions-context'
@@ -29,8 +30,8 @@ function ServiceLists({ school }: { school?: string }) {
   return <section>
     <h2>服务入口</h2>
     <p>管理小程序首页精选与更多服务中的入口。</p>
-    {showTabs ? <Tabs activeKey={active} onChange={setTab} items={[
-      { key: 'owned', label: '本校入口', children: <OwnedServices school={school} active={active === 'owned'} /> },
+    {showTabs ? <AdminPageTabs activeKey={active} onChange={setTab} items={[
+      { key: 'owned', label: '本校入口', children: <OwnedServices school={school} active={active === 'owned'} showHeading={false} /> },
       { key: 'visibility', label: '平台入口显隐', children: school && <SchoolServices school={school} active={active === 'visibility'} /> },
     ]} /> : <OwnedServices school={school} active />}
   </section>
@@ -96,7 +97,7 @@ function useServiceListWrites(scope: string, refetch: () => Promise<unknown>) {
   return { busy, needsRefresh, error, reload, run }
 }
 
-function OwnedServices({ school, active }: { school?: string; active: boolean }) {
+function OwnedServices({ school, active, showHeading = true }: { school?: string; active: boolean; showHeading?: boolean }) {
   const [page, setPage] = useState(1), [search, setSearch] = useState(''), [editing, setEditing] = useState<RecordValue>(), [open, setOpen] = useState(false)
   const can = useSchoolPermission()
   const { platform } = useContext(SchoolPermissionsContext)
@@ -123,10 +124,11 @@ function OwnedServices({ school, active }: { school?: string; active: boolean })
   const name = school ? '本校入口' : '平台入口'
   const canEdit = can('operation.shortcut.update')
   const currentVersion = (row: RecordValue) => (row.versions as TargetVersion[] | undefined)?.find(version => version.id === row.target_version_id)
-  return <section className="service-list-panel"><div className="service-list-head"><div><h3>{name}</h3>
-    <p>{school ? '维护本校创建的服务，管理启用和首页精选。' : '维护平台创建的服务，管理启用和首页精选。'}</p></div>
-    {can('operation.shortcut.create') && <Button type="primary" disabled={writeDisabled} onClick={() => { setEditing(undefined); setOpen(true) }}>新增服务入口</Button>}
-    </div>
+  return <section className="service-list-panel">
+    {(showHeading || can('operation.shortcut.create')) && <div className="service-list-head">
+      {showHeading && <h3>{name}</h3>}
+      {can('operation.shortcut.create') && <Button type="primary" disabled={writeDisabled} onClick={() => { setEditing(undefined); setOpen(true) }}>新增服务入口</Button>}
+    </div>}
     <Space wrap><Input aria-label={`搜索${name}`} placeholder={`搜索${name}`} value={search} disabled={writes.busy} onChange={event => { setSearch(event.target.value); setPage(1) }} />
       <Button disabled={writes.busy || query.isFetching} onClick={() => void writes.reload()}>刷新</Button>
     </Space>
@@ -325,8 +327,7 @@ function SchoolServices({ school, active }: { school: string; active: boolean })
     if (writeDisabled || !row.can_change || !token) return
     await writes.run(() => serviceApi.setVisibility(school, row.id, row.revision, token, !row.visible), '本校显示状态已更新')
   }
-  return <section className="service-list-panel"><div className="service-list-head"><div><h3>平台入口显隐</h3>
-    <p>只调整平台入口在本校是否显示，不改平台配置，也不影响其他学校。</p></div></div>
+  return <section className="service-list-panel"><p className="service-list-description">只调整平台入口在本校是否显示，不改平台配置，也不影响其他学校。</p>
     <Space wrap><Input aria-label="搜索平台入口名称" placeholder="搜索平台入口名称" value={search} disabled={writes.busy} onChange={event => { setSearch(event.target.value); setPage(1) }} />
       <Button disabled={writes.busy || query.isFetching} onClick={() => void writes.reload()}>刷新</Button>
     </Space>
