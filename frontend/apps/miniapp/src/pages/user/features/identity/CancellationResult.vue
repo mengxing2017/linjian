@@ -4,22 +4,33 @@ import { credentials } from '../../../../app/credentials'
 import { identityApi, type CancellationReceipt } from '../../../../features/identity/api'
 import { cancellationAccount, clearCancellationAccount } from './cancellation-account'
 import { readCancellation, saveCancellation } from '../../../../features/identity/cancellation-record'
-const busy = ref(false), error = ref(''), receipt = ref<CancellationReceipt>()
+const busy = ref(false), error = ref(''), receipt = ref<CancellationReceipt>(), copyError = ref('')
 let generation = 0, accountScope = ''
+let expiry: ReturnType<typeof setTimeout> | undefined
+function hide() {
+  globalThis.clearTimeout(expiry)
+  generation++; receipt.value = undefined; busy.value = false; copyError.value = ''
+}
 const stop = credentials.subscribe(() => {
   if (cancellationAccount() && cancellationAccount() !== accountScope) {
-    generation++; receipt.value = undefined; busy.value = false
+    hide()
     error.value = '账号已切换，旧账号的注销结果已隐藏'
   }
 })
-onUnmounted(() => { generation++; stop() })
+onUnmounted(() => { hide(); stop() })
 async function show() {
+  globalThis.clearTimeout(expiry)
   const turn = ++generation
-  busy.value = true; error.value = ''; receipt.value = undefined
+  busy.value = true; error.value = ''; receipt.value = undefined; copyError.value = ''
   try {
     const record = readCancellation(cancellationAccount())
     if (!record) { error.value = '没有可查询的注销记录，或查询凭据已过期，请联系平台'; return }
     accountScope = record.accountScope
+    expiry = setTimeout(() => {
+      if (turn !== generation) return
+      hide()
+      error.value = '回执查询凭据已过期，请联系平台。'
+    }, Math.max(0, record.expiresAt - Date.now()))
     receipt.value = record.receipt
     if (record.receipt) {
       try { clearCancellationAccount(record.accountScope) }
@@ -34,6 +45,21 @@ async function show() {
     if (turn === generation) error.value = `${failure instanceof Error ? failure.message : '暂时无法查询'}；结果尚未确认时请勿重复申请，可稍后查询或联系平台`
   } finally { if (turn === generation) busy.value = false }
 }
+function copyReceipt() {
+  const current = receipt.value
+  if (!current) return
+  const record = readCancellation(cancellationAccount())
+  if (record?.accountScope !== accountScope || record.receipt?.id !== current.id) {
+    hide()
+    error.value = '回执已不可用，请重新查询或联系平台。'
+    return
+  }
+  const turn = generation
+  copyError.value = ''
+  uni.setClipboardData({ data: current.id, fail: () => {
+    if (turn === generation) copyError.value = '复制失败，请手动抄录回执编号。'
+  } })
+}
 async function backToLogin() {
   try {
     const record = readCancellation(cancellationAccount())
@@ -41,11 +67,14 @@ async function backToLogin() {
     await uni.reLaunch({ url: '/pages/user/login' })
   } catch { error.value = '无法返回登录，请检查本地存储后重试' }
 }
-defineExpose({ show, hide: () => { generation++; receipt.value = undefined; busy.value = false } })
+defineExpose({ show, hide })
 </script>
 <template>
   <view class="page compact-page"><view class="card menu lj-control-stack">
     <template v-if="receipt">
+      <text selectable>注销回执编号：{{ receipt.id }}</text>
+      <button :disabled="busy" @tap="copyReceipt">复制回执编号</button>
+      <text v-if="copyError">{{ copyError }}</text>
       <text>旧账号注销已生效，无法恢复。全部设备的登录资格已撤销。</text>
       <text v-if="receipt.state === 'closing'">资料正在清理，微信绑定释放后才可重新注册。</text>
       <text v-else>微信和学校绑定已解除，再次使用需要重新注册和重新绑定。</text>
