@@ -177,7 +177,7 @@ export function resourceType(path: string): string {
   if(kind==='home-shortcuts' && parts[review]==='review' && ['submit','approve','reject','withdraw'].includes(parts[review+1]))return 'operation-entry-reviews';
   if(kind==='home-shortcut-visibility')return 'home-shortcut-visibility';
   if(kind==='home-shortcuts' && parts[5]==='post-options')return 'home-shortcut-post-options';
-  if(kind==='operation-services')return parts[6]==='resolve' ? 'operation-service-resolutions' : 'operation-services';
+  if(kind==='operation-services')return 'operation-services';
   if(kind && ['group-qrcodes','home-banners','customer-config','feedback','home-shortcuts','operation-events','operation-action-events','operation-reports'].includes(kind))return kind;
   if(kind==='blocked-words')return 'blocked-words';
   if(kind==='blocked-word-imports')return 'blocked-word-imports';

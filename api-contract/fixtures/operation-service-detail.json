@@ -1,6 +1,6 @@
 {
   "data": {
-    "type": "operation-service-resolutions",
+    "type": "operation-services",
     "id": "resource",
     "attributes": {
       "action": { "kind": "external", "version_id": "version", "channel": "mini_program" },

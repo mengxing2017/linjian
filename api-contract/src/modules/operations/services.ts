@@ -1,6 +1,6 @@
 import type { Client, Cancellation } from '../../http/client'
 export type BannerAction = { kind: 'none' } | { kind: 'internal_page'; page: 'feed' | 'post'; object_id?: string | null }
-export type TargetAction = { kind: 'mini_program'; short_link: string } | { kind: 'web_view' | 'copy_link'; url: string } | { kind: 'qr_code'; asset_id: string }
+export type TargetAction = { kind: 'mini_program'; short_link: string } | { kind: 'copy_link'; url: string } | { kind: 'qr_code'; asset_id: string }
 export interface TargetInput {
   action: Extract<TargetAction, { kind: 'mini_program' }>
 }
@@ -33,7 +33,7 @@ export interface ServiceCatalog {
   id: string; server_time: string; token: string; featured: EffectiveService[]; items: EffectiveService[]
   has_more: boolean; preview: boolean
 }
-export interface ServiceFilters { version?: string; channel?: string; page?: number; size?: number; search?: string }
+export interface ServiceFilters { page?: number; size?: number; search?: string }
 export interface ManageSet<Entity extends ServiceEntity> { id: string; token: string; items: EntityRecord<Entity>[] }
 export interface SchoolServiceVisibility { id: string; title: string; revision: number; visible: boolean; hidden_reason: string | null; can_change: boolean }
 export interface OperationEvent { event_id: string; resource_id: string; event_type: 'view' | 'click'; display_cycle: string; occurred_at: string; channel: string | null; target_version_id: string | null; placement: 'home_banner' | 'home_shortcut' | 'more_services' | 'service_detail'; attempt_id: string | null }
@@ -64,7 +64,6 @@ export function createServiceOperationsClient(client: Client) {
     decision: (target: string, target_revision: number, id: string, revision: number, decision: 'submit' | 'approve' | 'reject' | 'withdraw', reason: string, school?: string) => client.requestResource<{ id: string; revision: number; state: string }>(`${root(school)}/home-shortcuts/${encoded(target)}/review/${decision}`, 'POST', { revision:target_revision,version_id:id,version_revision:revision,reason }),
     catalog: (school: string, filters: ServiceFilters = {}) => client.requestResource<ServiceCatalog>(`${root(school)}/operation-services${serviceQuery(filters)}`),
     detail: (school: string, id: string) => client.requestResource<EffectiveService>(`${root(school)}/operation-services/${encoded(id)}`),
-    resolve: (school: string, id: string, version?: string, channel?: string) => client.requestResource<EffectiveService>(`${root(school)}/operation-services/${encoded(id)}/resolve${serviceQuery({ version, channel })}`),
     listVisibility: (school: string, filters: Pick<ServiceFilters, 'page' | 'size' | 'search'> = {}) => client.requestResource<{ id: string; token: string; items: SchoolServiceVisibility[]; has_more: boolean }>(`${root(school)}/home-shortcut-visibility${serviceQuery(filters)}`),
     setVisibility: (school: string, id: string, revision: number, token: string, active: boolean) => client.requestResource<{ id: string; token: string }>(`${root(school)}/home-shortcut-visibility/${encoded(id)}`, 'PATCH', { revision, token, active }),
     event: (school: string, event: OperationEvent, signal?: Cancellation) => client.requestResource<{ id: string; accepted: boolean }>(`${root(school)}/operation-events`, 'POST', event, signal),
