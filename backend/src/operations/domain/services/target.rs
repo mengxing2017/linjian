@@ -44,8 +44,9 @@ impl TargetInput {
             &self.contact,
             &self.complaint,
         ] {
-            text(value, 1, 2000)?;
+            text(value, 0, 2000)?;
         }
+        text(&self.provider, 1, 2000)?;
         match &self.action {
             ChannelAction::MiniProgram { app_id, path } => {
                 require(

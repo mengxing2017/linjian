@@ -26,12 +26,13 @@ struct CommandContext<'scope, 'connection> {
 pub(super) fn read_command(command: &ServiceCommand) -> bool {
     matches!(
         command,
-        ServiceCommand::ManageDetail { .. }
+        ServiceCommand::PostOptions { .. }
+            | ServiceCommand::ManageDetail { .. }
             | ServiceCommand::ManageList { .. }
             | ServiceCommand::Catalog(_)
             | ServiceCommand::Detail(_)
             | ServiceCommand::Resolve { .. }
-            | ServiceCommand::Preview(_)
+            | ServiceCommand::ListVisibility(_)
             | ServiceCommand::ReadReport { .. }
     )
 }
@@ -81,7 +82,6 @@ pub(super) async fn execute(
     scope: Option<Uuid>,
     command: ServiceCommand,
 ) -> Result<Value> {
-    let preview_command = matches!(&command, ServiceCommand::Preview(_));
     if matches!(&command, ServiceCommand::Metric(_)) {
         lock_metric_revisions(tx, scope).await?;
     }
@@ -92,6 +92,9 @@ pub(super) async fn execute(
         scope,
     };
     match command {
+        ServiceCommand::PostOptions { search, selected } => {
+            management::post_options(context, search, selected).await
+        }
         ServiceCommand::ManageDetail { entity, id } => {
             management::manage_detail(context, entity, id).await
         }
@@ -107,22 +110,17 @@ pub(super) async fn execute(
             revision: expected,
         } => management::delete(context, entity, id, expected).await,
         ServiceCommand::TargetDecision { id, input } => target::decide(context, id, input).await,
-        ServiceCommand::Catalog(query) | ServiceCommand::Preview(query) => {
-            catalog::catalog(context, query, preview_command).await
-        }
+        ServiceCommand::Catalog(query) => catalog::catalog(context, query).await,
+        ServiceCommand::ListVisibility(query) => catalog::list_visibility(context, query).await,
         ServiceCommand::Detail(id) => catalog::detail(context, id).await,
         ServiceCommand::Resolve {
             id,
             version,
             channel,
         } => catalog::resolve(context, id, version, channel).await,
-        ServiceCommand::DraftPreview(input) => shortcut::draft_preview(context, input).await,
-        ServiceCommand::Override { id, input } => shortcut::overlay(context, id, input).await,
-        ServiceCommand::Reset {
-            id,
-            revision: expected,
-        } => shortcut::reset(context, id, expected).await,
-        ServiceCommand::Batch { reorder, input } => shortcut::batch(context, reorder, input).await,
+        ServiceCommand::SetVisibility { id, input } => {
+            shortcut::set_visibility(context, id, input).await
+        }
         ServiceCommand::Metric(value) => metrics::record_metric(context, value).await,
         ServiceCommand::Outcome(value) => metrics::record_outcome(context, value).await,
         ServiceCommand::Report(input) => reports::create_report(context, input).await,

@@ -1,6 +1,10 @@
 use super::*;
 
 pub enum ServiceCommand {
+    PostOptions {
+        search: String,
+        selected: Option<Uuid>,
+    },
     ManageDetail {
         entity: String,
         id: Uuid,
@@ -30,20 +34,11 @@ pub enum ServiceCommand {
         version: Option<Uuid>,
         channel: Option<String>,
     },
-    Override {
+    SetVisibility {
         id: Uuid,
-        input: OverrideInput,
+        input: VisibilityInput,
     },
-    Reset {
-        id: Uuid,
-        revision: i64,
-    },
-    Batch {
-        reorder: bool,
-        input: BatchInput,
-    },
-    Preview(CatalogQuery),
-    DraftPreview(DraftPreviewInput),
+    ListVisibility(CatalogQuery),
     Metric(MetricInput),
     Outcome(OutcomeInput),
     Report(ReportInput),
@@ -56,12 +51,11 @@ pub enum ServiceCommand {
 impl ServiceCommand {
     pub fn validate(&self) -> Result<()> {
         match self {
-            Self::DraftPreview(input) => input.draft.validate()?,
-            Self::Catalog(query) | Self::Preview(query) | Self::ManageList { query, .. } => {
-                require(
-                    !matches!(self, Self::Catalog(_)) || query.at.is_none(),
-                    "成员展示不允许指定预览时间",
-                )?;
+            Self::PostOptions { search, .. } => {
+                text(search, 0, 100)?;
+            }
+            Self::Catalog(query) | Self::ListVisibility(query) | Self::ManageList { query, .. } => {
+                require(query.at.is_none(), "服务入口不接受预览时间")?;
                 query.page().bounds()?;
                 if let Some(value) = &query.search {
                     text(value, 0, 100)?;
@@ -131,31 +125,7 @@ impl ServiceCommand {
                     1000,
                 )?;
             }
-            Self::Override { input, .. } => {
-                require(input.revision >= 0, "版本无效")?;
-                for (value, minimum, maximum) in [
-                    (&input.presentation.title, 1, 40),
-                    (&input.presentation.subtitle, 0, 80),
-                    (&input.presentation.badge, 0, 12),
-                ] {
-                    if let Some(value) = value {
-                        text(value, minimum, maximum)?;
-                    }
-                }
-            }
-            Self::Batch { input, .. } => {
-                require(
-                    !input.items.is_empty() && input.items.len() <= 1000,
-                    "批量范围无效",
-                )?;
-                let unique: std::collections::BTreeSet<_> =
-                    input.items.iter().map(|value| value.id).collect();
-                require(
-                    unique.len() == input.items.len()
-                        && input.items.iter().all(|value| value.revision >= 0),
-                    "重复项目或版本无效",
-                )?;
-            }
+            Self::SetVisibility { input, .. } => require(input.revision >= 0, "版本无效")?,
             Self::ReadReport { page, .. } => {
                 page.bounds()?;
             }

@@ -1,40 +1,11 @@
 use super::*;
 
-pub(super) fn shortcut_input(mut row: Value) -> Result<ShortcutInput> {
-    let fields = [
-        "revision",
-        "title",
-        "subtitle",
-        "badge",
-        "image_ref",
-        "note",
-        "action",
-        "active",
-        "featured",
-        "sort_order",
-        "starts_at",
-        "ends_at",
-    ];
-    row.as_object_mut()
-        .ok_or(Error::Unavailable)?
-        .retain(|key, _| fields.contains(&key.as_str()));
-    decode(&row)
-}
-
 pub(super) async fn validate_shortcut(
     tx: &mut Transaction<'_, Postgres>,
     actor: &Actor,
     scope: Option<Uuid>,
     input: &ShortcutInput,
 ) -> Result<()> {
-    let ImageRef::Asset { id } = input.image_ref;
-    check_image(tx, scope, id).await?;
-    if !actor.platform_admin && scope.is_some() {
-        let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_assets WHERE id=$1 AND artwork_permission LIKE 'operation.shortcut.%')").bind(id).fetch_one(&mut **tx).await?;
-        if !valid {
-            return Err(Error::Forbidden);
-        }
-    }
     match &input.action {
         ShortcutAction::InternalPage { page, object_id } => {
             check_action(
@@ -105,70 +76,10 @@ pub(super) async fn write_shortcut(
     Ok(())
 }
 
-pub(super) async fn draft_preview(
-    context: CommandContext<'_, '_>,
-    input: DraftPreviewInput,
-) -> Result<Value> {
-    let CommandContext {
-        tx,
-        actor,
-        scope,
-        repository,
-    } = context;
-    let school = school(scope)?;
-    auth(tx, actor, Some(school), "operation.shortcut.preview").await?;
-    let source = if input.platform_default {
-        actor.platform()?;
-        None
-    } else {
-        Some(school)
-    };
-    manage_auth(
-        tx,
-        actor,
-        source,
-        "home-shortcuts",
-        if input.resource_id.is_some() {
-            "update"
-        } else {
-            "create"
-        },
-    )
-    .await?;
-    revision(tx, None, true).await?;
-    revision(tx, Some(school), true).await?;
-    if token(tx, Some(school)).await? != input.token {
-        return Err(Error::Conflict);
-    }
-    if let Some(id) = input.resource_id {
-        if get_manage(tx, source, "home-shortcuts", id).await?["revision"] != input.draft.revision {
-            return Err(Error::Conflict);
-        }
-    } else {
-        require(input.draft.revision == 0, "新增不能指定旧版本")?;
-    }
-    validate_shortcut(tx, actor, source, &input.draft).await?;
-    let id = input.resource_id.unwrap_or_else(Uuid::now_v7);
-    sqlx::query("SAVEPOINT operation_preview")
-        .execute(&mut **tx)
-        .await?;
-    write_shortcut(tx, actor, source, id, &input.draft, &repository.1).await?;
-    let rows = select(tx, school, input.at, true).await?;
-    sqlx::query("ROLLBACK TO SAVEPOINT operation_preview")
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("RELEASE SAVEPOINT operation_preview")
-        .execute(&mut **tx)
-        .await?;
-    Ok(
-        json!({"id":"current","server_time":Utc::now(),"token":input.token,"items":rows,"featured":[],"has_more":false,"preview":true}),
-    )
-}
-
-pub(super) async fn overlay(
+pub(super) async fn set_visibility(
     context: CommandContext<'_, '_>,
     id: Uuid,
-    input: OverrideInput,
+    input: VisibilityInput,
 ) -> Result<Value> {
     let CommandContext {
         tx, actor, scope, ..
@@ -180,151 +91,30 @@ pub(super) async fn overlay(
     if token(tx, Some(scope)).await? != input.token {
         return Err(Error::Conflict);
     }
-    sqlx::query("SELECT id FROM operation_resources WHERE id=$1 AND kind='shortcut' AND school_id IS NULL AND deleted_at IS NULL FOR SHARE").bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
-    if input.presentation.active == Some(true) {
-        let value = shortcut_input(get_manage(tx, None, "home-shortcuts", id).await?)?;
-        require(value.active, "平台停用的入口不能由学校重新启用")?;
-        validate_shortcut(tx, actor, None, &value).await?;
-    }
-    if let Some(ImageRef::Asset { id: asset }) = &input.presentation.image_ref {
-        check_image(tx, Some(scope), *asset).await?;
-        if !actor.platform_admin {
-            let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_assets WHERE id=$1 AND artwork_permission LIKE 'operation.shortcut.%')").bind(asset).fetch_one(&mut **tx).await?;
-            if !valid {
-                return Err(Error::Forbidden);
-            }
-        }
-    }
-    let current: Option<i64> = sqlx::query_scalar(
-        "SELECT revision FROM school_shortcut_overrides WHERE school_id=$1 AND resource_id=$2",
-    )
-    .bind(scope)
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if current.unwrap_or(0) != input.revision {
+    let row = select(tx, scope, Utc::now(), true)
+        .await?
+        .into_iter()
+        .find(|row| row["school_id"].is_null() && row["id"] == json!(id))
+        .ok_or(Error::NotFound)?;
+    if row["override_revision"] != input.revision {
         return Err(Error::Conflict);
     }
-    sqlx::query("INSERT INTO school_shortcut_overrides(id,school_id,resource_id,presentation) VALUES($1,$2,$3,$4) ON CONFLICT(school_id,resource_id) DO UPDATE SET presentation=$4,revision=school_shortcut_overrides.revision+1").bind(Uuid::now_v7()).bind(scope).bind(id).bind(json!(input.presentation)).execute(&mut **tx).await?;
+    let visibility = catalog::visibility_row(&row);
+    require(
+        visibility["can_change"] == true,
+        "此平台入口不允许调整本校可见性",
+    )?;
+    sqlx::query("INSERT INTO school_shortcut_overrides(id,school_id,resource_id,presentation) VALUES($1,$2,$3,jsonb_build_object('active',$4::boolean)) ON CONFLICT(school_id,resource_id) DO UPDATE SET presentation=excluded.presentation,revision=school_shortcut_overrides.revision+1")
+        .bind(Uuid::now_v7()).bind(scope).bind(id).bind(input.active).execute(&mut **tx).await?;
     bump(tx, Some(scope)).await?;
     audit(
         tx,
         actor,
         Some(scope),
-        "operation.override.save",
+        "operation.shortcut.visibility",
         id,
-        json!({"revision":input.revision+1}),
+        json!({"active":input.active,"revision":input.revision+1}),
     )
     .await?;
     Ok(json!({"id":id,"token":token(tx,Some(scope)).await?}))
-}
-
-pub(super) async fn reset(
-    context: CommandContext<'_, '_>,
-    id: Uuid,
-    expected: i64,
-) -> Result<Value> {
-    let CommandContext {
-        tx, actor, scope, ..
-    } = context;
-    let scope = school(scope)?;
-    auth(tx, actor, Some(scope), "operation.shortcut.update").await?;
-    revision(tx, None, true).await?;
-    revision(tx, Some(scope), true).await?;
-    let affected=sqlx::query("DELETE FROM school_shortcut_overrides WHERE school_id=$1 AND resource_id=$2 AND revision=$3").bind(scope).bind(id).bind(expected).execute(&mut **tx).await?.rows_affected();
-    if affected != 1 {
-        return Err(Error::Conflict);
-    }
-    bump(tx, Some(scope)).await?;
-    audit(
-        tx,
-        actor,
-        Some(scope),
-        "operation.override.reset",
-        id,
-        json!({}),
-    )
-    .await?;
-    Ok(json!({"id":id,"token":token(tx,Some(scope)).await?}))
-}
-
-pub(super) async fn batch(
-    context: CommandContext<'_, '_>,
-    reorder: bool,
-    input: BatchInput,
-) -> Result<Value> {
-    let CommandContext {
-        tx, actor, scope, ..
-    } = context;
-    let scope = school(scope)?;
-    auth(tx, actor, Some(scope), "operation.shortcut.update").await?;
-    revision(tx, None, true).await?;
-    revision(tx, Some(scope), true).await?;
-    if token(tx, Some(scope)).await? != input.token {
-        return Err(Error::Conflict);
-    }
-    let rows = select(tx, scope, Utc::now(), true).await?;
-    if reorder {
-        require(
-            rows.len() == input.items.len()
-                && rows.iter().all(|row| {
-                    input
-                        .items
-                        .iter()
-                        .any(|item| row["id"] == item.id.to_string())
-                }),
-            "排序必须提交完整集合",
-        )?;
-    }
-    for (position, item) in input.items.iter().enumerate() {
-        let row = rows
-            .iter()
-            .find(|row| row["id"] == item.id.to_string())
-            .ok_or(Error::NotFound)?;
-        let local = !row["school_id"].is_null();
-        if row[if local {
-            "revision"
-        } else {
-            "override_revision"
-        }] != item.revision
-        {
-            return Err(Error::Conflict);
-        }
-        let mut patch = json!({});
-        if reorder {
-            patch["sort_order"] = json!(input.items.len() - position);
-        } else {
-            let active = item
-                .active
-                .ok_or_else(|| Error::Invalid("缺少启停状态".into()))?;
-            if active {
-                let source = if local { Some(scope) } else { None };
-                let value =
-                    shortcut_input(get_manage(tx, source, "home-shortcuts", item.id).await?)?;
-                require(local || value.active, "平台停用的入口不能由学校重新启用")?;
-                require(
-                    value.ends_at.is_none_or(|end| end > Utc::now()),
-                    "入口已结束展示",
-                )?;
-                validate_shortcut(tx, actor, source, &value).await?;
-            }
-            patch["active"] = json!(active);
-        }
-        if local {
-            sqlx::query("UPDATE operation_resources SET sort_order=coalesce(($2::jsonb->>'sort_order')::integer,sort_order),active=coalesce(($2::jsonb->>'active')::boolean,active),revision=revision+1 WHERE id=$1").bind(item.id).bind(patch).execute(&mut **tx).await?;
-        } else {
-            sqlx::query("INSERT INTO school_shortcut_overrides(id,school_id,resource_id,presentation) VALUES($1,$2,$3,$4) ON CONFLICT(school_id,resource_id) DO UPDATE SET presentation=school_shortcut_overrides.presentation||$4,revision=school_shortcut_overrides.revision+1").bind(Uuid::now_v7()).bind(scope).bind(item.id).bind(patch).execute(&mut **tx).await?;
-        }
-    }
-    bump(tx, Some(scope)).await?;
-    audit(
-        tx,
-        actor,
-        Some(scope),
-        "operation.shortcut.batch",
-        scope,
-        json!({"reorder":reorder,"count":input.items.len()}),
-    )
-    .await?;
-    Ok(json!({"id":"current","token":token(tx,Some(scope)).await?}))
 }

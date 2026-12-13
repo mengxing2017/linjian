@@ -1,8 +1,5 @@
 use super::ResourceAction;
-use crate::{
-    business::{Page, Result, require, text},
-    schools::domain::ImageRef,
-};
+use crate::business::{Page, Result, require, text};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -10,11 +7,9 @@ use uuid::Uuid;
 mod target;
 pub use target::{ChannelAction, DecisionInput, TargetInput};
 mod shortcut;
-pub use shortcut::{
-    BatchInput, BatchItem, DraftPreviewInput, OverrideInput, Presentation, ShortcutAction,
-    ShortcutInput,
-};
+pub use shortcut::{ShortcutAction, ShortcutIcon, ShortcutInput, VisibilityInput};
 mod catalog;
+pub mod icons;
 pub use catalog::CatalogQuery;
 mod metrics;
 pub use metrics::{MetricInput, OutcomeInput, ReportInput};

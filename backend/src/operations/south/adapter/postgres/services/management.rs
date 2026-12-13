@@ -1,5 +1,20 @@
 use super::*;
 
+pub(super) async fn post_options(
+    context: CommandContext<'_, '_>,
+    search: String,
+    selected: Option<Uuid>,
+) -> Result<Value> {
+    let CommandContext {
+        tx, actor, scope, ..
+    } = context;
+    let scope = school(scope)?;
+    manage_auth(tx, actor, Some(scope), "home-shortcuts", "read").await?;
+    let items: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title) FROM posts WHERE school_id=$1 AND linjian_post_public(posts) AND (id=$3 OR strpos(lower(title),lower($2))>0 OR $2='') ORDER BY (id IS NOT DISTINCT FROM $3) DESC,display_published_at DESC NULLS LAST,id LIMIT 30")
+        .bind(scope).bind(search.trim()).bind(selected).fetch_all(&mut **tx).await?;
+    Ok(json!({"id":"current","items":items}))
+}
+
 pub(super) async fn get_manage(
     tx: &mut Transaction<'_, Postgres>,
     scope: Option<Uuid>,
@@ -121,7 +136,17 @@ pub(super) async fn save(
     let object = id.unwrap_or_else(Uuid::now_v7);
     match entity.as_str() {
         "home-shortcuts" => {
-            let value: ShortcutInput = decode(&input)?;
+            let mut value: ShortcutInput = decode(&input)?;
+            value.title = value.title.trim().to_owned();
+            value.subtitle.clear();
+            value.badge.clear();
+            value.sort_order = 0;
+            value.starts_at = None;
+            value.ends_at = None;
+            if id.is_none() {
+                value.active = false;
+                value.featured = false;
+            }
             validate_shortcut(tx, actor, scope, &value).await?;
             write_shortcut(tx, actor, scope, object, &value, &repository.1).await?;
             let snapshot: Value = sqlx::query_scalar(

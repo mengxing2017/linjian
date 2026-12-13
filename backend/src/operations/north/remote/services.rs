@@ -5,18 +5,19 @@ use serde::Deserialize;
 use serde_json::Value;
 
 mod catalog;
+mod icons;
 mod management;
 mod metrics;
 mod reports;
 mod shortcut;
 
-use catalog::{catalog, detail, draft_preview, media, platform_draft_preview, preview, resolve};
-use management::{decision, list, manage_detail, remove, save};
+use catalog::{catalog, detail, media, resolve};
+use management::{decision, list, manage_detail, post_options, remove, save};
 use metrics::{metric, outcome};
 use reports::{
     export, platform_export, platform_read_report, platform_report, read_report, report,
 };
-use shortcut::{batch, overlay, reset};
+use shortcut::{list_visibility, set_visibility};
 
 fn entity(uri: &axum::http::Uri) -> Result<&str> {
     uri.path()
@@ -50,9 +51,11 @@ pub(super) fn router() -> Router<Application> {
             );
     }
     router
+        .route("/api/v1/service-icons", get(icons::catalog))
+        .route("/api/v1/service-icons/v1/{file}", get(icons::image))
         .route(
-            "/api/v1/platform/home-shortcuts/preview",
-            post(platform_draft_preview),
+            "/api/v1/schools/{school}/home-shortcuts/post-options",
+            get(post_options),
         )
         .route("/api/v1/platform/operation-reports", post(platform_report))
         .route(
@@ -81,17 +84,12 @@ pub(super) fn router() -> Router<Application> {
             get(media),
         )
         .route(
-            "/api/v1/schools/{school}/home-shortcuts/preview",
-            get(preview).post(draft_preview),
+            "/api/v1/schools/{school}/home-shortcut-visibility",
+            get(list_visibility),
         )
         .route(
-            "/api/v1/schools/{school}/home-shortcut-overrides/{id}",
-            axum::routing::patch(overlay).delete(reset),
-        )
-        .route("/api/v1/schools/{school}/home-shortcuts/order", post(batch))
-        .route(
-            "/api/v1/schools/{school}/home-shortcuts/batch-status",
-            post(batch),
+            "/api/v1/schools/{school}/home-shortcut-visibility/{id}",
+            axum::routing::patch(set_visibility),
         )
         .route("/api/v1/schools/{school}/operation-events", post(metric))
         .route(

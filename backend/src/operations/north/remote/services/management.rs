@@ -1,5 +1,31 @@
 use super::*;
 
+#[derive(Deserialize)]
+pub(super) struct PostOptionsQuery {
+    #[serde(default)]
+    search: String,
+    selected: Option<Uuid>,
+}
+
+pub(super) async fn post_options(
+    State(app): State<Application>,
+    actor: Actor,
+    Path(keys): Keys,
+    Params(query): Params<PostOptionsQuery>,
+) -> Result<ApiResponse> {
+    run(
+        app,
+        actor,
+        scope(&keys)?,
+        ServiceCommand::PostOptions {
+            search: query.search,
+            selected: query.selected,
+        },
+        "home-shortcut-post-options",
+    )
+    .await
+}
+
 pub(super) async fn list(
     State(app): State<Application>,
     actor: Actor,

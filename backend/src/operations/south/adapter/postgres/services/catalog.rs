@@ -10,22 +10,13 @@ pub(super) async fn select(
     let mut result = Vec::new();
     for mut row in rows {
         let source_active = row["active"] == true;
-        let overlay: Presentation = decode(&row["override"])?;
-        let inherited_icon = row["image_ref"].clone();
-        for (key, value) in [
-            ("title", overlay.title.map(Value::String)),
-            ("subtitle", overlay.subtitle.map(Value::String)),
-            ("badge", overlay.badge.map(Value::String)),
-            ("image_ref", overlay.image_ref.map(|value| json!(value))),
-            ("active", overlay.active.map(Value::Bool)),
-            ("featured", overlay.featured.map(Value::Bool)),
-            ("sort_order", overlay.sort_order.map(|value| json!(value))),
-        ] {
-            if let Some(value) = value {
-                row[key] = value;
-            }
+        if let Some(active) = row["override"]["active"].as_bool() {
+            row["active"] = json!(active);
         }
         let mut reason = None;
+        if row["action"]["kind"] == "none" {
+            reason = Some("未配置入口去向");
+        }
         if row["active"] != true {
             reason = Some("入口已停用");
         }
@@ -56,8 +47,11 @@ pub(super) async fn select(
                 {
                     reason = Some("入口不适用于当前学校");
                 }
-                disclosure = json!({"provider":config.provider,"purpose":config.purpose,"disclosure":config.disclosure,"contact":config.contact,"complaint":config.complaint});
+                disclosure = json!({"provider":config.provider});
                 promoted = config.promoted;
+                if !matches!(config.action, ChannelAction::MiniProgram { .. }) || promoted {
+                    reason = Some("当前不支持此外部动作");
+                }
                 let mut action = json!(config.action);
                 let key = action["kind"]
                     .as_str()
@@ -89,25 +83,10 @@ pub(super) async fn select(
                 reason = Some("帖子不可见");
             }
         }
-        let image: Uuid = row["image_ref"]["id"]
-            .as_str()
-            .and_then(|value| value.parse().ok())
-            .ok_or(Error::Unavailable)?;
-        let image_scope = if row["image_ref"] != inherited_icon {
-            Some(scope)
-        } else {
-            row["school_id"]
-                .as_str()
-                .and_then(|value| value.parse::<Uuid>().ok())
-        };
-        let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM operational_media WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2)").bind(image).bind(image_scope).fetch_one(&mut **tx).await?;
-        if !valid {
-            reason = Some("素材不可用");
-        }
         if reason.is_some() && !preview {
             continue;
         }
-        let mut value = json!({"id":row["id"],"school_id":row["school_id"],"title":row["title"],"subtitle":row["subtitle"],"badge":if promoted { json!("合作推广") } else { row["badge"].clone() },"image_url":format!("/api/v1/schools/{scope}/operation-services/{}/media/{image}",row["id"].as_str().unwrap_or("")),"featured":row["featured"],"sort_order":row["sort_order"],"starts_at":row["starts_at"],"ends_at":row["ends_at"],"action":row["action"],"destination":destination,"disclosure":disclosure,"promoted":promoted,"revision":row["revision"],"override_revision":row["override_revision"]});
+        let mut value = json!({"id":row["id"],"school_id":row["school_id"],"title":row["title"],"subtitle":row["subtitle"],"badge":if promoted { json!("合作推广") } else { row["badge"].clone() },"icon":row["image_ref"]["name"],"featured":row["featured"],"sort_order":row["sort_order"],"starts_at":row["starts_at"],"ends_at":row["ends_at"],"action":row["action"],"destination":destination,"disclosure":disclosure,"promoted":promoted,"revision":row["revision"],"override_revision":row["override_revision"]});
         if preview {
             value["destination"] = Value::Null;
             value["hidden_reason"] = json!(reason);
@@ -151,35 +130,19 @@ pub(crate) async fn home_catalog(tx: &mut Transaction<'_, Postgres>, scope: Uuid
         .await?
         .into_iter()
         .filter(|value| value["featured"] == true)
-        .take(8)
+        .take(3)
         .map(summary)
         .collect();
     Ok(json!({"shortcuts":shortcuts,"token":token(tx,Some(scope)).await?}))
 }
 
-pub(super) async fn catalog(
-    context: CommandContext<'_, '_>,
-    query: CatalogQuery,
-    preview_command: bool,
-) -> Result<Value> {
+pub(super) async fn catalog(context: CommandContext<'_, '_>, query: CatalogQuery) -> Result<Value> {
     let CommandContext {
         tx, actor, scope, ..
     } = context;
-    let preview = preview_command;
     let scope = school(scope)?;
-    auth_read(
-        tx,
-        actor,
-        Some(scope),
-        if preview {
-            "operation.shortcut.preview"
-        } else {
-            "member"
-        },
-    )
-    .await?;
-    let at = if preview { query.at } else { None }.unwrap_or_else(Utc::now);
-    let rows = select(tx, scope, at, preview).await?;
+    auth_read(tx, actor, Some(scope), "member").await?;
+    let rows = select(tx, scope, Utc::now(), false).await?;
     let search = query.search.as_deref().unwrap_or("").to_lowercase();
     let all: Vec<_> = rows
         .into_iter()
@@ -200,7 +163,7 @@ pub(super) async fn catalog(
     let featured: Vec<_> = all
         .iter()
         .filter(|value| value["featured"] == true)
-        .take(8)
+        .take(3)
         .cloned()
         .collect();
     let (size, offset) = query.page().bounds()?;
@@ -211,7 +174,45 @@ pub(super) async fn catalog(
         .take(size as usize)
         .collect();
     Ok(
-        json!({"id":"current","server_time":Utc::now(),"token":token(tx,Some(scope)).await?,"featured":featured,"items":items,"has_more":more,"preview":preview}),
+        json!({"id":"current","server_time":Utc::now(),"token":token(tx,Some(scope)).await?,"featured":featured,"items":items,"has_more":more,"preview":false}),
+    )
+}
+
+pub(super) fn visibility_row(row: &Value) -> Value {
+    let hidden = &row["hidden_reason"];
+    json!({"id":row["id"],"title":row["title"],"revision":row["override_revision"],"visible":hidden.is_null(),"hidden_reason":hidden,"can_change":hidden.is_null() || hidden == "入口已停用"})
+}
+
+pub(super) async fn list_visibility(
+    context: CommandContext<'_, '_>,
+    query: CatalogQuery,
+) -> Result<Value> {
+    let CommandContext {
+        tx, actor, scope, ..
+    } = context;
+    let scope = school(scope)?;
+    auth_read(tx, actor, Some(scope), "operation.shortcut.preview").await?;
+    let (size, offset) = query.page().bounds()?;
+    let search = query.search.as_deref().unwrap_or("").to_lowercase();
+    let mut items: Vec<_> = select(tx, scope, Utc::now(), true)
+        .await?
+        .into_iter()
+        .filter(|row| {
+            row["school_id"].is_null()
+                && row["title"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains(&search)
+        })
+        .skip(offset as usize)
+        .take(size as usize + 1)
+        .map(|row| visibility_row(&row))
+        .collect();
+    let has_more = items.len() > size as usize;
+    items.truncate(size as usize);
+    Ok(
+        json!({"id":"current","token":token(tx,Some(scope)).await?,"items":items,"has_more":has_more}),
     )
 }
 
@@ -277,8 +278,7 @@ pub(super) async fn media(
             _ => return Err(Error::NotFound),
         }
     } else {
-        let reference:Value=sqlx::query_scalar("SELECT coalesce(o.presentation->'image_ref',r.image_ref) FROM operation_resources r LEFT JOIN school_shortcut_overrides o ON o.resource_id=r.id AND o.school_id=$2 WHERE r.id=$1").bind(id).bind(scope).fetch_one(&mut **tx).await?;
-        crate::business::uuid(&reference, "id")?
+        return Err(Error::NotFound);
     };
     require(asset == expected_asset, "服务素材已变化")?;
     Ok(asset)
