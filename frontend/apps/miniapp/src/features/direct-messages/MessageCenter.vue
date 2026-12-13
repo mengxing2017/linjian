@@ -157,12 +157,12 @@ defineExpose({ show, hide, refresh, loadMore: () => visible && !pending.value ? 
 .message-toolbar { display: flex; align-items: center; gap: 12px; box-sizing: border-box; padding-left: 12px; border-bottom: 1px solid #edf0e9; }
 .message-tabs { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
 .message-filter-row { display: flex; align-items: center; padding: 0 var(--linjian-space-page); }
-.message-center button.message-tab, .message-center button.message-filter { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; gap: 6px; min-height: var(--message-touch-height); margin: 0; padding: 0 4px; border: 0; border-radius: 0; background: transparent; color: #667085; font-size: var(--message-nav-font); line-height: 1.5; box-shadow: none; white-space: nowrap; }
-.message-center button.message-tab::after, .message-center button.message-filter::after { border: 0; }
-.message-center button.message-tab { position: relative; min-width: 44px; padding: 0 4px; }
-.message-center button.message-tab-active { color: var(--message-action-color); font-weight: 600; }
-.message-center button.message-tab-active::before { content: ''; position: absolute; bottom: 3px; left: 4px; right: 4px; height: 3px; border-radius: 3px; background: var(--message-action-color); }
-.message-center button.message-filter { margin-left: auto; flex-shrink: 0; color: var(--message-action-color); }
+.message-center .message-tab, .message-center .message-filter { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; gap: 6px; min-height: var(--message-touch-height); margin: 0; padding: 0 4px; border: 0; border-radius: 0; background: transparent; color: #667085; font-size: var(--message-nav-font); line-height: 1.5; box-shadow: none; white-space: nowrap; }
+.message-center .message-tab::after, .message-center .message-filter::after { border: 0; }
+.message-center .message-tab { position: relative; min-width: 44px; padding: 0 4px; }
+.message-center .message-tab-active { color: var(--message-action-color); font-weight: 600; }
+.message-center .message-tab-active::before { content: ''; position: absolute; bottom: 3px; left: 4px; right: 4px; height: 3px; border-radius: 3px; background: var(--message-action-color); }
+.message-center .message-filter { margin-left: auto; flex-shrink: 0; color: var(--message-action-color); }
 .message-badge { display: inline-block; padding: 0 5px; border-radius: 12px; background: #fbecea; color: #a43e34; font-size: var(--message-badge-font); line-height: 1.65; font-weight: 400; }
 .message-status { padding: 16px var(--linjian-space-page); color: #667085; font-size: 14px; }
 .message-error { color: #b91c1c; }

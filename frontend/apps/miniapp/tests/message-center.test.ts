@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { defineAsyncComponent, defineComponent, nextTick, reactive } from 'vue'
 import * as notificationList from '../src/features/community/notification-list'
 import { notificationTarget } from '../src/features/community/notification-target'
@@ -115,6 +116,22 @@ it('loads notifications when their initial ref arrives after show and displays p
   expect(page.api.notifications).toHaveBeenCalledExactlyOnceWith(1, {})
   expect(text(page.root)).toContain('有人关注了你')
   expect(text(page.root)).not.toContain('正在准备通知')
+})
+
+it('uses class-only selectors for message tabs and filters', () => {
+  const source = readFileSync(new URL('../src/features/direct-messages/MessageCenter.vue', import.meta.url), 'utf8')
+  const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
+  expect(styles).not.toMatch(/(?:^|[,{\s])button(?:[\s.#:\[]|$)/m)
+  expect(styles).toContain('.message-center .message-tab')
+  expect(styles).toContain('.message-center .message-filter')
+})
+
+it('uses class-only component selectors for message navigation controls', () => {
+  const source = readFileSync(new URL('../src/features/direct-messages/MessageCenter.vue', import.meta.url), 'utf8')
+  const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
+  expect(styles).not.toMatch(/(?:^|[,{\s])button(?:[\s.#:\[]|$)/m)
+  expect(styles).toContain('.message-center .message-tab')
+  expect(styles).toContain('.message-center .message-filter')
 })
 
 it('keeps a single partition tablist and hides the category control for direct messages', async () => {

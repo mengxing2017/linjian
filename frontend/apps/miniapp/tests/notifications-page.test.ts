@@ -1,4 +1,5 @@
 import { schoolChangeNotice } from '../src/features/community/school-change-notice'
+import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import * as notificationList from '../src/features/community/notification-list'
@@ -55,6 +56,16 @@ function setup(kind = 'comment', readAt: string | null = null) {
   })
   return { mounted: mount(screen), communityApi, summary, requireSchool, stop, pageScrollTo, openPage, showToast, showModal, credentials, context, session, changeScope: () => scopeChanged() }
 }
+
+it('uses class-only component selectors for notification actions', () => {
+  const source = readFileSync(new URL('../src/features/community/Notifications.vue', import.meta.url), 'utf8')
+  const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
+  expect(styles).not.toMatch(/(?:^|[,{\s])button(?:[\s.#:\[]|$)/m)
+  expect(styles).not.toMatch(/\[disabled\]/)
+  expect(styles).toContain('.notification-read-all.notification-disabled')
+  expect(styles).toContain('.notification-read.notification-disabled')
+  expect(styles).toContain('.notification-open.notification-disabled')
+})
 
 it('confirms the all-category scope, supports cancellation and revalidates after one bulk request', async () => {
   const { mounted, communityApi, summary, showModal } = setup()
@@ -119,6 +130,7 @@ it('disables unknown totals, hides known zero totals and permits unread items wh
   summary.state.count = undefined
   await settle()
   expect(button().props.disabled).toBe(true)
+  expect(String(button().props.class)).toContain('notification-disabled')
   expect(text(mounted.root)).toContain('未读数量加载中…')
   expect(text(mounted.root)).not.toContain('暂无未读消息')
   summary.state.count = 0
@@ -128,9 +140,10 @@ it('disables unknown totals, hides known zero totals and permits unread items wh
   summary.state.error = 'offline'
   await settle()
   expect(button().props.disabled).toBe(false)
+  expect(String(button().props.class)).not.toContain('notification-disabled')
   expect(text(mounted.root)).toContain('未读数量暂不可用')
   expect(text(mounted.root)).not.toContain('暂无未读消息')
-  tap(findAll(mounted.root, target => target.props.class === 'notification-read')[0])
+  tap(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))[0])
   await settle()
   expect(button().props.disabled).toBe(true)
   mounted.unmount()
@@ -231,7 +244,7 @@ it('keeps confirmed reads visible when the shared unread summary fails', async (
   expect(openPage).not.toHaveBeenCalled()
   expect(text(mounted.root)).toContain('未读数量暂未更新')
   expect(text(mounted.root)).not.toContain('标记已读失败')
-  expect(findAll(mounted.root, target => target.props.class === 'notification-read')).toHaveLength(0)
+  expect(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))).toHaveLength(0)
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
   expect(findAll(mounted.root, target => target.props.class === 'notification-title')[0].props['aria-label']).toBe('已读，收到评论')
   mounted.unmount()
@@ -254,7 +267,7 @@ it.each(['like', 'comment'])('opens %s with the post target and only marks read 
   expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('notice')
   await mounted.exposed.value.show()
   await settle()
-  tap(findAll(mounted.root, target => target.props.class === 'notification-open')[0])
+  tap(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-open'))[0])
   await settle()
   expect(openPage).toHaveBeenCalledTimes(2)
   expect(communityApi.read).toHaveBeenCalledTimes(1)
@@ -266,7 +279,7 @@ it('does not mark read after failed navigation and permits retry without blockin
   await mounted.exposed.value.show()
   await settle()
   openPage.mockRejectedValueOnce(new Error('navigation failed'))
-  const click = () => tap(findAll(mounted.root, target => target.props.class === 'notification-open')[0])
+  const click = () => tap(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-open'))[0])
   click()
   await settle()
   expect(showToast).toHaveBeenCalledWith({ title: '页面未能打开，请重试', icon: 'none' })
@@ -288,7 +301,7 @@ it.each(['scope', 'unmount'])('ignores navigation completion after %s changes', 
   await settle()
   let finish!: () => void
   openPage.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
-  tap(findAll(mounted.root, target => target.props.class === 'notification-open')[0])
+  tap(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-open'))[0])
   if (change === 'scope') { session.user.id = 'other-account'; changeScope() }
   else mounted.unmount()
   finish()
@@ -302,7 +315,7 @@ it('keeps messages with unavailable targets usable for manual read without guess
   communityApi.notifications.mockResolvedValueOnce({ items: [{ id: 'notice', kind: 'comment', object_id: post, target_post_id: null, created_at: '', read_at: null }], page: { has_more: false } })
   await mounted.exposed.value.show()
   await settle()
-  expect(findAll(mounted.root, target => target.props.class === 'notification-open')).toHaveLength(0)
+  expect(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-open'))).toHaveLength(0)
   expect(text(mounted.root)).toContain('该消息暂无法打开对应帖子')
   expect(openPage).not.toHaveBeenCalled()
   expect(communityApi.read).not.toHaveBeenCalled()
@@ -325,16 +338,16 @@ it('shows one unread indicator and places independent actions in the card footer
   expect(findAll(row, target => target.props.class === 'notification-read-state')).toHaveLength(0)
   const footer = findAll(row, target => target.props.class === 'notification-footer')[0]
   expect(findAll(footer, target => target.type === 'button')).toHaveLength(2)
-  const button = findAll(footer, target => target.props.class === 'notification-read')[0]
+  const button = findAll(footer, target => String(target.props.class).split(' ').includes('notification-read'))[0]
   expect(button.props['aria-label']).toBe('将此条消息标记为已读')
   expect(button.props.size).toBeUndefined()
   tap(button)
   await settle()
   expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('notice')
   expect(openPage).not.toHaveBeenCalled()
-  expect(findAll(row, target => target.props.class === 'notification-read')).toHaveLength(0)
+  expect(findAll(row, target => String(target.props.class).split(' ').includes('notification-read'))).toHaveLength(0)
   expect(findAll(row, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
-  expect(findAll(row, target => target.props.class === 'notification-open')).toHaveLength(1)
+  expect(findAll(row, target => String(target.props.class).split(' ').includes('notification-open'))).toHaveLength(1)
   mounted.unmount()
 })
 
@@ -343,11 +356,11 @@ it.each(['like', 'comment', 'follow', 'moderation'])('renders read %s without a 
   await mounted.exposed.value.show()
   await settle()
   const row = findAll(mounted.root, target => String(target.props.class).includes('notification-row'))[0]
-  expect(findAll(row, target => target.props.class === 'notification-read')).toHaveLength(0)
+  expect(findAll(row, target => String(target.props.class).split(' ').includes('notification-read'))).toHaveLength(0)
   expect(findAll(row, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
   expect(text(row)).not.toContain('已读')
   expect(findAll(row, target => target.props.class === 'notification-title')[0].props['aria-label']).toMatch(/^已读，/)
-  expect(findAll(row, target => target.props.class === 'notification-open')).toHaveLength(['like', 'comment'].includes(kind) ? 1 : 0)
+  expect(findAll(row, target => String(target.props.class).split(' ').includes('notification-open'))).toHaveLength(['like', 'comment'].includes(kind) ? 1 : 0)
   expect(findAll(row, target => target.props.class === 'notification-footer')).toHaveLength(['like', 'comment'].includes(kind) ? 1 : 0)
   mounted.unmount()
 })
@@ -356,9 +369,9 @@ it.each(['follow', 'moderation', 'future_kind'])('keeps unread %s manually actio
   const { mounted, communityApi, openPage } = setup(kind)
   await mounted.exposed.value.show()
   await settle()
-  expect(findAll(mounted.root, target => target.props.class === 'notification-open')).toHaveLength(0)
+  expect(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-open'))).toHaveLength(0)
   expect(findAll(mounted.root, target => target.type === 'image')).toHaveLength(1)
-  const button = findAll(mounted.root, target => target.props.class === 'notification-read')[0]
+  const button = findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))[0]
   tap(button)
   await settle()
   expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('notice')
@@ -374,12 +387,13 @@ it('keeps unread indicators until a single write succeeds and blocks duplicate a
   await settle()
   let finish!: () => void
   communityApi.read.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
-  const readButton = findAll(mounted.root, target => target.props.class === 'notification-read')[0]
+  const readButton = findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))[0]
   tap(readButton)
   tap(readButton)
   await settle()
   expect(communityApi.read).toHaveBeenCalledOnce()
   expect(readButton.props.disabled).toBe(true)
+  expect(String(readButton.props.class)).toContain('notification-disabled')
   expect(text(readButton)).toBe('处理中…')
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(1)
   const bulkButton = findAll(mounted.root, target => target.props['aria-label'] === '标记全部已读')[0]
@@ -388,7 +402,7 @@ it('keeps unread indicators until a single write succeeds and blocks duplicate a
   expect(showModal).not.toHaveBeenCalled()
   finish()
   await settle()
-  expect(findAll(mounted.root, target => target.props.class === 'notification-read')).toHaveLength(0)
+  expect(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))).toHaveLength(0)
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
   mounted.unmount()
 })
@@ -397,18 +411,18 @@ it('retains the unread action after failure and only removes it after a successf
   const { mounted, communityApi, openPage } = setup()
   await mounted.exposed.value.show()
   communityApi.read.mockRejectedValueOnce(new Error('offline'))
-  tap(findAll(mounted.root, target => target.props.class === 'notification-read')[0])
+  tap(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))[0])
   await settle()
   expect(text(mounted.root)).toContain('标记已读失败：offline')
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(1)
-  const retry = findAll(mounted.root, target => target.props.class === 'notification-read')[0]
+  const retry = findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))[0]
   expect(retry.props.disabled).toBe(false)
   tap(retry)
   await settle()
   expect(communityApi.read).toHaveBeenCalledTimes(2)
   expect(openPage).not.toHaveBeenCalled()
   expect(text(mounted.root)).not.toContain('标记已读失败')
-  expect(findAll(mounted.root, target => target.props.class === 'notification-read')).toHaveLength(0)
+  expect(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))).toHaveLength(0)
   mounted.unmount()
 })
 
@@ -418,7 +432,7 @@ it('renders a read message with no target without an empty footer', async () => 
   await mounted.exposed.value.show()
   await settle()
   expect(text(mounted.root)).toContain('该消息暂无法打开对应帖子')
-  expect(findAll(mounted.root, target => target.props.class === 'notification-open')).toHaveLength(0)
+  expect(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-open'))).toHaveLength(0)
   expect(findAll(mounted.root, target => target.props.class === 'notification-footer')).toHaveLength(0)
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
   mounted.unmount()
@@ -433,13 +447,13 @@ it('updates only the acknowledged card while leaving other unread actions and ta
   await mounted.exposed.value.show()
   await settle()
   const rows = findAll(mounted.root, target => String(target.props.class).includes('notification-row'))
-  tap(findAll(rows[0], target => target.props.class === 'notification-read')[0])
+  tap(findAll(rows[0], target => String(target.props.class).split(' ').includes('notification-read'))[0])
   await settle()
   expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('first')
-  expect(findAll(rows[0], target => target.props.class === 'notification-read')).toHaveLength(0)
+  expect(findAll(rows[0], target => String(target.props.class).split(' ').includes('notification-read'))).toHaveLength(0)
   expect(findAll(rows[0], target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
-  expect(findAll(rows[0], target => target.props.class === 'notification-open')).toHaveLength(1)
-  expect(findAll(rows[1], target => target.props.class === 'notification-read')).toHaveLength(1)
+  expect(findAll(rows[0], target => String(target.props.class).split(' ').includes('notification-open'))).toHaveLength(1)
+  expect(findAll(rows[1], target => String(target.props.class).split(' ').includes('notification-read'))).toHaveLength(1)
   expect(findAll(rows[1], target => target.props.class === 'notification-unread-dot')).toHaveLength(1)
   expect(findAll(rows[1], target => target.props.class === 'notification-title')[0].props['aria-label']).toBe('未读，收到点赞')
   mounted.unmount()
@@ -458,14 +472,18 @@ it('keeps bulk changes pending until server revalidation and does not zero the s
   await settle()
   expect(text(bulkButton)).toBe('处理中…')
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(1)
-  expect(findAll(mounted.root, target => target.props.class === 'notification-read')[0].props.disabled).toBe(true)
-  expect(findAll(mounted.root, target => target.props.class === 'notification-open')[0].props.disabled).toBe(true)
+  const readButton = findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))[0]
+  const openButton = findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-open'))[0]
+  expect(readButton.props.disabled).toBe(true)
+  expect(String(readButton.props.class)).toContain('notification-disabled')
+  expect(openButton.props.disabled).toBe(true)
+  expect(String(openButton.props.class)).toContain('notification-disabled')
   expect(summary.invalidate).not.toHaveBeenCalled()
   finish()
   await settle(); await settle()
   expect(communityApi.readAll).toHaveBeenCalledOnce()
   expect(summary.invalidate).toHaveBeenCalledOnce()
-  expect(findAll(mounted.root, target => target.props.class === 'notification-read')).toHaveLength(0)
+  expect(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-read'))).toHaveLength(0)
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
   expect(summary.state.count).toBe(1)
   expect(text(mounted.root)).toContain('所有分类未读 1 条')

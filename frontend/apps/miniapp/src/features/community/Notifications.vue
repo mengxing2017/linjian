@@ -155,10 +155,10 @@ defineExpose({
         <text class="notification-time">{{ formatNotificationTime(item.created_at) }}</text>
         <text v-if="(item.kind === 'like' || item.kind === 'comment') && !notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-target-hint">该消息暂无法打开对应帖子</text>
         <view v-if="!item.read_at || notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-footer">
-          <button v-if="notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-open" hover-class="notification-action-pressed" :disabled="opening || state.markingAll" @tap.stop="open(item)">
+          <button v-if="notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-open" :class="{ 'notification-disabled': opening || state.markingAll }" hover-class="notification-action-pressed" :disabled="opening || state.markingAll" @tap.stop="open(item)">
             {{ item.kind === 'comment' ? '查看评论 ›' : '查看帖子 ›' }}
           </button>
-          <button v-if="!item.read_at" class="notification-read" hover-class="notification-action-pressed" aria-label="将此条消息标记为已读" :disabled="state.markingAll || state.readingIds.includes(item.id)" @tap.stop="board.read(item)">
+          <button v-if="!item.read_at" class="notification-read" :class="{ 'notification-disabled': state.markingAll || state.readingIds.includes(item.id) }" hover-class="notification-action-pressed" aria-label="将此条消息标记为已读" :disabled="state.markingAll || state.readingIds.includes(item.id)" @tap.stop="board.read(item)">
             {{ state.readingIds.includes(item.id) ? '处理中…' : '标记已读' }}
           </button>
         </view>
@@ -174,7 +174,7 @@ defineExpose({
     </view>
     <view class="notification-management">
       <view class="notification-summary" role="status">{{ summaryLabel }}</view>
-      <button v-if="showMarkAll" class="notification-read-all" hover-class="notification-action-pressed" aria-label="标记全部已读" :disabled="!canMarkAll" @tap="markAll">
+      <button v-if="showMarkAll" class="notification-read-all" :class="{ 'notification-disabled': !canMarkAll }" hover-class="notification-action-pressed" aria-label="标记全部已读" :disabled="!canMarkAll" @tap="markAll">
         <text>{{ state.markingAll ? '处理中…' : '全部标为已读' }}</text>
       </button>
     </view>
@@ -192,12 +192,12 @@ defineExpose({
 </template>
 <style scoped>
 .notification-management { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; min-height: 44px; padding: 0 8px; }
-.notifications-page button.notification-read-all, .notifications-page button.notification-read, .notifications-page button.notification-open { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; max-width: 100%; margin: 0; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: #667085; font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-.notifications-page button.notification-read-all, .notifications-page button.notification-open { color: var(--notification-action-text); }
-.notifications-page button.notification-read { margin-left: auto; }
-.notifications-page button.notification-read-all::before, .notifications-page button.notification-read-all::after, .notifications-page button.notification-read::before, .notifications-page button.notification-read::after, .notifications-page button.notification-open::before, .notifications-page button.notification-open::after { border: 0; box-shadow: none; }
-.notifications-page button.notification-action-pressed { background: #edf2fa; }
-.notifications-page button.notification-read-all[disabled], .notifications-page button.notification-read[disabled], .notifications-page button.notification-open[disabled] { color: #6b7280; background: transparent; }
+.notifications-page .notification-read-all, .notifications-page .notification-read, .notifications-page .notification-open { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; max-width: 100%; margin: 0; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: #667085; font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.notifications-page .notification-read-all, .notifications-page .notification-open { color: var(--notification-action-text); }
+.notifications-page .notification-read { margin-left: auto; }
+.notifications-page .notification-read-all::before, .notifications-page .notification-read-all::after, .notifications-page .notification-read::before, .notifications-page .notification-read::after, .notifications-page .notification-open::before, .notifications-page .notification-open::after { border: 0; box-shadow: none; }
+.notifications-page .notification-action-pressed { background: #edf2fa; }
+.notifications-page .notification-read-all.notification-disabled, .notifications-page .notification-read.notification-disabled, .notifications-page .notification-open.notification-disabled { color: #6b7280; background: transparent; }
 .notification-summary { min-width: 0; overflow-wrap: anywhere; color: #6b7280; font-size: var(--linjian-font-caption); }
 .notification-row { display: flex; align-items: flex-start; gap: 20rpx; padding: 28rpx 24rpx 12rpx; margin-bottom: 20rpx; border-radius: var(--linjian-radius-card); background: #fff; }
 .notification-category { display: flex; align-items: center; justify-content: center; width: 72rpx; height: 72rpx; flex-shrink: 0; border-radius: 22rpx; background: #f1effb; }
