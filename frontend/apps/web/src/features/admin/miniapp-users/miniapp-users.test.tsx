@@ -1,11 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MiniappUsers } from './index'
 import { miniappUsers, type MiniappUser } from './api'
+import { registrationBlockApi } from './api/client'
 vi.mock('./api', () => ({
   miniappUsers: { list: vi.fn(), detail: vi.fn(), status: vi.fn(), avatar: vi.fn() },
 }))
+vi.mock('./api/client', () => ({ registrationBlocksKey: ['linjian', 'registration-blocks'], registrationBlockApi: {
+  registrationBlocks: vi.fn(), cancellationReviews: vi.fn(), createRegistrationBlock: vi.fn(), revokeRegistrationBlock: vi.fn(),
+} }))
 const user: MiniappUser = {
   id: 'user-1',
   account_kind: 'ordinary',
@@ -24,14 +28,14 @@ afterEach(() => {
   cleanup()
   vi.resetAllMocks()
 })
-function mount(admin: boolean) {
+function mount(admin: boolean, platformAdmin = false) {
   vi.mocked(miniappUsers.list).mockResolvedValue({ items: [user] })
   vi.mocked(miniappUsers.detail).mockResolvedValue(user)
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <MiniappUsers school="school-1" platformAdmin={false} schoolAdmin={admin} schools={[]} />
+      <MiniappUsers school="school-1" platformAdmin={platformAdmin} schoolAdmin={admin} schools={[]} />
     </QueryClientProvider>,
   )
 }
@@ -43,7 +47,7 @@ it('shows all seven attributes and keeps school operators read-only', async () =
   expect(screen.getByText('13800138000')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /详\s*情/ }))
   await screen.findByText('用户 ID', {}, { timeout: 5000 })
-  expect(screen.queryByRole('button', { name: '封禁用户' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '封禁账号' })).toBeNull()
   expect(screen.queryByRole('button', { name: '纠正手机号' })).toBeNull()
   expect(miniappUsers.list).toHaveBeenCalledWith('school-1', {}, expect.any(AbortSignal))
 })
@@ -52,12 +56,9 @@ it('requires a reason and submits the user revision when banning within the scho
   await screen.findByText('校园注册用户')
   fireEvent.click(screen.getByRole('button', { name: /详\s*情/ }))
   await waitFor(() => expect(miniappUsers.detail).toHaveBeenCalled(), { timeout: 5000 })
-  fireEvent.click(await screen.findByRole('button', { name: '封禁用户' }, { timeout: 5000 }))
-  const confirm = (await screen.findByRole(
-    'button',
-    { name: /^保\s*存$/ },
-    { timeout: 5000 },
-  )) as HTMLButtonElement
+  fireEvent.click(await screen.findByRole('button', { name: '封禁账号' }, { timeout: 5000 }))
+  const dialog = (await screen.findByLabelText('操作原因')).closest<HTMLElement>('[role="dialog"]')!
+  const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: '封禁账号' })
   expect(confirm.disabled).toBe(true)
   fireEvent.change(screen.getByLabelText('操作原因'), { target: { value: '违反学校规则' } })
   fireEvent.click(confirm)
@@ -69,6 +70,7 @@ it('requires a reason and submits the user revision when banning within the scho
 it('keeps registration date filters in Shanghai day boundaries and clears them', async () => {
   mount(false)
   await screen.findByText('校园注册用户')
+  fireEvent.click(screen.getByRole('button', { name: '更多筛选' }))
   for (const [label, value] of [['注册开始日期', '2026-12-15'], ['注册结束日期', '2026-12-16']]) {
     const input = screen.getByLabelText(label)
     fireEvent.focus(input)
@@ -84,4 +86,24 @@ it('keeps registration date filters in Shanghai day boundaries and clears them',
   await waitFor(() => expect(miniappUsers.list).toHaveBeenLastCalledWith('school-1', {
     page: 1, created_from: undefined, created_to: undefined,
   }, expect.any(AbortSignal)))
+})
+
+it('keeps governance reads off the user page and creates only for the loaded account', async () => {
+  mount(false, true)
+  await screen.findByText(user.nickname)
+  expect(screen.queryByText(/用户由微信小程序注册/)).toBeNull()
+  expect(screen.queryByRole('button', { name: '禁止该微信身份注册' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /详\s*情/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '禁止该微信身份注册' }))
+  const dialog = within((await screen.findByLabelText('禁令操作原因')).closest<HTMLElement>('[role="dialog"]')!)
+  expect(dialog.getByText(`目标账号：${user.nickname} · ${user.id} · ${user.school_name}`)).toBeTruthy()
+  vi.mocked(registrationBlockApi.createRegistrationBlock).mockResolvedValue({ id: 'block-1', status: 'active' })
+  fireEvent.change(dialog.getByLabelText('禁令操作原因'), { target: { value: '原因' } })
+  fireEvent.change(dialog.getByLabelText('当前管理员密码'), { target: { value: 'password' } })
+  fireEvent.change(dialog.getByLabelText('禁令最终确认'), { target: { value: '确认禁止注册' } })
+  fireEvent.click(dialog.getByRole('button', { name: '禁止该微信身份注册' }))
+  await screen.findByText('微信身份注册禁令已建立：block-1')
+  expect(registrationBlockApi.createRegistrationBlock).toHaveBeenCalledWith(user.id, '原因', 'password')
+  expect(registrationBlockApi.registrationBlocks).not.toHaveBeenCalled()
+  expect(registrationBlockApi.cancellationReviews).not.toHaveBeenCalled()
 })

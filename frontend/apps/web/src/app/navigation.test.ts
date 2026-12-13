@@ -27,7 +27,7 @@ it('exposes complete forum management without sending capabilities', () => {
     operations: ['group-qrcodes','home-banners','home-shortcuts','operation-reports','customer-config','feedback'],
     school: ['message-advertisements', 'message-advertisement-reviews', 'schools', 'miniapp-users', 'school-changes', 'members', 'settings'],
     source: ['source-connections', 'source-bindings', 'source-outbox'],
-    administration: ['official-direct-messages', 'administrators', 'accounts', 'site-settings', 'legal-documents', 'miniapp-registration-settings', 'audit'],
+    administration: ['official-direct-messages', 'administrators', 'accounts', 'site-settings', 'legal-documents', 'miniapp-registration-settings', 'miniapp-account-governance', 'audit'],
   })
   expect(navigation.some((item) => item.key === 'comments')).toBe(false)
   expect(navigation.map((v) => v.key)).not.toEqual(
@@ -45,6 +45,8 @@ it('keeps platform account and school management separate from school operators'
   expect(visibleNavigationKeys(false, 'member')).toEqual([])
   expect(visibleNavigationKeys(true)).toContain('accounts')
   expect(visibleNavigationKeys(true)).toContain('miniapp-registration-settings')
+  expect(visibleNavigationKeys(true)).toContain('miniapp-account-governance')
+  expect(visibleNavigationKeys(false, 'admin', rolePermissions('admin'))).not.toContain('miniapp-account-governance')
   expect(visibleNavigationKeys(true)).toContain('legal-documents')
   expect(visibleNavigationKeys(false, 'admin', rolePermissions('admin'))).not.toContain('legal-documents')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).not.toContain('legal-documents')

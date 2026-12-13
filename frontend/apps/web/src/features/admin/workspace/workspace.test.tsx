@@ -12,6 +12,8 @@ import { ApiError } from '../../identity/api'
 import { readFileSync } from 'node:fs'
 import { URL as NodeURL } from 'node:url'
 import { messageAdvertisements, type MessageAdvertisement } from '../message-advertisements/api'
+const registrationBlockApi = vi.hoisted(() => ({ registrationBlocks: vi.fn(), cancellationReviews: vi.fn() }))
+vi.mock('../miniapp-users/api/client', () => ({ registrationBlocksKey: ['linjian', 'registration-blocks'], registrationBlockApi }))
 vi.mock('../message-advertisements/api', async original => ({
   ...await original<typeof import('../message-advertisements/api')>(),
   messageAdvertisements: { current: vi.fn(), history: vi.fn(), create: vi.fn(), saveDraft: vi.fn(), submit: vi.fn(), withdraw: vi.fn(), remove: vi.fn() },
@@ -61,6 +63,27 @@ function showManagement(view: string, platformAdmin = true, role: 'member' | 'op
   const client = new QueryClient({defaultOptions:{queries:{retry:false}}})
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/admin?school=school&view=${view}`]}><Workspace/><LocationProbe/></MemoryRouter></QueryClientProvider>)
 }
+
+it('opens miniapp account governance without a selected school only for platform administrators', async () => {
+  registrationBlockApi.registrationBlocks.mockResolvedValue([])
+  showManagement('miniapp-account-governance', true, 'none', [])
+  await screen.findByRole('heading', { name: '小程序账号治理' })
+  await screen.findByText('暂无禁令记录')
+  expect(registrationBlockApi.registrationBlocks).toHaveBeenCalledWith(1)
+  expect(registrationBlockApi.cancellationReviews).not.toHaveBeenCalled()
+  expect(screen.queryByLabelText('当前学校')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '前往用户管理定位账号' }))
+  await screen.findByRole('heading', { name: '用户管理' })
+  expect(screen.getByText('请先选择学校，或切换到全部学校范围。')).toBeTruthy()
+})
+
+it('rejects a school administrator opening miniapp account governance directly', async () => {
+  showManagement('miniapp-account-governance', false, 'admin')
+  await screen.findByText('当前账号没有此功能的访问权限')
+  expect(screen.queryByRole('menuitem', { name: '小程序账号治理' })).toBeNull()
+  expect(registrationBlockApi.registrationBlocks).not.toHaveBeenCalled()
+  expect(registrationBlockApi.cancellationReviews).not.toHaveBeenCalled()
+})
 
 it.each(['posts&subview=comments'])('opens comment reviews within content moderation from %s', async view => {
   showManagement(view, false, 'operator')
