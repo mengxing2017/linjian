@@ -105,9 +105,11 @@ it('requires confirmation for revocation and resets the row on scope change', as
   mounted.unmount()
 })
 
-it('scopes full-width left alignment to the new row presentation', () => {
+it('scopes full-width left alignment with component-safe class selectors', () => {
   const source = readFileSync(new URL('../src/features/miniapp-users/PhoneBindingPanel.vue', import.meta.url), 'utf8')
   expect(source).toMatch(/<style scoped>/)
-  expect(source).toMatch(/button\.phone-entry, \.phone-panel-row button\.phone-action \{[^}]*width: 100%;[^}]*min-height: 44px;[^}]*text-align: left;/)
+  expect(source).toMatch(/\.phone-entry, \.phone-panel-row \.phone-action \{[^}]*width: 100%;[^}]*min-height: 44px;[^}]*text-align: left;/)
+  expect(source).toMatch(/\.phone-panel-row > \.phone-panel-text/)
+  expect(source).not.toMatch(/(?:^|[,{\s])(?:button|text)(?:[\s,{.#:]|$)/m)
   expect(source).not.toMatch(/:deep|!important/)
 })

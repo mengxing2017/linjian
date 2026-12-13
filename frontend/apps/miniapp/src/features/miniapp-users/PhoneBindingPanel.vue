@@ -32,16 +32,16 @@ defineExpose({ ensure: phone.ensure, open: phone.open, close: phone.close, visib
   </view>
   <view v-if="visible" class="phone-backdrop">
     <view class="card phone-panel lj-control-stack" :class="{ 'phone-panel-row': manageLayout === 'row' }" role="dialog" aria-modal="true" aria-label="微信手机号验证">
-      <text class="title">{{ !binding ? '微信手机号验证' : binding.status === 'verified' ? '更换或撤回手机号' : '发布前，验证一下手机号' }}</text>
-      <text class="muted">发布、评论和点赞前需通过微信验证手机号。号码不会展示给其他用户，不用于营销。暂不验证仍可登录浏览。</text>
-      <text v-if="binding?.status === 'verified'">当前号码：{{ binding.masked_phone }}</text>
-      <text v-if="error" class="error">{{ error }}</text>
+      <text class="title phone-panel-text">{{ !binding ? '微信手机号验证' : binding.status === 'verified' ? '更换或撤回手机号' : '发布前，验证一下手机号' }}</text>
+      <text class="muted phone-panel-text">发布、评论和点赞前需通过微信验证手机号。号码不会展示给其他用户，不用于营销。暂不验证仍可登录浏览。</text>
+      <text v-if="binding?.status === 'verified'" class="phone-panel-text">当前号码：{{ binding.masked_phone }}</text>
+      <text v-if="error" class="error phone-panel-text">{{ error }}</text>
       <button class="lj-button--multiline phone-action" open-type="getPhoneNumber" :disabled="busy || !binding" :loading="busy" @getphonenumber="phone.authorize">{{ binding?.status === 'verified' ? '微信授权更换手机号' : '微信授权验证手机号' }}</button>
       <button v-if="binding?.status === 'verified'" class="phone-action phone-danger" :disabled="busy" @tap="phone.revoke">撤回绑定并删除当前号码</button>
       <button v-if="!binding" class="phone-action" :disabled="busy" @tap="phone.open">重新读取状态</button>
       <button class="phone-action" @tap="phone.close">暂不验证 / 关闭</button>
       <navigator class="phone-privacy-link" url="/pages/user/phonePrivacy">查看手机号实名认证与隐私规则</navigator>
-      <text class="muted">如微信版本或账号不支持验证，请更新微信或稍后重试。验证后不会自动提交内容，请返回确认。</text>
+      <text class="muted phone-panel-text">如微信版本或账号不支持验证，请更新微信或稍后重试。验证后不会自动提交内容，请返回确认。</text>
     </view>
   </view>
 </template>
@@ -50,12 +50,12 @@ defineExpose({ ensure: phone.ensure, open: phone.open, close: phone.close, visib
 .phone-panel { width: 100%; max-height: 85vh; overflow-y: auto; margin: 0; padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); }
 .phone-privacy-link { display: flex; align-items: center; min-height: 44px; font-size: 14px; line-height: 20px; color: var(--primary); }
 .phone-row { min-width: 0; }
-button.phone-entry, .phone-panel-row button.phone-action { display: flex; align-items: center; justify-content: space-between; align-self: stretch; box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: 20rpx 24rpx; gap: 24rpx; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.6; font-size: 28rpx; }
-button.phone-entry { border: 0; background: transparent; }
+.phone-entry, .phone-panel-row .phone-action { display: flex; align-items: center; justify-content: space-between; align-self: stretch; box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: 20rpx 24rpx; gap: 24rpx; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.6; font-size: 28rpx; }
+.phone-entry { border: 0; background: transparent; }
 .phone-entry-copy { display: flex; flex: 1; flex-direction: column; gap: 4rpx; min-width: 0; }
 .phone-entry-hint { display: block; color: #6b7280; font-size: 24rpx; line-height: 1.8; }
 .phone-row-note { padding: 0 24rpx; }
 .phone-panel-row { box-sizing: border-box; padding: 28rpx 28rpx calc(28rpx + env(safe-area-inset-bottom)); border-radius: 28rpx 28rpx 0 0; }
-.phone-panel-row > text, .phone-panel-row > .phone-privacy-link { padding-left: 24rpx; padding-right: 24rpx; }
-.phone-panel-row button.phone-danger { color: #bd303c; }
+.phone-panel-row > .phone-panel-text, .phone-panel-row > .phone-privacy-link { padding-left: 24rpx; padding-right: 24rpx; }
+.phone-panel-row .phone-danger { color: #bd303c; }
 </style>

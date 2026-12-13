@@ -382,11 +382,11 @@ defineExpose({
 .following-feed { background: #f6f5f9; }
 .following-section { display: flex; align-items: center; gap: 12rpx; padding: 8rpx 4rpx; color: #4b5263; font-size: var(--linjian-font-meta); font-weight: 700; }
 .following-section::before { content: ''; width: 12rpx; height: 12rpx; border-radius: 50%; background: var(--primary); }
-button.following-people-link { position: relative; display: flex; align-items: center; flex: 0 0 auto; gap: 6rpx; min-height: 44px; min-width: 44px; max-width: 100%; margin: 0; padding: 0 16rpx; border: 0; border-radius: 24rpx; background: #f4f3f7; color: #273043; font-size: 14px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.following-people-link { position: relative; display: flex; align-items: center; flex: 0 0 auto; gap: 6rpx; min-height: 44px; min-width: 44px; max-width: 100%; margin: 0; padding: 0 16rpx; border: 0; border-radius: 24rpx; background: #f4f3f7; color: #273043; font-size: 14px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
 .following-people-link::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--primary); opacity: .08; pointer-events: none; }
 .following-people-link::after { border: 0; }
 .following-people-pressed { opacity: .6; }
-button.following-empty-action { min-height: 44px; margin: 0; border: 0; background: transparent; color: var(--primary); font-size: 14px; }
+.following-empty-action { min-height: 44px; margin: 0; border: 0; background: transparent; color: var(--primary); font-size: 14px; }
 .following-empty-action::after { border: 0; }
 .following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx var(--linjian-space-card); background: #fff; border-radius: var(--linjian-radius-card); text-align: center; color: var(--linjian-color-muted, #6b7280); }
 .feed-list { display: flex; flex-direction: column; gap: var(--linjian-space-list); margin-top: 12rpx; }

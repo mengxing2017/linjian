@@ -6,6 +6,7 @@ import { useHomeOverlay } from '../src/features/operations/use-home-overlay'
 import * as policy from '../src/features/operations/policy'
 import { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION } from '../src/features/operations/api'
 import { component, findAll, mount, tap, text, type TestNode } from './support/vue-component'
+import { readFileSync } from 'node:fs'
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
@@ -41,7 +42,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const common = { './api': api, './policy': policy, '../media/files': media, '../school-context/context': context, '../identity/session': { session } }
   const homeEntries = component(new URL('../src/features/operations/HomeEntries.vue', import.meta.url), {
     ...common, './ImagePreview.vue': { default: imagePreview }, './banner-actions': { executeBannerAction },
-    '../../pages/operations/features/operations/service-actions': { executeServiceChannel },
+    './service-actions': { executeServiceChannel },
   })
   const bannersComponent = component(new URL('../src/features/operations/HomeBannerCarousel.vue', import.meta.url), {
     ...common, '../../shared/concurrency': concurrency, './banner-actions': { executeBannerAction }, './BannerPreview.vue': { default: bannerPreview },
@@ -73,6 +74,13 @@ function imageEvent(image: TestNode, type: 'onLoad' | 'onError') {
   handler({ currentTarget: { dataset: { generation: image.props['data-generation'], resource: image.props['data-resource'], attempt: image.props['data-attempt'] } } })
 }
 function qrImage(root: TestNode) { return findAll(root, target => target.type === 'image' && target.props['data-resource'] === 'qr')[0] }
+
+it('uses component-safe class selectors in shortcut component styles', () => {
+  const source = readFileSync(new URL('../src/features/operations/HomeEntries.vue', import.meta.url), 'utf8')
+  const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
+  expect(styles).toContain('.entry-close{margin:0}')
+  expect(styles).not.toMatch(/(?:^|[,{\s])(?:button|text|view|image|navigator|swiper|swiper-item|scroll-view)(?:$|[\s.#:\[])/m)
+})
 
 it('renders four shortcuts across two swipeable pages and supports exactly the configured actions', async () => {
   const entry = (id: string, action: object) => ({ id, title: id, icon_key: 'star', promoted: false, ends_at: null, action })

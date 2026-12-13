@@ -100,7 +100,7 @@ onUnmounted(() => { if (deadline) globalThis.clearTimeout(deadline); close() })
     <ImagePreview v-if="enlarged && opened && path" :source="path" :title="opened.title" @close="enlarged = false" />
     <view v-else-if="opened" class="entry-mask" @tap.self="close">
       <view class="entry-dialog" role="dialog" aria-modal="true" :aria-label="opened.title" @tap.stop>
-        <view class="entry-header"><text>{{ opened.title }}</text><button size="mini" @tap="close">关闭</button></view>
+        <view class="entry-header"><text>{{ opened.title }}</text><button class="entry-close" size="mini" @tap="close">关闭</button></view>
         <template v-if="opened.action.kind === 'image'">
           <image v-if="path" :src="path" class="entry-art" mode="aspectFit" @tap="enlarged = true" @error="close(); failure()" />
           <text v-else>图片加载中…</text><text v-if="opened.action.description">{{ opened.action.description }}</text>
@@ -117,5 +117,5 @@ onUnmounted(() => { if (deadline) globalThis.clearTimeout(deadline); close() })
 <style scoped>
 .home-entries{margin:0 0 12rpx}.entry-swiper{height:112rpx}.entry-row{display:grid;gap:8rpx;height:100%}
 .entry-button{position:relative;display:flex;min-width:0;flex-direction:column;align-items:center;justify-content:center;gap:4rpx;width:100%;height:100%;margin:0;padding:6rpx;background:#fff;border:1px solid #dce3ef;border-radius:16rpx;font-size:24rpx;line-height:1.2;white-space:normal}.entry-button::after{border:0}.entry-icon{width:34rpx;height:34rpx}.promotion{position:absolute;right:4rpx;top:4rpx;padding:2rpx 5rpx;color:#754310;background:#fff0d9;border-radius:6rpx;font-size:18rpx}
-.entry-mask{position:fixed;inset:0;z-index:117;display:flex;align-items:center;justify-content:center;padding:24rpx;background:#14213977}.entry-dialog{display:grid;gap:14rpx;width:100%;max-width:640rpx;padding:22rpx;border-radius:20rpx;background:white;color:#142139}.entry-header{display:flex;align-items:center;justify-content:space-between;font-weight:700}.entry-header button{margin:0}.entry-art{width:100%;height:440rpx}
+.entry-mask{position:fixed;inset:0;z-index:117;display:flex;align-items:center;justify-content:center;padding:24rpx;background:#14213977}.entry-dialog{display:grid;gap:14rpx;width:100%;max-width:640rpx;padding:22rpx;border-radius:20rpx;background:white;color:#142139}.entry-header{display:flex;align-items:center;justify-content:space-between;font-weight:700}.entry-close{margin:0}.entry-art{width:100%;height:440rpx}
 </style>

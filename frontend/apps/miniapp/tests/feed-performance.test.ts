@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { isContentHidden } from '../src/features/community/api/contract'
 import * as pageWindow from '../src/shared/page-window'
@@ -11,6 +12,12 @@ import * as actions from '../src/features/community/use-post-list-actions'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('uses component-safe class selectors in feed component styles', () => {
+  const source = readFileSync(new URL('../src/features/community/Feed.vue', import.meta.url), 'utf8')
+  const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
+  expect(styles).not.toMatch(/(?:^|[,{\s])(?:button|text|view|image|navigator|swiper|swiper-item|scroll-view)(?:$|[\s.#:\[])/m)
+})
 
 const personalViews = [
   { initial: 'mine', title: '我的发布', mine: true, kind: undefined, placeholder: '搜索我的帖子' },
