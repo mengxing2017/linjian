@@ -17,6 +17,7 @@ import {
   Space,
   Table,
   Tag,
+  Typography,
 } from 'antd'
 import { workspace, type School, type SchoolInput, type SchoolFilters } from './api'
 import { PaginationControls } from '../../../shared/pagination-controls'
@@ -65,7 +66,7 @@ const themeColorPresets: Record<ThemeColorKey, ColorPreset[]> = {
     },
   ],
   theme_text_color: [
-    { label: '文字色', colors: ['#FFFFFF', '#F5F5F5', '#E5E7EB', '#1F2937', '#111827', '#000000'] },
+    { label: '文字色预设 · 点击即选', colors: ['#FFFFFF', '#F5F5F5', '#E5E7EB', '#1F2937', '#111827', '#000000'] },
   ],
 }
 function ThemeColorPicker({
@@ -73,11 +74,13 @@ function ThemeColorPicker({
   onChange,
   label,
   presets,
+  selectionHint,
 }: {
   value?: string
   onChange?: (value: string) => void
   label: string
   presets: ColorPreset[]
+  selectionHint?: string
 }) {
   return (
     <div role="group" aria-label={label}>
@@ -90,6 +93,14 @@ function ThemeColorPicker({
         format="hex"
         presets={presets}
         placement="bottomLeft"
+        panelRender={selectionHint ? (panel) => (
+          <div role="group" aria-label={`${label}选色面板`}>
+            <Typography.Text type="secondary" style={{ display: 'block', maxWidth: 240, marginBottom: 8, fontSize: 12 }}>
+              {selectionHint}
+            </Typography.Text>
+            {panel}
+          </div>
+        ) : undefined}
       />
     </div>
   )
@@ -363,7 +374,11 @@ export function SchoolForm({
                   { pattern: /^#(?:[\da-fA-F]{3}|[\da-fA-F]{6})$/, message: '请选择或输入 #RGB / #RRGGBB' },
                 ]}
               >
-                <ThemeColorPicker label={label} presets={themeColorPresets[key]} />
+                <ThemeColorPicker
+                  label={label}
+                  presets={themeColorPresets[key]}
+                  selectionHint={key === 'theme_text_color' ? '在上方色板点击取色，或点击下方预设。彩虹条只调色相，白色、灰色或黑色的编码不会因此改变。' : undefined}
+                />
               </Form.Item>
             ))}
           </div>
