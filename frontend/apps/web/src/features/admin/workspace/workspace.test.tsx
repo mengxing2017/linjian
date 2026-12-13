@@ -78,14 +78,14 @@ it('clears only the account filter from the school change review URL', async () 
 
 it('switches the operations report between platform and school contexts', async () => {
   showManagement('operation-reports')
-  await screen.findByText('本校 · 甲学校')
-  expect(screen.queryByLabelText('统计学校')).toBeNull()
+  expect(await screen.findByLabelText('统计学校')).toHaveProperty('value', '甲学校')
+  expect(screen.getByLabelText('统计学校')).toHaveProperty('readOnly', true)
   await selectOption(screen.getByLabelText('报表范围'), '平台范围')
-  expect(await screen.findByLabelText('统计学校')).toBeTruthy()
-  expect(screen.getByTestId('location').textContent).toContain('operation-scope=platform')
+  await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('operation-scope=platform'))
+  expect(screen.getByRole('combobox', { name: '统计学校' })).toBeTruthy()
   await selectOption(screen.getByLabelText('报表范围'), '乙学校')
-  await screen.findByText('本校 · 乙学校')
-  expect(screen.queryByLabelText('统计学校')).toBeNull()
+  await waitFor(() => expect(screen.getByLabelText('统计学校')).toHaveProperty('value', '乙学校'))
+  expect(screen.getByLabelText('统计学校')).toHaveProperty('readOnly', true)
   expect(screen.getByTestId('location').textContent).not.toContain('operation-scope')
 })
 
@@ -187,7 +187,8 @@ it('searches and paginates schools, and opens school profile for the selected ro
   const row = (await screen.findByText('学校-11')).closest('tr')!
   fireEvent.click(within(row).getByRole('button', {name:'资料 学校-11'}))
   expect(await screen.findByLabelText('名称')).toHaveProperty('value','学校-11')
-  expect(screen.getByText('学校-11 · 学校资料')).toBeTruthy()
+  expect(screen.getAllByRole('heading', { name: '学校资料', level: 1 })).toHaveLength(1)
+  expect(screen.queryByText('学校-11 · 学校资料')).toBeNull()
 })
 
 it('shows account grants across schools and saves global account state without a school id', async () => {

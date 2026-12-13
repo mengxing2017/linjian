@@ -38,11 +38,10 @@ function show() {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CustomerConfiguration /></QueryClientProvider>)
 }
 
-it('explains both pages, allows empty images and refreshes server-normalized values after save', async () => {
+it('warns next to each missing image, allows saving and refreshes server-normalized values', async () => {
   vi.mocked(operationsApi.customer).mockResolvedValueOnce(initial).mockResolvedValue({ ...initial, revision: 2, note: '规范化提示' })
   show()
-  await screen.findByText(/平台客服、我要加盟、商务合作未配置联系方式/)
-  expect(screen.getByText(/“我的”和“个人信息”/)).toBeTruthy()
+  expect(await screen.findAllByText(/未配置联系方式/)).toHaveLength(3)
   fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
   await screen.findByDisplayValue('规范化提示')
   expect(operationsApi.saveCustomer).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, revision: 1, fallback_asset_id: null }))
@@ -52,13 +51,13 @@ it('explains both pages, allows empty images and refreshes server-normalized val
 it('computes dedicated/fallback sources and shows only missing entries without blocking save', async () => {
   vi.mocked(operationsApi.customer).mockResolvedValue({ ...initial, service_asset_id: 'dedicated' })
   show()
-  await screen.findByText('平台客服图片来源：专属')
-  expect(screen.getByText(/我要加盟、商务合作未配置联系方式/)).toBeTruthy()
+  await screen.findByText('专属')
+  expect(screen.getAllByText(/未配置联系方式/)).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', { name: '通用兜底二维码' }))
-  expect(screen.getByText('我要加盟图片来源：通用')).toBeTruthy()
+  expect(screen.getAllByText('通用')).toHaveLength(2)
   expect(screen.queryByText(/未配置联系方式；/)).toBeNull()
   fireEvent.click(screen.getByRole('switch'))
-  expect(screen.getByText(/三个联系入口将隐藏/)).toBeTruthy()
+  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
 })
 
 it('blocks writes during image upload', async () => {

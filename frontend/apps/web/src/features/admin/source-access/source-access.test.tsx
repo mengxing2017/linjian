@@ -68,7 +68,7 @@ it('lets a school administrator read the binding without saving it',async()=>{
  api.bindings.mockResolvedValue({binding:{id:'binding-1',route_id:'route-a',active:false,revision:2,checked_at:null,updated_at:'2026-11-09T00:00:00Z'}})
  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><SourceBindings school="school-1" readOnly/></QueryClientProvider>)
  await screen.findByText('已暂停，保留原事件')
- expect((screen.getByRole('button',{name:'保存学校路由'}) as HTMLButtonElement).disabled).toBe(true)
+ expect(screen.queryByRole('button',{name:'保存学校路由'})).toBeNull()
  expect((screen.getByLabelText('消息路由 ID（route_id）') as HTMLInputElement).disabled).toBe(true)
  expect(api.bind).not.toHaveBeenCalled()
 })

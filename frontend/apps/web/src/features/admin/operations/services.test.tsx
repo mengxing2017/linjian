@@ -284,7 +284,7 @@ it.each([undefined, 'school'])('keeps the visibility tab out of scope for %s whe
   show(<OperationServices school={school} />, school ? 'operator' : 'admin')
   await screen.findByText('校园图书服务')
   expect(screen.queryByRole('tab')).toBeNull()
-  expect(screen.getByRole('heading', { name: school ? '本校入口' : '平台入口' })).toBeTruthy()
+  expect(screen.getByLabelText(school ? '搜索本校入口' : '搜索平台入口')).toBeTruthy()
   expect(serviceApi.listVisibility).not.toHaveBeenCalled()
 })
 

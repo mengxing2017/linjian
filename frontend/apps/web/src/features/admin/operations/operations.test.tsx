@@ -13,6 +13,22 @@ Object.defineProperty(window, 'matchMedia', { writable: true, value: () => ({ ma
 const record: OperationResource = { id: 'ad', school_id: 'school', school_name: '本校', kind: 'banner', revision: 2, title: '校内广告', content: '', image_ref: { kind: 'asset', id: 'image' }, action: { kind: 'none' }, active: true, sort_order: 0, starts_at: null, ends_at: null, popup_strategy: 'daily', popup_interval_days: 1, image_url: null, views: 9, clicks: 3 }
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(api.list).mockResolvedValue({ items: [record] }) })
 afterEach(cleanup)
+it('keeps advanced feedback filters when folded and clears them without resetting the search', async () => {
+  vi.mocked(api.feedback).mockResolvedValue({ items: [] })
+  show(<OperationFeedback school="school" canDelete={false} />)
+  const summary = screen.getByText('更多筛选')
+  const details = summary.closest('details')!
+  expect(details.open).toBe(false)
+  details.open = true
+  fireEvent.change(screen.getByLabelText('正文查询'), { target: { value: '建议' } })
+  fireEvent.change(screen.getByLabelText('联系方式查询'), { target: { value: '联络人' } })
+  details.open = false
+  expect(summary.textContent).toContain('已应用 1 项')
+  expect(screen.getByLabelText('联系方式查询')).toHaveProperty('value', '联络人')
+  fireEvent.click(screen.getByText('清除更多筛选', { selector: '.admin-feedback-collapsed-clear span' }))
+  expect(summary.textContent).toBe('更多筛选')
+  await waitFor(() => expect(api.feedback).toHaveBeenLastCalledWith('school', expect.objectContaining({ search: '建议', contact: undefined, page: 1 }), expect.any(AbortSignal)))
+})
 const bannerGrants = ['operation.banner.read', 'operation.banner.create', 'operation.banner.update', 'operation.banner.delete']
 function show(node: React.ReactNode, role = 'admin', grants: string[] = bannerGrants) { render(<PermissionFixture role={role} grants={grants}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider></PermissionFixture>) }
 it('shows all banner business columns with only explicitly granted read permission', async () => {
@@ -56,11 +72,14 @@ it('keeps start and end display times in one field pair for QR codes', async () 
 it('keeps feedback status read only and shows its explicit type', async () => {
   const f = { id: 'f', school_id: 'school', account_id: 'u', school_name: '本校', reporter_name: '用户', feedback_type: 'bug_report', content: '问题反馈', contact: '', images: [], state: 'dismissed', submitted_ip: null, revision: 1, created_at: '2026-11-10T00:00:00Z', updated_at: '2026-11-10T00:00:00Z' } as const
   vi.mocked(api.feedback).mockResolvedValue({ items: [{ ...f, images: [] }] })
+  vi.mocked(api.feedbackDetail).mockResolvedValue({ ...f, images: [] })
   show(<OperationFeedback school="school" canDelete={false} />)
   expect(await screen.findByText('bug反馈')).toBeTruthy()
-  expect(screen.getByText('未记录')).toBeTruthy()
+  expect(screen.queryByRole('columnheader', { name: 'IP' })).toBeNull()
   expect(screen.getByText('已驳回')).toBeTruthy()
   expect(screen.queryByRole('button', { name: /删\s*除/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /详\s*情/ }))
+  expect(await screen.findByText('IP：未记录')).toBeTruthy()
 })
 
 it('lets an explicitly authorized school operator manage banners with a real 3:1 preview and clear quota errors', async () => {

@@ -167,8 +167,17 @@ it('closes old help when switching schools or pages, and includes school adverti
 
 it('registers contextual help for all migrated pages with fixed documentation links', () => {
   expect(Object.keys(contextualHelp).sort()).toEqual([
-    'blocked-words', 'legal-documents', 'members', 'message-advertisement-reviews', 'message-advertisements',
-    'miniapp-registration-settings', 'miniapp-users', 'official-direct-messages', 'platform-blocked-words',
+    'blocked-words', 'customer-config', 'group-qrcodes', 'home-banners', 'home-shortcuts', 'legal-documents', 'members', 'message-advertisement-reviews', 'message-advertisements',
+    'miniapp-registration-settings', 'miniapp-users', 'official-direct-messages', 'operation-reports', 'platform-blocked-words',
     'school-changes', 'source-bindings', 'source-connections',
   ])
+})
+
+it('keeps the page name as a single heading on compact pages without changing other breadcrumbs', () => {
+  const { changeActive } = show(true)
+  const breadcrumb = () => within(screen.getByRole('main').querySelector('.breadcrumb') as HTMLElement)
+  expect(breadcrumb().getAllByRole('listitem').at(-1)?.textContent).toBe(navigation.find(item => item.key === 'posts')?.label)
+  changeActive('home-banners')
+  expect(breadcrumb().queryByText('首页广告位')).toBeNull()
+  expect(screen.getAllByRole('heading', { level: 1, name: '首页广告位' })).toHaveLength(1)
 })
