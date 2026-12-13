@@ -8,6 +8,7 @@ import { redirectToLogin } from '../../app/auth-navigation'
 import { restoreSession, session } from '../../features/identity/session'
 import { identityApi } from '../../features/identity/api'
 import { form } from './features/identity/onboarding-form'
+import { formatBusinessDateTime } from '../../shared/business-date'
 const kind = ref<LegalDocumentKind>()
 const page = createPolicyPage({
   read: legalDocuments.read,
@@ -54,7 +55,7 @@ function back() { uni.navigateBack() }
   <view class="page">
     <text v-if="busy" class="muted">正在加载…</text>
     <view v-if="error" class="card"><text class="error">该内容暂未提供或读取失败：{{ error }}</text><button v-if="kind" @tap="page.refresh">重试</button></view>
-    <view v-if="document" class="card"><text class="muted">版本 {{ document.revision }} · {{ new Date(document.updated_at).toLocaleString() }}</text><text class="body" selectable>{{ document.content }}</text></view>
+    <view v-if="document" class="card"><text class="muted">版本 {{ document.revision }} · {{ formatBusinessDateTime(document.updated_at) }}（北京时间）</text><text class="body" selectable>{{ document.content }}</text></view>
     <button @tap="back">返回</button>
   </view>
 </template>

@@ -11,6 +11,7 @@ import { confirm, usePage } from '../../../../shared/use-page'
 import PageStatus from '../../../../shared/PageStatus.vue'
 import { acceptDocumentUpload } from './document-upload'
 import { readLocalFile, writeLocalFile } from '../../../../shared/local-files'
+import { formatBusinessDateTime } from '../../../../shared/business-date'
 
 const policy = shallowRef<SchoolChangePolicy>()
 const request = shallowRef<SchoolChangeRequest | null>(null)
@@ -178,8 +179,8 @@ defineExpose({ show: load, refresh: load, hide })
     <view v-if="request?.status === 'pending'" class="card lj-control-stack">
       <text class="heading">审核中</text>
       <text>{{ request.from_school_name }} → {{ request.to_school_name }}</text>
-      <text class="muted">提交：{{ request.submitted_at }}</text>
-      <text>审核截止：{{ request.review_due_at }}；逾期未完成审核将自动驳回。</text>
+      <text class="muted">提交（北京时间）：{{ formatBusinessDateTime(request.submitted_at) }}</text>
+      <text>审核截止（北京时间）：{{ formatBusinessDateTime(request.review_due_at) }}；逾期未完成审核将自动驳回。</text>
       <text>声明学生关系：{{ request.student_relationship === 'enrolled' ? '在读' : request.student_relationship === 'new_student' ? '新生' : '旧申请未声明' }}</text>
       <button class="lj-button--multiline" v-for="document in request.documents" :key="document.id" :disabled="busy || !document.available" @tap="preview(document.id)">
         {{ document.available ? '查看本人证明材料' : '材料已不可用' }}
