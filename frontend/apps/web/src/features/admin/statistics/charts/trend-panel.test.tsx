@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { TrendPanel } from './trend-panel'
 import { emptyReport } from './test-fixtures'
-import { ContentStateCharts, RegistrationDistribution } from './distributions'
+import { RegistrationDistribution } from './distributions'
+import { ContentPanel } from '../content-panel'
 
 vi.mock('./echarts-chart', () => ({ default: () => <div data-testid="chart-renderer" /> }))
 afterEach(cleanup)
@@ -24,7 +25,7 @@ it('keeps registration choices available when all values are unknown and changes
 })
 
 it('keeps zero trends visible and explains hiding every series', () => {
-  render(<TrendPanel report={emptyReport()} view="content" comparison="none" />)
+  render(<ContentPanel report={emptyReport()} comparison="none" onComparison={vi.fn()} exporting={false} canExport={false} onExport={vi.fn()} />)
   expect(screen.getByText(/所选期间可用指标均为 0/)).toBeTruthy()
   fireEvent.click(screen.getByLabelText('新增帖子'))
   fireEvent.click(screen.getByLabelText('新增评论'))
@@ -44,19 +45,11 @@ it('keeps mode on snapshot refresh and offers activity rates without mixing coun
   expect(screen.getByText(/每个时段参与内容互动的注册用户数/)).toBeTruthy()
 })
 
-it('separates audit and visibility snapshots and retains unknown registration assignment', () => {
+it('retains unknown registration assignment', () => {
   const report = emptyReport()
   report.registration_groups = { known_school: 2, unassigned: 1, unknown: 3 }
-  render(
-    <>
-      <ContentStateCharts report={report} />
-      <RegistrationDistribution report={report} />
-    </>,
-  )
-  expect(screen.getByRole('figure', { name: '帖子当前审核分布' })).toBeTruthy()
-  expect(screen.getByRole('figure', { name: '帖子当前展示分布' })).toBeTruthy()
-  const buttons = screen.getAllByRole('button', { name: '查看图表数据' })
-  fireEvent.click(buttons[buttons.length - 1])
+  render(<RegistrationDistribution report={report} />)
+  fireEvent.click(screen.getByRole('button', { name: '查看图表数据' }))
   expect(screen.getByText('未归属学校')).toBeTruthy()
   expect(screen.getByText('1人')).toBeTruthy()
   expect(screen.getByText('学校归属数据缺失')).toBeTruthy()

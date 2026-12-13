@@ -221,9 +221,45 @@ it('renders a known-zero content trend and still reports expired exports', async
   expect(await screen.findByRole('figure', { name: '内容量趋势' })).toBeTruthy()
   expect(screen.getByText('所选期间可用指标均为 0。')).toBeTruthy()
   const { fireEvent } = await import('@testing-library/react')
+  fireEvent.click(screen.getByText('明细与分布'))
   fireEvent.click(screen.getByRole('button', { name: '导出当前周期 CSV' }))
   expect(await screen.findByText('这份报告暂时无法导出，请刷新报告后重试')).toBeTruthy()
   expect(statisticsApi.export).toHaveBeenCalledWith(undefined, 'snapshot', 'periods')
+})
+
+it('keeps content details compact and reuses the active snapshot for local analysis and refresh', async () => {
+  const report = emptyReport()
+  vi.mocked(statisticsApi.report).mockResolvedValue({
+    ...report,
+    view: 'content',
+    summary: { ...report.summary, posts: 1234, participants: 53, unknown_posts: 2 },
+    coverage: { ...report.coverage, content: false },
+  })
+  show(true, '', 'content')
+  await screen.findByRole('figure', { name: '内容量趋势' })
+  const summary = screen.getByRole('region', { name: '本期核心指标' })
+  expect(within(summary).getAllByRole('article')).toHaveLength(3)
+  expect(within(summary).getByText('1,234')).toBeTruthy()
+  expect(within(summary).getByText('53')).toBeTruthy()
+  expect(screen.getByText('内容数据有缺口')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /导出/ })).toBeNull()
+  fireEvent.click(screen.getByLabelText('参与人数'))
+  expect(screen.getByRole('figure', { name: '参与人数趋势' })).toBeTruthy()
+  fireEvent.click(screen.getByText('明细与分布'))
+  expect(screen.getByRole('columnheader', { name: '小程序投稿' })).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('投稿来源'))
+  expect(within(screen.getByRole('table', { name: '投稿来源' })).getByText('2')).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('当前状态'))
+  const states = screen.getByRole('table', { name: '当前状态' })
+  expect(within(states).getByText('审核 · 通过')).toBeTruthy()
+  expect(within(states).getByText('展示 · 可见')).toBeTruthy()
+  expect(within(states).getByText('当前公开（单列）')).toBeTruthy()
+  expect(screen.queryByRole('table', { name: '投稿来源' })).toBeNull()
+  expect(statisticsApi.report).toHaveBeenCalledTimes(1)
+  fireEvent.click(within(screen.getByRole('group', { name: '统计筛选' })).getByRole('button', { name: '刷新' }))
+  await waitFor(() => expect(statisticsApi.report).toHaveBeenCalledTimes(2))
+  expect(screen.getByRole('figure', { name: '参与人数趋势' })).toBeTruthy()
+  expect(screen.getByRole('table', { name: '当前状态' })).toBeTruthy()
 })
 
 it('loads only a page of school rows from the snapshot and requests another page on navigation', async () => {
