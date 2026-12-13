@@ -1,6 +1,7 @@
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useRef, useState } from 'react'
-import { Alert, App, Button, Card, Drawer, Input, Space, Tabs } from 'antd'
+import { Alert, App, Button, Card, Drawer, Input, Space } from 'antd'
+import { AdminPageTabs } from '../admin-page-tabs'
 import { legalDocuments, legalTitles, validLegalContent, type LegalDocumentKind, type LegalDocument, type LegalRevision } from './api'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { notifySuccess } from '../../../shared/notify'
@@ -14,10 +15,11 @@ export function LegalDocuments() {
     if (dirty) modal.confirm({ title: '放弃未保存的正文？', onOk: () => { setDirty(false); setKind(next) } })
     else setKind(next)
   }
-  return <section>
-    <Tabs activeKey={kind} onChange={change} items={Object.entries(legalTitles).map(([key, label]) => ({ key, label }))} />
-    <Editor key={kind} kind={kind} dirtyChanged={setDirty} />
-  </section>
+  return <AdminPageTabs activeKey={kind} onChange={change} items={Object.entries(legalTitles).map(([key, label]) => ({
+    key,
+    label,
+    children: key === kind ? <Editor kind={kind} dirtyChanged={setDirty} /> : undefined,
+  }))} />
 }
 function Editor({ kind, dirtyChanged }: { kind: LegalDocumentKind; dirtyChanged: (value: boolean) => void }) {
   const { modal } = App.useApp()
@@ -66,7 +68,7 @@ function Editor({ kind, dirtyChanged }: { kind: LegalDocumentKind; dirtyChanged:
     catch (failure) { if (turn === generation.current) setError(failure instanceof Error ? failure.message : '历史读取失败') }
     finally { if (turn === generation.current) setBusy(false) }
   }
-  return <Card title={legalTitles[kind]}>
+  return <>
     {error && <Alert type="error" showIcon title={error} />}
     <p>{document?.content ? '已配置' : '未配置'} · 版本 {document?.revision ?? '—'} · {formatAdminDateTime(document?.updated_at)} · {document?.updated_by_name ?? '—'}</p>
     <Input.TextArea aria-label={`${legalTitles[kind]}正文`} rows={18} value={content} disabled={busy || !document} onChange={event => setContent(event.target.value)} placeholder="输入完整纯文本正文，保留换行。不填写时用户端不显示，已有内容请通过清空按钮撤下。" />
@@ -84,5 +86,5 @@ function Editor({ kind, dirtyChanged }: { kind: LegalDocumentKind; dirtyChanged:
       {history?.length === 0 && <p>暂无修订</p>}
       <Space><Button disabled={busy || page === 1} onClick={() => void readHistory(page - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={busy || history?.length !== 20} onClick={() => void readHistory(page + 1)}>下一页</Button></Space>
     </Drawer>
-  </Card>
+  </>
 }
