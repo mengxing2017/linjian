@@ -1,4 +1,4 @@
-import type { Bucket, Metrics, SchoolRow, StatisticsReport } from '../api'
+import type { Bucket, Metrics, StatisticsReport } from '../api'
 import { formatValue, metricNames, metricNote, metricUnit, shanghai } from '../metrics'
 import { labels } from '../views'
 
@@ -136,27 +136,6 @@ export function categoryModel(
     description,
     emptyMessage: rows.length ? '所选指标暂无可用数据。' : '当前范围没有可展示的分类数据。',
   }
-}
-
-export function schoolModel(
-  rows: SchoolRow[],
-  key: keyof Metrics,
-  page: number,
-  total: number,
-  descending: boolean,
-  sort: string = key,
-): ChartModel {
-  return categoryModel(
-    `当前页学校${metricNames[key]}对比`,
-    rows.map((row, index) => ({
-      id: row.id,
-      name: `${(page - 1) * 20 + index + 1}. ${row.name}`,
-      value: row.metrics[key],
-      note: metricNote(key, row.coverage, row.metrics[key]),
-    })),
-    metricUnit(key),
-    `共 ${total} 所学校，当前第 ${page} 页，按${sort === 'name' ? '学校名称' : metricNames[key]}${descending ? '降序' : '升序'}排列。${page === 1 && descending && sort === key ? '本页为该指标前 20 校（不足 20 校时显示实际学校）。' : '本图仅比较当前页，不代表全站前 20 校。'}各校人数不可相加为全站人数；点击学校可查看报表。`,
-  )
 }
 
 export function pointText(series: ChartSeries, index: number) {

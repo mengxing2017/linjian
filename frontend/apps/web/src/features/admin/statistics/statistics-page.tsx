@@ -5,16 +5,9 @@ import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import {
   Alert,
-  Collapse,
   Button,
-  Card,
-  Col,
-  Radio,
-  Row,
   Select,
   Skeleton,
-  Space,
-  Statistic,
   Tag,
 } from 'antd'
 import {
@@ -25,13 +18,12 @@ import {
   type StatisticsReport,
   type StatisticsView,
 } from './api'
-import { changeLabel, metricNames, shanghai } from './metrics'
-import { titles, metricGroups, coverageReasons } from './views'
+import { titles } from './views'
 import { ActivityPanel } from './activity-panel'
 import { ContentPanel } from './content-panel'
 import { RegistrationPanel } from './registration-panel'
 import { OverviewPanel, overviewViews, type OverviewMetric, type OverviewView } from './overview-panel'
-import { SchoolComparison } from './school-comparison'
+import { SchoolComparison, schoolSnapshotIssue, type SchoolSnapshotIssue } from './school-comparison'
 import { DatePicker } from '../../../shared/date-picker'
 import { ReloadOutlined } from '@ant-design/icons'
 import './overview.css'
@@ -83,8 +75,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
   const content = view === 'content'
   const registration = view === 'registration'
   const activity = view === 'activity'
-  const compact = overview || content || registration || activity
-  const metricKeys = metricGroups[view]
+  const schoolComparison = view === 'schools'
 
   const authorized = schools.filter(
     (s) =>
@@ -93,7 +84,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
         user.grants.some((g) => g.school_id === s.id && ['admin', 'operator'].includes(g.role))),
   )
   const scope =
-    view === 'schools'
+    schoolComparison
       ? ''
       : (params.get('statistics_school') ?? (user.platform_admin ? '' : (authorized[0]?.id ?? '')))
   // The school list supplies selector options, not platform administrators' permissions.
@@ -118,7 +109,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
         }
       : { period, anchor_date: params.get('statistics_date') ?? date() }
   query.view = view
-  query.comparison = overview ? 'none' : comparison as StatisticsQuery['comparison']
+  query.comparison = overview || schoolComparison ? 'none' : comparison as StatisticsQuery['comparison']
   const invalidDates =
     period === 'custom'
       ? !isCalendarDate(query.start_date) ||
@@ -126,7 +117,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
         query.start_date! > query.end_date! ||
         query.end_date! > date() ||
         (Date.parse(query.end_date!) - Date.parse(query.start_date!)) / 86400000 >= 366 ||
-        ((content || registration || activity) && !['day', 'week', 'month'].includes(query.granularity ?? ''))
+        !['day', 'week', 'month'].includes(query.granularity ?? '')
       : !isCalendarDate(query.anchor_date) || query.anchor_date! > date()
 
   if (!scope && user.platform_admin && params.get('statistics_status'))
@@ -151,13 +142,15 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
     refreshTrend.current = overview && allowed && !invalidDates ? { summaryKey, run: refetchTrend } : null
     return () => { refreshTrend.current = null }
   }, [overview, allowed, invalidDates, summaryKey, refetchTrend])
+  const [exportError, setExportError] = useState('')
+  const [schoolExportIssue, setSchoolExportIssue] = useState<{ id: string; issue: SchoolSnapshotIssue }>()
   const refresh = async () => {
+    if (schoolComparison) setExportError('')
     const result = await q.refetch()
     if (result.isSuccess && refreshTrend.current?.summaryKey === summaryKey) {
       await refreshTrend.current.run()
     }
   }
-  const [exportError, setExportError] = useState('')
   const [exporting, setExporting] = useState(false)
   const update = (values: Record<string, string>) => {
     setExportError('')
@@ -168,9 +161,9 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
     })
   }
   const snapshotRef = useRef<string | undefined>(undefined)
-  snapshotRef.current = r?.id
+  snapshotRef.current = schoolComparison && q.isFetching ? undefined : r?.id
   const download = async (kind: 'periods' | 'schools') => {
-    if (!r || !canExport) return
+    if (!r || !canExport || snapshotRef.current !== r.id) return
     setExportError('')
     setExporting(true)
     try {
@@ -183,7 +176,10 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
       a.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      if (snapshotRef.current === r.id) setExportError(error instanceof Error ? error.message : '导出失败')
+      if (snapshotRef.current !== r.id) return
+      const issue = kind === 'schools' ? schoolSnapshotIssue(error) : undefined
+      if (issue) setSchoolExportIssue({ id: r.id, issue })
+      else setExportError(error instanceof Error ? error.message : '导出失败')
     } finally {
       setExporting(false)
     }
@@ -215,13 +211,10 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
   }
   const scopeFilters = (
     <>
-        {view === 'schools' ? (
-          <Tag>全部学校</Tag>
-        ) : user.platform_admin || authorized.length > 1 ? (
+        {!schoolComparison && (user.platform_admin || authorized.length > 1 ? (
           <Select
             aria-label="学校范围"
-            style={compact ? undefined : { minWidth: 200 }}
-            className={compact ? 'statistics-compact-scope' : undefined}
+            className="statistics-compact-scope"
             popupMatchSelectWidth={false}
             showSearch
             optionFilterProp="label"
@@ -237,11 +230,10 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
           />
         ) : (
           <Tag>统计学校：{authorized[0]?.name}</Tag>
-        )}
+        ))}
         {!scope && user.platform_admin && (
           <Select
             aria-label="状态筛选"
-            style={compact ? undefined : { width: 160 }}
             value={query.school_status ?? ''}
             options={[
               { value: '', label: '全部学校状态' },
@@ -252,9 +244,6 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
           />
         )}
 
-        {!compact && <Button onClick={() => void q.refetch()} loading={q.isFetching}>
-          刷新
-        </Button>}
     </>
   )
   const standardDates = (
@@ -273,7 +262,6 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
   )
   const periodFilters = (
     <>
-          {compact ? (
             <Select
               aria-label="报表周期"
               className="statistics-compact-period"
@@ -281,14 +269,6 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
               options={[...periods]}
               onChange={(value) => update({ period: value, date: date() })}
             />
-          ) : (
-          <Radio.Group
-            aria-label="报表周期"
-            value={period}
-            options={[...periods]}
-            onChange={(e) => update({ period: e.target.value, date: date() })}
-          />
-          )}
           {period === 'custom' ? (
             <>
               <label>
@@ -324,26 +304,26 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
                 onChange={(value) => update({ granularity: value })}
               />
             </>
-          ) : compact ? <div className="statistics-compact-dates">{standardDates}</div> : standardDates}
+          ) : <div className="statistics-compact-dates">{standardDates}</div>}
     </>
   )
   if (!allowed) {
+    if (schoolComparison) return <Alert type="warning" title="仅系统管理员可查看学校对比。" />
     if (checkPermission && permission.isPending) return <Alert type="info" title="正在检查学校统计权限…" />
     const alternatives = authorized.filter((school) => school.id !== scope)
     return (
       <Alert
         type="warning"
         title="无权查看该学校统计，请选择有管理授权的学校。"
-        description={compact && alternatives.length > 1 ? scopeFilters : undefined}
-        action={alternatives.length === 1 || (!compact && alternatives.length > 0) ? (
+        description={alternatives.length > 1 ? scopeFilters : undefined}
+        action={alternatives.length === 1 ? (
           <Button onClick={() => update({ school: alternatives[0].id })}>返回已授权学校</Button>
         ) : undefined}
       />
     )
   }
   return (
-    <div className={compact ? `business-panel statistics-compact statistics-${view}` : 'business-panel'} aria-label={titles[view]}>
-      {compact ? (
+    <div className={`business-panel statistics-compact statistics-${view}`} aria-label={titles[view]}>
         <div role="group" aria-label="统计筛选" className="statistics-compact-filters">
           <div className="statistics-compact-filter-controls">{scopeFilters}{periodFilters}</div>
           <Button
@@ -355,12 +335,6 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
             onClick={() => void refresh()}
           />
         </div>
-      ) : (
-        <>
-          <Space wrap style={{ marginBottom: 16 }}>{scopeFilters}</Space>
-          <div><Space wrap>{periodFilters}</Space></div>
-        </>
-      )}
       {invalidDates && (
         <Alert type="warning" title="请选择有效日期，自定义范围最多 366 天且不能包含未来日期。" />
       )}
@@ -369,7 +343,7 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
           type="error"
           showIcon
           title={q.error.message}
-          action={<Button onClick={() => void (overview ? refresh() : q.refetch())}>重试</Button>}
+          action={<Button onClick={() => void refresh()}>重试</Button>}
         />
       )}
       {q.isPending && allowed && !invalidDates && !q.error && (
@@ -425,91 +399,24 @@ export function StatisticsPage({ user, schools, view = 'overview', onOpenView }:
           onExport={() => void download('periods')}
         />
       )}
-      {!compact && r && (
-        <>
-          <p>
-            {r.full_site ? '全站' : r.school_names.join('、') || '全站（已筛选）'} ·{' '}
-            {shanghai(r.window.start_at)} 至 {shanghai(r.window.actual_end_at)} · 北京时间
-            {r.window.state === 'in_progress' && <Tag>进行中</Tag>}
-          </p>
-          <Alert type="info" title="帖子总量含仿真发帖，按实际创建时间统计；参与人数排除模拟账号。" description={r.summary.posts == null ? undefined : `投稿来源：小程序 ${r.summary.miniapp_posts ?? "—"}，后台直接发布 ${r.summary.web_posts ?? "—"}，模拟 ${r.summary.seed_posts ?? "—"}，未知 ${r.summary.unknown_posts ?? "—"}`} />
-          <Row gutter={[12, 12]} align="stretch">
-            {metricKeys.map((key) => (
-              <Col
-                xs={24}
-                sm={12}
-                xl={8}
-                key={key}
-                style={{ display: 'flex' }}
-              >
-                <Card size="small" style={{ width: '100%', height: '100%' }}>
-                  <Statistic title={metricNames[key]} value={r.summary[key] ?? '—'} />
-                  {r.summary[key] == null ? (
-                    <span>暂未具备完整数据</span>
-                  ) : (
-                    (([
-                      'posts',
-                      'comments',
-                      'post_authors',
-                      'comment_authors',
-                      'participants',
-                    ].includes(key) &&
-                      !r.coverage.content) ||
-                      (key === 'registrations' && !r.coverage.registration)) && (
-                      <span>数据存在缺口，仅展示现有记录</span>
-                    )
-                  )}
-                  {r.comparisons.map(
-                    (c) =>
-                      c.changes[key] && (
-                        <div key={c.kind}>
-                          {c.kind === 'year' ? '同比' : '环比'} {changeLabel(c.changes[key])}
-                        </div>
-                      ),
-                  )}
-                </Card>
-              </Col>
-            ))}
-          </Row>
-          {view === 'schools' && (
-            <SchoolComparison
-              key={`schools-${r.id}`}
-              report={r}
-              userId={user.id}
-              exporting={exporting}
-              onExport={() => void download('schools')}
-              onSchool={(id, target) =>
-                setParams((p) => {
-                  const next = new URLSearchParams(p)
-                  next.set('view', `statistics-${target}`)
-                  next.set('statistics_school', id)
-                  return next
-                })
-              }
-            />
-          )}
-          <Collapse
-            style={{ marginTop: 16 }}
-            items={[
-              {
-                key: 'definitions',
-                label: coverageReasons(r, view).length ? '数据完整性与统计规则说明' : '统计规则说明',
-                children: (
-                  <>
-                    {coverageReasons(r, view).length > 0 && (
-                      <p>{coverageReasons(r, view).join('；')}</p>
-                    )}
-                    <p>
-                      注册按注册时学校归属冻结；活跃按行为学校归属。全站人数按账号去重。新库内容和注册从零开始统计，无记录时显示 0；存在数据缺口时单独说明。—
-                      表示指标不可用或不可比，未发生的未来周期留空。
-                    </p>
-                    <p>数据截至 {shanghai(r.as_of)}</p>
-                  </>
-                ),
-              },
-            ]}
-          />
-        </>
+      {schoolComparison && (
+        <SchoolComparison
+          key={user.id}
+          report={r}
+          userId={user.id}
+          refreshing={q.isFetching}
+          exporting={exporting}
+          snapshotIssue={schoolExportIssue?.id === r?.id ? schoolExportIssue?.issue : undefined}
+          onRefresh={() => void refresh()}
+          onExport={() => void download('schools')}
+          onSchool={(id, target) => setParams((previous) => {
+            const next = new URLSearchParams(previous)
+            next.set('view', `statistics-${target}`)
+            next.set('statistics_school', id)
+            next.delete('statistics_status')
+            return next
+          })}
+        />
       )}
     </div>
   )

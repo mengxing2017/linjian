@@ -1,0 +1,17 @@
+.statistics-school-ranking { min-width: 0; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.statistics-school-heading, .statistics-school-pager { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+.statistics-school-heading h3 { margin: 0; }
+.statistics-school-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
+.statistics-school-controls .ant-select { max-width: 100%; }
+.statistics-school-note { color: var(--color-text-secondary); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+.statistics-school-legend { margin: 0; padding: var(--space-1) var(--space-3); }
+.statistics-school-table { overflow-x: auto; max-width: 100%; }
+.statistics-school-table .statistics-school-expanded { min-width: 1249px; }
+.statistics-school-table .ant-table-cell { overflow-wrap: anywhere; }
+.statistics-school-link { display: inline; border: 0; padding: 0; margin-inline-end: var(--space-1); color: var(--color-link, #1658b2); background: transparent; font: inherit; text-align: start; text-decoration: underline; cursor: pointer; }
+.statistics-school-number { display: flex; align-items: center; gap: var(--space-1); justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.statistics-school-bar { height: 6px; border-radius: 6px; overflow: hidden; flex: 1; background: var(--color-border); }
+.statistics-school-bar > span { display: block; height: 100%; border-radius: inherit; background: #4382da; }
+@container (max-width: 440px) {
+  .statistics-school-table .ant-table.ant-table-small .ant-table-cell { padding-inline: var(--space-1); }
+}
