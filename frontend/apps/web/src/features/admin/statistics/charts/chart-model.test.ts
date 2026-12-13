@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { emptyReport } from './test-fixtures'
-import { categoryModel, schoolModel, trendModel } from './chart-model'
+import { categoryModel, trendModel } from './chart-model'
 import { chartOption, init } from './echarts-runtime'
 
 it('preserves zero, unknown, future and partially covered observed values separately', () => {
@@ -70,25 +70,6 @@ it('retains longer comparison tails without inventing current values or drill ta
   expect(model.series[0].data).toEqual([0, null])
   expect(model.series[1]).toMatchObject({ dashed: true, data: [0, 5] })
   expect(model.series[1].notes[1]).toContain('2026/11/16')
-})
-
-it('preserves missing category labels and distinguishes page rankings from global top schools', () => {
-  const report = emptyReport()
-  const row = {
-    id: 'a',
-    name: '甲校',
-    status: 'normal',
-    metrics: { ...report.summary, posts: null },
-    coverage: report.coverage,
-    changes: {},
-  }
-  const model = schoolModel([row], 'posts', 2, 41, true)
-  expect(model.categories).toEqual(['21. 甲校'])
-  expect(model.series[0].data).toEqual([null])
-  expect(model.description).toContain('不代表全站前 20 校')
-  const nameOrder = schoolModel([row], 'posts', 1, 41, true, 'name')
-  expect(nameOrder.description).toContain('按学校名称')
-  expect(nameOrder.description).toContain('不代表全站前 20 校')
 })
 
 it('renders real SVG charts for zero counts, missing categories and 400 buckets', () => {

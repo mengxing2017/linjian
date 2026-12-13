@@ -294,7 +294,8 @@ it('loads only a page of school rows from the snapshot and requests another page
       expect.any(AbortSignal),
     ),
   )
-  fireEvent.click(await screen.findByTitle(/Next Page|下一页/))
+  await screen.findByRole('button', { name: '甲校' })
+  fireEvent.click(screen.getByRole('button', { name: '下一页' }))
   await waitFor(() =>
     expect(statisticsApi.schools).toHaveBeenLastCalledWith(
       'snapshot',
@@ -302,6 +303,84 @@ it('loads only a page of school rows from the snapshot and requests another page
       expect.any(AbortSignal),
     ),
   )
+})
+
+function schoolRankingRows() {
+  const report = emptyReport()
+  return [
+    { id: 'a', name: '甲校', status: 'normal', metrics: { ...report.summary, posts: 8 }, coverage: report.coverage, changes: {} },
+    { id: 'b', name: '乙校', status: 'hidden', metrics: { ...report.summary, posts: 0 }, coverage: report.coverage, changes: {} },
+    { id: 'c', name: '丙校', status: 'normal', metrics: { ...report.summary, posts: null }, coverage: report.coverage, changes: {} },
+  ]
+}
+
+it('presents three columns, keeps unknown and zero distinct, and expands locally', async () => {
+  vi.mocked(statisticsApi.report).mockResolvedValue({ ...emptyReport(), view: 'schools', school_count: 3 })
+  vi.mocked(statisticsApi.schools).mockResolvedValue({ items: schoolRankingRows() })
+  show(true, '', 'schools')
+  const table = await screen.findByRole('region', { name: '学校比较表' })
+  await within(table).findByRole('button', { name: '甲校' })
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(3)
+  expect(within(table).getByRole('row', { name: /乙校.*隐藏.*0/ })).toBeTruthy()
+  expect(within(table).getByRole('row', { name: /丙校.*—.*指标不可用/ })).toBeTruthy()
+  expect(table.querySelectorAll('.statistics-school-bar')).toHaveLength(1)
+  expect(screen.queryByRole('figure')).toBeNull()
+  expect(screen.getByText('本页第 1–3 所 / 共 3 所')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '导出全部学校 CSV' })).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: '全部指标' }))
+  expect(within(table).getByRole('columnheader', { name: '投稿来源（帖）' })).toBeTruthy()
+  expect(statisticsApi.schools).toHaveBeenCalledTimes(1)
+})
+
+it('keeps school sort and visible columns after refreshing onto a new snapshot', async () => {
+  const report = { ...emptyReport(), view: 'schools' as const, school_count: 41 }
+  vi.mocked(statisticsApi.report).mockResolvedValue(report)
+  vi.mocked(statisticsApi.schools).mockResolvedValue({ items: schoolRankingRows() })
+  show(true, '&statistics_status=normal', 'schools')
+  await screen.findByRole('button', { name: '甲校' })
+  fireEvent.mouseDown(screen.getByLabelText('对比指标'))
+  fireEvent.click(await screen.findByText('访问活跃人数', { exact: true }))
+  await screen.findByRole('columnheader', { name: '访问活跃人数（人）' })
+  await screen.findByRole('button', { name: '甲校' })
+  fireEvent.mouseDown(screen.getByLabelText('排序方式'))
+  fireEvent.click(await screen.findByText('校名升序', { exact: true }))
+  await screen.findByRole('button', { name: '甲校' })
+  fireEvent.click(screen.getByRole('checkbox', { name: '全部指标' }))
+  fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+  await screen.findByText('本页第 21–23 所 / 共 41 所')
+  expect(statisticsApi.schools).toHaveBeenLastCalledWith('snapshot', { page: 2, size: 20, sort: 'name', descending: false }, expect.any(AbortSignal))
+  vi.mocked(statisticsApi.report).mockResolvedValue({ ...report, id: 'new-school-snapshot' })
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+  await screen.findByText('本页第 1–3 所 / 共 41 所')
+  expect(statisticsApi.schools).toHaveBeenLastCalledWith('new-school-snapshot', { page: 1, size: 20, sort: 'name', descending: false }, expect.any(AbortSignal))
+  expect(screen.getByRole('columnheader', { name: '投稿来源（帖）' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '甲校' }))
+  expect(screen.getByLabelText('当前查询参数').textContent).toContain('view=statistics-activity&statistics_school=a')
+  expect(screen.getByLabelText('当前查询参数').textContent).not.toContain('statistics_status')
+})
+
+it('retries a failed page, refreshes expired snapshots, and hides a forbidden ranking', async () => {
+  const report = { ...emptyReport(), view: 'schools' as const, school_count: 3 }
+  vi.mocked(statisticsApi.report).mockResolvedValue(report)
+  vi.mocked(statisticsApi.schools).mockRejectedValueOnce(new Error('网络超时')).mockRejectedValueOnce(new ApiError(422, 'validation', '这份报告暂时无法导出，请刷新报告后重试'))
+    .mockRejectedValueOnce(new ApiError(403, 'forbidden', '权限不足'))
+  show(true, '', 'schools')
+  await screen.findByText('当前页读取失败')
+  fireEvent.click(screen.getByRole('button', { name: '重试本页' }))
+  await screen.findByText('统计快照已过期，请刷新后查看。')
+  expect(statisticsApi.report).toHaveBeenCalledTimes(1)
+  vi.mocked(statisticsApi.report).mockResolvedValue({ ...report, id: 'new-school-snapshot' })
+  fireEvent.click(screen.getByRole('button', { name: '刷新快照' }))
+  await screen.findByText('学校对比权限已变更，无法查看或导出此快照。')
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(screen.queryByText('导出与数据口径')).toBeNull()
+})
+
+it('blocks direct school comparison access for school administrators', async () => {
+  show(false, '&statistics_school=a', 'schools')
+  expect(screen.getByText('仅系统管理员可查看学校对比。')).toBeTruthy()
+  expect(statisticsApi.report).not.toHaveBeenCalled()
+  expect(statisticsApi.schools).not.toHaveBeenCalled()
 })
 it('requests a comparison only after it is selected', async () => {
   const { fireEvent } = await import('@testing-library/react')
