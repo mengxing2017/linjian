@@ -66,12 +66,39 @@ export interface RegistrationBlock {
   created_at: string
   revoked_at: string | null
   revision: number
+  subject?: GovernanceSubject
 }
 export interface CancellationReview extends CancellationReceipt {
+  subject?: GovernanceSubject
   attempts: number
   next_retry_at: string
   last_error_code: string | null
   post_count: number
   comment_count: number
   source_events: string[]
+}
+
+export interface GovernanceSubject {
+  account_id: string | null
+  lifecycle: 'active' | 'closing' | 'cancelled' | 'unresolved'
+  nickname: string | null
+  school_name: string | null
+  account_status: 'normal' | 'banned' | null
+}
+
+type GovernanceLookup = { record_id?: never; account_id?: never; nickname?: never }
+  | { record_id: string; account_id?: never; nickname?: never }
+  | { account_id: string; record_id?: never; nickname?: never }
+
+export type RegistrationBlockFilters = (GovernanceLookup | { nickname: string; record_id?: never; account_id?: never })
+  & { status?: RegistrationBlock['status'] }
+
+export type CancellationReviewFilters = GovernanceLookup & { phase?: CancellationReceipt['phase'] }
+
+export interface RevokeRegistrationBlockInput {
+  revision: number
+  reason: string
+  admin_password: string
+  expected_source_account_id: string
+  evidence_ref: string
 }
