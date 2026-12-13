@@ -3,20 +3,19 @@ import { ref, shallowRef, onUnmounted, getCurrentInstance, nextTick } from 'vue'
 import { serviceApi, type EffectiveService } from './api'
 import { schoolContext, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
-import { imagePath, releaseImages } from '../media/files'
-import { mapConcurrent } from '../../shared/concurrency'
+import ServiceIcon from './ServiceIcon.vue'
+import { executeBannerAction } from './banner-actions'
 import { uuid } from './policy'
-import { sendServiceEvent } from './service-metrics'
+import { recordInternalServiceClick, sendServiceEvent } from './service-metrics'
 import AppIcon from '../../shared/AppIcon.vue'
-const items = shallowRef<EffectiveService[]>([]), paths = ref<Record<string, string>>({})
+const items = shallowRef<EffectiveService[]>([])
 const hasServices = ref(false), error = ref('')
 const instance = getCurrentInstance()
 let active = false, generation = 0, cycle = '', offset = 0
 const observers = new Map<string, ReturnType<typeof uni.createIntersectionObserver>>()
 const impressions = new Set<string>()
-const imageOwner = {}
 function valid(item: EffectiveService) { return !item.ends_at || Date.parse(item.ends_at) > Date.now() + offset }
-function hide() { active = false; error.value = ''; generation++; items.value = []; hasServices.value = false; paths.value = {}; releaseImages(imageOwner); for (const observer of observers.values()) observer.disconnect(); observers.clear(); impressions.clear() }
+function hide() { active = false; error.value = ''; generation++; items.value = []; hasServices.value = false; for (const observer of observers.values()) observer.disconnect(); observers.clear(); impressions.clear() }
 const stop = onScopeChange(hide)
 onUnmounted(() => { stop(); hide() })
 async function show() {
@@ -27,13 +26,6 @@ async function show() {
     const data = await serviceApi.catalog(school)
     if (!active || scope !== scopeKey() || turn !== generation) return
     offset = Date.parse(data.server_time) - Date.now(); items.value = data.featured.slice(0, 3); hasServices.value = data.items.length > 0
-    await mapConcurrent(items.value, async item => {
-      try {
-        const path = await imagePath(school, item.image_url, imageOwner)
-        if (active && scope === scopeKey() && turn === generation) paths.value = { ...paths.value, [item.id]: path }
-      } catch { return undefined }
-    }, () => active && scope === scopeKey() && turn === generation)
-    if (!active || scope !== scopeKey() || turn !== generation) return
   } catch { if (turn === generation) { items.value = []; error.value = '服务加载失败，点击重试' } }
 }
 async function loaded(item: EffectiveService) {
@@ -43,7 +35,7 @@ async function loaded(item: EffectiveService) {
   const observer = uni.createIntersectionObserver(instance.proxy)
   observers.set(item.id, observer)
   observer.relativeToViewport().observe(`#service-${item.id}`, result => {
-    if (!active || turn !== generation || result.intersectionRatio <= 0 || !valid(item) || !paths.value[item.id] || impressions.has(item.id)) return
+    if (!active || turn !== generation || result.intersectionRatio <= 0 || !valid(item) || impressions.has(item.id)) return
     impressions.add(item.id)
     observer.disconnect()
     observers.delete(item.id)
@@ -52,6 +44,11 @@ async function loaded(item: EffectiveService) {
 }
 function open(item: EffectiveService) {
   if (!valid(item)) { void show(); return }
+  if (item.action.kind === 'internal_page') {
+    recordInternalServiceClick(schoolContext.id, item.id, cycle, offset, 'home_shortcut', uuid())
+    void executeBannerAction(item.action).catch(() => uni.showToast({ title: '页面打开失败', icon: 'none' }))
+    return
+  }
   uni.navigateTo({ url: `/pages/operations/service?id=${encodeURIComponent(item.id)}` })
 }
 function more() { uni.navigateTo({ url: '/pages/operations/services' }) }
@@ -60,9 +57,8 @@ defineExpose({ show, hide, refresh: show })
 <template>
   <view><view v-if="error" @tap="show">{{ error }}</view><view v-if="hasServices" class="services-home">
     <view class="services-grid"><button v-for="item in items" :id="`service-${item.id}`" :key="item.id" class="service-card" @tap="open(item)">
-      <image class="service-image" v-if="paths[item.id]" :src="paths[item.id]" mode="aspectFit" @load="loaded(item)" />
-      <view v-else class="service-icon"><AppIcon name="services" :size="40" /></view>
-      <text class="service-title">{{ item.title }}</text><text v-if="item.badge" class="badge">{{ item.badge }}</text>
+      <ServiceIcon class="service-image" :name="item.icon" @load="loaded(item)" />
+      <text class="service-title">{{ item.title }}</text>
     </button><button class="service-card" @tap="more"><view class="service-icon"><AppIcon name="services" :size="40" /></view><text class="service-title">更多服务</text></button></view>
   </view></view>
 </template>
