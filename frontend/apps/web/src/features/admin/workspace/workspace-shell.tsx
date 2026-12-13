@@ -101,7 +101,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
         <>请核对当前学校与角色，或从导航选择已授权功能。<Button onClick={fallback}>返回可用功能</Button></>
       } />
     }
-    if (isStatistics) return <StatisticsPage key={tab} view={statisticsView as 'overview' | 'content' | 'registration' | 'activity' | 'schools'} user={user} schools={q.data ?? []} />
+    if (isStatistics) return <StatisticsPage key={tab} view={statisticsView as 'overview' | 'content' | 'registration' | 'activity' | 'schools'} user={user} schools={q.data ?? []} onOpenView={(target) => navigate(`statistics-${target}`)} />
     if (tab === 'customer-config' && user.platform_admin) return <CustomerConfiguration />
     if (tab === 'home-shortcuts') return <OperationServices key={school?.id ?? 'platform'} school={school?.id} />
     if (tab === 'operation-reports') {

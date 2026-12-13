@@ -1,6 +1,6 @@
 import { statisticsPermissions } from './api'
-import { useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { hashKey, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import {
@@ -27,12 +27,40 @@ import {
 import { metricNames, shanghai } from './metrics'
 import { titles, metricGroups, coverageReasons } from './views'
 import { PeriodPanel } from './period-panel'
+import { OverviewPanel, overviewViews, type OverviewMetric, type OverviewView } from './overview-panel'
 import { SchoolComparison } from './school-comparison'
 import { DatePicker } from '../../../shared/date-picker'
+import { ReloadOutlined } from '@ant-design/icons'
+import './overview.css'
+
 interface Props {
   view?: StatisticsView
   user: { id: string; platform_admin: boolean; grants: { school_id: string; role: string }[] }
   schools: { id: string; name: string; status: string }[]
+  onOpenView?: (view: OverviewView) => void
+}
+const periods = [
+  { label: '日', value: 'day' },
+  { label: '周', value: 'week' },
+  { label: '月', value: 'month' },
+  { label: '年', value: 'year' },
+  { label: '自定义', value: 'custom' },
+] as const
+
+function isCalendarDate(value = '') {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false
+  const parsed = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+function reportOptions(userId: string, scope: string, query: StatisticsQuery) {
+  return {
+    queryKey: ['linjian', 'statistics', userId, scope, query] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => statisticsApi.report(scope || undefined, query, signal),
+    staleTime: 60000,
+    retry: false,
+    placeholderData: undefined,
+  }
 }
 function date(value = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -47,9 +75,11 @@ function changeLabel(c?: Change) {
   if (!c || c.state === 'unavailable') return '不可比'
   return `${c.state === 'new' ? '新增' : c.state === 'unchanged' ? '持平' : `${c.percent}%`}（${(c.delta ?? 0) > 0 ? '+' : ''}${c.delta ?? 0}）`
 }
-export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
+export function StatisticsPage({ user, schools, view = 'overview', onOpenView }: Props) {
   const [params, setParams] = useSearchParams()
   const [comparison, setComparison] = useState('none')
+  const [selectedMetric, setSelectedMetric] = useState<OverviewMetric>('posts')
+  const overview = view === 'overview'
   const metricKeys = metricGroups[view]
 
   const authorized = schools.filter(
@@ -64,9 +94,10 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
       : (params.get('statistics_school') ?? (user.platform_admin ? '' : (authorized[0]?.id ?? '')))
   // The school list supplies selector options, not platform administrators' permissions.
   // It may still be loading or may omit a school opened through a direct link.
-  const permission = useQuery({queryKey:['linjian','school-permissions',user.id,scope],queryFn:({signal})=>statisticsPermissions.mine(scope,signal),enabled:!!scope&&!user.platform_admin,retry:false,staleTime:0})
+  const checkPermission = !user.platform_admin && !!scope && authorized.some((school) => school.id === scope)
+  const permission = useQuery({queryKey:['linjian','school-permissions',user.id,scope],queryFn:({signal})=>statisticsPermissions.mine(scope,signal),enabled:checkPermission,retry:false,staleTime:0})
   const permissions = permission.isError ? [] : permission.data?.effective_permissions ?? []
-  const allowed = user.platform_admin || (!!scope && authorized.some((s) => s.id === scope) && permissions.includes('statistics.school.read'))
+  const allowed = user.platform_admin || (checkPermission && permissions.includes('statistics.school.read'))
   const canExport = user.platform_admin || permissions.includes('statistics.school.export')
   const selectedPeriod = params.get('statistics_period') ?? 'month'
   const period: Period = ['day', 'week', 'month', 'year', 'custom'].includes(selectedPeriod)
@@ -83,25 +114,38 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
         }
       : { period, anchor_date: params.get('statistics_date') ?? date() }
   query.view = view
-  query.comparison = comparison as StatisticsQuery['comparison']
+  query.comparison = overview ? 'none' : comparison as StatisticsQuery['comparison']
   const invalidDates =
     period === 'custom'
-      ? !/^\d{4}-\d{2}-\d{2}$/.test(query.start_date ?? '') ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(query.end_date ?? '') ||
+      ? !isCalendarDate(query.start_date) ||
+        !isCalendarDate(query.end_date) ||
         query.start_date! > query.end_date! ||
         query.end_date! > date() ||
         (Date.parse(query.end_date!) - Date.parse(query.start_date!)) / 86400000 >= 366
-      : !/^\d{4}-\d{2}-\d{2}$/.test(query.anchor_date ?? '') || query.anchor_date! > date()
+      : !isCalendarDate(query.anchor_date) || query.anchor_date! > date()
 
   if (!scope && user.platform_admin && params.get('statistics_status'))
     query.school_status = params.get('statistics_status') as StatisticsQuery['school_status']
-  const q = useQuery({
-    queryKey: ['linjian', 'statistics', user.id, scope, query],
-    enabled: allowed && !invalidDates,
-    queryFn: ({ signal }) => statisticsApi.report(scope || undefined, query, signal),
-    staleTime: 60000,
-    retry: false,
+  const options = reportOptions(user.id, scope, query)
+  const q = useQuery({ ...options, enabled: allowed && !invalidDates })
+  const r = invalidDates || q.error || !allowed ? undefined : q.data
+  const trend = useQuery({
+    ...reportOptions(user.id, scope, { ...query, view: overviewViews[selectedMetric], comparison: 'none' }),
+    enabled: overview && !!r,
   })
+  const summaryKey = hashKey(options.queryKey)
+  const refreshTrend = useRef<{ summaryKey: string; run: typeof trend.refetch } | null>(null)
+  const refetchTrend = trend.refetch
+  useEffect(() => {
+    refreshTrend.current = overview && allowed && !invalidDates ? { summaryKey, run: refetchTrend } : null
+    return () => { refreshTrend.current = null }
+  }, [overview, allowed, invalidDates, summaryKey, refetchTrend])
+  const refresh = async () => {
+    const result = await q.refetch()
+    if (result.isSuccess && refreshTrend.current?.summaryKey === summaryKey) {
+      await refreshTrend.current.run()
+    }
+  }
   const [exportError, setExportError] = useState('')
   const [exporting, setExporting] = useState(false)
   const update = (values: Record<string, string>) => {
@@ -112,7 +156,6 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
       return next
     })
   }
-  const r = invalidDates || q.error || !allowed ? undefined : q.data
   const snapshotRef = useRef<string | undefined>(undefined)
   snapshotRef.current = r?.id
   const download = async (kind: 'periods' | 'schools') => {
@@ -151,27 +194,23 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
     return d.toISOString().slice(0, 10)
   }
   const shift = (amount: number) => update({ date: shiftedDate(amount) })
-  if (!allowed)
-    return (
-      <Alert
-        type="warning"
-        title="无权查看该学校统计，请选择有管理授权的学校。"
-        action={
-          authorized.length > 0 ? (
-            <Button onClick={() => update({ school: authorized[0].id })}>返回已授权学校</Button>
-          ) : undefined
-        }
-      />
-    )
-  return (
-    <div className="business-panel" aria-label={titles[view]}>
-      <Space wrap style={{ marginBottom: 16 }}>
+  const openSpecialty = (target: OverviewView) => {
+    if (onOpenView) return onOpenView(target)
+    setParams((previous) => {
+      const next = new URLSearchParams(previous)
+      next.set('view', `statistics-${target}`)
+      return next
+    })
+  }
+  const scopeFilters = (
+    <>
         {view === 'schools' ? (
           <Tag>全部学校</Tag>
         ) : user.platform_admin || authorized.length > 1 ? (
           <Select
             aria-label="学校范围"
-            style={{ minWidth: 200 }}
+            style={overview ? undefined : { minWidth: 200 }}
+            className={overview ? 'statistics-overview-scope' : undefined}
             popupMatchSelectWidth={false}
             showSearch
             optionFilterProp="label"
@@ -191,7 +230,7 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
         {!scope && user.platform_admin && (
           <Select
             aria-label="状态筛选"
-            style={{ width: 160 }}
+            style={overview ? undefined : { width: 160 }}
             value={query.school_status ?? ''}
             options={[
               { value: '', label: '全部学校状态' },
@@ -202,24 +241,43 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
           />
         )}
 
-        <Button onClick={() => void q.refetch()} loading={q.isFetching}>
+        {!overview && <Button onClick={() => void q.refetch()} loading={q.isFetching}>
           刷新
-        </Button>
-      </Space>
-      <div>
-        <Space wrap>
+        </Button>}
+    </>
+  )
+  const standardDates = (
+    <>
+      <Button onClick={() => shift(-1)}>上一周期</Button>
+      <DatePicker
+        aria-label="周期日期"
+        value={query.anchor_date ? dayjs(query.anchor_date) : null}
+        maxDate={dayjs(date())}
+        allowClear={false}
+        format="YYYY-MM-DD"
+        onChange={(value) => update({ date: value?.format('YYYY-MM-DD') ?? '' })}
+      />
+      <Button disabled={shiftedDate(1) > date()} onClick={() => shift(1)}>下一周期</Button>
+    </>
+  )
+  const periodFilters = (
+    <>
+          {overview ? (
+            <Select
+              aria-label="报表周期"
+              className="statistics-overview-period"
+              value={period}
+              options={[...periods]}
+              onChange={(value) => update({ period: value, date: date() })}
+            />
+          ) : (
           <Radio.Group
             aria-label="报表周期"
             value={period}
-            options={[
-              { label: '日', value: 'day' },
-              { label: '周', value: 'week' },
-              { label: '月', value: 'month' },
-              { label: '年', value: 'year' },
-              { label: '自定义', value: 'custom' },
-            ]}
+            options={[...periods]}
             onChange={(e) => update({ period: e.target.value, date: date() })}
           />
+          )}
           {period === 'custom' ? (
             <>
               <label>
@@ -255,22 +313,7 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
                 onChange={(value) => update({ granularity: value })}
               />
             </>
-          ) : (
-            <>
-              <Button onClick={() => shift(-1)}>上一周期</Button>
-              <DatePicker
-                aria-label="周期日期"
-                value={query.anchor_date ? dayjs(query.anchor_date) : null}
-                maxDate={dayjs(date())}
-                allowClear={false}
-                format="YYYY-MM-DD"
-                onChange={(value) => update({ date: value?.format('YYYY-MM-DD') ?? '' })}
-              />
-              <Button disabled={shiftedDate(1) > date()} onClick={() => shift(1)}>
-                下一周期
-              </Button>
-            </>
-          )}
+          ) : overview ? <div className="statistics-overview-dates">{standardDates}</div> : standardDates}
           {view !== 'overview' && view !== 'schools' && (
             <Select
               aria-label="图表对比期"
@@ -284,8 +327,37 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
               onChange={setComparison}
             />
           )}
-        </Space>
-      </div>
+    </>
+  )
+  if (!allowed) {
+    if (checkPermission && permission.isPending) return <Alert type="info" title="正在检查学校统计权限…" />
+    const alternatives = authorized.filter((school) => school.id !== scope)
+    return (
+      <Alert
+        type="warning"
+        title="无权查看该学校统计，请选择有管理授权的学校。"
+        description={overview && alternatives.length > 1 ? scopeFilters : undefined}
+        action={alternatives.length === 1 || (!overview && alternatives.length > 0) ? (
+          <Button onClick={() => update({ school: alternatives[0].id })}>返回已授权学校</Button>
+        ) : undefined}
+      />
+    )
+  }
+  return (
+    <div className={overview ? 'business-panel statistics-overview' : 'business-panel'} aria-label={titles[view]}>
+      {overview ? (
+        <>
+          <div className="statistics-overview-actions">
+            <Button aria-label="刷新" icon={<ReloadOutlined />} disabled={invalidDates} loading={q.isFetching} onClick={() => void refresh()}>刷新</Button>
+          </div>
+          <div role="group" aria-label="统计筛选" className="statistics-overview-filters">{scopeFilters}{periodFilters}</div>
+        </>
+      ) : (
+        <>
+          <Space wrap style={{ marginBottom: 16 }}>{scopeFilters}</Space>
+          <div><Space wrap>{periodFilters}</Space></div>
+        </>
+      )}
       {invalidDates && (
         <Alert type="warning" title="请选择有效日期，自定义范围最多 366 天且不能包含未来日期。" />
       )}
@@ -294,14 +366,27 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
           type="error"
           showIcon
           title={q.error.message}
-          action={<Button onClick={() => void q.refetch()}>重试</Button>}
+          action={<Button onClick={() => void (overview ? refresh() : q.refetch())}>重试</Button>}
         />
       )}
-      {q.isPending && allowed && !invalidDates && !q.error && <Skeleton active />}
+      {q.isPending && allowed && !invalidDates && !q.error && (
+        <div className={overview ? 'statistics-overview-summary-loading' : undefined} role="status" aria-label="正在加载统计摘要"><Skeleton active /></div>
+      )}
       {exportError && (
         <Alert type="error" title={exportError} closable onClose={() => setExportError('')} />
       )}
-      {r && (
+      {overview && r && (
+        <OverviewPanel
+          report={r}
+          metric={selectedMetric}
+          onMetric={setSelectedMetric}
+          trend={trend.isError ? undefined : trend.data}
+          trendError={trend.error}
+          retryTrend={() => void trend.refetch()}
+          onOpenView={openSpecialty}
+        />
+      )}
+      {!overview && r && (
         <>
           <p>
             {r.full_site ? '全站' : r.school_names.join('、') || '全站（已筛选）'} ·{' '}
@@ -315,7 +400,7 @@ export function StatisticsPage({ user, schools, view = 'overview' }: Props) {
                 xs={24}
                 sm={12}
                 lg={view === 'registration' ? 6 : undefined}
-                xl={view === 'overview' || view === 'registration' ? 6 : 8}
+                  xl={view === 'registration' ? 6 : 8}
                 key={key}
                 style={{ display: 'flex' }}
               >

@@ -1,40 +1,9 @@
 import { Col, Row } from 'antd'
 import type { StatisticsReport } from '../api'
-import { metricNames, metricNote, shanghai } from '../metrics'
+import { shanghai } from '../metrics'
 import { labels } from '../views'
 import { ChartCard } from './chart-card'
 import { categoryModel } from './chart-model'
-
-export function OverviewCharts({ report: r }: { report: StatisticsReport }) {
-  return (
-    <Row gutter={16}>
-      {(
-        [
-          ['本期内容量', ['posts', 'comments']],
-          ['新增注册与访问活跃', ['registrations', 'active_users']],
-        ] as const
-      ).map(([title, keys]) => (
-        <Col xs={24} lg={12} key={title}>
-          <ChartCard
-            model={categoryModel(
-              title,
-              keys.map((key) => ({
-                id: key,
-                name:
-                  metricNames[key] +
-                  (key === 'posts' ? '（帖）' : key === 'comments' ? '（条）' : '（人）'),
-                value: r.summary[key],
-                note: metricNote(key, r.coverage, r.summary[key]),
-              })),
-              '',
-              `本期摘要，数据截至 ${shanghai(r.as_of)}。各项独立比较，不代表包含、构成或转化关系。详细变化请进入对应统计模块。`,
-            )}
-          />
-        </Col>
-      ))}
-    </Row>
-  )
-}
 
 export function ContentStateCharts({ report: r }: { report: StatisticsReport }) {
   return (

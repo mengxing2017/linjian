@@ -28,10 +28,14 @@ export function ChartCard({
   model,
   onSelect,
   controls,
+  extra,
+  compact = false,
 }: {
   model: ChartModel
   onSelect?: (id: string) => void
   controls?: ReactNode
+  extra?: ReactNode
+  compact?: boolean
 }) {
   const [attempt, setAttempt] = useState(0)
   const [details, setDetails] = useState(false)
@@ -42,7 +46,7 @@ export function ChartCard({
   }, [attempt])
   const known = model.series.flatMap((s) => s.data).filter((v) => v != null)
   return (
-    <Card size="small" className="linjian-statistics-card" title={<h3>{model.title}</h3>}>
+    <Card size="small" className={`linjian-statistics-card${compact ? ' linjian-statistics-card-compact' : ''}`} title={<h3>{model.title}</h3>} extra={extra}>
       {controls}
       <p className="linjian-statistics-caption">{model.description}</p>
       <figure aria-label={model.title} className="linjian-statistics-figure">
@@ -72,7 +76,7 @@ export function ChartCard({
           </div>
         )}
       </figure>
-      <Button type="link" onClick={() => setDetails(!details)}>
+      <Button type="link" aria-expanded={details} onClick={() => setDetails(!details)}>
         {details ? '收起图表数据' : '查看图表数据'}
       </Button>
       {details && (

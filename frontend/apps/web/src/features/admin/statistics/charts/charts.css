@@ -27,8 +27,17 @@
   color: #595959;
   padding-top: 8px;
 }
+.linjian-statistics-card-compact { margin-top: 0; }
+.linjian-statistics-card-compact .ant-card-head-wrapper { flex-wrap: wrap; column-gap: 12px; }
+.linjian-statistics-card-compact .ant-card-head-title { flex: 1 0 min(145px, 100%); }
+.linjian-statistics-card-compact .linjian-statistics-caption { margin-bottom: 0; font-size: var(--font-size-xs); }
+.linjian-statistics-card-compact .linjian-statistics-figure { margin: 6px 0; }
+.linjian-statistics-card-compact .linjian-statistics-chart,
+.linjian-statistics-card-compact .linjian-statistics-chart-empty { height: 244px; min-height: 0; }
 @media (max-width: 600px) {
   .linjian-statistics-chart {
     height: 260px;
   }
+  .linjian-statistics-card-compact .linjian-statistics-chart,
+  .linjian-statistics-card-compact .linjian-statistics-chart-empty { height: 208px; }
 }

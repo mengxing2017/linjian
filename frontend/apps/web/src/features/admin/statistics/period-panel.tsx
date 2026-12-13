@@ -5,7 +5,6 @@ import { metricNames, formatValue, shanghai } from './metrics'
 import { TrendPanel } from './charts/trend-panel'
 import {
   ContentStateCharts,
-  OverviewCharts,
   RegistrationDistribution,
 } from './charts/distributions'
 import { labels, metricGroups } from './views'
@@ -30,13 +29,7 @@ export function PeriodPanel({
   const [detailOpen, setDetailOpen] = useState(false)
   return (
     <>
-      {view === 'overview' ? (
-        <>
-          <p>选择左侧的内容统计、注册统计或活跃统计查看趋势与明细。</p>
-          <OverviewCharts report={r} />
-        </>
-      ) : (
-        view !== 'schools' && (
+      {view !== 'overview' && view !== 'schools' && (
           <>
             <TrendPanel
               report={r}
@@ -108,7 +101,6 @@ export function PeriodPanel({
               />
             )}
           </>
-        )
       )}
     </>
   )
