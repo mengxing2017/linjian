@@ -10,8 +10,21 @@ pub(super) async fn post_options(
     } = context;
     let scope = school(scope)?;
     manage_auth(tx, actor, Some(scope), "home-shortcuts", "read").await?;
-    let items: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title) FROM posts WHERE school_id=$1 AND linjian_post_public(posts) AND (id=$3 OR strpos(lower(title),lower($2))>0 OR $2='') ORDER BY (id IS NOT DISTINCT FROM $3) DESC,display_published_at DESC NULLS LAST,id LIMIT 30")
+    let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT p.id,p.title,p.content,EXISTS(SELECT 1 FROM post_images i WHERE i.school_id=p.school_id AND i.post_id=p.id)
+         FROM posts p WHERE p.school_id=$1 AND linjian_post_public(p)
+         AND (p.id=$3 OR $2='' OR strpos(lower(p.title),lower($2))>0 OR strpos(lower(p.content),lower($2))>0)
+         ORDER BY (p.id IS NOT DISTINCT FROM $3) DESC,p.display_published_at DESC NULLS LAST,p.id LIMIT 30",
+    )
         .bind(scope).bind(search.trim()).bind(selected).fetch_all(&mut **tx).await?;
+    let items: Vec<_> = rows
+        .into_iter()
+        .map(|(id, title, content, has_images)| {
+            let display_label =
+                crate::community::domain::post_text::display_label(&title, &content, has_images);
+            json!({"id":id,"title":title,"display_label":display_label})
+        })
+        .collect();
     Ok(json!({"id":"current","items":items}))
 }
 
