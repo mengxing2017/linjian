@@ -138,14 +138,14 @@ it('explains text color selection and applies a preset to the preview before sav
  const preview = screen.getByText('品牌头部预览').parentElement!
  expect(preview.style.color).toBe('rgb(255, 255, 255)')
  fireEvent.click(textColor.getByText('#FFFFFF'))
- const panel = await screen.findByRole('group', { name: '主题文字色选色面板' })
- expect(within(panel).getByText(/彩虹条只调色相/)).toBeTruthy()
- expect(within(panel).getByText('文字色预设 · 点击即选')).toBeTruthy()
+ const panel = (await screen.findByText('文字色预设 · 点击即选')).closest('.ant-color-picker')!
+ expect(screen.getByText(/彩虹条只调色相/)).toBeTruthy()
  const preset = Array.from(panel.querySelectorAll<HTMLElement>('.ant-color-picker-presets-color .ant-color-picker-color-block-inner'))
    .find(swatch => swatch.style.backgroundColor === 'rgb(31, 41, 55)')
  expect(preset).toBeTruthy()
  fireEvent.click(preset!)
  expect(textColor.getByText('#1F2937')).toBeTruthy()
+ expect(panel.querySelector('.ant-color-picker-presets-color-checked')).toBe(preset!.parentElement)
  await waitFor(() => expect(preview.style.color).toBe('rgb(31, 41, 55)'))
  expect(workspace.schoolProfiles.update).not.toHaveBeenCalled()
  fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
@@ -153,6 +153,27 @@ it('explains text color selection and applies a preset to the preview before sav
    theme_text_color: '#1F2937', theme_primary: school.theme_primary, theme_secondary: school.theme_secondary,
  })))
  await screen.findByText('学校资料已保存')
+})
+it('keeps the selected swatch in sync with a custom text color and clears it on preset selection', async () => {
+ mount(true, school)
+ const textColor = within(screen.getByRole('group', { name: '主题文字色' }))
+ fireEvent.click(textColor.getByText('#FFFFFF'))
+ const panel = (await screen.findByText('文字色预设 · 点击即选')).closest('.ant-color-picker')!
+ const selectedSwatch = () => panel.querySelector<HTMLElement>('.ant-color-picker-presets-color-checked .ant-color-picker-color-block-inner')
+ const hexInput = within(panel as HTMLElement).getByRole('textbox')
+
+ fireEvent.change(hexInput, { target: { value: 'a1b2c3' } })
+ expect(textColor.getByText('#A1B2C3')).toBeTruthy()
+ expect(selectedSwatch()?.style.backgroundColor).toBe('rgb(161, 178, 195)')
+
+ fireEvent.change(hexInput, { target: { value: '345678' } })
+ expect(selectedSwatch()?.style.backgroundColor).toBe('rgb(52, 86, 120)')
+ expect(panel.querySelectorAll('.ant-color-picker-presets-color')).toHaveLength(7)
+
+ fireEvent.click(panel.querySelector('.ant-color-picker-presets-color')!)
+ expect(textColor.getByText('#FFFFFF')).toBeTruthy()
+ expect(selectedSwatch()?.style.backgroundColor).toBe('rgb(255, 255, 255)')
+ expect(panel.querySelectorAll('.ant-color-picker-presets-color')).toHaveLength(6)
 })
 it('closes the create drawer and shows the created school name',async()=>{
  vi.mocked(workspace.schoolProfiles.platform).mockResolvedValue({items:[],page:{number:1,size:30,has_more:false}})
