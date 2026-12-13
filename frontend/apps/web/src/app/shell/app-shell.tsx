@@ -1,10 +1,10 @@
 import { schoolRoleLabel } from './role-label'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Avatar, Breadcrumb, Button, Dropdown, Menu, Tooltip } from 'antd'
-import { DownOutlined, RightOutlined, MenuFoldOutlined, MenuUnfoldOutlined, QuestionCircleOutlined } from '@ant-design/icons'
+import { Avatar, Breadcrumb, Button, Dropdown, Menu } from 'antd'
+import { DownOutlined, RightOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons'
 import { navigation, navigationDomains } from '../navigation'
 import { Link } from 'react-router-dom'
-import { helpHref } from './help'
+import { PageHelp } from './page-help'
 import { SiteBrand, SiteFooter, useSiteTitle } from '../../features/site'
 
 export function AppShell({
@@ -15,6 +15,7 @@ export function AppShell({
   platformAdmin,
   allowedKeys,
   schoolRole,
+  schoolId,
   onLogout,
   pageExtra,
 }: {
@@ -25,6 +26,7 @@ export function AppShell({
   platformAdmin: boolean
   allowedKeys: string[]
   schoolRole?: string
+  schoolId?: string
   onLogout: () => Promise<void>
   pageExtra?: ReactNode
 }) {
@@ -203,14 +205,7 @@ export function AppShell({
             <header className="page-heading">
               <div className="page-title">
                 <h1>{current.label}</h1>
-                <Tooltip title="使用说明" trigger={['hover', 'focus']}>
-                  <Button
-                    type="text"
-                    href={helpHref(active)}
-                    aria-label="使用说明"
-                    icon={<QuestionCircleOutlined />}
-                  />
-                </Tooltip>
+                {!signingOut && <PageHelp key={JSON.stringify([active, schoolId])} active={active} pageTitle={current.label} />}
               </div>
               {pageExtra}
             </header>

@@ -179,6 +179,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
         platformAdmin={user.platform_admin}
         allowedKeys={allowedKeys}
         schoolRole={role}
+        schoolId={globalScope ? undefined : school?.id}
         pageExtra={
           <div className="scope-toolbar">
             <Tag>时间：默认北京时间</Tag>
