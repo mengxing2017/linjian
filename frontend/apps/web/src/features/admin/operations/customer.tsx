@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Button, Input, Space, Switch } from 'antd'
+import { Alert, Button, Input, Space, Switch, Tag } from 'antd'
 import { operationsApi as api, product, type CustomerConfig, type CustomerInput } from './api'
 import { MediaPicker } from './media-picker'
 import { notifySuccess } from '../../../shared/notify'
 import { useDialogs } from '../../../shared/use-dialogs'
+import './customer.css'
 export function CustomerConfiguration() {
   const q = useQuery({ queryKey: ['linjian', 'customer-config'], queryFn: api.customer, refetchOnWindowFocus: false })
-  return <section><h2>客户配置</h2>{!q.data && q.error && <><Alert type="error" title={q.error.message} /><Button onClick={() => void q.refetch()}>重试读取配置</Button></>}{q.data && <CustomerForm key={q.data.revision} initial={q.data} saved={async () => { await q.refetch({ throwOnError: true }) }} />}</section>
+  return <section>{!q.data && q.error && <><Alert type="error" title={q.error.message} /><Button onClick={() => void q.refetch()}>重试读取配置</Button></>}{q.data && <CustomerForm key={q.data.revision} initial={q.data} saved={async () => { await q.refetch({ throwOnError: true }) }} />}</section>
 }
 function CustomerForm({ initial, saved }: { initial: CustomerConfig; saved: () => Promise<void> }) {
   const { confirm, contextHolder } = useDialogs()
@@ -48,15 +49,15 @@ function CustomerForm({ initial, saved }: { initial: CustomerConfig; saved: () =
   }
   return <Space orientation="vertical" className="full-width">
     {contextHolder}
-    <p>控制小程序“我的”和“个人信息”两处“平台服务”：平台客服、我要加盟、商务合作。专属图片为空时使用通用兜底；投诉反馈入口保持可用。加盟仅为联系咨询。</p>
     <label>显示／隐藏 <Switch disabled={busy || written || conflict} checked={form.enabled} checkedChildren="显示" unCheckedChildren="隐藏" onChange={enabled => change({ enabled })} /></label>
-    {form.enabled && missing.length > 0 && <Alert type="warning" title={`${missing.join('、')}未配置联系方式；用户可看到入口，但暂无法查看二维码。仍可保存配置。`} />}
-    {!form.enabled && <Alert type="info" title="平台服务三个联系入口将隐藏，不影响投诉反馈和个人资料编辑。" />}
-    <Alert type="info" title="历史二维码在保存时重新验证体积、尺寸和静态格式；超限请重新导出替换。关闭服务不要求替换原有素材。" />
-    <fieldset disabled={busy || written || conflict}>
-      {entries.map(([key, label]) => <div key={key}><MediaPicker contactQr onBusyChange={value => setUploading(count => Math.max(0, count + (value ? 1 : -1)))} value={form[key]} label={`${label}二维码`} onChange={id => change({ [key]: id })} /><p>{label}图片来源：{form[key] ? '专属' : form.fallback_asset_id ? '通用' : '未配置'}</p></div>)}
-      <MediaPicker contactQr onBusyChange={value => setUploading(count => Math.max(0, count + (value ? 1 : -1)))} value={form.fallback_asset_id} label="通用兜底二维码" onChange={id => change({ fallback_asset_id: id })} />
-      <p>正在使用通用码：{form.fallback_asset_id ? entries.filter(([key]) => !form[key]).map(([, label]) => label).join('、') || '无' : '未配置通用码'}。通用码会在小程序明确提示用途。</p>
+    <fieldset className="operation-customer-form" disabled={busy || written || conflict}>
+      <div className="operation-contact-grid">{entries.map(([key, label]) => <section key={key} aria-label={label}>
+        <Space><strong>{label}</strong><Tag>{form[key] ? '专属' : form.fallback_asset_id ? '通用' : '未配置'}</Tag></Space>
+        <MediaPicker contactQr onBusyChange={value => setUploading(count => Math.max(0, count + (value ? 1 : -1)))} value={form[key]} label={`${label}二维码`} onChange={id => change({ [key]: id })} />
+        {form.enabled && missing.includes(label) && <Alert type="warning" title={`${label}未配置联系方式；可保存，但用户暂无法查看二维码。`} />}
+      </section>)}</div>
+      <section aria-label="通用兜底二维码"><MediaPicker contactQr onBusyChange={value => setUploading(count => Math.max(0, count + (value ? 1 : -1)))} value={form.fallback_asset_id} label="通用兜底二维码" onChange={id => change({ fallback_asset_id: id })} />
+        <small>专属二维码为空时使用通用码，小程序会明确提示用途。</small></section>
       {new Set(entries.map(([key]) => form[key]).filter(Boolean)).size < entries.filter(([key]) => form[key]).length && <Alert type="info" title="多个服务使用相同专属素材，请确认对应的咨询用途。" />}
       <label>提示文案<Input.TextArea value={form.note} maxLength={255} placeholder="添加客服微信后，请备注来意" onChange={e => change({ note: e.target.value })} /></label>
     </fieldset>
@@ -65,5 +66,6 @@ function CustomerForm({ initial, saved }: { initial: CustomerConfig; saved: () =
       <Button type="primary" disabled={uploading > 0 || conflict || written} loading={busy} onClick={() => void save()}>保存配置</Button>
       {(conflict || written) && <Button disabled={busy} onClick={() => void reload()}>{written ? '重试读取最新配置' : '重新加载配置'}</Button>}
     </div>
+    <details><summary>历史素材校验</summary><small>历史二维码在保存时重新验证体积、尺寸和静态格式；超限请重新导出替换。关闭服务不要求替换原有素材。</small></details>
   </Space>
 }

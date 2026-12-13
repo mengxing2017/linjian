@@ -1,0 +1,6 @@
+.school-profile-grid { --school-field-height: 40px; }
+.school-profile-grid :is(.ant-input, .ant-input-number, .ant-select, .ant-color-picker-trigger, .school-profile-media .ant-btn) {
+  min-height: var(--school-field-height);
+}
+.school-profile-grid .coordinate-field { gap: 16px 20px; }
+.school-profile-grid .ant-color-picker-trigger { width: 100%; justify-content: flex-start; }

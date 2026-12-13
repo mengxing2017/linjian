@@ -11,14 +11,14 @@ const options = [
   { value: 'manual', label: '人工审核' },
   { value: 'auto', label: '自动审核（自动通过）' },
 ]
-export function AuditModeFields({ disabled = false }: { disabled?: boolean }) {
+export function AuditModeFields({ disabled = false, fluid = false }: { disabled?: boolean; fluid?: boolean }) {
   return (
     <>
       <Form.Item name={['config', 'post_audit_mode']} label="帖子审核模式">
-        <Select aria-label="帖子审核模式" disabled={disabled} style={{ minWidth: 220 }} popupMatchSelectWidth={false} options={options} />
+        <Select aria-label="帖子审核模式" disabled={disabled} style={fluid ? undefined : { minWidth: 220 }} popupMatchSelectWidth={false} options={options} />
       </Form.Item>
       <Form.Item name={['config', 'comment_audit_mode']} label="评论审核模式">
-        <Select aria-label="评论审核模式" disabled={disabled} style={{ minWidth: 220 }} popupMatchSelectWidth={false} options={options} />
+        <Select aria-label="评论审核模式" disabled={disabled} style={fluid ? undefined : { minWidth: 220 }} popupMatchSelectWidth={false} options={options} />
       </Form.Item>
     </>
   )

@@ -25,6 +25,7 @@ import { RegionCascader } from '../../../shared/region-cascader'
 import { RegionField } from '../../../shared/region-field'
 import { formatCoordinates } from '../../../shared/format-coordinates'
 import { CoordinatesField } from '../../../shared/coordinates-field'
+import './school-profile.css'
 import { notifySuccess } from '../../../shared/notify'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
@@ -270,7 +271,7 @@ export function SchoolForm({
       form={form}
       disabled={!canProfile || busy}
       layout="vertical"
-      className="business-form form-grid"
+      className={`business-form form-grid${school ? ' school-profile-grid' : ''}`}
       initialValues={{
         ...defaults,
         ...school,
@@ -322,22 +323,22 @@ export function SchoolForm({
       }]}>
         <RegionField />
       </Form.Item>
-      <Form.Item className="form-wide" label="经纬度" required>
+      <Form.Item className="form-wide" label="经纬度" required extra={school && '使用 GCJ-02 学校代表校区坐标，最多六位小数；0 是有效坐标。'}>
         <CoordinatesField />
       </Form.Item>
-      <p>经纬度必填，使用 GCJ-02 学校代表校区坐标，最多六位小数；0 是有效坐标。</p>
+      {!school && <p>经纬度必填，使用 GCJ-02 学校代表校区坐标，最多六位小数；0 是有效坐标。</p>}
       {platform && (
         <>
-          <Form.Item name="status" label="状态">
+          <Form.Item name="status" label="状态" extra={school && '隐藏后成员不可访问学校，已有来源将按原规则撤回；恢复不会批量重放历史内容。'}>
             <Select
-              style={{ width: 120 }}
+              style={school ? undefined : { width: 120 }}
               options={[
                 { value: 'normal', label: '正常' },
                 { value: 'hidden', label: '隐藏' },
               ]}
             />
           </Form.Item>
-          <p>隐藏后成员不可访问学校，已有来源将按原规则撤回；恢复不会批量重放历史内容。</p>
+          {!school && <p>隐藏后成员不可访问学校，已有来源将按原规则撤回；恢复不会批量重放历史内容。</p>}
         </>
       )}
       {school ? (
@@ -349,13 +350,13 @@ export function SchoolForm({
               ['header_bg_asset_id', '头部背景图'],
             ] as const
           ).map(([key, label]) => (
-            <section key={key}>
+            <div className="school-profile-media" key={key}>
               <Form.Item name={key} label={label}>
                 <MediaPicker context="school.profile.update" school={school.id} value={form.getFieldValue(key) ?? null} label={label} onChange={id => form.setFieldValue(key, id)} onBusyChange={setBusy} />
               </Form.Item>
-            </section>
+            </div>
           ))}
-          <div className="form-wide form-grid form-grid--3">
+          <div className="form-wide form-grid">
             {(
               [
                 ['theme_primary', '主题主色'],
@@ -415,7 +416,7 @@ export function SchoolForm({
             </div>
           </div>
           <h3 className="school-form-section">审核规则</h3>
-          <AuditModeFields disabled={!canPolicy || school.status !== 'normal'} />
+          <AuditModeFields fluid disabled={!canPolicy || school.status !== 'normal'} />
         </>
       ) : (
         <p>图标、背景图与主题色可在创建后完善。</p>
