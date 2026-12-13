@@ -4,7 +4,7 @@ import { serviceApi, type EffectiveService, type EffectiveChannel } from '../../
 import { schoolContext, scopeKey, requireSchool, onScopeChange } from '../../../../features/school-context/context'
 import { imagePath, releaseImages } from '../../../../features/media/files'
 import { executeResourceAction } from './actions'
-import { executeServiceChannel } from './service-actions'
+import { executeServiceChannel } from '../../../../features/operations/service-actions'
 import { sendServiceEvent, sendServiceOutcome } from '../../../../features/operations/service-metrics'
 import { uuid } from '../../../../features/operations/policy'
 const props = defineProps<{ id: string }>()

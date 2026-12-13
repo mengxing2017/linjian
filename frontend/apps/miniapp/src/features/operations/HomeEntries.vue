@@ -4,7 +4,7 @@ import { operationsApi, type HomeEntryDisplay, type HomeEntryDisplayItem } from 
 import { executeBannerAction } from './banner-actions'
 import { schoolContext, scopeKey } from '../school-context/context'
 import { imagePath, releaseImages } from '../media/files'
-import { executeServiceChannel } from '../../pages/operations/features/operations/service-actions'
+import { executeServiceChannel } from './service-actions'
 import type { HomeOverlay } from './use-home-overlay'
 import ImagePreview from './ImagePreview.vue'
 

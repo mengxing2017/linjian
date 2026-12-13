@@ -1,4 +1,4 @@
-import type { EffectiveChannel, ActionOutcome } from '../../../../features/operations/api'
+import type { EffectiveChannel, ActionOutcome } from './api'
 
 declare const wx: { navigateToMiniProgram?: (options: {
   shortLink: string

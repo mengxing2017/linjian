@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { executeServiceChannel } from '../src/pages/operations/features/operations/service-actions'
+import { executeServiceChannel } from '../src/features/operations/service-actions'
 afterEach(()=>vi.unstubAllGlobals())
 it('invokes mini-program navigation synchronously in the user gesture stack',()=>{
   const navigateToMiniProgram=vi.fn(),done=vi.fn()
