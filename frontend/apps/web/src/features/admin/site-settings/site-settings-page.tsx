@@ -29,7 +29,7 @@ import {
   type SiteSettingsInput,
 } from '../../site'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { notifySuccess } from '../../../shared/notify'
 import { MediaPicker } from '../operations/media-picker'
 
@@ -330,7 +330,7 @@ export function SiteSettings() {
             <span>
               当前版本 {query.data.revision}
               {query.data.updated_by_name && ` · ${query.data.updated_by_name}`}
-              {query.data.updated_at && ` · ${formatDate(query.data.updated_at)}`}
+              {query.data.updated_at && ` · ${formatAdminDateTime(query.data.updated_at)}`}
             </span>
           )
         }
@@ -592,7 +592,7 @@ export function SiteSettings() {
             {
               title: '时间',
               width: 190,
-              render: (_, row) => row.created_at,
+              render: (_, row) => formatAdminDateTime(row.created_at),
             },
             {
               title: '操作人',

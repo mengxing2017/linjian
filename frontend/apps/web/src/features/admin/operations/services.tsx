@@ -1,3 +1,4 @@
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Dropdown, Input, Radio, Select, Space, Switch, Table, Tabs, Tag, Typography, type MenuProps } from 'antd'
@@ -282,7 +283,7 @@ function ServiceEditor({ school, item, readOnly, saved, close }: { school?: stri
 function TargetHistory({versions}:{versions:TargetVersion[]}) {
   return <Space orientation="vertical" className="full-width">{versions.map((version,index)=><details key={version.id}><summary>版本 {version.version_number} · {reviewLabels[version.state]}</summary>
     <p><strong>微信小程序短链{index+1<versions.length&&version.config.action.short_link!==versions[index+1].config.action.short_link?'（已变化）':''}</strong>：{version.config.action.short_link}</p>
-    <Table rowKey="id" pagination={false} dataSource={version.reviews} columns={[{title:'时间',dataIndex:'created_at'},{title:'审核人',dataIndex:'actor_id'},{title:'动作',dataIndex:'decision'},{title:'理由',dataIndex:'reason'}]}/>
+    <Table rowKey="id" pagination={false} dataSource={version.reviews} columns={[{title:'时间',render:(_,row)=>formatAdminDateTime(row.created_at)},{title:'审核人',dataIndex:'actor_id'},{title:'动作',dataIndex:'decision'},{title:'理由',dataIndex:'reason'}]}/>
   </details>)}</Space>
 }
 const required = (label: string) => <span className="service-editor-label">{label}<Typography.Text type="danger" aria-hidden="true">*</Typography.Text></span>

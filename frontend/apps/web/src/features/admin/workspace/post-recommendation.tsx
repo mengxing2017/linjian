@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Input, Space, Table } from 'antd'
 import { workspace, type RecommendPostInput, type RecommendationView } from './api'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { Outbox } from './outbox'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { actionColumn } from '../../../shared/row-actions'
@@ -166,7 +166,7 @@ export function PostRecommendation({
               <p>
                 最近推送：
                 {p?.latest
-                  ? `${formatDate(p.latest.created_at)} ${recommendationStates[p.latest.state]}`
+                  ? `${formatAdminDateTime(p.latest.created_at)} ${recommendationStates[p.latest.state]}`
                   : '尚无推送记录'}
               </p>
               <p>确认后，将向本校配置的接收方推送这条帖子消息。接收方受理不代表消息已实际发送成功。</p>
@@ -196,7 +196,7 @@ export function PostRecommendation({
             </section>
           )}
           {p?.unavailable_reason && <p>{reasons[p.unavailable_reason] ?? '当前无法推荐'}</p>}
-          {p?.next_eligible_at && <p>下次可推荐时间：{formatDate(p.next_eligible_at)}</p>}
+          {p?.next_eligible_at && <p>下次可推荐时间：{formatAdminDateTime(p.next_eligible_at)}</p>}
           <p>质量由学校管理员、运营人员人工判断。已受理不代表实际发送成功。</p>
           <Table<RecommendationView>
             rowKey="id"
@@ -206,7 +206,7 @@ export function PostRecommendation({
             scroll={{ x: platformAdmin ? 1150 : 1030 }}
             dataSource={history.data?.items ?? []}
             columns={[
-              { title: '发起时间', width: 170, render: (_, r) => formatDate(r.created_at) },
+              { title: '发起时间', width: 170, render: (_, r) => formatAdminDateTime(r.created_at) },
               {
                 title: '发起类型',
                 width: 100,
@@ -217,7 +217,7 @@ export function PostRecommendation({
               {
                 title: '受理时间',
                 width: 170,
-                render: (_, r) => (r.accepted_at ? formatDate(r.accepted_at) : '—'),
+                render: (_, r) => (r.accepted_at ? formatAdminDateTime(r.accepted_at) : '—'),
               },
               { title: '操作者', width: 120, render: (_, r) => r.actor_name ?? '审核发布流程' },
               { title: '推荐原因', width: 200, render: (_, r) => r.reason ?? '—' },
@@ -229,7 +229,7 @@ export function PostRecommendation({
                       render: (r) => (
                         <Button
                           type="link"
-                          aria-label={`查看来源诊断 ${formatDate(r.created_at)}`}
+                          aria-label={`查看来源诊断 ${formatAdminDateTime(r.created_at)}`}
                           onClick={() => setDiagnostic(r.id)}
                         >
                           查看来源诊断

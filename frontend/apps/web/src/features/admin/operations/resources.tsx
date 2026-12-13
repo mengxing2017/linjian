@@ -1,3 +1,4 @@
+import { formatLocalDateTime } from '../../../shared/format-date'
 import { useSchoolPermission } from '../workspace/permissions-context'
 import { LocalDateTimePicker } from '../../../shared/date-picker'
 import { PaginationControls } from '../../../shared/pagination-controls'
@@ -16,7 +17,7 @@ import { ThumbnailGallery } from '../../../shared/image-thumbnail'
 const strategyLabels = { always: '每次进入都弹出', daily: '每天首次弹出', interval: '按间隔天数弹出' }
 const actionLabels = { none: '不跳转', internal_page: '打开站内页面' }
 const localDate = (v: string | null) => v ? new Date(new Date(v).getTime() - new Date(v).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
-const time = (v: string | null) => v ? new Date(v).toLocaleString() : '不限制'
+const time = (v: string | null) => formatLocalDateTime(v, '不限制')
 function target(v: BannerAction): string { switch (v.kind) { case 'none': return '—'; case 'internal_page': return v.page === 'post' ? `帖子：${v.object_id}` : '首页' } }
 export function OperationResources({ school, platformAdmin, module }: { school?: string; platformAdmin: boolean; schoolAdmin: boolean; module: Module }) {
   const [scope, setScope] = useState(new URLSearchParams(window.location.search).get('scope') === 'platform' || !school ? 'platform' : 'school')
@@ -57,8 +58,8 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
       <Input.Search aria-label="名称查询" placeholder="按名称查询" value={filters.search ?? ''} onChange={e => change({ search: e.target.value })} />
       <Select aria-label="状态筛选" style={{ width: 140 }} value={filters.status ?? ''} options={[{ value: '', label: '全部状态' }, { value: 'normal', label: '正常' }, { value: 'hidden', label: '隐藏' }]} onChange={status => change({ status })} />
       {module === 'group-qrcodes' ? <Select aria-label="展示时机筛选" style={{ width: 190 }} popupMatchSelectWidth={false} value={filters.strategy ?? ''} options={[{ value: '', label: '全部展示时机' }, ...Object.entries(strategyLabels).map(([value, label]) => ({ value, label }))]} onChange={strategy => change({ strategy })} /> : <Select aria-label="跳转类型筛选" style={{ width: 190 }} popupMatchSelectWidth={false} value={filters.action ?? ''} options={[{ value: '', label: '全部跳转类型' }, ...Object.entries(actionLabels).map(([value, label]) => ({ value, label }))]} onChange={action => change({ action })} />}
-      <label>开始时间自<LocalDateTimePicker value={localDate(filters.starts_at ?? null)} onChange={value => change({ starts_at: value ? new Date(value).toISOString() : undefined })} /></label>
-      <label>结束时间至<LocalDateTimePicker value={localDate(filters.ends_at ?? null)} onChange={value => change({ ends_at: value ? new Date(value).toISOString() : undefined })} /></label>
+      <label>开始时间自（本地时间）<LocalDateTimePicker value={localDate(filters.starts_at ?? null)} onChange={value => change({ starts_at: value ? new Date(value).toISOString() : undefined })} /></label>
+      <label>结束时间至（本地时间）<LocalDateTimePicker value={localDate(filters.ends_at ?? null)} onChange={value => change({ ends_at: value ? new Date(value).toISOString() : undefined })} /></label>
       <Button onClick={() => setFilters({ page: 1, size: 20 })}>重置筛选</Button><Button onClick={() => void q.refetch()}>刷新</Button>
       {canCreate && <Button type="primary" onClick={() => { setEditing(undefined); setOpen(true) }}>添加</Button>}
     </Space>
@@ -72,7 +73,7 @@ export function OperationResources({ school, platformAdmin, module }: { school?:
         { title: '点击后去哪里', width: 160, render: (_: unknown, r: OperationResource) => actionLabels[r.action.kind] }, { title: '目标内容', width: 280, render: (_: unknown, r: OperationResource) => target(r.action) },
       ]),
       { title: '状态', width: 140, render: (_, r) => <><Tag color={r.active ? 'success' : 'default'}>{r.active ? '正常' : '隐藏'}</Tag>{r.needs_repair && <Tag color="warning">待修复</Tag>}</> },
-      { title: '开始展示时间', width: 180, dataIndex: 'starts_at', render: time }, { title: '结束展示时间', width: 180, dataIndex: 'ends_at', render: time },
+      { title: '开始展示时间（本地）', width: 180, dataIndex: 'starts_at', render: time }, { title: '结束展示时间（本地）', width: 180, dataIndex: 'ends_at', render: time },
       ...(module === 'home-banners' ? [{ title: '曝光量', width: 100, dataIndex: 'views' }, { title: '点击量', width: 100, dataIndex: 'clicks' }] : []),
       actionColumn<OperationResource>({ width: 140, render: (r) => <RowActions label={r.title} actions={[
         { key: 'edit', label: canEdit ? '编辑' : '查看', onClick: () => { setEditing(r); setOpen(true) } },
@@ -158,14 +159,14 @@ function OperationEditor({ school, module, item, readOnly, onSaved }: { school?:
         <label>展示顺序（值大优先）<InputNumber precision={0} value={form.sort_order} onChange={v => change({ sort_order: Number(v) })} /></label>
       </div>
       <div className="form-pair">
-        <label>开始展示时间<LocalDateTimePicker disabled={readOnly || busy} value={localDate(form.starts_at)} onChange={value => change({ starts_at: value ? new Date(value).toISOString() : null })} /></label>
-        <label>结束展示时间<LocalDateTimePicker disabled={readOnly || busy} value={localDate(form.ends_at)} onChange={value => change({ ends_at: value ? new Date(value).toISOString() : null })} /></label>
+        <label>开始展示时间（本地）<LocalDateTimePicker disabled={readOnly || busy} value={localDate(form.starts_at)} onChange={value => change({ starts_at: value ? new Date(value).toISOString() : null })} /></label>
+        <label>结束展示时间（本地）<LocalDateTimePicker disabled={readOnly || busy} value={localDate(form.ends_at)} onChange={value => change({ ends_at: value ? new Date(value).toISOString() : null })} /></label>
       </div>
     </div></fieldset>
     {!readOnly && <div className="form-actions form-actions-sticky">
       {error && <Alert type={written ? 'warning' : 'error'} title={error} />}
       {written && <Button loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button>}
-      {preview ? <Alert type="info" title={`预览：${form.title}`} description={`${form.active ? '正常' : '隐藏'}；${time(form.starts_at)} 至 ${time(form.ends_at)}；${qr ? strategyLabels[form.popup_strategy] : target(action)}。预览不会保存，可直接保存。`} /> : null}
+      {preview ? <Alert type="info" title={`预览：${form.title}`} description={`${form.active ? '正常' : '隐藏'}；本地时间 ${time(form.starts_at)} 至 ${time(form.ends_at)}；${qr ? strategyLabels[form.popup_strategy] : target(action)}。预览不会保存，可直接保存。`} /> : null}
       {preview && !qr && imageSource && <BannerArtworkPreview key={form.image_ref.id} title={form.title} details={action.kind === 'internal_page'} picture={{ id: form.image_ref.id, url: imageSource }} />}
       <Space>
         <Button disabled={busy} onClick={() => { try { validate(); setError(''); setPreview(true) } catch (e) { setError((e as Error).message) } }}>预览效果</Button>

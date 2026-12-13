@@ -1,3 +1,4 @@
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Input, Popconfirm, Select, Space, Table, Typography } from 'antd'
 import { useSchools } from '../../school-context'
@@ -40,7 +41,7 @@ export function PlatformMessageAdvertisementReviews() {
     <Table rowKey="id" dataSource={items} loading={loading} pagination={false} columns={[
       { title: '学校', dataIndex: 'school_name' }, { title: '版本', dataIndex: 'number' },
       { title: '状态', dataIndex: 'status', render: (value: AdvertisementStatus) => advertisementStatusLabels[value] },
-      { title: '文案摘要', dataIndex: 'content', ellipsis: true }, { title: '提交时间', dataIndex: 'submitted_at' },
+      { title: '文案摘要', dataIndex: 'content', ellipsis: true }, { title: '提交时间（北京时间）', render: (_, row) => formatAdminDateTime(row.submitted_at) },
       actionColumn<AdvertisementRevision>({ width: 100, render: row => <RowActions label={`${row.school_name} 修订 ${row.number}`} actions={[{ key: 'detail', label: '查看审核详情', onClick: () => setSelected(row.id) }]} /> }),
     ]} />
     <Space><Button disabled={page === 1} onClick={() => setPage(value => value - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={!more} onClick={() => setPage(value => value + 1)}>下一页</Button></Space>
@@ -86,7 +87,7 @@ export function AdvertisementReviewDetail({ revision, onClose, onDone }: { revis
     <Button disabled={busy} onClick={() => { setStale(true); setRefresh(value => value + 1) }}>重新加载全文</Button>
     {!detail ? <p>正在加载全文…</p> : <Space orientation="vertical" style={{ width: '100%' }}>
       <p>学校：{detail.school_name}；修订 {detail.number}；状态：{advertisementStatusLabels[detail.status]}</p>
-      <p>提交人：{detail.submitted_by ?? detail.created_by}；提交时间：{detail.submitted_at ?? '未提交'}</p>
+      <p>提交人：{detail.submitted_by ?? detail.created_by}；提交时间：{formatAdminDateTime(detail.submitted_at, '未提交')}</p>
       <Typography.Text type="secondary">配置版本：{detail.config_version}；修订版本：{detail.version}；审核指纹：{detail.review_digest ?? '尚未提交'}</Typography.Text>
       {detail.config_deleted_at && <Alert type="warning" title="该广告配置已删除或下架，不能继续审批" />}
       <Typography.Title level={5}>当前使用文案</Typography.Title>
@@ -95,7 +96,7 @@ export function AdvertisementReviewDetail({ revision, onClose, onDone }: { revis
       <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{detail.content}</Typography.Paragraph>
       <pre aria-label="审核拼接示意" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`原有完整消息（示例）\n${detail.content}`}</pre>
       <Typography.Text type="secondary">示意不是实际发送预览；原消息加换行及广告超过 200 字符时整段省略广告。</Typography.Text>
-      {detail.decision && <p>审核结果：{detail.decision.reason || '通过'}；审核人：{detail.decision.reviewer_id}；时间：{detail.decision.reviewed_at}</p>}
+      {detail.decision && <p>审核结果：{detail.decision.reason || '通过'}；审核人：{detail.decision.reviewer_id}；时间：{formatAdminDateTime(detail.decision.reviewed_at)}</p>}
       <Input.TextArea aria-label="广告审核或下架说明" value={reason} disabled={busy} maxLength={500} placeholder="驳回及强制下架必须填写原因" onChange={event => setReason(event.target.value)} />
       <Space wrap>
         {detail.status === 'pending' && <>

@@ -3,7 +3,7 @@ import { useSchoolPermission } from './permissions-context'
 import { useState } from 'react'
 import { Alert, Button, Select, Space, Tag } from 'antd'
 import { workspace, type School } from './api'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { label } from '../../../shared/label'
 import { useDialogs } from '../../../shared/use-dialogs'
 import { notifySuccess } from '../../../shared/notify'
@@ -107,7 +107,7 @@ function CommentReviewDetail({ record, close, reload, school, refresh }: RecordD
         <Button onClick={() => { void reload().then(success => { if (success) { setConflict(false); setError('') } }) }}>重新加载全文</Button>
       </>}
       <RecordBody record={{ ...record, visibility: null }} />
-      <p>审核来源：{record.decision_source === 'automatic' ? '自动审核' : record.decision_source === 'human' ? '人工审核' : '待审核'} · {formatDate(record.decided_at)}</p>
+      <p>审核来源：{record.decision_source === 'automatic' ? '自动审核' : record.decision_source === 'human' ? '人工审核' : '待审核'} · {formatAdminDateTime(record.decided_at)}</p>
       <Button disabled={!can('content.comment.visibility') || disabled} loading={busy} onClick={() => void setVisibility()}>
         {record.visibility === 'hidden' ? '设为正常' : '隐藏评论'}
       </Button>

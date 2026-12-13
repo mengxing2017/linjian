@@ -1,3 +1,4 @@
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { Alert, Button, Flex, Spin, Table, Tag, Typography } from 'antd'
 import type { MessageAdvertisement } from './api'
 
@@ -24,7 +25,7 @@ export function AdvertisementUsage({ config, refreshing, error, onRefresh }: {
       : !config ? <Alert type="info" title="暂无当前广告配置" />
         : !config.recent_usage.length ? <Alert type="info" title="当前广告暂无采用记录" />
           : <Table<Usage> size="small" rowKey="event_id" dataSource={config.recent_usage} pagination={false} scroll={{ x: 700 }} columns={[
-            { title: '消息内容确定时间', dataIndex: 'frozen_at' },
+            { title: '消息内容确定时间（北京时间）', width: 200, render: (_, row) => formatAdminDateTime(row.frozen_at) },
             { title: '追加结果', render: (_, row) => <Tag color={row.result === 'applied' ? 'green' : row.result === 'message_budget_exceeded' ? 'gold' : undefined}>{resultLabels[row.result]}</Tag> },
             { title: '追加前／后字数', render: (_, row) => `${row.base_length} → ${row.final_length}` },
             { title: '事件编号', dataIndex: 'event_id' },

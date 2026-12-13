@@ -1,3 +1,4 @@
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Checkbox, Descriptions, Form, Input, Typography } from 'antd'
@@ -50,7 +51,7 @@ export function SourceBindings({
           items={[
             { key: 'id', label: '绑定标识', children: current.id },
             { key: 'revision', label: '生效修订', children: current.revision },
-            { key: 'checked', label: '路由检查', children: current.checked_at ?? '尚未校验' },
+            { key: 'checked', label: '路由检查', children: formatAdminDateTime(current.checked_at, '尚未校验') },
             {
               key: 'active',
               label: '推送状态',

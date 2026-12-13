@@ -1,3 +1,4 @@
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Descriptions, Input, Select, Space, Table } from 'antd'
 import { schoolChanges, type SchoolChangeRequest, type SchoolChangeStatus, type SchoolChangeSummary } from './api'
@@ -85,8 +86,8 @@ export function SchoolChanges({ reviewerId, accountId }: { reviewerId: string; a
         { title: '来源学校', dataIndex: 'from_school_name' },
         { title: '目标学校', dataIndex: 'to_school_name' },
         { title: '状态', dataIndex: 'status', render: (value: SchoolChangeStatus) => labels[value] },
-        { title: '提交时间', dataIndex: 'submitted_at' },
-        { title: '审核截止', dataIndex: 'review_due_at' },
+        { title: '提交时间（北京时间）', render: (_, row) => formatAdminDateTime(row.submitted_at) },
+        { title: '审核截止（北京时间）', render: (_, row) => formatAdminDateTime(row.review_due_at) },
         { title: '操作', fixed: 'right', render: (_, row) => <Button disabled={busy} onClick={() => void open(row.id)}>查看申请</Button> },
       ]} />
       <Space style={{ marginTop: 16 }}><Button disabled={page <= 1 || loading || busy} onClick={() => setPage(value => value - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={!more || loading || busy} onClick={() => setPage(value => value + 1)}>下一页</Button></Space>
@@ -94,7 +95,7 @@ export function SchoolChanges({ reviewerId, accountId }: { reviewerId: string; a
     {detail && <Card title={`申请详情 · ${labels[detail.status]}`} extra={<Button disabled={busy} onClick={() => { serial.current++; setDetail(undefined); setPreview(''); setReason('') }}>关闭详情</Button>}>
       <Descriptions column={1} items={[
         { key: 'relationship', label: '声明学生关系', children: detail.student_relationship === 'enrolled' ? '在读' : detail.student_relationship === 'new_student' ? '新生' : '旧申请未声明' },
-        { key: 'deadline', label: '审核截止', children: detail.review_due_at },
+        { key: 'deadline', label: '审核截止（北京时间）', children: formatAdminDateTime(detail.review_due_at) },
         { key: 'schools', label: '学校变更', children: `${detail.from_school_name} → ${detail.to_school_name}` },
         { key: 'name', label: '声明姓名', children: detail.declared_student_name || '已清理' },
         { key: 'number', label: '学生编号', children: detail.declared_student_number || '未填写或已清理' },
@@ -110,7 +111,7 @@ export function SchoolChanges({ reviewerId, accountId }: { reviewerId: string; a
       {preview && <DocumentPreview key={`${detail.id}:${preview}`} request={detail.id} document={preview} />}
       {detail.history && <Table caption="最近 100 条审核与材料访问记录" size="small" rowKey="id" dataSource={detail.history} pagination={false} columns={[
         { title: '动作', dataIndex: 'action' }, { title: '操作人', dataIndex: 'actor_id', render: value => value || '系统' },
-        { title: '原因码', dataIndex: 'reason_code' }, { title: '时间', dataIndex: 'created_at' },
+        { title: '原因码', dataIndex: 'reason_code' }, { title: '时间（北京时间）', render: (_, row) => formatAdminDateTime(row.created_at) },
       ]} />}
       {detail.status === 'pending' && <Space orientation="vertical" style={{ width: '100%' }}>
         <Input.TextArea aria-label="审核结论或驳回原因" maxLength={500} value={reason} disabled={busy} placeholder="批准填写审核结论，驳回填写申请人可理解的补正原因；勿复制证件个人信息" onChange={event => setReason(event.target.value)} />

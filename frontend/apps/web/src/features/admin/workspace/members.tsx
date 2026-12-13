@@ -1,3 +1,4 @@
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Checkbox, Drawer, Input, Modal, Radio, Select, Space, Table, Tag, Typography } from 'antd'
@@ -122,7 +123,7 @@ export function Members({ school, platformAdmin, currentUserId, refresh }: { sch
       { title: '角色', render: (_, record) => <Tag>{record.platform_admin ? '平台管理员（学校覆盖不可限制）' : roleLabel(record.role)}</Tag> },
       { title: '状态', render: (_, record) => record.active ? '启用' : '停用' },
       { title: '单独配置', dataIndex: 'override_count' },
-      { title: '最近变更', render: (_, record) => record.updated_at ?? '—' },
+      { title: '最近变更', render: (_, record) => formatAdminDateTime(record.updated_at) },
       { title: '操作', fixed: 'right', width: 180, render: (_, record) => <Button onClick={() => void open(record)}>查看 / 配置权限</Button> },
     ]} />
     <Space><Button disabled={page <= 1} onClick={() => setPage(value => value - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={!records.data?.page?.has_more} onClick={() => setPage(value => value + 1)}>下一页</Button></Space>

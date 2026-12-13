@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Descriptions, Drawer, Input, Modal, Select, Space, Table, Typography } from 'antd'
 import { workspace, type Row } from './api'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { notifySuccess } from '../../../shared/notify'
 import { useOperationScope } from '../../../shared/use-operation-scope'
@@ -140,7 +140,7 @@ export function Outbox({
               {
                 key: 'freeze',
                 label: '正文冻结时间',
-                children: formatDate(detail.data.frozen_at),
+                children: formatAdminDateTime(detail.data.frozen_at),
               },
               { key: 'receipt', label: '回执', children: String(detail.data.receipt_id ?? '—') },
               { key: 'blocked', label: '阻塞原因', children: detail.data.blocked_reason ?? '—' },
@@ -169,7 +169,7 @@ export function Outbox({
                 {
                   key: 'next',
                   label: '下次准备时间',
-                  children: formatDate(detail.data.preparation.next_attempt_at),
+                  children: formatAdminDateTime(detail.data.preparation.next_attempt_at),
                 },
               ]}
             />
@@ -191,7 +191,7 @@ export function Outbox({
               <p>
                 链接到期：
                 {detail.data.publication.expires_at
-                  ? formatDate(detail.data.publication.expires_at)
+                  ? formatAdminDateTime(detail.data.publication.expires_at)
                   : detail.data.publication.link
                     ? '永久'
                     : '—'}
@@ -232,7 +232,7 @@ export function Outbox({
                 title: '时间',
                 width: 180,
                 dataIndex: 'created_at',
-                render: (v) => formatDate(v),
+                render: (v) => formatAdminDateTime(v),
               },
             ]}
           />
@@ -332,7 +332,7 @@ export function Outbox({
             dataIndex: 'last_error',
             render: (v) => v ?? '—',
           },
-          { title: '创建时间', width: 180, dataIndex: 'created_at', render: (v) => formatDate(v) },
+          { title: '创建时间', width: 180, dataIndex: 'created_at', render: (v) => formatAdminDateTime(v) },
           {
             title: '操作',
             width: 160,

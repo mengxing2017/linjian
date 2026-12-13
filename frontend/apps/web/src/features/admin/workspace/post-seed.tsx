@@ -6,7 +6,7 @@ import { ApiError, postSeed, type SeedBatch, type SeedPreviewInput, type SeedRow
 import { SeedPublishTimeField } from './seed-publish-time-field'
 import { AvatarTile, SeedAvatarPicker } from './seed-avatar-picker'
 import './post-seed.css'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { fromBeijingInput, toBeijingInput } from '../../../shared/beijing-time'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { useSchoolPermission } from './permissions-context'
@@ -213,7 +213,7 @@ export function PostSeed({
                   <>
                     <Alert
                       type={preview.preview_payload.errors.length ? 'error' : 'success'}
-                      title={`审核方式：${preview.preview_payload.audit_mode === 'auto' ? '自动审核' : '人工待审'}；预览到期：${formatDate(preview.expires_at)}`}
+                      title={`审核方式：${preview.preview_payload.audit_mode === 'auto' ? '自动审核' : '人工待审'}；预览到期：${formatAdminDateTime(preview.expires_at)}`}
                       description={preview.preview_payload.errors
                         .map((item) => `第 ${item.row} 行：${item.message}`)
                         .join('；')}
@@ -251,7 +251,7 @@ export function PostSeed({
                         },
                         {
                           title: '展示时间',
-                          render: (_, row) => <div>{formatDate(row.display_published_at)}
+                          render: (_, row) => <div>{formatAdminDateTime(row.display_published_at)}
                             <p className="seed-field-hint">{Date.parse(row.display_published_at) > Date.now()
                               ? '待展示：到时且审核通过后可见' : '已到展示时间，仍需满足审核与可见性条件'}</p></div>,
                         },
@@ -335,7 +335,7 @@ export function PostSeed({
                     { title: '操作者', dataIndex: 'created_by', ellipsis: true },
                     {
                       title: '实际提交时间',
-                      render: (_, batch) => batch.committed_at && formatDate(batch.committed_at),
+                      render: (_, batch) => batch.committed_at && formatAdminDateTime(batch.committed_at),
                     },
                     {
                       title: '操作',
@@ -394,7 +394,7 @@ export function PostSeed({
                         { title: '展示状态', dataIndex: 'visibility' },
                         {
                           title: '展示时间',
-                          render: (_, item) => <div>{formatDate(item.display_published_at)}
+                          render: (_, item) => <div>{formatAdminDateTime(item.display_published_at)}
                             <p className="seed-field-hint">{Date.parse(item.display_published_at) > Date.now()
                               ? '待展示：到时且审核通过后可见' : '已到展示时间，仍需满足审核与可见性条件'}</p></div>,
                         },

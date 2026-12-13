@@ -6,7 +6,7 @@ import { workspace, ApiError, type CaseManagementView, type ResolveCaseInput } f
 import type { RecordDetailProps } from './record-list'
 import { CaseStateTag } from './case-columns'
 import { ReviewImage } from './review-image'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { notifySuccess } from '../../../shared/notify'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
@@ -48,8 +48,8 @@ export function CaseDetail({ school, record, reload, refresh }: RecordDetailProp
       { key: 'reporter', label: '举报人', children: record.reporter_name },
       { key: 'school', label: '学校', children: record.school_name },
       { key: 'state', label: '处理状态', children: <CaseStateTag state={record.state} /> },
-      { key: 'created', label: '举报时间', children: formatDate(record.created_at) },
-      { key: 'handled', label: '处理时间', children: formatDate(record.handled_at, '—') },
+      { key: 'created', label: '举报时间', children: formatAdminDateTime(record.created_at) },
+      { key: 'handled', label: '处理时间', children: formatAdminDateTime(record.handled_at, '—') },
       { key: 'id', label: '记录 ID', children: record.id },
     ]} />
     {record.state !== 'open' && !record.handled_at && <Alert type="info" title="历史记录未留存处理时间" />}

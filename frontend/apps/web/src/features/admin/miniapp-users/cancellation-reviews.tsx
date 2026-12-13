@@ -6,7 +6,7 @@ import type { CancellationReview } from './api/contract'
 import { GovernancePageControls, GovernanceReadError } from './governance-pagination'
 import { accountLookup, GovernanceSearchForm, type GovernanceSearch } from './governance-search'
 import { GovernanceSubjectView, resolvedSubject } from './governance-subject'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 
 const phaseLabel = { processing: '清理中', manual_review: '待人工复核', completed: '已完成' }
 
@@ -28,7 +28,7 @@ export function CancellationReviews({ search, onSearch, onBlocks }: { search: Se
         { title: '关联小程序账号', width: 285, render: (_, review) => <GovernanceSubjectView subject={review.subject} /> },
         { title: '清理阶段', render: (_, review) => <Tag color={review.phase === 'manual_review' ? 'gold' : 'default'}>{phaseLabel[review.phase]}</Tag> },
         { title: '注销回执编号', dataIndex: 'id', width: 285 },
-        { title: '受理时间', render: (_, review) => formatDate(review.created_at) },
+        { title: '受理时间', render: (_, review) => formatAdminDateTime(review.created_at) },
         { title: '帖子 / 评论', render: (_, review) => `${review.post_count} / ${review.comment_count}` },
         { title: '重试次数', dataIndex: 'attempts' },
         { title: '最近错误', render: (_, review) => review.last_error_code || '—' },
@@ -39,7 +39,7 @@ export function CancellationReviews({ search, onSearch, onBlocks }: { search: Se
       <GovernanceSubjectView subject={subject} detail />
       <p>注销回执编号：{viewing.id}</p><p>清理阶段：{phaseLabel[viewing.phase]}</p>
       <p>账号状态：{viewing.state === 'cancelled' ? '已注销（微信与学校绑定已释放）' : '注销处理中'}</p>
-      <p>受理时间：{formatDate(viewing.created_at)}</p><p>清理完成时间：{viewing.completed_at ? formatDate(viewing.completed_at) : '—'}</p>
+      <p>受理时间：{formatAdminDateTime(viewing.created_at)}</p><p>清理完成时间：{viewing.completed_at ? formatAdminDateTime(viewing.completed_at) : '—'}</p>
       <p>帖子 / 评论：{viewing.post_count} / {viewing.comment_count}；重试：{viewing.attempts} 次</p>
       <p>最近错误：{viewing.last_error_code || '—'}</p>
       <p>待核对来源事件：{viewing.source_events.join('、') || '无'}</p>

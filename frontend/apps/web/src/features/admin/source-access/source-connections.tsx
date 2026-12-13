@@ -1,3 +1,4 @@
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Descriptions, Typography } from 'antd'
@@ -63,7 +64,7 @@ export function SourceConnections() {
         <Descriptions
           column={1}
           items={[
-            { key: 'checked', label: '最近验证时间', children: q.data.connection.checked_at },
+            { key: 'checked', label: '最近验证时间', children: formatAdminDateTime(q.data.connection.checked_at) },
           ]}
         />
       )}

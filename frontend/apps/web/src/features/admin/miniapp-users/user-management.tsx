@@ -7,7 +7,7 @@ import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Descriptions, Drawer, Empty, Input, Modal, Select, Space, Table, Tag } from 'antd'
 import { miniappUsers, type MiniappUser, type UserFilters } from './api'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { actionColumn, RowActions } from '../../../shared/row-actions'
 import { notifySuccess } from '../../../shared/notify'
@@ -258,7 +258,7 @@ export function MiniappUsers({
               width: 180,
               dataIndex: 'created_at',
               sorter: true,
-              render: (v) => formatDate(v),
+              render: (v) => formatAdminDateTime(v),
             },
             {
               title: '状态',
@@ -321,7 +321,7 @@ export function MiniappUsers({
                   ['微信手机号认证', detail.data.phone_status === 'verified' ? '已验证' : detail.data.phone_status === 'revoked' ? '已撤回' : '未验证'],
                   ['所属学校', detail.data.school_name || '未绑定学校'],
                   ['发帖数', String(detail.data.post_count)],
-                  ['创建时间', formatDate(detail.data.created_at)],
+                  ['创建时间', formatAdminDateTime(detail.data.created_at)],
                   ['状态', detail.data.status === 'normal' ? '正常' : '封禁'],
                 ].map(([label, children]) => ({ key: label, label, children })),
               ]}
@@ -359,7 +359,7 @@ export function MiniappUsers({
             <h3>状态处置记录</h3>
             {detail.data.history?.map((record, i) => (
               <p key={i}>
-                {formatDate(record.created_at)} · {record.to === 'banned' ? '封禁' : '解封'} ·{' '}
+                {formatAdminDateTime(record.created_at)} · {record.to === 'banned' ? '封禁' : '解封'} ·{' '}
                 {record.reason} · 操作者 {record.actor_id}
               </p>
             ))}

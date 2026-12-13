@@ -1,3 +1,4 @@
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useState } from 'react'
 import { Alert, Button, Drawer, Flex, Table, Tag, Typography } from 'antd'
 import { RowActions, actionColumn } from '../../../shared/row-actions'
@@ -35,7 +36,7 @@ export function AdvertisementHistory({ school, advertisement }: { school: string
         { title: '版本', dataIndex: 'number', width: 75, render: number => `v${number}` },
         { title: '状态', dataIndex: 'status', width: 120, render: (status: AdvertisementRevision['status']) => advertisementStatusLabels[status] },
         { title: '文案', dataIndex: 'content', ellipsis: true },
-        { title: '提交时间', width: 180, render: (_, row) => row.submitted_at ?? '—' },
+        { title: '提交时间', width: 180, render: (_, row) => formatAdminDateTime(row.submitted_at) },
         { title: '审核说明', ellipsis: true, render: (_, row) => row.decision?.reason || '—' },
         actionColumn<AdvertisementRevision>({ width: 100, render: row => <RowActions label={`修订 ${row.number}`} actions={[{ key: 'detail', label: '查看全文', onClick: () => setSelected(row) }]} /> }),
       ]} />}
@@ -48,8 +49,8 @@ export function AdvertisementHistory({ school, advertisement }: { school: string
       {selected && <Flex vertical gap={10}>
         <div><Tag>{advertisementStatusLabels[selected.status]}</Tag></div>
         <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selected.content}</Typography.Paragraph>
-        <Typography.Text type="secondary">提交时间：{selected.submitted_at ?? '尚未提交'}</Typography.Text>
-        {selected.decision && <Typography.Text type="secondary">审核时间：{selected.decision.reviewed_at}</Typography.Text>}
+        <Typography.Text type="secondary">提交时间：{formatAdminDateTime(selected.submitted_at, '尚未提交')}</Typography.Text>
+        {selected.decision && <Typography.Text type="secondary">审核时间：{formatAdminDateTime(selected.decision.reviewed_at)}</Typography.Text>}
         {selected.decision?.reason && <Typography.Paragraph>审核说明：{selected.decision.reason}</Typography.Paragraph>}
       </Flex>}
     </Drawer>

@@ -176,6 +176,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
         schoolRole={role}
         pageExtra={
           <div className="scope-toolbar">
+            <Tag>时间：默认北京时间</Tag>
             {isStatistics ? <Tag>数据统计</Tag> : globalScope ? <Tag>范围：全平台</Tag> : <>
               <div>
                 <span className="field-caption">{reportScopePicker ? '报表范围' : '当前学校'}</span>

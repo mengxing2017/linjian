@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Input, Space } from 'antd'
 import { registrationSettings, type RegistrationSettings } from './api'
 import { notifySuccess } from '../../../shared/notify'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 
 export function MiniappRegistrationSettings() {
@@ -84,7 +84,7 @@ export function MiniappRegistrationSettings() {
       <Input id="registration-prefix" value={prefix} disabled={busy || !settings} onChange={(event) => setPrefix(event.target.value)} />
       <span>{length}/91 个字符；示例：{normalized}583194726</span>
       {!valid && settings && <Alert type="warning" title="请输入 1～91 个字符，不能包含换行或控制字符" />}
-      {settings && <span>修订号：{settings.revision}；修改时间：{formatDate(settings.updated_at)}；操作人：{settings.updated_by_name || '系统初始化'}</span>}
+      {settings && <span>修订号：{settings.revision}；修改时间：{formatAdminDateTime(settings.updated_at)}；操作人：{settings.updated_by_name || '系统初始化'}</span>}
       <Space>
         <Button type="primary" loading={busy} disabled={!settings || !valid || !dirty || conflict} onClick={() => void save()}>保存前缀</Button>
         <Button disabled={busy} onClick={reload}>重新加载</Button>

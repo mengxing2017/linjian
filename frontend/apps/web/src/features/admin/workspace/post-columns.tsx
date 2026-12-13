@@ -4,7 +4,7 @@ import { DownOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
 import { workspace, postImageAssetIds, type PostManagementView } from './api'
 import { PrivateGallery } from '../../../shared/private-gallery'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 export const postAuditLabels = { pending: '待审核', approved: '已通过', rejected: '已驳回' }
 export const postStatusLabels = {
   visible: '正常',
@@ -50,7 +50,7 @@ export function postColumns(
     { title: '投稿来源', width: 140, render: (_, row) => ({ miniapp: '小程序投稿', web: '后台直接发布', seed: '运营仿真' })[row.created_via] },
     { title: '模拟批次', dataIndex: 'seed_batch_id', width: 180, ellipsis: true },
     { title: '创建操作者', dataIndex: 'created_by', width: 180, ellipsis: true },
-    { title: '发布时间', width: 180, render: (_, row) => formatDate(row.display_published_at) },
+    { title: '发布时间', width: 180, render: (_, row) => formatAdminDateTime(row.display_published_at) },
     { title: '学校', dataIndex: 'school_name', width: 150, ellipsis: true },
     { title: '昵称', dataIndex: 'author_nickname', width: 140, ellipsis: true },
     { title: '标签名称', width: 180, render: (_, r) => r.tags.join('、') || '—' },
@@ -106,7 +106,7 @@ export function postColumns(
       width: 190,
       render: (_, r) => <PostGallery school={school} images={r.images} />,
     },
-    { title: '创建时间', width: 180, render: (_, r) => formatDate(r.created_at) },
+    { title: '创建时间', width: 180, render: (_, r) => formatAdminDateTime(r.created_at) },
   ]
 }
 

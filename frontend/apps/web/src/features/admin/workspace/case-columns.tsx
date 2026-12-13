@@ -1,7 +1,7 @@
 import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { Button, Tag, Tooltip, type TableColumnsType } from 'antd'
 import type { CaseManagementView, CaseState } from './api'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 
 export const caseStates: Record<CaseState, string> = { open: '待处理', resolved: '已处理', dismissed: '已驳回' }
 export function CaseStateTag({ state }: { state: CaseState }) {
@@ -14,7 +14,7 @@ export function caseColumns(open: (id: string) => void): TableColumnsType<CaseMa
     { title: '举报人', dataIndex: 'reporter_name', width: 140 },
     { title: '学校', dataIndex: 'school_name', width: 160 },
     { title: '处理状态', key: 'state', width: 120, render: (_, row) => <CaseStateTag state={row.state} /> },
-    { title: '举报时间', key: 'created', width: 180, render: (_, row) => formatDate(row.created_at) },
-    { title: '处理时间', key: 'handled', width: 180, render: (_, row) => formatDate(row.handled_at, '—') },
+    { title: '举报时间', key: 'created', width: 180, render: (_, row) => formatAdminDateTime(row.created_at) },
+    { title: '处理时间', key: 'handled', width: 180, render: (_, row) => formatAdminDateTime(row.handled_at, '—') },
   ]
 }

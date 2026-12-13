@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Input, Modal, Space, Table, Drawer } from 'antd'
 import { workspace, type PostManagementFilter, type PostManagementView } from './api'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { postColumns } from './post-columns'
 import { ReviewDetail } from './post-reviews'
@@ -272,7 +272,7 @@ export function PostManagement({
                 <span>
                   {recommendationStates[row.source_summary.state]}
                   <br />
-                  {formatDate(row.source_summary.created_at)}
+                  {formatAdminDateTime(row.source_summary.created_at)}
                 </span>
               ) : (
                 '尚无推送记录'

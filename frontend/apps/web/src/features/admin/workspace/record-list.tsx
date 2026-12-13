@@ -8,7 +8,7 @@ import {
 import { workspace, type Row } from './api'
 import { ListPanel } from '../../../shared/list-panel'
 import { PaginationControls } from '../../../shared/pagination-controls'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { label } from '../../../shared/label'
 import { stateLabel } from './state-label'
 
@@ -77,7 +77,7 @@ export function RecordList<T extends Row = Row>({
           scroll={{ x: scrollWidth }}
           columns={[
             ...columns(setSelectedId),
-            ...(showCreatedAt ? [{ title: '创建时间', key: 'created', width: 180, render: (_: unknown, row: T) => formatDate(row.created_at) }] : []),
+            ...(showCreatedAt ? [{ title: '创建时间', key: 'created', width: 180, render: (_: unknown, row: T) => formatAdminDateTime(row.created_at) }] : []),
             { title: '操作', key: 'actions', width: 150, fixed: 'right', render: (_, row) => <Space size={0}>
               <Button type="link" onClick={() => setSelectedId(row.id)}>详情</Button>
               {rowActions?.(row, close)}
@@ -132,7 +132,7 @@ export function RecordInformation({ record, statusLabel = '状态', extra = [] }
     { key: 'id', label: '记录 ID', children: record.id },
     ...extra,
     { key: 'status', label: statusLabel, children: <Tag>{stateLabel(record.audit_status ?? record.state ?? record.kind)}</Tag> },
-    { key: 'created', label: '创建时间', children: formatDate(record.created_at) },
+    { key: 'created', label: '创建时间', children: formatAdminDateTime(record.created_at) },
   ]} />
 }
 
@@ -143,7 +143,7 @@ export function RecordBody({ record: row }: { record: Row }) {
     {row.contact && <p>联系方式：{label(row.contact)}</p>}
     {row.visibility && <Tag>{stateLabel(row.visibility)}</Tag>}
     {row.reconciliation && <p>核对结果：{stateLabel(row.reconciliation)} · {label(row.reconciliation_note)}</p>}
-    <small>{formatDate(row.created_at)} {row.id}</small>
+    <small>{formatAdminDateTime(row.created_at)} {row.id}</small>
     {row.detail && <pre>{label(row.detail)}</pre>}
     {row.url && <p><a href={label(row.url)} target="_blank" rel="noreferrer">查看资源链接</a></p>}
   </>

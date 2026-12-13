@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Drawer, Space, Table, Upload } from 'antd'
 import { workspace, type PostImportPreview } from './api'
 import { createIdempotencyUuid } from '../../../shared/idempotency-key'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 export function PostImport({
   school,
   close,
@@ -161,7 +161,7 @@ export function PostImport({
       {job && (
         <>
           <p>
-            预览有效期：{formatDate(job.expires_at)}；有效 {job.rows.length} 条，错误{' '}
+            预览有效期：{formatAdminDateTime(job.expires_at)}；有效 {job.rows.length} 条，错误{' '}
             {job.errors.length} 条。
           </p>
           {job.state === 'expired' && <Alert type="warning" title="预览已过期，请重新选择文件" />}

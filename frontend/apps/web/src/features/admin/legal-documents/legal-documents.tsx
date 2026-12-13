@@ -1,3 +1,4 @@
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Drawer, Input, Space, Tabs } from 'antd'
 import { legalDocuments, legalTitles, validLegalContent, type LegalDocumentKind, type LegalDocument, type LegalRevision } from './api'
@@ -67,7 +68,7 @@ function Editor({ kind, dirtyChanged }: { kind: LegalDocumentKind; dirtyChanged:
   }
   return <Card title={legalTitles[kind]}>
     {error && <Alert type="error" showIcon title={error} />}
-    <p>{document?.content ? '已配置' : '未配置'} · 版本 {document?.revision ?? '—'} · {document?.updated_at ? new Date(document.updated_at).toLocaleString() : '—'} · {document?.updated_by_name ?? '—'}</p>
+    <p>{document?.content ? '已配置' : '未配置'} · 版本 {document?.revision ?? '—'} · {formatAdminDateTime(document?.updated_at)} · {document?.updated_by_name ?? '—'}</p>
     <Input.TextArea aria-label={`${legalTitles[kind]}正文`} rows={18} value={content} disabled={busy || !document} onChange={event => setContent(event.target.value)} placeholder="输入完整纯文本正文，保留换行。不填写时用户端不显示，已有内容请通过清空按钮撤下。" />
     <p>{Array.from(content).length}/50000 字符，支持纯文本，不执行 HTML 或外链。</p>
     <Space wrap>
@@ -79,7 +80,7 @@ function Editor({ kind, dirtyChanged }: { kind: LegalDocumentKind; dirtyChanged:
     </Space>
     <Drawer title={`${legalTitles[kind]}预览`} open={preview} onClose={() => setPreview(false)}><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{content}</div></Drawer>
     <Drawer title="修订历史" open={!!history} onClose={() => setHistory(undefined)}>
-      {history?.map(row => <Card key={row.id} title={`版本 ${row.revision} · ${row.updated_by_name}`}><p>{new Date(row.updated_at).toLocaleString()}</p><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.content ?? '已清空'}</div></Card>)}
+      {history?.map(row => <Card key={row.id} title={`版本 ${row.revision} · ${row.updated_by_name}`}><p>{formatAdminDateTime(row.updated_at)}</p><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.content ?? '已清空'}</div></Card>)}
       {history?.length === 0 && <p>暂无修订</p>}
       <Space><Button disabled={busy || page === 1} onClick={() => void readHistory(page - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={busy || history?.length !== 20} onClick={() => void readHistory(page + 1)}>下一页</Button></Space>
     </Drawer>

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Space, Table, Tag } from 'antd'
 import { registrationBlockApi, registrationBlocksKey } from './api/client'
 import type { RegistrationBlock } from './api/contract'
-import { formatDate } from '../../../shared/format-date'
+import { formatAdminDateTime } from '../../../shared/format-date'
 import { GovernancePageControls, GovernanceReadError } from './governance-pagination'
 import { RegistrationBlockConfirmation } from './registration-block-confirmation'
 import { accountLookup, GovernanceSearchForm, type GovernanceSearch } from './governance-search'
@@ -34,7 +34,7 @@ export function RegistrationBlocks({ search, onSearch, onLocate, onReviews }: {
         { title: '状态', render: (_, block) => <Tag color={block.status === 'active' ? 'volcano' : 'default'}>{block.status === 'active' ? '禁止注册' : '已解除'}</Tag> },
         { title: '来源', render: (_, block) => originLabel[block.origin] },
         { title: '禁令编号', dataIndex: 'id', width: 285 },
-        { title: '创建时间', render: (_, block) => formatDate(block.created_at) },
+        { title: '创建时间', render: (_, block) => formatAdminDateTime(block.created_at) },
         { title: '操作', fixed: 'right', width: 115, render: (_, block) => <Button size="small" onClick={() => setViewing(block)}>查看并核对</Button> },
       ]} />
     <GovernancePageControls page={page} change={next => onSearch({ ...search, page: next })} count={query.data?.length} busy={query.isFetching} error={query.isError} subject="禁令" />
@@ -42,8 +42,8 @@ export function RegistrationBlocks({ search, onSearch, onLocate, onReviews }: {
       <GovernanceSubjectView subject={subject} detail />
       <p>禁令编号：{viewing.id}</p><p>来源：{originLabel[viewing.origin]}</p>
       <p>状态：{viewing.status === 'active' ? '禁止注册' : '已解除'}</p>
-      <p>原因：{viewing.reason}</p><p>创建时间：{formatDate(viewing.created_at)}</p>
-      <p>解除时间：{viewing.revoked_at ? formatDate(viewing.revoked_at) : '—'}</p>
+      <p>原因：{viewing.reason}</p><p>创建时间：{formatAdminDateTime(viewing.created_at)}</p>
+      <p>解除时间：{viewing.revoked_at ? formatAdminDateTime(viewing.revoked_at) : '—'}</p>
       {resolvedSubject(subject) ? <Space wrap>
         {subject.lifecycle === 'active' && <Button onClick={() => onLocate(subject.account_id)}>查看原账号</Button>}
         <Button onClick={() => onReviews(subject.account_id)}>查询同原账号的注销复核</Button>
