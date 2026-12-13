@@ -40,17 +40,9 @@ export function leavePublish() {
   if (previous && rootForPath(previous.route ?? '')?.id === root) return uni.navigateBack({ delta: 1 })
   return switchRoot(root)
 }
-export async function finishPublish(school: string, post: string) {
-  const scope = scopeKey()
-  const root = publishOrigin()
-  const pages = getCurrentPages()
+export function finishPublish(school: string, post: string) {
   const url = `/pages/index/detail?school=${encodeURIComponent(school)}&id=${encodeURIComponent(post)}`
-  if (rootForPath(pages[pages.length - 2]?.route ?? '')?.id === root) {
-    await uni.redirectTo({ url })
-  } else {
-    await switchRoot(root)
-    if (scope === scopeKey()) await openPage(url)
-  }
+  return uni.redirectTo({ url })
 }
 export function openPage(url: string) {
   const root = rootForPath(url)

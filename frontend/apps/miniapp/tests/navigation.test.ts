@@ -58,10 +58,11 @@ it('replaces the editor with a detail page while retaining the source root', asy
   await finishPublish('school', 'post')
   expect(uni.redirectTo).toHaveBeenCalledWith({ url: '/pages/index/detail?school=school&id=post' })
 })
-it('creates a home root before opening a directly entered successful post', async () => {
+it('replaces a directly entered publisher with the successful post in one route transition', async () => {
   mocks.scope = 'direct-entry'
   pages = [{ route: 'pages/index/publish' }]
   await finishPublish('school', 'post')
-  expect(uni.switchTab).toHaveBeenCalledWith({ url: '/pages/tabs/home' })
-  expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/index/detail?school=school&id=post' })
+  expect(uni.redirectTo).toHaveBeenCalledExactlyOnceWith({ url: '/pages/index/detail?school=school&id=post' })
+  expect(uni.switchTab).not.toHaveBeenCalled()
+  expect(uni.navigateTo).not.toHaveBeenCalled()
 })
