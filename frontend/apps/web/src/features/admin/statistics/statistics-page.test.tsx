@@ -4,8 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { StatisticsPage } from './statistics-page'
 import { emptyReport } from './charts/test-fixtures'
-import { statisticsApi, statisticsPermissions, type StatisticsReport, type StatisticsView } from './api'
-vi.mock('./api', () => ({ statisticsPermissions: { mine: vi.fn().mockResolvedValue({effective_permissions:['statistics.school.read','statistics.school.export']}) }, statisticsApi: { report: vi.fn(), export: vi.fn(), schools: vi.fn() } }))
+import { ApiError, statisticsApi, statisticsPermissions, type StatisticsReport, type StatisticsView } from './api'
+vi.mock('./api', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./api')>(),
+  statisticsPermissions: { mine: vi.fn().mockResolvedValue({effective_permissions:['statistics.school.read','statistics.school.export']}) },
+  statisticsApi: { report: vi.fn(), export: vi.fn(), schools: vi.fn() },
+}))
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -406,4 +410,116 @@ it('removes cached charts when a refresh loses access to the school', async () =
   fireEvent.click(screen.getByRole('button', { name: /刷\s*新/ }))
   await screen.findByText('该学校管理授权已撤销')
   expect(screen.queryByRole('figure')).toBeNull()
+})
+
+function activityReport(): StatisticsReport {
+  const report = emptyReport()
+  return {
+    ...report, view: 'activity',
+    summary: { ...report.summary, active_users: 21, registered_participants: 24, participation_rate: 114.3 },
+    coverage: { ...report.coverage, activity: true },
+    buckets: [{ ...report.buckets[0], coverage: { ...report.coverage, activity: true },
+      metrics: { ...report.summary, active_users: 4, registered_participants: 5, participation_rate: 125 } },
+    { ...report.buckets[0], key: 'future', start_at: '2026-11-16T16:00:00Z', state: 'future' }],
+  }
+}
+
+it('keeps activity controls local and shows raw rates alongside coverage gaps', async () => {
+  const report = activityReport()
+  vi.mocked(statisticsApi.report).mockResolvedValue({ ...report, summary: emptyReport().summary, coverage: emptyReport().coverage })
+  show(true, '', 'activity')
+  await screen.findByRole('figure', { name: '访问活跃与内容参与人数趋势' })
+  expect(screen.getByText('活跃采集不完整')).toBeTruthy()
+  const summary = screen.getByRole('region', { name: '本期核心指标' })
+  expect(within(summary).getAllByText('—')).toHaveLength(2)
+  expect(screen.queryByText(/帖子总量含仿真发帖/)).toBeNull()
+  expect(screen.queryByRole('button', { name: '导出当前周期 CSV' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '查看图表数据' }))
+  expect(screen.getByText(/^4人；/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('checkbox', { name: '访问活跃人数' }))
+  expect(screen.queryByRole('columnheader', { name: '访问活跃人数' })).toBeNull()
+  fireEvent.click(screen.getByRole('radio', { name: '参与率' }))
+  expect(screen.getByText(/参与率超过 100%/)).toBeTruthy()
+  expect(screen.getByText(/^125%/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('radio', { name: '人数' }))
+  expect((screen.getByRole('checkbox', { name: '访问活跃人数' }) as HTMLInputElement).checked).toBe(false)
+  expect(statisticsApi.report).toHaveBeenCalledExactlyOnceWith(undefined, expect.objectContaining({ view: 'activity', comparison: 'none' }), expect.any(AbortSignal))
+})
+
+it('preserves the current activity snapshot on a failed refresh but hides it after access is revoked', async () => {
+  vi.mocked(statisticsApi.report).mockResolvedValue(activityReport())
+  show(false, '', 'activity')
+  expect(await screen.findByText('21')).toBeTruthy()
+  fireEvent.click(screen.getByRole('radio', { name: '参与率' }))
+  fireEvent.click(screen.getByText('周期明细与导出'))
+  vi.mocked(statisticsApi.report).mockRejectedValueOnce(new Error('刷新超时'))
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+  await screen.findByText('刷新超时')
+  expect(screen.getByRole('figure', { name: '内容参与率趋势' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '导出当前周期 CSV' })).toBeTruthy()
+  vi.mocked(statisticsApi.report).mockRejectedValueOnce(new ApiError(403, 'forbidden', '学校权限已撤销'))
+  fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }))
+  await screen.findByText('学校权限已撤销')
+  expect(screen.queryByText('21')).toBeNull()
+  expect(screen.queryByRole('figure')).toBeNull()
+  expect(screen.queryByRole('button', { name: '导出当前周期 CSV' })).toBeNull()
+  vi.mocked(statisticsApi.report).mockRejectedValueOnce(new Error('暂时无法确认权限'))
+  fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }))
+  await screen.findByText('暂时无法确认权限')
+  expect(screen.queryByRole('figure')).toBeNull()
+})
+
+it('shows known activity zero and hides the CSV action from a read-only school account', async () => {
+  vi.mocked(statisticsPermissions.mine).mockResolvedValueOnce({
+    id: 'u', school_id: 'a', username: 'operator', display_name: '运营', role: 'admin', active: true,
+    mode: 'school', revision: '1', catalog_version: '1', overrides: [], effective_permissions: ['statistics.school.read'],
+  })
+  const report = activityReport()
+  const zeros = { ...report.summary, active_users: 0, registered_participants: 0, participation_rate: null }
+  vi.mocked(statisticsApi.report).mockResolvedValue({ ...report, summary: zeros, period: 'day', granularity: 'hour', buckets: [{ ...report.buckets[0], metrics: zeros }] })
+  show(false, '&statistics_period=day&statistics_date=2026-11-16', 'activity')
+  expect(await screen.findByText('所选期间可用指标均为 0。')).toBeTruthy()
+  fireEvent.click(screen.getByRole('radio', { name: '参与率' }))
+  expect(screen.getByText('本期访问活跃为 0，参与率不可用。')).toBeTruthy()
+  fireEvent.click(screen.getByText('周期明细与导出'))
+  expect(screen.queryByRole('button', { name: '导出当前周期 CSV' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '2026/11/16 00:00' })).toBeNull()
+  expect(statisticsApi.report).toHaveBeenCalledExactlyOnceWith('a', expect.objectContaining({ view: 'activity', period: 'day' }), expect.any(AbortSignal))
+})
+
+it('uses the selected activity comparison and exports the current snapshot only', async () => {
+  const report = activityReport()
+  vi.mocked(statisticsApi.report).mockImplementation(async (_scope, query) => ({
+    ...report, period: 'year', granularity: 'month', id: query?.comparison ?? 'none',
+    comparisons: query?.comparison === 'previous' ? [{ kind: 'previous', reason: '自然年不支持环比', window: null, metrics: null, changes: {}, buckets: [] }] : [],
+  }))
+  vi.mocked(statisticsApi.export).mockRejectedValue(new Error('暂时无法导出'))
+  show(true, '&statistics_period=year&statistics_date=2026-11-16&statistics_status=normal', 'activity')
+  await screen.findByRole('figure', { name: '访问活跃与内容参与人数趋势' })
+  fireEvent.mouseDown(screen.getByLabelText('图表对比期'))
+  fireEvent.click(await screen.findByText('环比', { exact: true }))
+  expect(await screen.findByText('自然年不支持环比')).toBeTruthy()
+  fireEvent.click(screen.getByText('周期明细与导出'))
+  fireEvent.click(screen.getByRole('button', { name: '导出当前周期 CSV' }))
+  await screen.findByText('暂时无法导出')
+  expect(statisticsApi.export).toHaveBeenCalledWith(undefined, 'previous', 'periods')
+  fireEvent.click(screen.getByRole('button', { name: '2026/11/16 00:00' }))
+  await waitFor(() => expect(statisticsApi.report).toHaveBeenLastCalledWith(undefined,
+    expect.objectContaining({ view: 'activity', period: 'month', anchor_date: '2026-11-16', school_status: 'normal' }), expect.any(AbortSignal)))
+})
+
+it.each([
+  ['2026-11-16', true],
+  ['2024-11-16', false],
+])('validates a custom activity window starting %s', async (start, valid) => {
+  vi.mocked(statisticsApi.report).mockResolvedValue({ ...activityReport(), period: 'custom', granularity: 'week' })
+  show(true, `&statistics_period=custom&statistics_start=${start}&statistics_end=2026-11-22&statistics_granularity=week`, 'activity')
+  if (valid) {
+    await screen.findByText('按周 · 人')
+    expect(statisticsApi.report).toHaveBeenCalledExactlyOnceWith(undefined,
+      expect.objectContaining({ view: 'activity', period: 'custom', start_date: start, granularity: 'week' }), expect.any(AbortSignal))
+  } else {
+    expect(await screen.findByText(/自定义范围最多 366 天/)).toBeTruthy()
+    expect(statisticsApi.report).not.toHaveBeenCalled()
+  }
 })
