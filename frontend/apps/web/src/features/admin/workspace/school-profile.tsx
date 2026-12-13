@@ -500,9 +500,6 @@ export function Schools({
   const change = (v: Partial<SchoolFilters>) => setFilters((f) => ({ ...f, ...v, page: 1 }))
   return (
     <Space orientation="vertical" className="full-width">
-      <Button type="primary" onClick={openCreate}>
-        新建
-      </Button>
       {q.error && <Alert type="error" title={q.error.message} />}
       {notice && (
         <Alert
@@ -535,7 +532,7 @@ export function Schools({
           }
         />
       )}
-      <Space wrap>
+      <Space wrap role="group" aria-label="学校列表筛选与操作">
         <Input
           aria-label="搜索名称、简称或区域"
           placeholder="名称 / 简称 / 区域"
@@ -573,6 +570,9 @@ export function Schools({
           ]}
           onChange={(status) => change({ status })}
         />
+        <Button type="primary" onClick={openCreate}>
+          新建
+        </Button>
       </Space>
       <Table<School>
         className="linjian-data-table"
