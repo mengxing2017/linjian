@@ -1,5 +1,6 @@
 import type { ImageRef } from '../product-workflows/client'
 import type { BannerAction, EffectiveService } from './services'
+import type { HomeEntryDisplay } from './home-entries'
 export type Module = 'group-qrcodes' | 'home-banners'
 export type FeedbackType = 'product_suggestion' | 'bug_report' | 'other'
 export interface OperationInput {
@@ -64,6 +65,7 @@ export interface Feedback {
 export interface Display {
   id: string
   server_time: string
+  home_entries: HomeEntryDisplay
   qrcode: OperationResource | null
   banners: OperationResource[]
   shortcuts: EffectiveService[]

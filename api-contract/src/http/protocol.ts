@@ -104,6 +104,8 @@ export function decodeResource(value: unknown): Record<string, unknown> {
 /** Explicit aliases for action routes whose target resource differs from the URL leaf. */
 export function resourceType(path: string): string {
   const directPath = path.split('?')[0]
+  if (/^\/api\/v1\/schools\/[^/]+\/home-entry-config(?:\/preview)?$/.test(directPath)) return directPath.endsWith('/preview') ? 'home-entry-preview' : 'home-entry-config'
+  if (/^\/api\/v1\/schools\/[^/]+\/home-entries\/[^/]+\/resolve$/.test(directPath)) return 'home-entry-resolve'
   if (directPath === '/api/v1/service-icons') return 'service-icons'
   if (/^\/api\/v1\/(miniapp|platform)\/(official-)?direct-message-conversations/.test(directPath)) {
     if (directPath.endsWith('/messages')) return 'direct-messages'

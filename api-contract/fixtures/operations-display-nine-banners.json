@@ -4,6 +4,7 @@
     "id": "current",
     "attributes": {
       "server_time": "2026-11-10T09:00:00Z",
+      "home_entries": {"id":"school","revision":0,"carousel":{"autoplay":true,"interval_seconds":5},"items":[]},
       "qrcode": null,
       "banners": [
         {
