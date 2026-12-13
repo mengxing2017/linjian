@@ -321,14 +321,25 @@ it('requests a comparison only after it is selected', async () => {
 })
 
 it('switches registration modes without requests and preserves mode when refreshing the snapshot', async () => {
-  const { fireEvent } = await import('@testing-library/react')
-  const report = { ...emptyReport(), view: 'registration' as const }
+  const report = { ...emptyReport(), view: 'registration' as const, registration_groups: { unassigned: 1, unknown: 3 } }
   vi.mocked(statisticsApi.report).mockResolvedValue(report)
   show(true, '', 'registration')
   await screen.findByRole('figure', { name: '新增注册趋势' })
-  fireEvent.click(screen.getByLabelText('累计注册（截至该时段结束）'))
-  fireEvent.click(screen.getByLabelText('新注册参与人数'))
-  fireEvent.click(screen.getByLabelText('新注册参与率'))
+  const summary = screen.getByRole('region', { name: '本期核心指标' })
+  expect(within(summary).getAllByRole('article')).toHaveLength(2)
+  expect(screen.queryByRole('button', { name: /导出/ })).toBeNull()
+  for (const label of ['累计注册', '新注册参与人数', '新注册参与率']) {
+    fireEvent.mouseDown(screen.getByLabelText('趋势指标'))
+    fireEvent.click(await screen.findByText(label, { exact: true }))
+    expect(screen.getByRole('figure', { name: `${label}趋势` })).toBeTruthy()
+  }
+  expect(screen.getByText('本期无新增，参与率不可用。')).toBeTruthy()
+  fireEvent.click(screen.getByText('明细与分布'))
+  fireEvent.click(screen.getByLabelText('注册归属分布'))
+  const assignment = screen.getByRole('table', { name: '注册归属分布' })
+  expect(within(assignment).getByRole('row', { name: '未归属学校 1' })).toBeTruthy()
+  expect(within(assignment).getByRole('row', { name: '学校归属数据缺失 3' })).toBeTruthy()
+  expect(within(assignment).getByRole('row', { name: '已知学校 —' })).toBeTruthy()
   expect(statisticsApi.report).toHaveBeenCalledTimes(1)
   vi.mocked(statisticsApi.report).mockResolvedValue({
     ...report,
@@ -337,9 +348,53 @@ it('switches registration modes without requests and preserves mode when refresh
   })
   fireEvent.click(screen.getByRole('button', { name: /刷\s*新/ }))
   await waitFor(() => expect(statisticsApi.report).toHaveBeenCalledTimes(2))
-  await screen.findByText(/北京时间；数据截至 2026\/11\/18 00:00/)
+  await screen.findByText('截至 2026/11/18 00:00')
   expect(screen.getByRole('figure', { name: '新注册参与率趋势' })).toBeTruthy()
+  expect(screen.getByRole('table', { name: '注册归属分布' })).toBeTruthy()
   expect(statisticsApi.schools).not.toHaveBeenCalled()
+})
+
+it('retains the selected comparison locally while showing cumulative registration without a comparison', async () => {
+  const report = emptyReport()
+  const comparisons = [{ kind: 'year', window: report.window, reason: null, metrics: report.summary, changes: {}, buckets: report.buckets }]
+  vi.mocked(statisticsApi.report).mockImplementation(async (_scope, query) => ({
+    ...report, view: 'registration', comparisons: query?.comparison === 'year' ? comparisons : [],
+  }))
+  show(true, '', 'registration')
+  await screen.findByRole('figure', { name: '新增注册趋势' })
+  fireEvent.mouseDown(screen.getByLabelText('图表对比期'))
+  fireEvent.click(await screen.findByText('同比', { exact: true }))
+  await screen.findByText('虚线为同比同期')
+  fireEvent.mouseDown(screen.getByLabelText('趋势指标'))
+  fireEvent.click(await screen.findByText('累计注册', { exact: true }))
+  expect((screen.getByLabelText('图表对比期') as HTMLInputElement).disabled).toBe(true)
+  expect(screen.queryByText('虚线为同比同期')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '查看图表数据' }))
+  expect(screen.queryByRole('columnheader', { name: /同比/ })).toBeNull()
+  fireEvent.mouseDown(screen.getByLabelText('趋势指标'))
+  fireEvent.click(await screen.findByText('新增注册', { exact: true }))
+  expect(screen.getByText('虚线为同比同期')).toBeTruthy()
+  expect(screen.getByRole('columnheader', { name: /同比/ })).toBeTruthy()
+  expect(vi.mocked(statisticsApi.report).mock.calls.map(([, query]) => query?.comparison)).toEqual(['none', 'year'])
+})
+
+it('shows only permitted registration details, with unknown cumulative data and no CSV export', async () => {
+  vi.mocked(statisticsPermissions.mine).mockResolvedValueOnce({
+    id: 'u', school_id: 'a', username: 'operator', display_name: '运营', role: 'admin', active: true,
+    mode: 'school', revision: '1', catalog_version: '1', overrides: [], effective_permissions: ['statistics.school.read'],
+  })
+  const report = emptyReport()
+  vi.mocked(statisticsApi.report).mockResolvedValue({
+    ...report, view: 'registration', full_site: false, school_id: 'a', school_names: ['甲校'],
+    summary: { ...report.summary, cumulative_registrations: null },
+    coverage: { ...report.coverage, registration_base: false },
+  })
+  show(false, '', 'registration')
+  expect(await screen.findByText('累计基数缺失或异常')).toBeTruthy()
+  fireEvent.click(screen.getByText('明细与分布'))
+  expect(screen.queryByLabelText('注册归属分布')).toBeNull()
+  expect((screen.getByRole('button', { name: '导出当前周期 CSV' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(statisticsApi.export).not.toHaveBeenCalled()
 })
 
 it('removes cached charts when a refresh loses access to the school', async () => {
