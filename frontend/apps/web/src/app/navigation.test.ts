@@ -24,7 +24,7 @@ it('exposes complete forum management without sending capabilities', () => {
   ).toEqual({
     statistics: ['statistics', 'statistics-content', 'statistics-registration', 'statistics-activity', 'statistics-schools'],
     forum: ['posts', 'home-menu', 'cases', 'blocked-words', 'platform-blocked-words'],
-    operations: ['group-qrcodes','home-banners','home-shortcuts','operation-reports','customer-config','feedback'],
+    operations: ['group-qrcodes','home-entry-config','home-banners','home-shortcuts','operation-reports','customer-config','feedback'],
     school: ['message-advertisements', 'message-advertisement-reviews', 'schools', 'miniapp-users', 'school-changes', 'members', 'settings'],
     source: ['source-connections', 'source-bindings', 'source-outbox'],
     administration: ['official-direct-messages', 'administrators', 'accounts', 'site-settings', 'legal-documents', 'miniapp-registration-settings', 'miniapp-account-governance', 'audit'],
@@ -37,6 +37,8 @@ it('exposes complete forum management without sending capabilities', () => {
 it('keeps platform account and school management separate from school operators', () => {
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).toContain('posts')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).toContain('group-qrcodes')
+  expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).not.toContain('home-entry-config')
+  expect(visibleNavigationKeys(false, 'operator', [...rolePermissions('operator'), 'operation.home_entry.read'])).toContain('home-entry-config')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).not.toContain('customer-config')
   expect(visibleNavigationKeys(true)).toContain('customer-config')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).not.toContain('accounts')
