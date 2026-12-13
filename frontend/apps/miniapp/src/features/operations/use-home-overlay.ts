@@ -1,6 +1,6 @@
 import { computed, nextTick, shallowRef } from 'vue'
 
-type Overlay = { kind: 'none' } | { kind: 'bannerPreview' | 'groupQr' | 'groupQrPreview' | 'contact' | 'contactPreview'; id: string }
+type Overlay = { kind: 'none' } | { kind: 'bannerPreview' | 'groupQr' | 'groupQrPreview' | 'contact' | 'contactPreview' | 'homeEntry'; id: string }
 interface QrRequest { id: string; valid: () => boolean; opened: () => void }
 
 export function useHomeOverlay() {
@@ -36,6 +36,12 @@ export function useHomeOverlay() {
       drain()
     },
     closeBanner: (id: string) => close('bannerPreview', id),
+    openEntry(id: string) {
+      if (state.value.kind !== 'none') return false
+      state.value = { kind: 'homeEntry', id }
+      return true
+    },
+    closeEntry: (id: string) => close('homeEntry', id),
     openContact() {
       if (state.value.kind !== 'none') return false
       state.value = { kind: 'contact', id: 'customer' }
