@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { defineComponent, h } from 'vue'
 import * as concurrency from '../src/shared/concurrency'
 import { useHomeDisplay } from '../src/features/operations/use-home-display'
@@ -13,6 +14,11 @@ afterEach(() => {
   cleanup.splice(0).forEach(unmount => unmount())
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+it('enables native mode for home shortcut impression observers', () => {
+  const source = readFileSync(new URL('../src/features/operations/HomeShortcuts.vue', import.meta.url), 'utf8')
+  expect(source).toContain('createObserver(instance.proxy, { nativeMode: true })')
 })
 
 function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<string, unknown>[] = [], entries: Record<string, unknown>[] = []) {
