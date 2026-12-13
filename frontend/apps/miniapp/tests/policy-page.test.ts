@@ -3,6 +3,7 @@ import { nextTick, ref } from 'vue'
 import { createPolicyPage, type PolicyAccess } from '../src/pages/user/features/legal-documents/policy-page'
 import { component, mount, text } from './support/vue-component'
 import type { LegalDocument } from '../src/features/legal-documents/api'
+import { formatBusinessDateTime } from '../src/shared/business-date'
 
 const document: LegalDocument = { id: 'privacy_policy', kind: 'privacy_policy', revision: 1, content: '已发布隐私正文', updated_at: '2026-12-01T00:00:00Z' }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -100,6 +101,7 @@ function policyScreen(options: { loggedIn?: boolean; registration?: boolean; inv
   const restore = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('uni', { setNavigationBarTitle: vi.fn(), navigateBack: vi.fn() })
   const screen = component(new URL('../src/pages/user/policy.vue', import.meta.url), {
+    '../../shared/business-date': { formatBusinessDateTime },
     '@dcloudio/uni-app': {
       onLoad: (callback: typeof callbacks.load) => { callbacks.load = callback },
       onShow: (callback: typeof callbacks.show) => { callbacks.show = callback },
@@ -125,6 +127,7 @@ it.each([{ loggedIn: true }, { registration: true }])('allows verified policy ac
   const test = policyScreen(options)
   await settle()
   expect(text(test.mounted.root)).toContain(document.content)
+  expect(text(test.mounted.root)).toContain('2026-12-01 08:00:00（北京时间）')
   expect(test.login).not.toHaveBeenCalled()
   if (options.registration) expect(test.onboarding).toHaveBeenCalledWith('status', { ticket: 'private-ticket' })
   else expect(test.restore).toHaveBeenCalledWith(true)

@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { parse } from 'vue/compiler-sfc'
 import { component, findAll, mount, tap, text } from './support/vue-component'
+import { formatBusinessDateTime } from '../src/shared/business-date'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -112,6 +113,7 @@ it.each(['user_agreement', 'privacy_policy', undefined, 'invalid'] as const)('ke
   let unload = () => {}
   const unsubscribe = vi.fn()
   const screen = component(new URL('../src/pages/user/policy.vue', import.meta.url), {
+    '../../shared/business-date': { formatBusinessDateTime },
     '@dcloudio/uni-app': {
       onLoad: (callback: (query: { kind?: string }) => void) => callback({ kind }),
       onShow: vi.fn(), onHide: vi.fn(), onUnload: (callback: () => void) => { unload = callback },

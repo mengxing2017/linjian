@@ -1,4 +1,5 @@
 import * as localFiles from '../src/shared/local-files'
+import { formatBusinessDateTime } from '../src/shared/business-date'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import * as page from '../src/shared/use-page'
@@ -55,6 +56,7 @@ async function schoolForm() {
     getFileSystemManager: () => ({ unlink, readFile: ({ success }: { success: (value: unknown) => void }) => success({ data: new ArrayBuffer(2) }) }),
   })
   const screen = component(new URL('../src/pages/user/features/school-changes/SchoolChange.vue', import.meta.url), {
+    '../../shared/business-date': { formatBusinessDateTime },
     '../../shared/local-files': localFiles,
     './api': { schoolChangesApi: api }, './submission': submission, './document-upload': upload,
     '../identity/session': { session: { user: { id: 'account', bound_school_id: 'from' } }, restoreSession: vi.fn().mockResolvedValue(true), login: vi.fn() },
@@ -83,7 +85,7 @@ it('confirms one school submission and retains the receipt after hiding the form
   expect(api.submit).toHaveBeenCalledTimes(1)
   expect(notify).toHaveBeenCalledExactlyOnceWith({ title: '申请已提交，审核结果将在消息－系统中通知', icon: 'none' })
   expect(text(view.root)).toContain('申请已提交，审核结果将在消息－系统中通知')
-  expect(text(view.root)).toContain('2026-12-08T00:00:00Z')
+  expect(text(view.root)).toContain('审核截止（北京时间）：2026-12-08 08:00:00')
   expect(text(view.root)).not.toContain('提交换校申请')
   expect(unlink).toHaveBeenCalled()
 })
