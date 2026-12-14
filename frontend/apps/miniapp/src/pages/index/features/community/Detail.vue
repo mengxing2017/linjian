@@ -261,13 +261,20 @@ async function openPostMenu(copyOnly = false) {
   choices.push({ label: '查看发布时间', action: () => uni.showModal({ title: '发布时间', content: formatContentTimestamp(publishedAt), showCancel: false }) })
   }
   menuBusy.value = true
+  let released = false
   try {
     const choice = await uni.showActionSheet({ itemList: choices.map(item => item.label) })
     if (target !== key() || turn !== displayEpoch || !visible) return
+    if (choices[choice.tapIndex]?.action === copyPost) {
+      menuBusy.value = false
+      released = true
+      await nextTick()
+      if (target !== key() || turn !== displayEpoch || !visible) return
+    }
     await choices[choice.tapIndex]?.action()
   } catch {
     return
-  } finally { if (target === key() && turn === displayEpoch) menuBusy.value = false }
+  } finally { if (!released && target === key() && turn === displayEpoch) menuBusy.value = false }
 }
 function openMore() { return openPostMenu() }
 function longPressBody() { return openPostMenu(true) }
