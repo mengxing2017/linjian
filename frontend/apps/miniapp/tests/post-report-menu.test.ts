@@ -128,6 +128,22 @@ it('does not copy when long press is cancelled or the post changes', async () =>
   mounted.unmount()
 })
 
+it('re-enables more before copying after a long press and can open it again', async () => {
+  const { mounted, uni, button } = await setup()
+  const body = findAll(mounted.root, node => node.props.class === 'body')[0]
+  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 0 })
+  uni.setClipboardData.mockImplementationOnce(() => {
+    expect(button('更多操作').props.disabled).toBe(false)
+  })
+  ;(body.props.onLongpress as () => void)()
+  await vi.waitFor(() => expect(uni.setClipboardData).toHaveBeenCalledOnce())
+  expect(button('更多操作').props.disabled).toBe(false)
+  tap(button('更多操作'))
+  await vi.waitFor(() => expect(uni.showActionSheet).toHaveBeenCalledTimes(2))
+  expect(uni.showActionSheet.mock.calls[1][0].itemList).toContain('举报')
+  mounted.unmount()
+})
+
 it('offers recovery only in a hidden posts original detail without showing its content', async () => {
   const { mounted, api } = await setup()
   api.post.mockRejectedValueOnce(new ContentHiddenError('school', 'post', 'post'))
