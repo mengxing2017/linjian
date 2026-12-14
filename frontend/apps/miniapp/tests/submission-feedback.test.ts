@@ -297,7 +297,7 @@ function nativeFeedback(root: TestNode, values: Record<string, unknown>) {
 }
 const feedbackValues = { feedback_type: 'bug_report', contact: 'wechat-account', content: '输入的反馈' }
 
-it('keeps required labels visible, puts contact first and uses only native form submission', async () => {
+it('keeps required labels visible, puts content first and uses only native form submission', async () => {
   const { view, fill } = feedbackForm()
   fill('标签不会消失'); await settle()
   for (const label of ['反馈类型（必填）', '联系方式（必填）', '反馈内容（必填）']) expect(text(view.root)).toContain(label)
@@ -305,34 +305,25 @@ it('keeps required labels visible, puts contact first and uses only native form 
   expect(text(view.root)).toContain('选填')
   expect(findAll(view.root, target => target.type === 'picker')).toHaveLength(0)
   expect(findAll(view.root, target => target.type === 'radio')).toHaveLength(3)
-  expect(findAll(view.root, target => ['input', 'textarea'].includes(target.type)).map(target => target.props.name)).toEqual(['contact', 'content'])
+  expect(findAll(view.root, target => ['input', 'textarea'].includes(target.type)).map(target => target.props.name)).toEqual(['content', 'contact'])
   expect(findAll(view.root, target => target.props['form-type'] === 'submit')).toHaveLength(1)
   expect(button(view.root, '提交反馈').props.onTap).toBeUndefined()
 })
 
-it('switches fields without submitting and invalidates queued focus and keyboard height on hide', async () => {
+it('hides the submit dock when the keyboard opens and resets on hide', async () => {
   const { view, fill, api } = feedbackForm()
   fill('保留输入'); await settle()
   const contactField = feedbackField(view.root, 'contact'), contentField = feedbackField(view.root, 'content')
-  ;(contentField.props.onFocus as () => void)()
-  await settle()
-  tap(button(view.root, '填写联系方式')); await settle()
-  expect(contactField.props.focus).toBe(true)
-  ;(contactField.props.onConfirm as () => void)()
-  await settle()
+  ;(contactField.props.onConfirm as () => void)(); await settle()
   expect(contentField.props.focus).toBe(true)
   expect(contentField.props.value).toBe('保留输入')
-  expect(contentField.props.onConfirm).toBeUndefined()
-  expect(contentField.props['adjust-position']).toBe(false)
   const keyboard = contentField.props.onKeyboardheightchange as (event: unknown) => void
   keyboard({ detail: { height: 320 } }); await settle()
   const dock = () => findAll(view.root, target => String(target.props.class).includes('feedback-dock'))[0]
-  expect(dock().props.style).toEqual({ bottom: '320px' })
-  tap(button(view.root, '填写联系方式'))
+  expect(dock().style.display).toBe('none')
   view.exposed.value.hide()
   keyboard({ detail: { height: 300 } }); await settle()
-  expect(dock().props.style).toEqual({ bottom: '0px' })
-  expect(contactField.props.focus).toBe(false)
+  expect(dock().style.display).not.toBe('none')
   expect(contentField.props.focus).toBe(false)
   expect(api.submit).not.toHaveBeenCalled()
 })
@@ -381,7 +372,7 @@ it('validates trimmed Unicode limits without truncation and focuses the first te
   expect(text(view.root)).toContain('请填写一种联系方式')
   expect(text(view.root)).toContain('反馈内容最多 500 字')
   expect(feedbackField(view.root, 'content').props.value).toBe('🙂'.repeat(501))
-  expect(feedbackField(view.root, 'contact').props.focus).toBe(true)
+  expect(feedbackField(view.root, 'content').props.focus).toBe(true)
   expect(feedbackField(view.root, 'content').props.maxlength).toBe(-1)
   expect(api.submit).not.toHaveBeenCalled()
   await nativeFeedback(view.root, { ...feedbackValues, contact: '字'.repeat(121) }); await settle()
@@ -464,7 +455,7 @@ it('cancels preflight submission on hide before any request is sent', async () =
   expect(feedbackField(view.root, 'content').props.disabled).toBe(false)
 })
 
-it('keeps screenshot uploader mounted through collapse and preserves service context without duplication', async () => {
+it('keeps screenshot uploader mounted and preserves service context without duplication', async () => {
   const serviceId = '01900000-0000-7000-8000-000000000099'
   const { view, imageMount, imageEvents } = feedbackForm({ serviceId, serviceTitle: '校园服务' })
   await view.exposed.value.show(); await settle()
@@ -472,13 +463,11 @@ it('keeps screenshot uploader mounted through collapse and preserves service con
   expect(original).toContain(serviceId)
   view.exposed.value.hide(); await view.exposed.value.show(); await settle()
   expect(feedbackField(view.root, 'content').props.value).toBe(original)
-  tap(button(view.root, '添加截图（选填）0 / 9')); await settle()
-  imageEvents('busy', true)
-  tap(button(view.root, '收起截图（选填）0 / 9')); await settle()
+  imageEvents('busy', true); await settle()
   expect(imageMount).toHaveBeenCalledTimes(1)
   expect(button(view.root, '图片上传中…').props.disabled).toBe(true)
   imageEvents('busy', false); imageEvents('pending', 1); await settle()
-  expect(text(view.root)).toContain('请展开截图')
+  expect(text(view.root)).toContain('请重试或移除未完成图片')
   imageEvents('pending', 0); await settle()
   expect(button(view.root, '提交反馈').props.disabled).toBe(false)
 })

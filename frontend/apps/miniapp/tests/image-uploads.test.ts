@@ -70,6 +70,26 @@ it('retains failed feedback files and retries the same upload key', async () => 
   expect(form.onPending).toHaveBeenLastCalledWith(0)
 })
 
+it('offers feedback thumbnails with retry, removal and ordering controls', async () => {
+  const form = setup()
+  form.view.props.feedback = true
+  form.uploadImage.mockRejectedValueOnce(new Error('上传失败'))
+  await settle()
+  tap(form.button('添加截图')); await settle()
+  expect(form.onPending).toHaveBeenLastCalledWith(1)
+  tap(form.button('上传失败')); await settle()
+  expect(form.showActionSheet).toHaveBeenCalledWith({ itemList: ['重试图片', '移除图片'] })
+  expect(form.view.props.modelValue).toEqual(['/media/asset'])
+  form.view.props.modelValue = ['/media/first', '/media/second']
+  await settle()
+  const move = findAll(form.view.root, node => node.props['aria-label'] === '前移截图 2')[0]
+  tap(move); await settle()
+  expect(form.view.props.modelValue).toEqual(['/media/second', '/media/first'])
+  const remove = findAll(form.view.root, node => node.props['aria-label'] === '移除截图 1')[0]
+  tap(remove); await settle()
+  expect(form.view.props.modelValue).toEqual(['/media/first'])
+})
+
 it('retries only failed files in a partial batch and permits removing the remaining failures', async () => {
   const form = setup()
   form.chooseImage.mockResolvedValueOnce({ tempFilePaths: ['/first', '/second'] })
