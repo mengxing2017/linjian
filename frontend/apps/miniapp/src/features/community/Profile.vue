@@ -94,8 +94,9 @@ defineExpose({
 .profile-home-button::after { border: 0; }
 .content-title { font-weight: 600; font-size: 28rpx; }
 .profile-summary { display: flex; align-items: center; gap: 20rpx; }
+.profile-summary > .profile-home-button { flex-shrink: 0; }
 .profile-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.profile-copy .heading { font-size: 32rpx; margin: 0; }
+.profile-copy .heading { width: 100%; justify-content: flex-start; font-size: 32rpx; margin: 0; }
 .profile-copy .muted { margin: 4rpx 0 0; line-height: 1.5; }
 .profile-menu :deep(.menu-item) { min-height: 44px; padding: 8rpx 4rpx; gap: 16rpx; border: 0; background: transparent; box-shadow: none; }
 .profile-menu :deep(.menu-item-icon) { width: 52rpx; height: 52rpx; border-radius: 14rpx; }
