@@ -86,7 +86,9 @@ it('reads a hidden display and sends metric IDs and revisioned deletions as JSON
   const transport = vi.fn().mockResolvedValueOnce({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
     .mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: { data: null } })
   const api = createOperationsClient(createClient(transport))
-  expect((await api.display('school')).customer.enabled).toBe(false)
+  const display = await api.display('school')
+  expect(display.customer.enabled).toBe(false)
+  expect(display.home_entries?.items[0].icon_visual).toEqual({ version: 2, asset_key: 'megaphone', tone: 'scarlet' })
   await api.deleteFeedback('school', 'feedback-id', 3)
   expect(JSON.parse(transport.mock.calls[1][0].body)).toEqual({ data: { type: 'feedback', attributes: { revision: 3 } } })
   const event = { event_id: 'event', resource_id: 'ad', event_type: 'view' as const, display_cycle: 'cycle', occurred_at: '2026-11-10T09:00:00Z' }

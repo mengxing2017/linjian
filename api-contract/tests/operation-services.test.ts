@@ -22,6 +22,7 @@ it('decodes the service catalog without manufacturing legacy display fields', as
   const result=await api.catalog('school-one',{page:2,size:24,search:'便民 & 校园'})
   expect(result.token).toBe('4:1')
   expect(result.items[0].icon).toBe('school')
+  expect(result.items[0].icon_visual).toEqual({ version: 2, asset_key: 'campus', tone: 'blue' })
   expect(result.items[0].category_tag).toMatchObject({ name: '常用服务', sort_order: 10 })
   expect(result.items[0]).not.toHaveProperty('image_url')
   expect(transport.mock.calls[0][0].path).toContain('/schools/school-one/operation-services?')
