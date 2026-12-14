@@ -7,9 +7,11 @@ import { imagePath, releaseImages } from '../media/files'
 import { executeServiceChannel } from './service-actions'
 import type { HomeOverlay } from './use-home-overlay'
 import ImagePreview from './ImagePreview.vue'
+import ServiceIcon from './ServiceIcon.vue'
 
 const props = defineProps<{config?: HomeEntryDisplay; active: boolean; offset: number; overlay: HomeOverlay}>()
-const items = shallowRef<HomeEntryDisplayItem[]>([]), index = ref(0), touching = ref(false), failedIcons = ref<string[]>([])
+const emit = defineEmits<{ visibility: [visible: boolean] }>()
+const items = shallowRef<HomeEntryDisplayItem[]>([]), index = ref(0), touching = ref(false)
 const opened = shallowRef<HomeEntryDisplayItem>(), path = ref(''), enlarged = ref(false)
 const resolving = ref(false)
 const pages = computed(() => Array.from({ length: Math.ceil(items.value.length / 3) }, (_, page) => items.value.slice(page * 3, page * 3 + 3)))
@@ -32,6 +34,7 @@ function reconcile() {
   if (revision !== (props.config?.revision ?? -1)) { revision = props.config?.revision ?? -1; index.value = 0; close() }
   if (opened.value && !next.some(item => item.id === opened.value?.id)) close()
   items.value = next
+  emit('visibility', next.length > 0)
   index.value = Math.max(0, Math.min(index.value, Math.ceil(next.length / 3) - 1))
   const nextEnd = Math.min(...next.map(item => item.ends_at ? Date.parse(item.ends_at) : Infinity))
   if (Number.isFinite(nextEnd)) deadline = setTimeout(reconcile, Math.min(nextEnd - now + 1, 2147483647))
@@ -44,7 +47,6 @@ function move(event: Touch) {
 }
 function finish() { origin = undefined; touching.value = false }
 function changed(event: { detail: { current: number; source?: string } }) { index.value = event.detail.current; if (event.detail.source === 'touch') moved = true }
-function icon(key: string) { return `/static/home-entry-icons/${/^[a-z-]+$/.test(key) && !failedIcons.value.includes(key) ? key : 'star'}.png` }
 function failure() { uni.showToast({ title: '入口暂不可用', icon: 'none' }) }
 
 async function open(item: HomeEntryDisplayItem) {
@@ -89,14 +91,17 @@ onUnmounted(() => { if (deadline) globalThis.clearTimeout(deadline); close() })
   <view v-if="pages.length" class="home-entries" aria-label="首页快捷入口">
     <swiper class="entry-swiper" :autoplay="autoplay" :circular="pages.length > 1" :current="index" :interval="(config?.carousel.interval_seconds ?? 5) * 1000" @change="changed" @touchstart="start" @touchmove="move" @touchend="finish" @touchcancel="moved = true; finish()">
       <swiper-item v-for="(page, pageIndex) in pages" :key="pageIndex">
-        <view class="entry-row" :style="{ gridTemplateColumns: `repeat(${Math.min(items.length, 3)}, minmax(0, 1fr))` }">
-          <button v-for="item in page" :key="item.id" class="entry-button lj-button--plain" @tap.stop="open(item)">
-            <image :src="icon(item.icon_key)" mode="aspectFit" class="entry-icon" @error="failedIcons = [...failedIcons, item.icon_key]" />
-            <text>{{ item.title }}</text><text v-if="item.promoted" class="promotion">推广</text>
+        <view class="entry-row">
+          <button v-for="item in page" :key="item.id" class="entry-button lj-button--plain" :aria-label="item.title + (item.promoted ? '，推广' : '')" @tap.stop="open(item)">
+            <ServiceIcon namespace="home" :name="item.icon_key" :visual="item.icon_visual" :label="item.title" />
+            <text class="entry-title">{{ item.title }}</text><text v-if="item.promoted" class="promotion">推广</text>
           </button>
         </view>
       </swiper-item>
     </swiper>
+    <view v-if="pages.length > 1" class="entry-pages" aria-label="快捷入口翻页">
+      <button v-for="(_, pageIndex) in pages" :key="pageIndex" class="entry-page lj-button--plain" :class="{ current: index === pageIndex }" :aria-label="`第 ${pageIndex + 1} 页`" :aria-pressed="index === pageIndex" @tap="index = pageIndex"><view class="entry-page-dot" /></button>
+    </view>
     <ImagePreview v-if="enlarged && opened && path" :source="path" :title="opened.title" @close="enlarged = false" />
     <view v-else-if="opened" class="entry-mask" @tap.self="close">
       <view class="entry-dialog" role="dialog" aria-modal="true" :aria-label="opened.title" @tap.stop>
@@ -115,7 +120,15 @@ onUnmounted(() => { if (deadline) globalThis.clearTimeout(deadline); close() })
 </template>
 
 <style scoped>
-.home-entries{margin:0 0 12rpx}.entry-swiper{height:112rpx}.entry-row{display:grid;gap:8rpx;height:100%}
-.entry-button{position:relative;display:flex;min-width:0;flex-direction:column;align-items:center;justify-content:center;gap:4rpx;width:100%;height:100%;margin:0;padding:6rpx;background:#fff;border:1px solid #dce3ef;border-radius:16rpx;font-size:24rpx;line-height:1.2;white-space:normal}.entry-button::after{border:0}.entry-icon{width:34rpx;height:34rpx}.promotion{position:absolute;right:4rpx;top:4rpx;padding:2rpx 5rpx;color:#754310;background:#fff0d9;border-radius:6rpx;font-size:18rpx}
+.entry-swiper { height: 44px; }
+.entry-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; height: 100%; }
+.entry-button { position: relative; display: flex; align-items: center; justify-content: center; gap: 3px; width: 100%; min-width: 0; height: 44px; min-height: 44px; margin: 0; padding: 2px; background: #f4f8f5; border: 0; border-radius: 10px; font-size: 12px; font-weight: 650; line-height: 1.2; color: #182d27; }
+.entry-button::after, .entry-page::after { border: 0; }
+.entry-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.promotion { position: absolute; right: 3px; top: 2px; padding: 1px 3px; color: #754310; background: #fff0d9; border-radius: 4px; font-size: 9px; }
+.entry-pages { display: flex; justify-content: center; }
+.entry-page { display: flex; justify-content: center; align-items: center; width: 26px; height: 24px; min-height: 24px; margin: 0; padding: 0; border: 0; }
+.entry-page-dot { width: 5px; height: 5px; border-radius: 8px; background: #80988c; }
+.entry-page.current .entry-page-dot { width: 14px; background: #185d48; }
 .entry-mask{position:fixed;inset:0;z-index:117;display:flex;align-items:center;justify-content:center;padding:24rpx;background:#14213977}.entry-dialog{display:grid;gap:14rpx;width:100%;max-width:640rpx;padding:22rpx;border-radius:20rpx;background:white;color:#142139}.entry-header{display:flex;align-items:center;justify-content:space-between;font-weight:700}.entry-close{margin:0}.entry-art{width:100%;height:440rpx}
 </style>

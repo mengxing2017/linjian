@@ -9,7 +9,6 @@ import { feedSummary } from './post-feed-card'
 import { mapConcurrent } from '../../shared/concurrency'
 import { recordPage } from '../statistics/activity'
 import HomeOperations from '../operations/HomeOperations.vue'
-import HomeShortcuts from '../operations/HomeShortcuts.vue'
 import HotPosts from './HotPosts.vue'
 import { isHotPostsHome } from './use-hot-posts'
 const hotPosts = shallowRef<InstanceType<typeof HotPosts>>()
@@ -17,7 +16,6 @@ const pageVisible = ref(false)
 import { provideContentClock } from '../../shared/use-content-clock'
 const contentClock = provideContentClock()
 let pageTurn = 0
-const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const operations = shallowRef<InstanceType<typeof HomeOperations>>()
 import { shallowRef, ref, computed, getCurrentInstance, onUnmounted, nextTick, watch } from 'vue'
 import { isContentHidden, isPersonallyHidden, communityApi, homeMenuApi, type HomeMenu, type PostListItem as CommunityPost, type FeedFilter, type PostInteractionState } from './api'
@@ -116,7 +114,12 @@ const { busy, error, run, cancel } = usePage(() => {
   menuTurn++
   menuError.value = ''
 })
-for (const child of [hotPosts, operations, shortcuts]) {
+const selectedFilterAnchor = computed(() => {
+  const tag = menu.value?.tags.find(item => item.name === selectedTag.value)
+  if (tag) return `home-tag-${tag.id}`
+  return menu.value?.settings.latest_visible ? 'home-tag-latest' : ''
+})
+for (const child of [hotPosts, operations]) {
   watch([child, pageVisible], ([target, active], previous) => {
     if (target && active && (!previous || target !== previous[0] || !previous[1])) {
       const turn = pageTurn
@@ -317,7 +320,7 @@ function show() {
 }
 defineExpose({
   share: actions.share,
-  hide: () => { contentClock.stop(); pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); preparing.value = false; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide(); shortcuts.value?.hide() },
+  hide: () => { contentClock.stop(); pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); preparing.value = false; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide() },
   show,
   refresh: async () => {
     menuTurn++; menuRequest?.abort(); request?.abort(); cancel?.()
@@ -326,7 +329,7 @@ defineExpose({
     if (turn !== pageTurn || error.value) return
     pageVisible.value = true
     if (!wasVisible) return
-    for (const child of [hotPosts, operations, shortcuts]) void Promise.resolve().then(() => child.value?.refresh()).catch(() => {})
+    for (const child of [hotPosts, operations]) void Promise.resolve().then(() => child.value?.refresh()).catch(() => {})
   },
   loadMore: () => {
     if (more.value) return load(false)
@@ -337,7 +340,6 @@ defineExpose({
   <PhoneBindingPanel ref="phone" />
   <view class="page compact-page feed-page" :class="{ 'following-feed': followingPage }">
     <HomeOperations v-if="homePage && !searchPage" ref="operations" />
-    <HomeShortcuts v-if="homePage && !searchPage" ref="shortcuts" />
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
       学校暂不可用，请联系管理员
     </text>
@@ -345,10 +347,10 @@ defineExpose({
     <view v-if="menuError" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
     <text v-if="personalPostsPage" class="muted">{{ ownPostsPage ? '仅展示本人在本校的发布' : '仅展示本人在本校收藏的帖子' }}</text>
     <view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" :class="{ 'home-filter-dock': homePage }" :style="homePage ? { top: `${stickyTop ?? 0}px` } : undefined">
-    <scroll-view scroll-x class="feed-filters" :show-scrollbar="false">
+    <scroll-view scroll-x class="feed-filters" :show-scrollbar="false" :scroll-into-view="homePage ? selectedFilterAnchor : ''">
       <view class="filter-strip">
-        <button class="filter-button lj-button--multiline" v-if="menu.settings.latest_visible" size="mini" :disabled="busy" :aria-pressed="!selectedTag" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
-        <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" size="mini" :disabled="busy" :aria-pressed="selectedTag === tag.name" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
+        <button class="filter-button lj-button--multiline" v-if="menu.settings.latest_visible" :id="homePage ? 'home-tag-latest' : undefined" size="mini" :disabled="busy" :aria-pressed="!selectedTag" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
+        <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" :id="homePage ? `home-tag-${tag.id}` : undefined" size="mini" :disabled="busy" :aria-pressed="selectedTag === tag.name" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
       </view>
     </scroll-view>
     </view>
@@ -392,8 +394,10 @@ defineExpose({
 .feed-list { display: flex; flex-direction: column; gap: var(--linjian-space-list); margin-top: 12rpx; }
 .feed-filters { width: 100%; }
 .home-filter-dock { position: sticky; z-index: 15; margin: 0 calc(0px - var(--linjian-space-page)); padding: 0 var(--linjian-space-page); background: #fff; border-bottom: 1px solid #e5ebf3; box-shadow: 0 3px 6px rgba(36, 60, 92, .04); }
-.home-filter-dock .filter-button { min-height: 44px; }
-.home-filter-dock .filter-button.selected { font-weight: 700; box-shadow: inset 0 -3px 0 var(--primary); }
+.home-filter-dock .filter-strip { gap: 6px; padding: 4px 0; }
+.home-filter-dock .filter-button { min-height: 44px; border: 0; border-radius: 999px; background: transparent; box-shadow: none; color: #40574d; font-size: 13px; }
+.home-filter-dock .filter-button::after { border: 0; }
+.home-filter-dock .filter-button.selected { color: #164c3b; background: #dceee3; font-weight: 750; box-shadow: inset 0 0 0 1px #b9d6c5; }
 .home-back-top { position: fixed; right: 16px; bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 16; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; min-height: 48px; padding: 0; margin: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .65); background: var(--primary); color: #fff; box-shadow: 0 5px 18px rgba(36, 60, 92, .2); }
 .home-back-top::after { border: 0; }
 .home-back-top-arrow { position: relative; width: 18px; height: 22px; border-top: 2px solid currentColor; }
