@@ -164,7 +164,7 @@ defineExpose({ prepare, show, hide, open, retry, obscured: computed(() => openin
 .contact-dialog{width:640rpx;max-width:100%;max-height:100%;height:auto;min-height:0;flex-shrink:1;display:flex;flex-direction:column;overflow:hidden;background:#fff;border-radius:24rpx;box-sizing:border-box;color:#222}
 .contact-header{display:flex;align-items:center;gap:8px;flex-shrink:0;padding:8px 12px 0 20px}
 .contact-title{flex:1;min-width:0;font-size:18px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
-.contact-dialog button.contact-close{width:44px;min-width:44px;min-height:44px;flex-shrink:0;padding:0;margin:0;border:0;background:transparent;color:#687386;font-size:24px}
+.contact-dialog .contact-close{width:44px;min-width:44px;min-height:44px;flex-shrink:0;padding:0;margin:0;border:0;background:transparent;color:#687386;font-size:24px}
 .contact-body{min-height:0;flex-shrink:1}
 .contact-body-content{padding:4px 20px 12px;box-sizing:border-box}
 .contact-description{display:block;margin:0 0 8px;font-size:13px;line-height:1.6;color:#687386}
@@ -177,5 +177,5 @@ defineExpose({ prepare, show, hide, open, retry, obscured: computed(() => openin
 .contact-note{color:#687386}
 .contact-footer{flex-shrink:0;border-top:1px solid #edf0f4;padding:12px 20px}
 .contact-inline-action{padding-top:12px}
-.contact-dialog button.contact-action{width:100%;min-height:44px;margin:0;padding:10px 12px;border-radius:10px;background:var(--primary);color:var(--school-theme-text,#fff)}
+.contact-dialog .contact-action{width:100%;min-height:44px;margin:0;padding:10px 12px;border-radius:10px;background:var(--primary);color:var(--school-theme-text,#fff)}
 </style>

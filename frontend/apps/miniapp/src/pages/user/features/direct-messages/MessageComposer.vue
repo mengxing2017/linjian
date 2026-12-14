@@ -85,20 +85,20 @@ defineExpose({ dismiss })
   <form class="dm-form" @submit="submit">
     <view class="dm-composer" :class="{ 'dm-composer-expanded': expanded }">
     <view v-if="expanded" class="composer-handle" />
-    <view v-if="expanded" class="composer-heading"><text>写私信</text><button class="composer-close lj-button--plain" @tap="collapse">收起</button></view>
+    <view v-if="expanded" class="composer-heading"><text>写私信</text><button class="composer-close compose-tool lj-button--plain" @tap="collapse">收起</button></view>
     <view class="compose-fields" :class="{ 'compose-fields-expanded': expanded }">
       <view class="compose-input-shell" :class="{ 'compose-input-shell-expanded': expanded }">
         <textarea name="content" class="compose-input" aria-label="私信正文" placeholder="输入私信" placeholder-class="compose-placeholder" :value="modelValue" :disabled="disabled" :focus="focused" :selection-start="selectionStart" :selection-end="selectionEnd" :style="{ height: `${inputHeight}px` }" :adjust-position="false" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" @focus="focus" @blur="blur" @input="input" @keyboardheightchange="keyboardChanged" />
       </view>
       <view class="compose-tools">
-        <button v-if="expanded" class="lj-button--plain emoji-toggle" :aria-label="emoji ? '返回键盘' : '选择表情'" @touchstart="capture" @tap="toggleEmoji">{{ emoji ? '⌨' : '☺' }}</button>
+        <button v-if="expanded" class="lj-button--plain emoji-toggle compose-tool" :aria-label="emoji ? '返回键盘' : '选择表情'" @touchstart="capture" @tap="toggleEmoji">{{ emoji ? '⌨' : '☺' }}</button>
         <text v-if="expanded" class="compose-count" :class="{ over: count > 1000 }">{{ count }}/1000</text>
-        <button class="send" form-type="submit" :disabled="!canSend">{{ sending ? '发送中…' : '发送' }}</button>
+        <button class="send" :class="{ 'send-disabled': !canSend }" form-type="submit" :disabled="!canSend">{{ sending ? '发送中…' : '发送' }}</button>
       </view>
     </view>
     <text v-if="hint || count > 1000" class="compose-caption over">{{ hint || '最多 1000 字，请删减后发送' }}</text>
     <scroll-view v-if="emoji" scroll-y class="emoji-panel" :style="{ height: `${emojiHeight}px` }">
-      <view class="emoji-grid"><button v-for="item in platformEmoji" :key="item.id" :aria-label="item.label" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
+      <view class="emoji-grid"><button class="emoji-item" v-for="item in platformEmoji" :key="item.id" :aria-label="item.label" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
       <text class="compose-caption">Twemoji · CC BY 4.0 / Emojibase · MIT</text>
     </scroll-view>
     </view>
@@ -121,14 +121,14 @@ defineExpose({ dismiss })
 .compose-placeholder { color: #95a39a; }
 .compose-fields-expanded { flex-direction: column; align-items: stretch; gap: 5px; }
 .compose-input-shell-expanded { flex: none; width: 100%; }
-.compose-tools button { margin: 0; }
+.compose-tools .compose-tool { margin: 0; }
 .compose-count { margin-left: auto; font-size: 12px; color: #7a8982; }
 .emoji-toggle { color: #667c71; font-size: 24px; }
 .send { min-height: 44px; min-width: 64px; padding: 0 14px; border: 0; border-radius: 10px; font-size: 14px; font-weight: 600; background: var(--primary, #215c47); color: #fff; }
-.send[disabled] { background: #e9efeb; color: #9aa8a0; }
+.send-disabled { background: #e9efeb; color: #9aa8a0; }
 .compose-caption { color: #52665e; font-size: 11px; padding-top: 4px; }
 .over { color: #9d332c; }
 .emoji-panel { margin-top: 6px; background: #edf4ef; border-radius: 10px; }
 .emoji-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 5px; }
-.emoji-grid button { min-height: 42px; padding: 0; margin: 0; font-size: 20px; background: #fff; }
+.emoji-grid .emoji-item { min-height: 42px; padding: 0; margin: 0; font-size: 20px; background: #fff; }
 </style>

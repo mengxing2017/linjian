@@ -30,7 +30,7 @@ defineExpose({ show, hide })
 <template>
   <view v-if="layout === 'rows'" class="legal-rows" :aria-busy="loading">
     <view v-if="documents.length" class="legal-list">
-      <button v-for="document in documents" :key="document.kind" class="legal-action" @tap="open(document.kind)">
+      <button v-for="(document, index) in documents" :key="document.kind" class="legal-action" :class="{ 'legal-action-bordered': index < documents.length - 1 }" @tap="open(document.kind)">
         <text class="legal-title">{{ legalTitles[document.kind] }}</text><AppIcon name="next" :size="28" />
       </button>
     </view>
@@ -57,11 +57,11 @@ defineExpose({ show, hide })
 <style scoped>
 .legal-rows { display: flex; flex-direction: column; gap: 12rpx; min-width: 0; }
 .legal-list { min-width: 0; }
-button.legal-action, button.legal-recovery { display: flex; align-items: center; justify-content: space-between; align-self: stretch; width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; margin: 0; padding: 20rpx 24rpx; gap: 24rpx; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.6; font-size: 28rpx; }
-button.legal-action { border: 0; border-radius: 0; background: transparent; font-weight: 500; }
-button.legal-action:not(:last-child) { border-bottom: 1rpx solid #eef1f5; }
-button.legal-recovery { color: var(--primary); border: 1rpx solid #dbe5f4; background: #f6f9ff; }
-button.legal-action::after, button.legal-recovery::after { border: 0; }
+.legal-action, .legal-recovery { display: flex; align-items: center; justify-content: space-between; align-self: stretch; width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; margin: 0; padding: 20rpx 24rpx; gap: 24rpx; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.6; font-size: 28rpx; }
+.legal-action { border: 0; border-radius: 0; background: transparent; font-weight: 500; }
+.legal-action-bordered { border-bottom: 1rpx solid #eef1f5; }
+.legal-recovery { color: var(--primary); border: 1rpx solid #dbe5f4; background: #f6f9ff; }
+.legal-action::after, .legal-recovery::after { border: 0; }
 .legal-title { flex: 1; min-width: 0; }
 .legal-hint { display: block; color: #6b7280; font-size: 24rpx; line-height: 1.8; }
 .legal-inset { padding: 0 24rpx; }

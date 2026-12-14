@@ -20,12 +20,12 @@ onUnmounted(clear)
 
 <template>
   <view class="message-avatar" aria-hidden="true">
-    <image v-if="local" :src="local" mode="aspectFill" @error="clear" />
+    <image v-if="local" class="message-avatar-image" :src="local" mode="aspectFill" @error="clear" />
     <text v-else>{{ fallback }}</text>
   </view>
 </template>
 
 <style scoped>
 .message-avatar { width: 30px; height: 30px; flex: none; border-radius: 9px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #dceee3; color: #194b38; font-size: 12px; font-weight: 700; }
-.message-avatar image { width: 100%; height: 100%; }
+.message-avatar-image { width: 100%; height: 100%; }
 </style>

@@ -281,7 +281,7 @@ defineExpose({ show, hide, refresh: () => poll.refresh() })
   <view class="direct-conversation" :style="{ height: usableHeight ? `${usableHeight}px` : '100vh', paddingBottom: keyboard ? '0px' : 'env(safe-area-inset-bottom)' }">
     <view v-if="value" class="conversation-heading">
       <MessageAvatar :source="value.avatar_url" :fallback="nicknameInitial" />
-      <view class="identity"><view class="nickname"><text>{{ value.nickname }}</text><text v-if="value.official" class="badge">官方</text></view><text class="meta">{{ value.official ? '平台官方联系' : value.is_mutual ? '本校同学 · 已互关' : '本校同学 · 未互关' }}</text></view>
+      <view class="identity"><view class="nickname"><text class="nickname-name">{{ value.nickname }}</text><text v-if="value.official" class="badge">官方</text></view><text class="meta">{{ value.official ? '平台官方联系' : value.is_mutual ? '本校同学 · 已互关' : '本校同学 · 未互关' }}</text></view>
       <button class="settings lj-button--plain" aria-label="会话设置" @tap="settings">···</button>
     </view>
     <text v-if="value?.official" class="official-notice">平台官方联系，可直接回复。不会索要密码、验证码或要求私下转账。</text>
@@ -307,9 +307,9 @@ defineExpose({ show, hide, refresh: () => poll.refresh() })
       </scroll-view>
       <button v-if="rows.length && (hasNew || !atBottom || readingHistory || catchingUp)" class="latest" @tap="latest()">{{ hasNew ? '有新消息 · 查看最新并标为已读' : '回到最新' }}</button>
     </view>
-    <view v-if="error || actionError" class="feedback" role="status"><text>{{ error || actionError }}</text><button v-if="error || !value" size="mini" :disabled="busy" @tap="poll.refresh">刷新</button></view>
-    <view v-if="failed" class="feedback pending"><view class="pending-text">未确认发送：<EmojiText :text="failed.text" /></view><button size="mini" :disabled="sending" @tap="send(true)">重试</button></view>
-    <view v-if="value && !canMessage" class="feedback"><text>{{ value.blocked_by_me ? '已屏蔽私信，双方暂不能发送' : value.message_disabled_reason === 'mutual_follow_required' ? '已不再互相关注，暂不能发送私信' : '当前无法发送私信' }}</text><button v-if="value.blocked_by_me" size="mini" @tap="block">解除屏蔽</button></view>
+    <view v-if="error || actionError" class="feedback" role="status"><text class="feedback-message">{{ error || actionError }}</text><button v-if="error || !value" class="feedback-action" size="mini" :disabled="busy" @tap="poll.refresh">刷新</button></view>
+    <view v-if="failed" class="feedback pending"><view class="pending-text">未确认发送：<EmojiText :text="failed.text" /></view><button class="feedback-action" size="mini" :disabled="sending" @tap="send(true)">重试</button></view>
+    <view v-if="value && !canMessage" class="feedback"><text class="feedback-message">{{ value.blocked_by_me ? '已屏蔽私信，双方暂不能发送' : value.message_disabled_reason === 'mutual_follow_required' ? '已不再互相关注，暂不能发送私信' : '当前无法发送私信' }}</text><button v-if="value.blocked_by_me" class="feedback-action" size="mini" @tap="block">解除屏蔽</button></view>
     <MessageComposer v-if="value" ref="composer" v-model="draft" :disabled="!canMessage" :sending="sending" :height="usableHeight || 540" :pending="!!failed" @submit="send(false, $event)" @keyboard="setKeyboard" />
   </view>
 </template>
@@ -318,7 +318,7 @@ defineExpose({ show, hide, refresh: () => poll.refresh() })
 .conversation-heading { display: flex; align-items: center; flex: none; gap: 10px; padding: 9px 14px; border-bottom: 1px solid #dce7e0; background: #fff; }
 .identity { flex: 1; min-width: 0; }
 .nickname { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 700; }
-.nickname > text:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nickname-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta, .date-label, .message-meta { color: #52665e; font-size: 12px; }
 .badge { flex: none; padding: 2px 6px; border-radius: 5px; color: #215c47; background: #e4eee8; font-size: 11px; }
 .settings { width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 12px; color: #215c47; background: #eff5f1; font-size: 24px; }
@@ -340,8 +340,8 @@ defineExpose({ show, hide, refresh: () => poll.refresh() })
 .empty { display: grid; gap: 4px; padding: 24px 12px; text-align: center; color: #52665e; font-size: 13px; }
 .older { display: block; margin: 0 auto 7px; color: #215c47; }
 .feedback { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 14px; background: #fff; color: #52665e; font-size: 12px; }
-.feedback text { min-width: 0; overflow-wrap: anywhere; }
-.feedback button { flex: none; margin: 0 0 0 auto; }
+.feedback-message { min-width: 0; overflow-wrap: anywhere; }
+.feedback-action { flex: none; margin: 0 0 0 auto; }
 .pending { color: #8d3c2e; }
 .pending-text { min-width: 0; max-height: 40px; overflow: hidden; overflow-wrap: anywhere; }
 </style>
