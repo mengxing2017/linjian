@@ -52,6 +52,9 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     );
     let entry_id = Uuid::new_v4();
     let mut input: Config = serde_json::from_value(json!({"revision":0,"carousel":{"autoplay":false,"interval_seconds":7},"items":[{"id":entry_id,"title":"校内活动","icon_key":"star","promoted":true,"active":true,"starts_at":null,"ends_at":null,"action":{"kind":"internal_page","page":"feed","object_id":null}}]})).unwrap();
+    input.items[0].icon_tone = Some(Some(
+        linjian_api::operations::domain::operation_icons::Tone::Rose,
+    ));
     let mut png = std::io::Cursor::new(Vec::new());
     image::DynamicImage::new_rgb8(300, 300)
         .write_to(&mut png, image::ImageFormat::Png)
@@ -92,6 +95,10 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         display["home_entries"]["items"][0]["id"],
         entry_id.to_string()
     );
+    assert_eq!(
+        display["home_entries"]["items"][0]["icon_visual"],
+        json!({"version":2,"asset_key":"star","tone":"rose"})
+    );
     assert!(
         display["home_entries"]["items"][1]["action"]["image_url"]
             .as_str()
@@ -105,15 +112,23 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         .unwrap();
     assert_eq!(other["home_entries"]["items"], json!([]));
     input.revision = 1;
+    input.items[0].icon_tone = None;
+    let legacy = execute(school, Home::Publish(input.clone())).await.unwrap();
+    assert_eq!(legacy["config"]["items"][0]["icon_tone"], "rose");
+    input.revision = 2;
+    input.items[0].icon_tone = Some(None);
+    let cleared = execute(school, Home::Publish(input.clone())).await.unwrap();
+    assert!(cleared["config"]["items"][0]["icon_tone"].is_null());
+    input.revision = 3;
     input.items.clear();
     assert_eq!(
         execute(school, Home::Publish(input)).await.unwrap()["config"]["revision"],
-        2
+        4
     );
     let details: Vec<Value> = sqlx::query_scalar("SELECT detail FROM audit_events WHERE school_id=$1 AND action='operation.home_entry.publish'")
         .bind(school).fetch_all(&pool).await.unwrap();
-    assert_eq!(details.len(), 2);
-    assert!(details.iter().any(|detail| detail["after"]["revision"] == 2 && detail["after"]["items"] == json!([])));
+    assert_eq!(details.len(), 4);
+    assert!(details.iter().any(|detail| detail["after"]["revision"] == 4 && detail["after"]["items"] == json!([])));
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
