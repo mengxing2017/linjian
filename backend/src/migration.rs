@@ -49,6 +49,7 @@ pub const TABLES: &[&str] = &[
     "forum_post_recommendations",
     "forum_source_terminations",
     "cases",
+    "operation_service_tags",
     "operation_resources",
     "operation_entry_versions",
     "operation_entry_reviews",
@@ -150,8 +151,13 @@ pub async fn import(
         "快照版本或摘要不匹配",
     )?;
     require(
-        snapshot.tables.len() == TABLES.len()
-            && TABLES.iter().all(|t| snapshot.tables.contains_key(*t)),
+        snapshot
+            .tables
+            .keys()
+            .all(|table| TABLES.contains(&table.as_str()))
+            && TABLES.iter().all(|table| {
+                *table == "operation_service_tags" || snapshot.tables.contains_key(*table)
+            }),
         "快照表清单不完整",
     )?;
     require(
@@ -247,6 +253,9 @@ pub async fn import(
         .await?;
     }
     for table in TABLES {
+        let Some(rows) = snapshot.tables.get(*table) else {
+            continue;
+        };
         let columns:Vec<String>=sqlx::query("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 AND is_generated='NEVER' ORDER BY ordinal_position").bind(table).fetch_all(&mut *tx).await?.iter().map(|r|r.get("column_name")).collect();
         // Table/column names are introspected, never taken from the snapshot.
         let quoted = columns
@@ -254,7 +263,7 @@ pub async fn import(
             .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
             .collect::<Vec<_>>()
             .join(",");
-        for row in &snapshot.tables[*table] {
+        for row in rows {
             let mut row = row.clone();
             if *table == "file_assets" {
                 row["store_id"] = json!(files.store_id);

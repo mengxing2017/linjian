@@ -52,8 +52,8 @@ pub(super) async fn write_shortcut(
     } else {
         None
     };
-    sqlx::query("INSERT INTO operation_resources(id,school_id,kind,title,subtitle,badge,image_ref,note,action,target_version_id,active,featured,sort_order,starts_at,ends_at) VALUES($1,$2,'shortcut',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(id) DO UPDATE SET title=$3,subtitle=$4,badge=$5,image_ref=$6,note=$7,action=$8,target_version_id=$9,active=$10,featured=$11,sort_order=$12,starts_at=$13,ends_at=$14,revision=operation_resources.revision+1")
-        .bind(object).bind(scope).bind(&value.title).bind(&value.subtitle).bind(&value.badge).bind(json!(value.image_ref)).bind(&value.note).bind(action).bind(previous).bind(value.active).bind(value.featured).bind(value.sort_order).bind(value.starts_at).bind(value.ends_at).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO operation_resources(id,school_id,kind,title,subtitle,badge,image_ref,note,action,target_version_id,active,featured,sort_order,starts_at,ends_at,category_tag_id) VALUES($1,$2,'shortcut',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(id) DO UPDATE SET title=$3,subtitle=$4,badge=$5,image_ref=$6,note=$7,action=$8,target_version_id=$9,active=$10,featured=$11,sort_order=$12,starts_at=$13,ends_at=$14,category_tag_id=$15,revision=operation_resources.revision+1")
+        .bind(object).bind(scope).bind(&value.title).bind(&value.subtitle).bind(&value.badge).bind(json!(value.image_ref)).bind(&value.note).bind(action).bind(previous).bind(value.active).bind(value.featured).bind(value.sort_order).bind(value.starts_at).bind(value.ends_at).bind(value.category_tag_id).execute(&mut **tx).await?;
     if let Some(config) = external.filter(|_| !unchanged) {
         let version = Uuid::now_v7();
         sqlx::query("INSERT INTO operation_entry_versions(id,entry_id,config,state,creator_id,version_number,content_digest) SELECT $1,$2,$3,'draft',$4,coalesce(max(version_number),0)+1,$5 FROM operation_entry_versions WHERE entry_id=$2")

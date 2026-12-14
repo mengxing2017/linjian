@@ -1,6 +1,11 @@
 use super::*;
 
 pub enum ServiceCommand {
+    ListTags,
+    SaveTag {
+        id: Option<Uuid>,
+        input: ServiceTagInput,
+    },
     PostOptions {
         search: String,
         selected: Option<Uuid>,
@@ -43,9 +48,31 @@ pub enum ServiceCommand {
         page: Page,
     },
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceTagInput {
+    pub name: String,
+    pub sort_order: i32,
+    pub archived: bool,
+    pub revision: i64,
+}
+
 impl ServiceCommand {
     pub fn validate(&self) -> Result<()> {
         match self {
+            Self::SaveTag { id, input } => {
+                let name = input.name.trim();
+                text(name, 1, 20)?;
+                require(
+                    !name.chars().any(char::is_control) && name != "其他服务",
+                    "分类标签名称无效",
+                )?;
+                require(
+                    input.revision >= 0 && (id.is_some() || input.revision == 0),
+                    "版本无效",
+                )?;
+            }
             Self::PostOptions { search, .. } => {
                 text(search, 0, 100)?;
             }

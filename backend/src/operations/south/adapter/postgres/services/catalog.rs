@@ -6,7 +6,7 @@ pub(super) async fn select(
     at: DateTime<Utc>,
     preview: bool,
 ) -> Result<Vec<Value>> {
-    let rows: Vec<Value> = sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('override',coalesce(o.presentation,'{}'::jsonb),'override_revision',coalesce(o.revision,0),'version_state',v.state,'target_config',v.config) FROM operation_resources r LEFT JOIN school_shortcut_overrides o ON o.resource_id=r.id AND o.school_id=$1 LEFT JOIN operation_entry_versions v ON v.id=r.target_version_id AND v.entry_id=r.id WHERE r.kind='shortcut' AND r.deleted_at IS NULL AND (r.school_id IS NULL OR r.school_id=$1)").bind(scope).fetch_all(&mut **tx).await?;
+    let rows: Vec<Value> = sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('override',coalesce(o.presentation,'{}'::jsonb),'override_revision',coalesce(o.revision,0),'version_state',v.state,'target_config',v.config,'category_tag',CASE WHEN tag.id IS NOT NULL THEN jsonb_build_object('id',tag.id,'name',tag.name,'sort_order',tag.sort_order) END) FROM operation_resources r LEFT JOIN school_shortcut_overrides o ON o.resource_id=r.id AND o.school_id=$1 LEFT JOIN operation_entry_versions v ON v.id=r.target_version_id AND v.entry_id=r.id LEFT JOIN operation_service_tags tag ON tag.id=r.category_tag_id AND NOT tag.archived WHERE r.kind='shortcut' AND r.deleted_at IS NULL AND (r.school_id IS NULL OR r.school_id=$1)").bind(scope).fetch_all(&mut **tx).await?;
     let mut result = Vec::new();
     for mut row in rows {
         let source_active = row["active"] == true;
@@ -65,6 +65,7 @@ pub(super) async fn select(
             continue;
         }
         let mut value = json!({"id":row["id"],"school_id":row["school_id"],"title":row["title"],"subtitle":row["subtitle"],"badge":row["badge"],"icon":row["image_ref"]["name"],"featured":row["featured"],"sort_order":row["sort_order"],"starts_at":row["starts_at"],"ends_at":row["ends_at"],"action":row["action"],"destination":destination,"disclosure":null,"promoted":false,"revision":row["revision"],"override_revision":row["override_revision"]});
+        value["category_tag"] = row["category_tag"].clone();
         if preview {
             value["destination"] = Value::Null;
             value["hidden_reason"] = json!(reason);
@@ -122,19 +123,22 @@ pub(super) async fn catalog(context: CommandContext<'_, '_>, query: CatalogQuery
     auth_read(tx, actor, Some(scope), "member").await?;
     let rows = select(tx, scope, Utc::now(), false).await?;
     let search = query.search.as_deref().unwrap_or("").to_lowercase();
-    let all: Vec<_> = rows
+    let mut all: Vec<_> = rows
         .into_iter()
         .filter(|value| {
-            value["title"]
-                .as_str()
-                .unwrap_or("")
-                .to_lowercase()
-                .contains(&search)
-                || value["subtitle"]
+            [
+                &value["title"],
+                &value["subtitle"],
+                &value["category_tag"]["name"],
+            ]
+            .iter()
+            .any(|field| {
+                field
                     .as_str()
-                    .unwrap_or("")
+                    .unwrap_or_default()
                     .to_lowercase()
                     .contains(&search)
+            })
         })
         .map(summary)
         .collect();
@@ -144,6 +148,7 @@ pub(super) async fn catalog(context: CommandContext<'_, '_>, query: CatalogQuery
         .take(3)
         .cloned()
         .collect();
+    sort_by_category(&mut all);
     let (size, offset) = query.page().bounds()?;
     let more = all.len() > ((offset + size) as usize);
     let items: Vec<_> = all
@@ -154,6 +159,17 @@ pub(super) async fn catalog(context: CommandContext<'_, '_>, query: CatalogQuery
     Ok(
         json!({"id":"current","server_time":Utc::now(),"token":token(tx,Some(scope)).await?,"featured":featured,"items":items,"has_more":more,"preview":false}),
     )
+}
+
+fn sort_by_category(items: &mut [Value]) {
+    items.sort_by_cached_key(|item| {
+        let tag = &item["category_tag"];
+        (
+            tag.is_null(),
+            tag["sort_order"].as_i64(),
+            tag["id"].as_str().unwrap_or_default().to_owned(),
+        )
+    });
 }
 
 pub(super) fn visibility_row(row: &Value) -> Value {

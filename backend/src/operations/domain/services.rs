@@ -14,7 +14,7 @@ pub use catalog::CatalogQuery;
 mod metrics;
 pub use metrics::{MetricInput, OutcomeInput, ReportInput};
 mod command;
-pub use command::ServiceCommand;
+pub use command::{ServiceCommand, ServiceTagInput};
 mod validation;
 use validation::timestamp;
 pub use validation::{decode, https_url};

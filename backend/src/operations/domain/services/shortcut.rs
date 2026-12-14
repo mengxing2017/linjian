@@ -33,6 +33,7 @@ pub enum ShortcutAction {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShortcutInput {
+    pub category_tag_id: Option<Uuid>,
     pub revision: i64,
     pub title: String,
     pub subtitle: String,

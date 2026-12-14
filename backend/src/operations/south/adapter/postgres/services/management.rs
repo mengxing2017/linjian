@@ -136,21 +136,39 @@ pub(super) async fn save(
     let expected = input["revision"]
         .as_i64()
         .ok_or_else(|| Error::Invalid("版本无效".into()))?;
-    if let Some(id) = id {
-        if get_manage(tx, scope, &entity, id).await?["revision"] != expected {
+    let current = if let Some(id) = id {
+        let current = get_manage(tx, scope, &entity, id).await?;
+        if current["revision"] != expected {
             return Err(Error::Conflict);
         }
+        current
     } else {
         require(expected == 0, "新增不能指定旧版本")?;
-    }
+        Value::Null
+    };
     let object = id.unwrap_or_else(Uuid::now_v7);
     match entity.as_str() {
         "home-shortcuts" => {
             let mut value: ShortcutInput = decode(&input)?;
+            let current_tag =
+                serde_json::from_value::<Option<Uuid>>(current["category_tag_id"].clone())
+                    .map_err(|error| Error::Invalid(error.to_string()))?;
+            if input.get("category_tag_id").is_none() {
+                value.category_tag_id = current_tag;
+            }
+            if let Some(tag) = value
+                .category_tag_id
+                .filter(|tag| Some(*tag) != current_tag)
+            {
+                let available: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM operation_service_tags WHERE id=$1 AND NOT archived)",
+                ).bind(tag).fetch_one(&mut **tx).await?;
+                require(available, "分类标签不可用")?;
+            }
             value.title = value.title.trim().to_owned();
             value.subtitle.clear();
             value.badge.clear();
-            value.sort_order = 0;
+            value.sort_order = current["sort_order"].as_i64().unwrap_or_default() as i32;
             value.starts_at = None;
             value.ends_at = None;
             if id.is_none() {

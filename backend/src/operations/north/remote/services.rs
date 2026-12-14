@@ -55,6 +55,18 @@ pub(super) fn router() -> Router<Application> {
             );
     }
     router
+        .route(
+            "/api/v1/platform/operation-service-tags",
+            get(list_tags).post(save_tag),
+        )
+        .route(
+            "/api/v1/platform/operation-service-tags/{id}",
+            axum::routing::patch(save_tag),
+        )
+        .route(
+            "/api/v1/schools/{school}/operation-service-tags",
+            get(list_tags),
+        )
         .route("/api/v1/service-icons", get(icons::catalog))
         .route("/api/v1/service-icons/v1/{file}", get(icons::image))
         .route(
@@ -101,4 +113,37 @@ pub(super) fn router() -> Router<Application> {
             "/api/v1/schools/{school}/operation-reports/{id}/export",
             get(export),
         )
+}
+
+async fn list_tags(
+    State(app): State<Application>,
+    actor: Actor,
+    Path(keys): Keys,
+) -> Result<ApiResponse> {
+    run(
+        app,
+        actor,
+        scope(&keys)?,
+        ServiceCommand::ListTags,
+        "operation-service-tags",
+    )
+    .await
+}
+
+async fn save_tag(
+    State(app): State<Application>,
+    actor: Actor,
+    Path(keys): Keys,
+    input: Input,
+) -> Result<ApiResponse> {
+    let id = keys.get("id").map(|_| key(&keys, "id")).transpose()?;
+    let input = input.decode::<ServiceTagInput>("operation-service-tags")?;
+    run(
+        app,
+        actor,
+        None,
+        ServiceCommand::SaveTag { id, input },
+        "operation-service-tags",
+    )
+    .await
 }

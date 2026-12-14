@@ -8,6 +8,7 @@ mod metrics;
 mod reports;
 mod shared;
 mod shortcut;
+mod tags;
 mod target;
 
 pub(super) use catalog::home_catalog;
@@ -27,6 +28,7 @@ pub(super) fn read_command(command: &ServiceCommand) -> bool {
     matches!(
         command,
         ServiceCommand::PostOptions { .. }
+            | ServiceCommand::ListTags
             | ServiceCommand::ManageDetail { .. }
             | ServiceCommand::ManageList { .. }
             | ServiceCommand::Catalog(_)
@@ -91,6 +93,8 @@ pub(super) async fn execute(
         scope,
     };
     match command {
+        ServiceCommand::ListTags => tags::list(context).await,
+        ServiceCommand::SaveTag { id, input } => tags::save(context, id, input).await,
         ServiceCommand::PostOptions { search, selected } => {
             management::post_options(context, search, selected).await
         }
