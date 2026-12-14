@@ -1,0 +1,48 @@
+.operation-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: #fff;
+}
+
+.operation-icon img, .operation-icon svg {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.operation-icon-legacy {
+  background: #edf2f5;
+  color: #435871;
+}
+
+.operation-icon-tone {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+}
+
+.operation-service-preview {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  width: 95px;
+  min-height: 48px;
+  padding: 3px 2px;
+  border: 1px solid #dbe7df;
+  border-radius: 10px;
+  color: #182d27;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.operation-service-preview > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

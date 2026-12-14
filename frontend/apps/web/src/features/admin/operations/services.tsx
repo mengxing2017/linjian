@@ -5,6 +5,7 @@ import { Alert, Button, Drawer, Dropdown, Input, Radio, Select, Space, Switch, T
 import { AdminPageTabs } from '../admin-page-tabs'
 import { serviceApi, type TargetVersion, type ShortcutInput, type SchoolServiceVisibility } from './api'
 import { ServiceIconPicker } from './service-icon-picker'
+import { IconTonePicker } from './operation-icon'
 import { ServiceTagManager, useServiceTags } from './service-tags'
 import { SchoolPermissionsContext, useSchoolPermission } from '../workspace/permissions-context'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
@@ -166,7 +167,7 @@ function OwnedServices({ school, active }: { school?: string; active: boolean })
   </section>
 }
 function initial(item?: RecordValue): RecordValue {
-  if (item) return Object.fromEntries(['revision','title','subtitle','badge','image_ref','note','action','active','featured','sort_order','starts_at','ends_at','category_tag_id'].map(key => [key, item[key]]))
+  if (item) return Object.fromEntries(['revision','title','subtitle','badge','image_ref','icon_tone','note','action','active','featured','sort_order','starts_at','ends_at','category_tag_id'].map(key => [key, item[key]]))
   return { revision: 0, title: '', subtitle: '', badge: '', image_ref: { kind: 'builtin', name: 'service' }, note: null, action: { kind: 'none' }, active: false, featured: false, sort_order: 0, starts_at: null, ends_at: null }
 }
 type Field = 'title' | 'icon' | 'action' | 'page' | 'post' | 'shortLink'
@@ -268,8 +269,9 @@ function ServiceEditor({ school, item, readOnly, saved, close }: { school?: stri
           <h3 id={`${prefix}-basics`}>基本信息</h3>
           <div className="service-editor-pair">
             <label className="service-editor-field">{required('入口名称')}<Input aria-label="入口名称" placeholder="例如：校园图书馆" required maxLength={40} {...feedback.props('title')} value={String(form.title ?? '')} onChange={event => patch({ title: event.target.value })} />{feedback.hint('title')}</label>
-            <ServiceIconPicker label="服务图标" value={(form.image_ref as ShortcutInput['image_ref'] | undefined)?.name} feedback={feedback.props('icon')} hint={feedback.hint('icon')} disabled={readOnly || busy} onChange={name => patch({ image_ref: { kind: 'builtin', name } })} />
+            <ServiceIconPicker label="服务图标" value={(form.image_ref as ShortcutInput['image_ref'] | undefined)?.name} tone={form.icon_tone as ShortcutInput['icon_tone']} title={String(form.title ?? '')} external={action.kind === 'external'} feedback={feedback.props('icon')} hint={feedback.hint('icon')} disabled={readOnly || busy} onChange={name => patch({ image_ref: { kind: 'builtin', name } })} />
           </div>
+          <IconTonePicker value={form.icon_tone as ShortcutInput['icon_tone']} disabled={readOnly || busy} onChange={icon_tone => patch({ icon_tone })} />
           <label className="service-editor-field"><span className="service-editor-label">服务分类（可选）</span>
             <Select aria-label="服务分类" placeholder="未分类" allowClear loading={tags.isFetching} disabled={readOnly || busy || tags.isError}
               value={typeof form.category_tag_id === 'string' ? form.category_tag_id : undefined}

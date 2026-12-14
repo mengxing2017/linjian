@@ -3,8 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Empty, Input, InputNumber, Select, Space, Switch, Tag } from 'antd'
 import { useSchoolPermission } from '../workspace/permissions-context'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
-import { ApiError, operationsApi, type HomeEntryAction, type HomeEntryConfig, type HomeEntryDisplay, type HomeEntryIcon, type HomeEntryInput } from './api'
+import { ApiError, operationsApi, type HomeEntryAction, type HomeEntryConfig, type HomeEntryDisplay, type HomeEntryIcon, type HomeEntryInput, type IconTone, type IconVisual } from './api'
 import { MediaPicker } from './media-picker'
+import { IconTonePicker, OperationIcon } from './operation-icon'
 import './home-entries.css'
 
 const actions = { image:'查看图片', internal_page:'本小程序页面', mini_program:'其他小程序' }
@@ -15,9 +16,9 @@ const fresh = (): HomeEntryInput => ({ id:crypto.randomUUID(), title:'', icon_ke
 const initialAction = (kind: HomeEntryAction['kind']): HomeEntryAction => kind === 'image' ? { kind, asset_id:null, description:'' }
   : kind === 'internal_page' ? { kind, page:'feed', object_id:null } : { kind, version_id:null }
 
-function iconImage(icon?: HomeEntryIcon) {
-  if (!icon) return null
-  return <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={icon.svg_path} /></svg>
+function iconImage(icon?: HomeEntryIcon, tone?: IconTone | null, visual?: IconVisual) {
+  const legacy = icon && <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={icon.svg_path} /></svg>
+  return <OperationIcon visual={visual ?? icon?.icon_visual} tone={tone} legacy={legacy} />
 }
 function problem(item: HomeEntryInput) {
   if (!item.title.trim() || [...item.title.trim()].length > 8) return '名称须为 1–8 个字符'
@@ -101,7 +102,7 @@ export function HomeEntryManagement({ school }: { school: string }) {
         <div className="home-entry-toolbar"><strong>入口列表 · {list.items.length} 条</strong>{writable && <Button disabled={busy || list.items.length >= 100} onClick={() => edit(fresh())}>新增入口</Button>}</div>
         {!list.items.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无配置" /> : <ol className="home-entry-list">{list.items.map((item,index) =>
           <li key={item.id} draggable={writable && !busy} onDragStart={() => { dragging.current = index }} onDragOver={event => event.preventDefault()} onDragEnd={() => { dragging.current = undefined }} onDrop={event => { event.preventDefault(); if (dragging.current !== undefined) reorder(dragging.current,index); dragging.current = undefined }}>
-            <Space size={7}>{iconImage(findIcon(item.icon_key))}<strong>{item.title}</strong>{item.promoted && <Tag color="gold">推广</Tag>}</Space>
+            <Space size={7}>{iconImage(findIcon(item.icon_key), item.icon_tone)}<strong>{item.title}</strong>{item.promoted && <Tag color="gold">推广</Tag>}</Space>
             <div><Tag>{actions[item.action.kind]}</Tag><Tag>{entryStatus(item,isoTime(previewAt) ?? new Date().toISOString())}</Tag></div>
             <small>{item.starts_at ? inputTime(item.starts_at).replace('T',' ') : '不限开始'} — {item.ends_at ? inputTime(item.ends_at).replace('T',' ') : '不限截止'}</small>
             {writable && <Space size={2}><Button size="small" disabled={busy || index === 0} aria-label={`上移 ${item.title}`} onClick={() => reorder(index,index-1)}>↑</Button><Button size="small" disabled={busy || index === list.items.length-1} aria-label={`下移 ${item.title}`} onClick={() => reorder(index,index+1)}>↓</Button><Button size="small" disabled={busy} onClick={() => edit(item)}>编辑</Button><Button size="small" danger disabled={busy} onClick={() => update({...list,items:list.items.filter(value => value.id !== item.id)})}>移除</Button></Space>}
@@ -138,6 +139,12 @@ function EntryEditor({ school, item, icons, onChange, onBusy }: { school:string;
     <Space wrap><label>推广 <Switch aria-label="推广" checked={item.promoted} onChange={promoted => patch({promoted})} /></label><label>启用 <Switch aria-label="启用" checked={item.active} onChange={active => patch({active})} /></label></Space>
     <strong>预置图标</strong><Space><Input aria-label="搜索图标" value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索图标" /><Select aria-label="图标分类" value={group} style={{minWidth:120}} onChange={setGroup} options={[{value:'',label:'全部分类'},...[...new Set(icons.map(icon => icon.group))].map(value => ({value,label:value}))]} /></Space>
     <div className="home-entry-icons">{icons.filter(icon => (!group || icon.group === group) && `${icon.key} ${icon.label}`.includes(search.trim())).map(icon => <button type="button" key={icon.key} aria-pressed={item.icon_key === icon.key} onClick={() => patch({icon_key:icon.key})}>{iconImage(icon)}{icon.label}</button>)}</div>
+    <IconTonePicker value={item.icon_tone} onChange={icon_tone => patch({ icon_tone })} />
+    <div className="home-entry-tile" aria-label="当前入口预览">
+      {iconImage(icons.find(icon => icon.key === item.icon_key), item.icon_tone)}
+      <span title={item.title}>{item.title || '入口名称'}</span>
+      {item.promoted && <small>推广</small>}
+    </div>
     <label>点击动作<Select aria-label="点击动作" value={action.kind} options={Object.entries(actions).map(([value,label]) => ({ value:value as HomeEntryAction['kind'],label }))} onChange={kind => patch({action:initialAction(kind)})} /></label>
     {action.kind === 'image' && <><MediaPicker school={school} context="operation.home_entry.publish" label="展示图片" value={action.asset_id} onChange={asset_id => patch({action:{...action,asset_id}})} onBusyChange={onBusy} /><label>图片说明<Input.TextArea maxLength={255} value={action.description} onChange={event => patch({action:{...action,description:event.target.value}})} /></label></>}
     {action.kind === 'internal_page' && <><label>站内页面<Select aria-label="站内页面" value={action.page} options={[{value:'feed',label:'首页'},{value:'post',label:'帖子详情'}]} onChange={page => patch({action:{...action,page,object_id:null}})} /></label>
@@ -159,9 +166,11 @@ function EntryPreview({ preview, icons }: { preview?:HomeEntryDisplay; icons:Hom
   if (!pages) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={preview ? '此时点无有效入口' : '点击预览查看当前编辑效果'} />
   const current = Math.min(page,pages-1)
   const move = (delta:number) => setPage((current+delta+pages)%pages)
-  return <div className="home-entry-preview" tabIndex={pages>1?0:undefined} aria-label="单行快捷入口预览" onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); move(event.key === 'ArrowLeft' ? -1 : 1) } }}
+  return <div className="home-entry-preview-surface"><div className="home-entry-preview" tabIndex={pages>1?0:undefined} aria-label="单行快捷入口预览" onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); move(event.key === 'ArrowLeft' ? -1 : 1) } }}
     onPointerDown={event => { if (pages > 1 && event.button === 0) { start.current = event.clientX; setDragging(true); event.currentTarget.setPointerCapture(event.pointerId) } }}
     onPointerUp={event => { if (start.current !== undefined && Math.abs(event.clientX-start.current) >= 25) move(event.clientX > start.current ? -1 : 1); start.current = undefined; setDragging(false) }} onPointerCancel={() => { start.current = undefined; setDragging(false) }}>
-    {preview?.items.slice(current*3,current*3+3).map(item => <div key={item.id}>{iconImage(icons.find(icon => icon.key === item.icon_key))}<span>{item.title}</span>{item.promoted && <small>推广</small>}</div>)}
-  </div>
+    {preview?.items.slice(current*3,current*3+3).map(item => <div className="home-entry-tile" key={item.id}>{iconImage(icons.find(icon => icon.key === item.icon_key), undefined, item.icon_visual)}<span title={item.title}>{item.title}</span>{item.promoted && <small>推广</small>}</div>)}
+  </div>{pages > 1 && <div className="home-entry-preview-pages" role="group" aria-label="快捷入口翻页">
+    {Array.from({ length: pages }, (_, index) => <button key={index} type="button" aria-label={`第 ${index + 1} 页`} aria-pressed={index === current} onClick={() => setPage(index)} />)}
+  </div>}</div>
 }
