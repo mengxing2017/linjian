@@ -9,7 +9,7 @@ import { formatContentTime, formatContentTimestamp } from '../../../../shared/co
 import { useContentClock } from '../../../../shared/use-content-clock'
 const now = useContentClock()
 const props = defineProps<{ item: CommentListItem; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean; uncertain?: boolean }>()
-const emit = defineEmits<{ reply: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string] }>()
+const emit = defineEmits<{ reply: [item: Comment]; copy: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string] }>()
 const quoteOpen = ref(false)
 const available = computed(() => !isPersonallyHidden(props.item) && props.item.reply_context?.state === 'available' && props.item.reply_context.account_state !== 'cancelled')
 const canReply = computed(() => !isPersonallyHidden(props.item) && props.item.audit_status === 'approved' && props.item.visibility === 'visible' && !props.item.deleted && !!props.item.author_id && props.item.account_state !== 'cancelled')
@@ -39,7 +39,7 @@ async function openMore() {
         <text v-else-if="item.parent_id" class="comment-context-state">{{ item.reply_context?.state === 'personally_hidden' ? '回复对象已被你屏蔽' : '回复的评论已不可用' }}</text>
         <button class="comment-more" aria-label="更多评论操作" :disabled="busy" @tap="openMore">⋯</button>
       </view>
-      <view class="comment-body"><EmojiText :text="item.content" :segments="item.content_segments" /></view>
+      <view class="comment-body" @longpress="emit('copy', item)"><EmojiText :text="item.content" :segments="item.content_segments" /></view>
       <view v-if="quoteOpen && item.reply_context?.state === 'available' && available" class="comment-quote">
         <EmojiText :text="item.reply_context.excerpt" :segments="item.reply_context.excerpt_segments" />
         <button class="text-action" :disabled="busy" @tap="emit('context', item.reply_context.id)">定位原评论</button>

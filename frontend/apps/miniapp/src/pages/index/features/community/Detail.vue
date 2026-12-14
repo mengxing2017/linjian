@@ -228,21 +228,38 @@ async function report() {
     if (target === key()) auxiliaryBusy.value = false
   }
 }
-function copyPost() {
-  if (!visible || personallyHidden.value || !post.value?.content.trim()) return
+async function copyTextMenu(label: string, current: () => { content: string; content_segments?: Comment['content_segments'] } | undefined) {
+  if (!visible || menuBusy.value || !current()?.content.trim()) return
   const target = key(), turn = displayEpoch
-  const data = plainDisplay(post.value.content, post.value.content_segments)
-  const fail = () => { if (visible && target === key() && turn === displayEpoch) notify('复制失败，请重试') }
-  try { uni.setClipboardData({ data, fail }) } catch { fail() }
+  menuBusy.value = true
+  try {
+    const choice = await uni.showActionSheet({ itemList: [label] })
+    if (choice.tapIndex !== 0 || !visible || target !== key() || turn !== displayEpoch) return
+    const item = current()
+    if (!item?.content.trim()) return
+    const fail = () => { if (visible && target === key() && turn === displayEpoch) notify('复制失败，请重试') }
+    try { uni.setClipboardData({ data: plainDisplay(item.content, item.content_segments), fail }) } catch { fail() }
+  } catch { /* The action sheet was dismissed. */ }
+  finally { if (target === key() && turn === displayEpoch) menuBusy.value = false }
 }
-async function openPostMenu(copyOnly = false) {
-  if (!visible || personallyHidden.value || !post.value || busy.value || auxiliaryBusy.value || menuBusy.value) return
+function longPressBody() {
+  return copyTextMenu('复制正文', () => personallyHidden.value ? undefined : post.value)
+}
+function longPressComment(item: Comment) {
+  return copyTextMenu('复制评论', () => {
+    if (personallyHidden.value || !post.value) return undefined
+    for (const thread of threads.value) {
+      const found = [thread.root, ...thread.view.items].find(candidate => candidate?.id === item.id)
+      if (found && !isPersonallyHidden(found) && found === item) return found
+    }
+    return undefined
+  })
+}
+async function openMore() {
+  if (!visible || personallyHidden.value || !post.value || busy.value || auxiliaryBusy.value) return
   const target = key()
   const turn = displayEpoch
   const choices: { label: string; action: () => unknown }[] = []
-  if (post.value.content.trim()) choices.push({ label: '复制正文', action: copyPost })
-  if (copyOnly && !choices.length) return
-  if (!copyOnly) {
   if (canInteract.value) {
     choices.push({ label: interaction.value?.collected ? '取消收藏' : '收藏', action: () => detail.react('collect') })
     if (post.value.author_id !== session.user?.id) choices.push({ label: interaction.value?.author_followed ? '取消关注' : '关注作者', action: () => detail.follow() })
@@ -260,25 +277,12 @@ async function openPostMenu(copyOnly = false) {
   } })
   const publishedAt = post.value.display_published_at
   choices.push({ label: '查看发布时间', action: () => uni.showModal({ title: '发布时间', content: formatContentTimestamp(publishedAt), showCancel: false }) })
-  }
-  menuBusy.value = true
-  let released = false
   try {
     const choice = await uni.showActionSheet({ itemList: choices.map(item => item.label) })
-    if (target !== key() || turn !== displayEpoch || !visible) return
-    if (choices[choice.tapIndex]?.action === copyPost) {
-      menuBusy.value = false
-      released = true
-      await nextTick()
-      if (target !== key() || turn !== displayEpoch || !visible) return
-    }
+    if (target !== key() || turn !== displayEpoch || !visible || personallyHidden.value || !post.value) return
     await choices[choice.tapIndex]?.action()
-  } catch {
-    return
-  } finally { if (!released && target === key() && turn === displayEpoch) menuBusy.value = false }
+  } catch { /* The action sheet was dismissed. */ }
 }
-function openMore() { return openPostMenu() }
-function longPressBody() { return openPostMenu(true) }
 function cancelReport() { reporting.value = false; reason.value = ''; reportError.value = '' }
 defineExpose({
   show: () => { contentClock.start(); visible = true; return load() },
@@ -304,7 +308,7 @@ defineExpose({
           <button class="author-home-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(post.author_id)"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
           <button class="post-author-name muted author-home-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openUserHome(post.author_id)">{{ post.author_name || '校园成员' }}</button>
           <text class="post-date muted" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ formatContentTime(post.display_published_at, new Date(now)) }}</text>
-          <button class="post-more-button mini-button lj-button--plain" size="mini" aria-label="更多操作" :disabled="busy || auxiliaryBusy || menuBusy" @tap="openMore"><text aria-hidden="true">⋯</text></button>
+          <button class="post-more-button mini-button lj-button--plain" size="mini" aria-label="更多操作" :disabled="busy || auxiliaryBusy" @tap="openMore"><text aria-hidden="true">⋯</text></button>
         </view>
         <view v-if="post.title" class="heading"><EmojiText :text="post.title" :segments="post.title_segments" /></view>
         <text v-if="post.visibility !== 'visible'" class="muted">状态：{{ postVisibilityLabel(post.visibility) }}</text>
@@ -333,10 +337,10 @@ defineExpose({
         <text v-if="locating" class="muted">正在定位评论…</text>
         <view v-if="locateError" class="error"><text>评论定位失败：{{ locateError }}</text><button v-if="props.comment" class="mini-button lj-button--plain" size="mini" :disabled="locating" @tap="viewConversation(props.comment)">重试定位</button></view>
         <view v-for="thread in threads" :key="thread.id" class="comment-thread">
-          <CommentItem v-if="thread.root" :item="thread.root" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === thread.root.id" @reply="focusComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${thread.root.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${thread.root.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" />
+          <CommentItem v-if="thread.root" :item="thread.root" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === thread.root.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${thread.root.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${thread.root.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" />
           <text v-else class="muted unavailable-root">原评论已不可用</text>
           <view class="thread-replies">
-            <CommentItem v-for="item in thread.view.items" :key="item.id" :item="item" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === item.id" @reply="focusComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${item.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${item.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" />
+            <CommentItem v-for="item in thread.view.items" :key="item.id" :item="item" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === item.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${item.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${item.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" />
             <text v-if="thread.view.error" class="error">回复加载失败：{{ thread.view.error }}</text>
             <PageWindow v-if="thread.view.expanded" :page="thread.view.page" :busy="thread.view.loading || busy" @previous="page => detail.loadReplies(thread.id, page)" />
             <view class="row thread-controls">
