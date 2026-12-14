@@ -41,7 +41,7 @@ async function setup(intent = '', comment = '') {
     setContentPreference: vi.fn().mockResolvedValue(undefined),
     contentPreference: vi.fn().mockResolvedValue({ disliked: false }),
   }
-  const uni = { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 3 }), pageScrollTo: vi.fn((options: { success?: () => void }) => options.success?.()), showToast: vi.fn(), showModal: vi.fn().mockResolvedValue({ confirm: true }) }
+  const uni = { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 4 }), setClipboardData: vi.fn(), pageScrollTo: vi.fn((options: { success?: () => void }) => options.success?.()), showToast: vi.fn(), showModal: vi.fn().mockResolvedValue({ confirm: true }) }
   vi.stubGlobal('uni', uni)
   vi.stubGlobal('document', { activeElement: null })
   const blank = defineComponent({ setup: () => () => h('view') })
@@ -50,7 +50,7 @@ async function setup(intent = '', comment = '') {
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: () => { phoneVisible.value = false }, open: () => { phoneVisible.value = true }, visible: phoneVisible, ensure }); return () => h('view') } })
   const status = defineComponent({ props: ['error'], setup: props => () => h('text', props.error) })
   const screen = component(new URL('../src/pages/index/features/community/Detail.vue', import.meta.url), {
-    './post-presentation': { PostActions: blank },
+    '../../../../features/community/post-presentation/post-actions/PostActions.vue': { default: blank },
     './CommentComposer.vue': { default: component(new URL('../src/pages/index/features/community/CommentComposer.vue', import.meta.url), { './comment-composer-layout': composerLayout }) },
     './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/content-date': contentDate,
@@ -88,6 +88,45 @@ async function setup(intent = '', comment = '') {
   }
   return { mounted, api, uni, button, openReport, reason, ensure, phoneVisible }
 }
+
+it('copies full text with emoji codes from both entry points and handles failure', async () => {
+  const { mounted, api, uni, button } = await setup()
+  api.post.mockResolvedValue({ id: 'post', author_id: 'author', title: '标题', content: '  你好😀\n正文  ', images: ['image'], tags: [], visibility: 'visible', audit_status: 'approved', comment_count: 0, like_count: 0 })
+  await mounted.exposed.value.refresh(); await nextTick()
+  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 0 })
+  tap(button('更多操作')); await nextTick(); await nextTick()
+  expect(uni.setClipboardData).toHaveBeenCalledWith(expect.objectContaining({ data: '  你好:grinning:\n正文  ' }))
+  const body = findAll(mounted.root, node => node.props.class === 'body')[0]
+  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 0 })
+  ;(body.props.onLongpress as () => void)()
+  await nextTick(); await nextTick()
+  expect(uni.showActionSheet).toHaveBeenLastCalledWith({ itemList: ['复制正文'] })
+  expect(uni.setClipboardData).toHaveBeenCalledTimes(2)
+  const options = uni.setClipboardData.mock.calls[1][0] as { fail: () => void }
+  options.fail()
+  expect(uni.showToast).toHaveBeenCalledWith({ title: '复制失败，请重试', icon: 'none' })
+  mounted.exposed.value.hide()
+  uni.showToast.mockClear(); options.fail()
+  expect(uni.showToast).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('does not copy when long press is cancelled or the post changes', async () => {
+  const { mounted, uni } = await setup()
+  const body = findAll(mounted.root, node => node.props.class === 'body')[0]
+  uni.showActionSheet.mockRejectedValueOnce({ errMsg: 'cancel' })
+  ;(body.props.onLongpress as () => void)(); await nextTick(); await nextTick()
+  expect(uni.setClipboardData).not.toHaveBeenCalled()
+  let resolve!: (choice: { tapIndex: number }) => void
+  uni.showActionSheet.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  ;(body.props.onLongpress as () => void)()
+  ;(body.props.onLongpress as () => void)()
+  mounted.exposed.value.hide()
+  resolve({ tapIndex: 0 }); await nextTick(); await nextTick()
+  expect(uni.showActionSheet).toHaveBeenCalledTimes(2)
+  expect(uni.setClipboardData).not.toHaveBeenCalled()
+  mounted.unmount()
+})
 
 it('offers recovery only in a hidden posts original detail without showing its content', async () => {
   const { mounted, api } = await setup()
@@ -127,7 +166,7 @@ it('hides reporting by default and requires choosing it from the post more menu'
   expect(text(mounted.root)).not.toContain('举报')
   expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(0)
   await openReport()
-  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '不感兴趣（屏蔽这条帖子，仅对你生效）', '举报', '查看发布时间'] })
+  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['复制正文', '收藏', '关注作者', '不感兴趣（屏蔽这条帖子，仅对你生效）', '举报', '查看发布时间'] })
   expect(text(mounted.root)).toContain('提交举报')
   expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#post-report-form', duration: 200 })
   expect(api.report).not.toHaveBeenCalled()
@@ -136,7 +175,7 @@ it('hides reporting by default and requires choosing it from the post more menu'
 
 it('shows the exact Beijing publication time without entering the reporting flow', async () => {
   const { mounted, uni, button, api } = await setup()
-  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 4 })
+  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 5 })
   tap(button('更多操作'))
   await nextTick(); await nextTick()
   expect(uni.showModal).toHaveBeenCalledExactlyOnceWith({ title: '发布时间', content: '2026-12-06 09:50（北京时间）', showCancel: false })
