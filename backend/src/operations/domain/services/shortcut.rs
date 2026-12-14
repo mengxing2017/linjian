@@ -1,4 +1,5 @@
 use super::*;
+use crate::operations::domain::operation_icons::{Tone, deserialize_tone};
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -39,6 +40,12 @@ pub struct ShortcutInput {
     pub subtitle: String,
     pub badge: String,
     pub image_ref: ShortcutIcon,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tone",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub icon_tone: Option<Option<Tone>>,
     pub note: Option<String>,
     pub action: ShortcutAction,
     pub active: bool,

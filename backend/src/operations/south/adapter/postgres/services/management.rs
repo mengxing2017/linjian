@@ -54,14 +54,21 @@ pub(super) async fn get_manage(
         .replace("school_id", "t.school_id")
         .replace("kind", "t.kind")
         .replace("deleted_at", "t.deleted_at");
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+    let mut record: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT {projection} FROM {name} t{join} WHERE t.id=$1{predicate}"
     )))
     .bind(id)
     .bind(scope)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or(Error::NotFound)
+    .ok_or(Error::NotFound)?;
+    if entity == "home-shortcuts"
+        && let Some(image) = record["image_ref"].as_object_mut()
+    {
+        let tone = image.remove("tone");
+        record["icon_tone"] = tone.unwrap_or(Value::Null);
+    }
+    Ok(record)
 }
 
 pub(super) async fn manage_detail(
@@ -155,6 +162,10 @@ pub(super) async fn save(
                     .map_err(|error| Error::Invalid(error.to_string()))?;
             if input.get("category_tag_id").is_none() {
                 value.category_tag_id = current_tag;
+            }
+            if value.icon_tone.is_none() {
+                value.icon_tone = serde_json::from_value(current["icon_tone"].clone())
+                    .map_err(|error| Error::Invalid(error.to_string()))?;
             }
             if let Some(tag) = value
                 .category_tag_id

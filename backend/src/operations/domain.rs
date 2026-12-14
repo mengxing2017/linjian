@@ -8,6 +8,7 @@ use uuid::Uuid;
 mod action;
 pub use action::ResourceAction;
 pub mod home_entries;
+pub mod operation_icons;
 pub mod services;
 
 /// Per configuration scope, including hidden and scheduled resources.

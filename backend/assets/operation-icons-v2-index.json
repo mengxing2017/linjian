@@ -1,0 +1,336 @@
+{
+  "home": {
+    "school-group": "group",
+    "service": "headset",
+    "business": "shop",
+    "message": "chat",
+    "feedback": "feedback",
+    "handshake": "handshake",
+    "school": "campus",
+    "library": "shelf",
+    "canteen": "meal",
+    "dorm": "building",
+    "map-pin": "pin",
+    "lost-found": "lost",
+    "calendar": "calendar",
+    "megaphone": "megaphone",
+    "ticket": "ticket",
+    "trophy": "trophy",
+    "music": "music",
+    "camera": "camera",
+    "gift": "gift",
+    "coupon": "coupon",
+    "tag": "tag",
+    "shop": "shop",
+    "cart": "cart",
+    "star": "star",
+    "bus": "bus",
+    "car": "car",
+    "bike": "bike",
+    "package": "parcel",
+    "tools": "tools",
+    "form": "form",
+    "book": "guide",
+    "graduation": "graduation",
+    "briefcase": "briefcase",
+    "people": "group",
+    "heart": "heart",
+    "sport": "sport"
+  },
+  "service": {
+    "service": "grid",
+    "application": "form",
+    "posts": "news",
+    "search": "search",
+    "support": "headset",
+    "calendar": "calendar",
+    "location": "pin",
+    "security": "shield",
+    "school": "campus",
+    "library": "shelf",
+    "research": "flask",
+    "career": "briefcase",
+    "training": "graduation",
+    "health": "medical",
+    "home": "building",
+    "food": "meal",
+    "repair": "tools",
+    "travel": "bus",
+    "delivery": "parcel",
+    "fitness": "weights",
+    "business": "shop",
+    "payment": "card",
+    "finance": "chart",
+    "insurance": "shield",
+    "agriculture": "sprout",
+    "industry": "factory",
+    "construction": "helmet",
+    "technology": "chip",
+    "energy": "bolt",
+    "legal": "scales",
+    "culture": "mask",
+    "community": "circles"
+  },
+  "records": {
+    "fallback": {
+      "tone": "slate",
+      "offset": 0,
+      "length": 795
+    },
+    "grid": {
+      "tone": "cyan",
+      "offset": 795,
+      "length": 395
+    },
+    "group": {
+      "tone": "plum",
+      "offset": 1190,
+      "length": 1496
+    },
+    "circles": {
+      "tone": "rose",
+      "offset": 2686,
+      "length": 1551
+    },
+    "headset": {
+      "tone": "cyan",
+      "offset": 4237,
+      "length": 1200
+    },
+    "shop": {
+      "tone": "rose",
+      "offset": 5437,
+      "length": 1036
+    },
+    "chat": {
+      "tone": "blue",
+      "offset": 6473,
+      "length": 741
+    },
+    "feedback": {
+      "tone": "cyan",
+      "offset": 7214,
+      "length": 691
+    },
+    "handshake": {
+      "tone": "rose",
+      "offset": 7905,
+      "length": 1146
+    },
+    "campus": {
+      "tone": "blue",
+      "offset": 9051,
+      "length": 606
+    },
+    "shelf": {
+      "tone": "jade",
+      "offset": 9657,
+      "length": 855
+    },
+    "meal": {
+      "tone": "amber",
+      "offset": 10512,
+      "length": 889
+    },
+    "building": {
+      "tone": "plum",
+      "offset": 11401,
+      "length": 802
+    },
+    "pin": {
+      "tone": "rose",
+      "offset": 12203,
+      "length": 1552
+    },
+    "lost": {
+      "tone": "amber",
+      "offset": 13755,
+      "length": 930
+    },
+    "calendar": {
+      "tone": "scarlet",
+      "offset": 14685,
+      "length": 581
+    },
+    "megaphone": {
+      "tone": "scarlet",
+      "offset": 15266,
+      "length": 995
+    },
+    "ticket": {
+      "tone": "plum",
+      "offset": 16261,
+      "length": 776
+    },
+    "trophy": {
+      "tone": "amber",
+      "offset": 17037,
+      "length": 881
+    },
+    "music": {
+      "tone": "plum",
+      "offset": 17918,
+      "length": 1045
+    },
+    "camera": {
+      "tone": "rose",
+      "offset": 18963,
+      "length": 1162
+    },
+    "gift": {
+      "tone": "rose",
+      "offset": 20125,
+      "length": 834
+    },
+    "coupon": {
+      "tone": "amber",
+      "offset": 20959,
+      "length": 866
+    },
+    "tag": {
+      "tone": "cyan",
+      "offset": 21825,
+      "length": 818
+    },
+    "cart": {
+      "tone": "rose",
+      "offset": 22643,
+      "length": 786
+    },
+    "star": {
+      "tone": "amber",
+      "offset": 23429,
+      "length": 1432
+    },
+    "bus": {
+      "tone": "amber",
+      "offset": 24861,
+      "length": 949
+    },
+    "car": {
+      "tone": "blue",
+      "offset": 25810,
+      "length": 720
+    },
+    "bike": {
+      "tone": "cyan",
+      "offset": 26530,
+      "length": 1350
+    },
+    "parcel": {
+      "tone": "amber",
+      "offset": 27880,
+      "length": 1046
+    },
+    "tools": {
+      "tone": "cyan",
+      "offset": 28926,
+      "length": 1163
+    },
+    "form": {
+      "tone": "blue",
+      "offset": 30089,
+      "length": 527
+    },
+    "guide": {
+      "tone": "blue",
+      "offset": 30616,
+      "length": 664
+    },
+    "graduation": {
+      "tone": "plum",
+      "offset": 31280,
+      "length": 1075
+    },
+    "briefcase": {
+      "tone": "blue",
+      "offset": 32355,
+      "length": 761
+    },
+    "heart": {
+      "tone": "rose",
+      "offset": 33116,
+      "length": 1066
+    },
+    "sport": {
+      "tone": "amber",
+      "offset": 34182,
+      "length": 1571
+    },
+    "news": {
+      "tone": "scarlet",
+      "offset": 35753,
+      "length": 546
+    },
+    "search": {
+      "tone": "blue",
+      "offset": 36299,
+      "length": 1113
+    },
+    "shield": {
+      "tone": "jade",
+      "offset": 37412,
+      "length": 1313
+    },
+    "flask": {
+      "tone": "plum",
+      "offset": 38725,
+      "length": 933
+    },
+    "medical": {
+      "tone": "scarlet",
+      "offset": 39658,
+      "length": 511
+    },
+    "weights": {
+      "tone": "rose",
+      "offset": 40169,
+      "length": 479
+    },
+    "card": {
+      "tone": "cyan",
+      "offset": 40648,
+      "length": 416
+    },
+    "chart": {
+      "tone": "jade",
+      "offset": 41064,
+      "length": 884
+    },
+    "sprout": {
+      "tone": "jade",
+      "offset": 41948,
+      "length": 1307
+    },
+    "factory": {
+      "tone": "slate",
+      "offset": 43255,
+      "length": 1083
+    },
+    "helmet": {
+      "tone": "amber",
+      "offset": 44338,
+      "length": 980
+    },
+    "chip": {
+      "tone": "blue",
+      "offset": 45318,
+      "length": 627
+    },
+    "bolt": {
+      "tone": "amber",
+      "offset": 45945,
+      "length": 1112
+    },
+    "scales": {
+      "tone": "plum",
+      "offset": 47057,
+      "length": 818
+    },
+    "mask": {
+      "tone": "rose",
+      "offset": 47875,
+      "length": 1327
+    }
+  }
+}

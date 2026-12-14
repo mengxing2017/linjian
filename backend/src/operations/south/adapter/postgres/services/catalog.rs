@@ -1,4 +1,5 @@
 use super::*;
+use crate::operations::domain::operation_icons;
 
 pub(super) async fn select(
     tx: &mut Transaction<'_, Postgres>,
@@ -65,6 +66,10 @@ pub(super) async fn select(
             continue;
         }
         let mut value = json!({"id":row["id"],"school_id":row["school_id"],"title":row["title"],"subtitle":row["subtitle"],"badge":row["badge"],"icon":row["image_ref"]["name"],"featured":row["featured"],"sort_order":row["sort_order"],"starts_at":row["starts_at"],"ends_at":row["ends_at"],"action":row["action"],"destination":destination,"disclosure":null,"promoted":false,"revision":row["revision"],"override_revision":row["override_revision"]});
+        value["icon_visual"] = json!(operation_icons::service(
+            row["image_ref"]["name"].as_str().unwrap_or_default(),
+            serde_json::from_value(row["image_ref"]["tone"].clone()).unwrap_or_default(),
+        ));
         value["category_tag"] = row["category_tag"].clone();
         if preview {
             value["destination"] = Value::Null;

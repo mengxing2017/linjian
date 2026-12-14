@@ -1,12 +1,25 @@
 use super::*;
 use crate::operations::domain::{
     home_entries::{Action, Carousel, Command, Config, Entry, icons},
+    operation_icons,
     services::decode,
 };
 use chrono::{DateTime, Utc};
 
 const READ: &str = "operation.home_entry.read";
 const PUBLISH: &str = "operation.home_entry.publish";
+
+fn inherit_tones(input: &mut Config, before: &Config) {
+    for entry in &mut input.items {
+        if entry.icon_tone.is_none() {
+            entry.icon_tone = before
+                .items
+                .iter()
+                .find(|previous| previous.id == entry.id)
+                .and_then(|previous| previous.icon_tone);
+        }
+    }
+}
 
 pub(super) async fn config(tx: &mut Transaction<'_, Postgres>, school: Uuid) -> Result<Config> {
     let Some((revision, autoplay, interval_seconds, rows)) = sqlx::query_as::<_,(i64,bool,i16,sqlx::types::Json<Vec<Value>>)>("SELECT c.revision,c.autoplay,c.interval_seconds,COALESCE((SELECT jsonb_agg(i.item ORDER BY i.sort_order) FROM operation_home_entry_items i WHERE i.school_id=c.school_id),'[]'::jsonb) FROM operation_home_entry_configs c WHERE c.school_id=$1")
@@ -104,7 +117,7 @@ pub(super) async fn display(
                     .expect("projected action")
                     .remove("short_link");
             }
-            items.push(json!({"id":entry.id,"title":entry.title,"icon_key":entry.icon_key,"promoted":entry.promoted,"ends_at":entry.ends_at,"action":action}));
+            items.push(json!({"id":entry.id,"title":entry.title,"icon_key":entry.icon_key,"icon_visual":operation_icons::home(&entry.icon_key, entry.icon_tone.flatten()),"promoted":entry.promoted,"ends_at":entry.ends_at,"action":action}));
         }
     }
     Ok(json!({"id":school,"revision":config.revision,"carousel":config.carousel,"items":items}))
@@ -159,13 +172,14 @@ pub(super) async fn execute(
             auth_read(tx, actor, scope, READ).await?;
             Ok(json!({"id":school,"server_time":Utc::now(),"config":config(tx,school).await?}))
         }
-        Command::Publish(input) => {
+        Command::Publish(mut input) => {
             auth(tx, actor, scope, READ).await?;
             auth(tx, actor, scope, PUBLISH).await?;
             let before = config(tx, school).await?;
             if before.revision != input.revision {
                 return Err(Error::Conflict);
             }
+            inherit_tones(&mut input, &before);
             for entry in input.items.iter().filter(|entry| entry.active) {
                 if destination(tx, school, &entry.action, true)
                     .await?
@@ -203,13 +217,21 @@ pub(super) async fn execute(
             .await?;
             Ok(json!({"id":school,"server_time":Utc::now(),"config":published}))
         }
-        Command::Preview(preview) => {
+        Command::Preview(mut preview) => {
             auth_read(tx, actor, scope, READ).await?;
+            inherit_tones(&mut preview.config, &config(tx, school).await?);
             display(tx, school, &preview.config, preview.at, true).await
         }
         Command::Icons => {
             auth_read(tx, actor, scope, READ).await?;
-            Ok(json!({"id":school,"items":icons().collect::<Vec<_>>() }))
+            let items: Vec<_> = icons()
+                .map(|icon| {
+                    let mut value = json!(icon);
+                    value["icon_visual"] = json!(operation_icons::home(icon.key, None));
+                    value
+                })
+                .collect();
+            Ok(json!({"id":school,"items":items}))
         }
         Command::Targets => {
             auth_read(tx, actor, scope, READ).await?;

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use super::ResourceAction;
+use super::operation_icons::{Tone, deserialize_tone};
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +45,12 @@ pub struct Entry {
     pub id: Uuid,
     pub title: String,
     pub icon_key: String,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tone",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub icon_tone: Option<Option<Tone>>,
     pub promoted: bool,
     pub active: bool,
     pub starts_at: Option<DateTime<Utc>>,
@@ -178,6 +185,7 @@ mod tests {
             id: Uuid::new_v4(),
             title: " 市集 ".into(),
             icon_key: "gift".into(),
+            icon_tone: None,
             promoted: true,
             active: true,
             starts_at: Some(at),
