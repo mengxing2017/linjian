@@ -41,7 +41,7 @@ async function setup(intent = '', comment = '') {
     setContentPreference: vi.fn().mockResolvedValue(undefined),
     contentPreference: vi.fn().mockResolvedValue({ disliked: false }),
   }
-  const uni = { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 4 }), setClipboardData: vi.fn(), pageScrollTo: vi.fn((options: { success?: () => void }) => options.success?.()), showToast: vi.fn(), showModal: vi.fn().mockResolvedValue({ confirm: true }) }
+  const uni = { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 3 }), setClipboardData: vi.fn(), pageScrollTo: vi.fn((options: { success?: () => void }) => options.success?.()), showToast: vi.fn(), showModal: vi.fn().mockResolvedValue({ confirm: true }) }
   vi.stubGlobal('uni', uni)
   vi.stubGlobal('document', { activeElement: null })
   const blank = defineComponent({ setup: () => () => h('view') })
@@ -89,20 +89,17 @@ async function setup(intent = '', comment = '') {
   return { mounted, api, uni, button, openReport, reason, ensure, phoneVisible }
 }
 
-it('copies full text with emoji codes from both entry points and handles failure', async () => {
+it('copies full text with emoji codes on long press and handles failure', async () => {
   const { mounted, api, uni, button } = await setup()
   api.post.mockResolvedValue({ id: 'post', author_id: 'author', title: '标题', content: '  你好😀\n正文  ', images: ['image'], tags: [], visibility: 'visible', audit_status: 'approved', comment_count: 0, like_count: 0 })
   await mounted.exposed.value.refresh(); await nextTick()
-  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 0 })
-  tap(button('更多操作')); await nextTick(); await nextTick()
-  expect(uni.setClipboardData).toHaveBeenCalledWith(expect.objectContaining({ data: '  你好:grinning:\n正文  ' }))
   const body = findAll(mounted.root, node => node.props.class === 'body')[0]
   uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 0 })
   ;(body.props.onLongpress as () => void)()
   await nextTick(); await nextTick()
   expect(uni.showActionSheet).toHaveBeenLastCalledWith({ itemList: ['复制正文'] })
-  expect(uni.setClipboardData).toHaveBeenCalledTimes(2)
-  const options = uni.setClipboardData.mock.calls[1][0] as { fail: () => void }
+  expect(uni.setClipboardData).toHaveBeenCalledWith(expect.objectContaining({ data: '  你好:grinning:\n正文  ' }))
+  const options = uni.setClipboardData.mock.calls[0][0] as { fail: () => void }
   options.fail()
   expect(uni.showToast).toHaveBeenCalledWith({ title: '复制失败，请重试', icon: 'none' })
   mounted.exposed.value.hide()
@@ -144,6 +141,45 @@ it('re-enables more before copying after a long press and can open it again', as
   mounted.unmount()
 })
 
+it('copies visible root and reply comments using emoji codes and rejects stale selections', async () => {
+  const { mounted, api, uni } = await setup()
+  const root = { ...replyFixture('root'), parent_id: null, content: '根评论😀' }
+  const reply = { ...replyFixture('reply'), content: '回复👍' }
+  api.commentThreads.mockResolvedValue({ items: [{ id: 'root', school_id: 'school', post_id: 'post', root, reply_count: 1, replies: [reply] }], page: { number: 1, has_more: false } })
+  await mounted.exposed.value.refresh(); await nextTick()
+  const bodies = () => findAll(mounted.root, node => node.props.class === 'comment-body')
+  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 0 })
+  ;(bodies()[0].props.onLongpress as () => void)()
+  await vi.waitFor(() => expect(uni.setClipboardData).toHaveBeenCalledOnce())
+  expect(uni.showActionSheet).toHaveBeenLastCalledWith({ itemList: ['复制评论'] })
+  expect(uni.setClipboardData).toHaveBeenLastCalledWith(expect.objectContaining({ data: '根评论:grinning:' }))
+  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 0 })
+  ;(bodies()[1].props.onLongpress as () => void)()
+  await vi.waitFor(() => expect(uni.setClipboardData).toHaveBeenCalledTimes(2))
+  expect(uni.setClipboardData).toHaveBeenLastCalledWith(expect.objectContaining({ data: '回复:+1:' }))
+  let resolve!: (choice: { tapIndex: number }) => void
+  uni.showActionSheet.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  ;(bodies()[0].props.onLongpress as () => void)()
+  mounted.exposed.value.hide()
+  resolve({ tapIndex: 0 }); await nextTick(); await nextTick()
+  expect(uni.setClipboardData).toHaveBeenCalledTimes(2)
+  mounted.unmount()
+})
+
+it('opens the post menu while the long press menu is pending', async () => {
+  const { mounted, uni, button } = await setup()
+  const body = findAll(mounted.root, node => node.props.class === 'body')[0]
+  let resolve!: (choice: { tapIndex: number }) => void
+  uni.showActionSheet.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  ;(body.props.onLongpress as () => void)(); await nextTick()
+  expect(button('更多操作').props.disabled).toBe(false)
+  tap(button('更多操作')); await nextTick()
+  expect(uni.showActionSheet).toHaveBeenCalledTimes(2)
+  expect(uni.showActionSheet.mock.calls[1][0].itemList).not.toContain('复制正文')
+  mounted.exposed.value.hide(); resolve({ tapIndex: 0 }); await nextTick()
+  mounted.unmount()
+})
+
 it('offers recovery only in a hidden posts original detail without showing its content', async () => {
   const { mounted, api } = await setup()
   api.post.mockRejectedValueOnce(new ContentHiddenError('school', 'post', 'post'))
@@ -182,7 +218,7 @@ it('hides reporting by default and requires choosing it from the post more menu'
   expect(text(mounted.root)).not.toContain('举报')
   expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(0)
   await openReport()
-  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['复制正文', '收藏', '关注作者', '不感兴趣（屏蔽这条帖子，仅对你生效）', '举报', '查看发布时间'] })
+  expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '不感兴趣（屏蔽这条帖子，仅对你生效）', '举报', '查看发布时间'] })
   expect(text(mounted.root)).toContain('提交举报')
   expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#post-report-form', duration: 200 })
   expect(api.report).not.toHaveBeenCalled()
@@ -191,7 +227,7 @@ it('hides reporting by default and requires choosing it from the post more menu'
 
 it('shows the exact Beijing publication time without entering the reporting flow', async () => {
   const { mounted, uni, button, api } = await setup()
-  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 5 })
+  uni.showActionSheet.mockResolvedValueOnce({ tapIndex: 4 })
   tap(button('更多操作'))
   await nextTick(); await nextTick()
   expect(uni.showModal).toHaveBeenCalledExactlyOnceWith({ title: '发布时间', content: '2026-12-06 09:50（北京时间）', showCancel: false })
