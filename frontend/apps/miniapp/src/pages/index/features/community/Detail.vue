@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import CommentComposer from './CommentComposer.vue'
 import EmojiText from '../../../../shared/emoji/EmojiText.vue'
+import { plainDisplay } from '@linjian/emoji-data'
 import { formatContentTime, formatContentTimestamp } from '../../../../shared/content-date'
 import { provideContentClock } from '../../../../shared/use-content-clock'
 const contentClock = provideContentClock()
@@ -226,11 +227,21 @@ async function report() {
     if (target === key()) auxiliaryBusy.value = false
   }
 }
-async function openMore() {
-  if (!visible || !post.value || busy.value || auxiliaryBusy.value || menuBusy.value) return
+function copyPost() {
+  if (!visible || personallyHidden.value || !post.value?.content.trim()) return
+  const target = key(), turn = displayEpoch
+  const data = plainDisplay(post.value.content, post.value.content_segments)
+  const fail = () => { if (visible && target === key() && turn === displayEpoch) notify('复制失败，请重试') }
+  try { uni.setClipboardData({ data, fail }) } catch { fail() }
+}
+async function openPostMenu(copyOnly = false) {
+  if (!visible || personallyHidden.value || !post.value || busy.value || auxiliaryBusy.value || menuBusy.value) return
   const target = key()
   const turn = displayEpoch
   const choices: { label: string; action: () => unknown }[] = []
+  if (post.value.content.trim()) choices.push({ label: '复制正文', action: copyPost })
+  if (copyOnly && !choices.length) return
+  if (!copyOnly) {
   if (canInteract.value) {
     choices.push({ label: interaction.value?.collected ? '取消收藏' : '收藏', action: () => detail.react('collect') })
     if (post.value.author_id !== session.user?.id) choices.push({ label: interaction.value?.author_followed ? '取消关注' : '关注作者', action: () => detail.follow() })
@@ -248,6 +259,7 @@ async function openMore() {
   } })
   const publishedAt = post.value.display_published_at
   choices.push({ label: '查看发布时间', action: () => uni.showModal({ title: '发布时间', content: formatContentTimestamp(publishedAt), showCancel: false }) })
+  }
   menuBusy.value = true
   try {
     const choice = await uni.showActionSheet({ itemList: choices.map(item => item.label) })
@@ -257,6 +269,8 @@ async function openMore() {
     return
   } finally { if (target === key() && turn === displayEpoch) menuBusy.value = false }
 }
+function openMore() { return openPostMenu() }
+function longPressBody() { return openPostMenu(true) }
 function cancelReport() { reporting.value = false; reason.value = ''; reportError.value = '' }
 defineExpose({
   show: () => { contentClock.start(); visible = true; return load() },
@@ -286,7 +300,7 @@ defineExpose({
         </view>
         <view v-if="post.title" class="heading"><EmojiText :text="post.title" :segments="post.title_segments" /></view>
         <text v-if="post.visibility !== 'visible'" class="muted">状态：{{ postVisibilityLabel(post.visibility) }}</text>
-        <view class="body"><EmojiText :text="post.content" :segments="post.content_segments" /></view>
+        <view class="body" @longpress="longPressBody"><EmojiText :text="post.content" :segments="post.content_segments" /></view>
         <PostGallery :school="props.school" :sources="post.images" />
         <view class="row"><text v-for="tag in post.tags" :key="tag" class="tag">#{{ tag }}</text></view>
         <text v-if="post.audience === 'author_only'" class="muted">🔒 仅自己可见 · 其他用户不可见，平台仍可按权限审核。</text>
