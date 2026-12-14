@@ -7,7 +7,6 @@ import { useHomeOverlay } from '../src/features/operations/use-home-overlay'
 import * as policy from '../src/features/operations/policy'
 import { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION } from '../src/features/operations/api'
 import { component, findAll, mount, tap, text, type TestNode } from './support/vue-component'
-import { readFileSync } from 'node:fs'
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
@@ -49,6 +48,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const homeEntries = component(new URL('../src/features/operations/HomeEntries.vue', import.meta.url), {
     ...common, './ImagePreview.vue': { default: imagePreview }, './banner-actions': { executeBannerAction },
     './service-actions': { executeServiceChannel },
+    './ServiceIcon.vue': { default: defineComponent({ render: () => h('image') }) },
   })
   const bannersComponent = component(new URL('../src/features/operations/HomeBannerCarousel.vue', import.meta.url), {
     ...common, '../../shared/concurrency': concurrency, './banner-actions': { executeBannerAction }, './BannerPreview.vue': { default: bannerPreview },
@@ -62,6 +62,10 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
     ...common, './use-home-display': { useHomeDisplay }, './use-home-overlay': { useHomeOverlay },
     './HomeBannerCarousel.vue': { default: bannersComponent }, './SchoolGroupQr.vue': { default: observedQr },
     './HomeEntries.vue': { default: homeEntries },
+    './HomeShortcuts.vue': { default: defineComponent({ setup(_, { expose }) {
+      expose({ show: vi.fn(), hide: vi.fn(), refresh: vi.fn() })
+      return () => null
+    } }) },
   })
   const mounted = mount(operations)
   cleanup.push(mounted.unmount)
@@ -100,10 +104,12 @@ it('renders four shortcuts across two swipeable pages and supports exactly the c
   const touch = (clientX: number) => ({ touches: [{ clientX, clientY: 5 }] })
   expect(findAll(carousel, node => node.type === 'swiper-item').map(page => findAll(page, node => node.type === 'button').length)).toEqual([3, 1])
   expect(carousel.props.autoplay).toBe(true)
+  expect(findAll(root, node => node.props['aria-label'] === '第 1 页')[0].props['aria-pressed']).toBe(true)
   dispatch('onTouchstart', touch(100)); await settle()
   expect(carousel.props.autoplay).toBe(false)
   dispatch('onTouchmove', touch(40)); dispatch('onTouchend', {}); dispatch('onChange', { detail: { current: 1, source: 'touch' } })
   tap(button('末页链接')); await settle()
+  expect(findAll(root, node => node.props['aria-label'] === '第 2 页')[0].props['aria-pressed']).toBe(true)
   expect(env.executeBannerAction).not.toHaveBeenCalled()
   dispatch('onTouchstart', touch(40)); dispatch('onTouchend', {}); tap(button('末页链接')); await settle()
   expect(env.executeBannerAction).toHaveBeenCalledWith(internal)

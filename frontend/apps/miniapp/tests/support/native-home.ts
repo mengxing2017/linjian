@@ -44,14 +44,16 @@ export function nativeHome(load: () => Promise<unknown>) {
     './banner-actions': { executeBannerAction: async () => {} },
     './BannerPreview.vue': { default: {} }, './SchoolGroupQr.vue': { default: {} },
     './HomeContactActions.vue': { default: {} },
+    './HomeShortcuts.vue': { default: {} },
     '../../shared/concurrency': { mapConcurrent: async (items: unknown[], read: (item: unknown) => unknown) => Promise.all(items.map(read)) },
   }
   function module(name: string): any {
     if (imports[name]) return imports[name]
     if (cache.has(name)) return cache.get(name)
-    const url = new URL(name + (name.endsWith('.vue') ? '' : '.ts'), sourceRoot)
+    const url = new URL(name + (/\.(vue|json)$/.test(name) ? '' : '.ts'), sourceRoot)
     const filename = fileURLToPath(url)
     let source = readFileSync(filename, 'utf8')
+    if (name.endsWith('.json')) return JSON.parse(source)
     if (name.endsWith('.vue')) {
       const { descriptor } = parse(source, { filename })
       source = compileScript(descriptor, {
@@ -61,7 +63,7 @@ export function nativeHome(load: () => Promise<unknown>) {
           compilerOptions: {
             isTS: true, expressionPlugins: ['typescript'], mode: 'module',
             isNativeTag: tag => ['view', 'text', 'button', 'image', 'swiper', 'swiper-item'].includes(tag),
-            miniProgram: { directive: 'wx:', event: { key: true }, slot: { dynamicSlotNames: true } },
+            miniProgram: { directive: 'wx:', class: { array: false }, event: { key: true }, slot: { dynamicSlotNames: true } },
           },
         },
       }).content

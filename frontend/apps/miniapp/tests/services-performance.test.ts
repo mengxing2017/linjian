@@ -34,10 +34,10 @@ function setup() {
   const screen = component(new URL('../src/pages/operations/features/operations/Services.vue', import.meta.url), {
     './api': { serviceApi: { catalog } },
     '../school-context/context': { schoolContext: { id: 'school' }, scopeKey: () => 'scope', requireSchool: vi.fn().mockResolvedValue(true), onScopeChange: () => vi.fn() },
-    '../../../../features/operations/ServiceIcon.vue': { default: defineComponent({
-      emits: ['load'],
-      setup: (_, { emit }) => () => h('image', { onLoad: () => emit('load') }),
-    }) },
+    '../../../../features/operations/ServiceIcon.vue': { default: defineComponent({ render: () => h('image') }) },
+    '../../../../features/operations/service-navigation': { createServiceNavigation: () => ({ reset: vi.fn(), prefetch: vi.fn(), open: vi.fn() }) },
+    '../../../../features/operations/ServiceNavigationPanel.vue': { default: defineComponent({ render: () => null }) },
+    '../../../../shared/SearchControls.vue': { default: defineComponent({ render: () => null }) },
     './actions': { executeResourceAction: vi.fn() },
     '../../shared/concurrency': concurrency,
     '../../shared/page-window': pageWindow,
@@ -46,20 +46,13 @@ function setup() {
     './service-metrics': { sendServiceEvent: metric },
   })
   const mounted = mount(screen)
-  async function imageLoaded(index: number) {
-    const image = findAll(mounted.root, target => target.type === 'image')[index]
-    ;(image.props.onLoad as () => void)()
-    await nextTick()
-  }
-  return { mounted, catalog, metric, observers, imageLoaded }
+  return { mounted, catalog, metric, observers }
 }
 
 it('keeps unexposed earlier-page observers live across appends and disconnects after one impression', async () => {
-  const { mounted, metric, observers, imageLoaded } = setup()
+  const { mounted, metric, observers } = setup()
   await mounted.exposed.value.show(); await nextTick()
-  await imageLoaded(0)
   await mounted.exposed.value.loadMore(); await nextTick()
-  await imageLoaded(1)
   observers[0].callback!({ intersectionRatio: 1 })
   observers[0].callback!({ intersectionRatio: 1 })
   expect(metric).toHaveBeenCalledExactlyOnceWith('school', expect.objectContaining({ resource_id: 'service-1', event_type: 'view' }))
@@ -69,9 +62,8 @@ it('keeps unexposed earlier-page observers live across appends and disconnects a
 })
 
 it('replaces a full group, disconnects observers and rejects stale exposure callbacks', async () => {
-  const { mounted, metric, observers, catalog, imageLoaded } = setup()
+  const { mounted, metric, observers, catalog } = setup()
   await mounted.exposed.value.show(); await nextTick()
-  await imageLoaded(0)
   await mounted.exposed.value.loadMore()
   await mounted.exposed.value.loadMore(); await nextTick()
   expect(findAll(mounted.root, target => target.type === 'image')).toHaveLength(3)
@@ -106,6 +98,7 @@ it('downloads the service QR only after a click with interactive priority', asyn
     './service-actions': { executeServiceChannel },
     './service-metrics': { sendServiceEvent: vi.fn().mockResolvedValue(undefined), sendServiceOutcome: vi.fn() },
     './policy': { uuid: () => 'event' },
+    '../../../../features/operations/ServiceIcon.vue': { default: defineComponent({ render: () => h('image') }) },
   })
   const mounted = mount(screen, { id: 'service' })
   await mounted.exposed.value.show(); await settle()
