@@ -5,7 +5,7 @@ import { PermissionFixture } from '../../../test/permissions'
 import { selectOption } from '../../../test/select-option'
 import { OperationServices } from './services'
 import { serviceApi, type TargetVersion } from './api'
-vi.mock('./api',()=>({serviceApi:{list:vi.fn(),icons:vi.fn(),postOptions:vi.fn(),listVisibility:vi.fn(),setVisibility:vi.fn(),save:vi.fn(),decision:vi.fn()}}))
+vi.mock('./api',()=>({serviceApi:{list:vi.fn(),icons:vi.fn(),postOptions:vi.fn(),listVisibility:vi.fn(),setVisibility:vi.fn(),save:vi.fn(),decision:vi.fn(),tags:vi.fn(),saveTag:vi.fn()}}))
 vi.mock('./media-picker',()=>({MediaPicker:({onBusyChange}:{onBusyChange?:(busy:boolean)=>void})=> <div>本校服务素材<button onClick={()=>onBusyChange?.(true)}>模拟图片上传</button></div>}))
 vi.mock('../../school-context',()=>({useSchools:()=>({data:[{id:'school',name:'学校'}]})}))
 class Resize { observe(){} unobserve(){} disconnect(){} }
@@ -13,12 +13,26 @@ vi.stubGlobal('ResizeObserver',Resize)
 Object.defineProperty(window,'matchMedia',{writable:true,value:()=>({matches:false,addListener:vi.fn(),removeListener:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()})})
 beforeEach(()=>{
   vi.clearAllMocks()
+  vi.mocked(serviceApi.tags).mockResolvedValue({ id: 'current', items: [{ id: 'category', name: '学习工具', sort_order: 10, archived: false, revision: 0 }] })
   vi.mocked(serviceApi.icons).mockResolvedValue({ id: 'v1', items: [{ name: 'service', label: '通用服务', group: '通用功能' }, { name: 'school', label: '校园', group: '教育就业' }] })
   vi.mocked(serviceApi.list).mockResolvedValue({id:'current',token:'1:0',items:[{id:'entry',revision:1,title:'校园图书服务',subtitle:'查询图书',badge:'',image_ref:{kind:'builtin',name:'service'},note:null,action:{kind:'none'},active:true,featured:true,sort_order:0,starts_at:null,ends_at:null,school_id:null,versions:[],target_version_id:null}]})
   vi.mocked(serviceApi.listVisibility).mockResolvedValue({id:'current',token:'1:0',items:[],has_more:false})
 })
 afterEach(cleanup)
 afterEach(() => vi.restoreAllMocks())
+
+it('lets the platform rename, reorder and archive a category tag', async () => {
+  vi.mocked(serviceApi.saveTag).mockResolvedValue({ id: 'category', name: '校园活动', sort_order: 10, archived: true, revision: 1 })
+  show(<OperationServices />, 'admin')
+  fireEvent.click(screen.getByRole('button', { name: '服务分类标签' }))
+  const drawer = within(await screen.findByRole('dialog'))
+  await drawer.findByText('学习工具')
+  fireEvent.click(drawer.getByRole('button', { name: /编\s*辑/ }))
+  fireEvent.change(drawer.getByLabelText('标签名称'), { target: { value: '校园活动' } })
+  fireEvent.click(drawer.getByRole('switch', { name: '归档标签' }))
+  fireEvent.click(drawer.getByRole('button', { name: '保存标签' }))
+  await waitFor(() => expect(serviceApi.saveTag).toHaveBeenCalledWith({ name: '校园活动', sort_order: 10, archived: true, revision: 0 }, 'category'))
+})
 
 async function openNewService() {
   const button = screen.getByRole('button', { name: '新增服务入口' })
