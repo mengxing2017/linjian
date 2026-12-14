@@ -57,6 +57,8 @@ function SchoolHomeMenu({ school, scope, access }: { school: string; scope: stri
   const [query, setQuery] = useState(initialQuery)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [showPreview, setShowPreview] = useState(false)
+  const [previewTag, setPreviewTag] = useState('')
   const [drawer, setDrawer] = useState<DrawerState>()
   const [drawerError, setDrawerError] = useState('')
   const [deleting, setDeleting] = useState<HomeMenuTag>()
@@ -72,6 +74,19 @@ function SchoolHomeMenu({ school, scope, access }: { school: string; scope: stri
     retry: false,
     refetchOnWindowFocus: false,
   })
+  const homePreview = useQuery({
+    queryKey: ['school-home-menu-preview', scope],
+    queryFn: () => api.list(school),
+    enabled: showPreview,
+    retry: false,
+  })
+  const previewItems = (homePreview.data?.tags ?? [])
+    .filter(tag => tag.source_type === 'admin' && tag.enable_status === 'enabled' && tag.menu_status !== 'hidden')
+    .map(tag => ({ id: tag.id, label: tag.name, hot: tag.menu_status === 'hot' }))
+  if (homePreview.data?.settings.latest_visible) {
+    previewItems.unshift({ id: '', label: homePreview.data.settings.latest_label, hot: false })
+  }
+  const selectedPreview = previewItems.find(tag => tag.id === previewTag) ?? previewItems[0]
   const preview = drawer?.kind === 'import' ? drawer.preview : undefined
   const [expiredPreview, setExpiredPreview] = useState<HomeMenuImport>()
   useEffect(() => {
@@ -115,6 +130,7 @@ function SchoolHomeMenu({ school, scope, access }: { school: string; scope: stri
 
   async function refresh(active: () => boolean, action: string) {
     notifySuccess(action)
+    if (showPreview) void homePreview.refetch()
     await refreshAfterWrite(() => result.refetch({ throwOnError: true }), () => {
       if (active()) setError(`${action}，但列表刷新失败，请重试加载列表。`)
     })
@@ -279,6 +295,17 @@ function SchoolHomeMenu({ school, scope, access }: { school: string; scope: stri
 
   return <section className="home-menu-page" aria-label="标签目录">
     {error && <Alert type="error" title={error} />}
+    <div className="home-menu-preview">
+      <Button aria-expanded={showPreview} onClick={() => setShowPreview(value => !value)}>首页分类预览</Button>
+      {showPreview && (homePreview.isError ? <Button onClick={() => void homePreview.refetch()}>重试分类预览</Button>
+        : homePreview.isPending ? <span role="status">加载中…</span>
+          : previewItems.length ? <div className="home-menu-preview-strip" role="group" aria-label="首页分类">
+            {previewItems.map(tag => <button key={tag.id} type="button" aria-pressed={selectedPreview?.id === tag.id} onClick={event => {
+              setPreviewTag(tag.id)
+              event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+            }}>{tag.hot && <small>热</small>}{tag.label}</button>)}
+          </div> : <span>暂无可展示分类</span>)}
+    </div>
     <div hidden={!!ordering}>
       <HomeMenuToolbar query={query} busy={busy} canEdit={access.edit} onQuery={changeQuery} onSettings={openSettings}
         onAdd={() => edit()} actions={actions} moreRef={moreButton} />
