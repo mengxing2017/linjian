@@ -82,11 +82,14 @@ defineExpose({ dismiss })
 </script>
 
 <template>
-  <form class="dm-composer" :class="{ expanded }" @submit="submit">
+  <form class="dm-form" @submit="submit">
+    <view class="dm-composer" :class="{ 'dm-composer-expanded': expanded }">
     <view v-if="expanded" class="composer-handle" />
     <view v-if="expanded" class="composer-heading"><text>写私信</text><button class="composer-close lj-button--plain" @tap="collapse">收起</button></view>
-    <view class="compose-fields">
-      <textarea name="content" class="compose-input" aria-label="私信正文" placeholder="输入私信" :value="modelValue" :disabled="disabled" :focus="focused" :selection-start="selectionStart" :selection-end="selectionEnd" :style="{ height: `${inputHeight}px` }" :adjust-position="false" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" @focus="focus" @blur="blur" @input="input" @keyboardheightchange="keyboardChanged" />
+    <view class="compose-fields" :class="{ 'compose-fields-expanded': expanded }">
+      <view class="compose-input-shell" :class="{ 'compose-input-shell-expanded': expanded }">
+        <textarea name="content" class="compose-input" aria-label="私信正文" placeholder="输入私信" placeholder-class="compose-placeholder" :value="modelValue" :disabled="disabled" :focus="focused" :selection-start="selectionStart" :selection-end="selectionEnd" :style="{ height: `${inputHeight}px` }" :adjust-position="false" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" @focus="focus" @blur="blur" @input="input" @keyboardheightchange="keyboardChanged" />
+      </view>
       <view class="compose-tools">
         <button v-if="expanded" class="lj-button--plain emoji-toggle" :aria-label="emoji ? '返回键盘' : '选择表情'" @touchstart="capture" @tap="toggleEmoji">{{ emoji ? '⌨' : '☺' }}</button>
         <text v-if="expanded" class="compose-count" :class="{ over: count > 1000 }">{{ count }}/1000</text>
@@ -98,12 +101,14 @@ defineExpose({ dismiss })
       <view class="emoji-grid"><button v-for="item in platformEmoji" :key="item.id" :aria-label="item.label" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
       <text class="compose-caption">Twemoji · CC BY 4.0 / Emojibase · MIT</text>
     </scroll-view>
+    </view>
   </form>
 </template>
 
 <style scoped>
-.dm-composer { box-sizing: border-box; padding: 8px 16px 6px; background: #fff; border-top: 1px solid #dce7e0; }
-.dm-composer.expanded { padding: 0 16px 6px; border-radius: 20px 20px 0 0; box-shadow: 0 -5px 20px rgba(18,37,29,.05); }
+.dm-form { display: block; width: 100%; flex: none; }
+.dm-composer { box-sizing: border-box; width: 100%; padding: 8px 16px 8px; background: #fff; border-top: 1px solid #e6ece8; }
+.dm-composer-expanded { padding: 0 16px 8px; border-radius: 20px 20px 0 0; box-shadow: 0 -5px 20px rgba(18,37,29,.08); }
 .composer-handle { width: 30px; height: 4px; border-radius: 3px; background: #dce4df; margin: 8px auto 0; }
 .composer-heading, .compose-fields, .compose-tools, .compose-caption { display: flex; align-items: center; gap: 8px; }
 .composer-heading, .compose-caption { justify-content: space-between; }
@@ -111,14 +116,16 @@ defineExpose({ dismiss })
 .composer-heading .composer-close { min-width: 52px; min-height: 44px; margin: 0; padding: 0 8px; color: #72807e; font-size: 14px; }
 .emoji-toggle { min-width: 44px; min-height: 44px; }
 .compose-fields { align-items: flex-end; }
-.compose-input { flex: 1; min-width: 0; box-sizing: border-box; padding: 10px 11px; border: 1px solid #d8e4db; border-radius: 13px; background: #f4f7f4; font-size: 16px; line-height: 1.45; color: #192b25; }
-.expanded .compose-fields { flex-direction: column; align-items: stretch; gap: 5px; }
-.expanded .compose-input { flex: none; width: 100%; border-color: #a9c6b4; }
+.compose-input-shell { flex: 1; min-width: 0; box-sizing: border-box; overflow: hidden; border: 1px solid #e1e9e3; border-radius: 12px; background: #f5f8f6; }
+.compose-input { display: block; box-sizing: border-box; width: 100%; min-width: 0; padding: 10px 12px; border: 0; background: transparent; font-size: 15px; line-height: 1.5; color: #1f2937; }
+.compose-placeholder { color: #95a39a; }
+.compose-fields-expanded { flex-direction: column; align-items: stretch; gap: 5px; }
+.compose-input-shell-expanded { flex: none; width: 100%; }
 .compose-tools button { margin: 0; }
-.compose-count { margin-left: auto; font-size: 12px; color: #52665e; }
-.emoji-toggle { color: #215c47; font-size: 22px; }
-.send { min-height: 44px; min-width: 64px; padding: 0 13px; border: 0; border-radius: 13px; font-size: 14px; font-weight: 600; background: var(--primary, #215c47); color: #fff; }
-.send[disabled] { background: #e6ede8; color: #52665e; }
+.compose-count { margin-left: auto; font-size: 12px; color: #7a8982; }
+.emoji-toggle { color: #667c71; font-size: 24px; }
+.send { min-height: 44px; min-width: 64px; padding: 0 14px; border: 0; border-radius: 10px; font-size: 14px; font-weight: 600; background: var(--primary, #215c47); color: #fff; }
+.send[disabled] { background: #e9efeb; color: #9aa8a0; }
 .compose-caption { color: #52665e; font-size: 11px; padding-top: 4px; }
 .over { color: #9d332c; }
 .emoji-panel { margin-top: 6px; background: #edf4ef; border-radius: 10px; }
