@@ -18,6 +18,7 @@ const busy = ref(false), sending = ref(false), more = ref(false), scrollTarget =
 const readingHistory = ref(false), catchingUp = ref(false), loaded = ref(false), readThrough = ref(0), viewport = ref(0), keyboard = ref(0)
 const latestSeq = computed(() => rows.value[rows.value.length - 1]?.seq ?? 0)
 const ownAvatar = ref<string | null>(null)
+const composer = ref<InstanceType<typeof MessageComposer>>()
 const hasNew = computed(() => rows.value.some(item => item.seq > readThrough.value && item.sender_principal_id !== session.user?.id && item.text !== null)
   || !!value.value?.unread_count && (value.value.last_seq ?? 0) > readThrough.value)
 const canMessage = computed(() => !!value.value?.can_message && sendingAllowed.value)
@@ -70,6 +71,7 @@ function setKeyboard(height: number) {
   resize()
   if (pinned) void alignBottom()
 }
+function dismissComposer() { composer.value?.dismiss() }
 function geometry(includeItems = false): Promise<{ viewport?: Rect; content?: Rect; items?: Rect[] }> {
   if (!uni.createSelectorQuery || !instance) return Promise.resolve({})
   return new Promise(resolve => {
@@ -284,8 +286,8 @@ defineExpose({ show, hide, refresh: () => poll.refresh() })
     </view>
     <text v-if="value?.official" class="official-notice">平台官方联系，可直接回复。不会索要密码、验证码或要求私下转账。</text>
     <view class="dm-chat">
-      <scroll-view scroll-y class="dm-timeline" :scroll-into-view="scrollTarget" :scroll-top="scrollPosition" :lower-threshold="4" @scroll="scrolled" @scrolltolower="reachedBottom" @touchmove="userMove" @touchend="userEnd" @touchcancel="userEnd">
-        <view class="dm-content">
+      <scroll-view scroll-y class="dm-timeline" :scroll-into-view="scrollTarget" :scroll-top="scrollPosition" :lower-threshold="4" @tap.self="dismissComposer" @scroll="scrolled" @scrolltolower="reachedBottom" @touchmove="userMove" @touchend="userEnd" @touchcancel="userEnd">
+        <view class="dm-content" @tap.self="dismissComposer">
           <button v-if="more" size="mini" class="older lj-button--plain" :disabled="busy" @tap="load('older').catch(() => {})">加载更早消息</button>
           <view v-if="!loaded && !error && !actionError" class="empty">正在加载…</view>
           <view v-else-if="loaded && !timeline.length" class="empty"><text>还没有私信</text><text v-if="canMessage">发条消息，开启对话吧。</text></view>
@@ -300,7 +302,7 @@ defineExpose({ show, hide, refresh: () => poll.refresh() })
               <MessageAvatar v-if="message.mine" :source="ownAvatar" fallback="我" />
             </view>
           </view>
-          <view id="direct-message-end" class="timeline-end" />
+          <view id="direct-message-end" class="timeline-end" @tap="dismissComposer" />
         </view>
       </scroll-view>
       <button v-if="rows.length && (hasNew || !atBottom || readingHistory || catchingUp)" class="latest" @tap="latest()">{{ hasNew ? '有新消息 · 查看最新并标为已读' : '回到最新' }}</button>
@@ -308,7 +310,7 @@ defineExpose({ show, hide, refresh: () => poll.refresh() })
     <view v-if="error || actionError" class="feedback" role="status"><text>{{ error || actionError }}</text><button v-if="error || !value" size="mini" :disabled="busy" @tap="poll.refresh">刷新</button></view>
     <view v-if="failed" class="feedback pending"><view class="pending-text">未确认发送：<EmojiText :text="failed.text" /></view><button size="mini" :disabled="sending" @tap="send(true)">重试</button></view>
     <view v-if="value && !canMessage" class="feedback"><text>{{ value.blocked_by_me ? '已屏蔽私信，双方暂不能发送' : value.message_disabled_reason === 'mutual_follow_required' ? '已不再互相关注，暂不能发送私信' : '当前无法发送私信' }}</text><button v-if="value.blocked_by_me" size="mini" @tap="block">解除屏蔽</button></view>
-    <MessageComposer v-if="value" v-model="draft" :disabled="!canMessage" :sending="sending" :height="usableHeight || 540" :pending="!!failed" @submit="send(false, $event)" @keyboard="setKeyboard" />
+    <MessageComposer v-if="value" ref="composer" v-model="draft" :disabled="!canMessage" :sending="sending" :height="usableHeight || 540" :pending="!!failed" @submit="send(false, $event)" @keyboard="setKeyboard" />
   </view>
 </template>
 <style scoped>
@@ -323,7 +325,7 @@ defineExpose({ show, hide, refresh: () => poll.refresh() })
 .official-notice { flex: none; margin: 8px 14px 0; padding: 7px 10px; border-radius: 10px; color: #624816; background: #f5ecd7; font-size: 12px; }
 .dm-chat { position: relative; flex: 1; min-height: 0; }
 .dm-timeline { height: 100%; width: 100%; }
-.dm-content { padding: 12px 14px 0; }
+.dm-content { box-sizing: border-box; min-height: 100%; padding: 12px 14px 0; }
 .date-label { text-align: center; padding: 3px 0 13px; }
 .message { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; }
 .message.mine { justify-content: flex-end; }
