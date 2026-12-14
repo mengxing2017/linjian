@@ -74,7 +74,11 @@ function schedule() {
     return
   }
   const turn = generation
-  observer = uni.createIntersectionObserver(instance.proxy)
+  const createObserver = uni.createIntersectionObserver as unknown as (
+    component: Parameters<typeof uni.createIntersectionObserver>[0],
+    options: { nativeMode: true },
+  ) => ReturnType<typeof uni.createIntersectionObserver>
+  observer = createObserver(instance.proxy, { nativeMode: true })
   observer.relativeToViewport({ top: 300, bottom: 300 }).observe('.private-image-slot', result => {
     if (turn === generation && result.intersectionRatio > 0) void load()
   })

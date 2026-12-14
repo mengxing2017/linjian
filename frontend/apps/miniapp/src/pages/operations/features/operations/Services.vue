@@ -76,7 +76,11 @@ async function loaded(item: EffectiveService) {
   const turn = generation
   await nextTick()
   if (!active || !instance || turn !== generation || observers.has(item.id) || exposed.has(item.id)) return
-  const observer = uni.createIntersectionObserver(instance.proxy)
+  const createObserver = uni.createIntersectionObserver as unknown as (
+    component: Parameters<typeof uni.createIntersectionObserver>[0],
+    options: { nativeMode: true },
+  ) => ReturnType<typeof uni.createIntersectionObserver>
+  const observer = createObserver(instance.proxy, { nativeMode: true })
   observers.set(item.id, observer)
   observer.relativeToViewport().observe(`#service-${item.id}`, result => {
     if (!active || observers.get(item.id) !== observer || result.intersectionRatio <= 0) return
