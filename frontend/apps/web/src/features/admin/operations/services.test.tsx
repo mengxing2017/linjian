@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PermissionFixture } from '../../../test/permissions'
 import { selectOption } from '../../../test/select-option'
 import { OperationServices } from './services'
+import { SchoolPermissionsContext } from '../workspace/permissions-context'
 import { serviceApi, type TargetVersion } from './api'
 vi.mock('./api',()=>({serviceApi:{list:vi.fn(),icons:vi.fn(),postOptions:vi.fn(),listVisibility:vi.fn(),setVisibility:vi.fn(),save:vi.fn(),decision:vi.fn(),tags:vi.fn(),saveTag:vi.fn()}}))
 vi.mock('./media-picker',()=>({MediaPicker:({onBusyChange}:{onBusyChange?:(busy:boolean)=>void})=> <div>本校服务素材<button onClick={()=>onBusyChange?.(true)}>模拟图片上传</button></div>}))
@@ -32,6 +33,33 @@ it('lets the platform rename, reorder and archive a category tag', async () => {
   fireEvent.click(drawer.getByRole('switch', { name: '归档标签' }))
   fireEvent.click(drawer.getByRole('button', { name: '保存标签' }))
   await waitFor(() => expect(serviceApi.saveTag).toHaveBeenCalledWith({ name: '校园活动', sort_order: 10, archived: true, revision: 0 }, 'category'))
+})
+
+it('creates and selects a typed category from a school service editor for platform admins', async () => {
+  vi.mocked(serviceApi.saveTag).mockResolvedValue({ id: 'new-category', name: '校园活动', sort_order: 0, archived: false, revision: 0 })
+  show(<SchoolPermissionsContext.Provider value={{ platform: true, effective: [] }}><OperationServices school="school" /></SchoolPermissionsContext.Provider>)
+  expect(screen.getByRole('button', { name: '服务分类标签' })).toHaveProperty('disabled', false)
+  await openNewService()
+  const drawer = await fillEntry()
+  fireEvent.click(drawer.getByRole('button', { name: '新增分类' }))
+  fireEvent.change(drawer.getByLabelText('新分类名称'), { target: { value: ' 校园活动 ' } })
+  fireEvent.click(drawer.getByRole('button', { name: '创建并选中' }))
+  await drawer.findByText('校园活动')
+  expect(serviceApi.saveTag).toHaveBeenCalledExactlyOnceWith({ name: '校园活动', sort_order: 0, archived: false, revision: 0 })
+  expect(serviceApi.save).not.toHaveBeenCalled()
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
+  await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith('school', 'home-shortcuts', expect.objectContaining({ category_tag_id: 'new-category' }), undefined))
+})
+
+it('lets school admins select categories within their existing permissions', async () => {
+  show(<OperationServices school="school" />, 'admin')
+  expect(screen.queryByRole('button', { name: '服务分类标签' })).toBeNull()
+  await openNewService()
+  const drawer = await fillEntry()
+  expect(drawer.queryByRole('button', { name: '新增分类' })).toBeNull()
+  await selectOption(drawer.getByRole('combobox', { name: '服务分类' }), '学习工具')
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
+  await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith('school', 'home-shortcuts', expect.objectContaining({ category_tag_id: 'category' }), undefined))
 })
 
 async function openNewService() {
