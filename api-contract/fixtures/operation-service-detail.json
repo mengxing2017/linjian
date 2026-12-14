@@ -3,6 +3,7 @@
     "type": "operation-services",
     "id": "resource",
     "attributes": {
+      "category_tag": { "id": "019a0000-0000-7000-8000-000000000001", "name": "常用服务", "sort_order": 10 },
       "action": { "kind": "external", "version_id": "version", "channel": "mini_program" },
       "destination": {
         "key": "mini_program",

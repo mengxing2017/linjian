@@ -180,6 +180,7 @@ export function resourceType(path: string): string {
   if(kind==='home-shortcut-visibility')return 'home-shortcut-visibility';
   if(kind==='home-shortcuts' && parts[5]==='post-options')return 'home-shortcut-post-options';
   if(kind==='operation-services')return 'operation-services';
+  if(kind==='operation-service-tags')return 'operation-service-tags';
   if(kind && ['group-qrcodes','home-banners','customer-config','feedback','home-shortcuts','operation-events','operation-action-events','operation-reports'].includes(kind))return kind;
   if(kind==='blocked-words')return 'blocked-words';
   if(kind==='blocked-word-imports')return 'blocked-word-imports';

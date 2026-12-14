@@ -9,6 +9,7 @@
       "items": [{
         "id": "service-one", "school_id": null, "title": "校园服务", "subtitle": "", "badge": "", "icon": "school",
         "featured": false, "sort_order": 0, "starts_at": null, "ends_at": null, "action": { "kind": "none" },
+        "category_tag": { "id": "019a0000-0000-7000-8000-000000000001", "name": "常用服务", "sort_order": 10 },
         "destination": null, "promoted": false, "disclosure": null, "revision": 1, "override_revision": 0
       }],
       "has_more": false,

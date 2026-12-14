@@ -1,0 +1,9 @@
+{
+  "data": {
+    "type": "operation-service-tags",
+    "id": "current",
+    "attributes": {
+      "items": [{ "id": "019a0000-0000-7000-8000-000000000001", "name": "常用服务", "sort_order": 10, "archived": false, "revision": 0 }]
+    }
+  }
+}

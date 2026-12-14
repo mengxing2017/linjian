@@ -20,6 +20,8 @@ export type {
   ServiceCatalog,
   ServiceEntity,
   ServiceFilters,
+  ServiceTag,
+  ServiceTagInput,
   Shortcut,
   ShortcutAction,
   ShortcutIconName,
