@@ -68,13 +68,14 @@ async function load(reset = true, targetPage?: number) {
     loadedScope = scope
     offset = Date.parse(value.server_time) - Date.now()
     items.value = mergePageWindow(reset ? [] : items.value, reset ? 0 : page.value, value.items, next); more.value = value.has_more; page.value = next
+    for (const item of items.value) void loaded(item)
   } catch (cause) { if (turn === generation) error.value = cause instanceof Error ? cause.message : '服务加载失败' }
   finally { if (turn === generation) busy.value = false }
 }
 async function loaded(item: EffectiveService) {
   const turn = generation
   await nextTick()
-  if (!active || !instance || turn !== generation || observers.has(item.id)) return
+  if (!active || !instance || turn !== generation || observers.has(item.id) || exposed.has(item.id)) return
   const observer = uni.createIntersectionObserver(instance.proxy)
   observers.set(item.id, observer)
   observer.relativeToViewport().observe(`#service-${item.id}`, result => {
@@ -112,7 +113,7 @@ defineExpose({ show, hide, refresh: () => load(), loadMore: () => more.value ? l
     <text class="service-group-title">{{ group.title }}</text>
     <view class="service-grid">
       <button v-for="item in group.items" :id="`service-${item.id}`" :key="`${cycle}:${item.id}`" class="service-tile" :aria-label="item.title" @tap="open(item)">
-        <ServiceIcon class="service-logo" :name="item.icon" @load="loaded(item)" />
+        <ServiceIcon :name="item.icon" :visual="item.icon_visual" :label="item.title" />
         <text class="service-name">{{ item.title }}</text>
       </button>
     </view>
@@ -130,7 +131,6 @@ defineExpose({ show, hide, refresh: () => load(), loadMore: () => more.value ? l
 .service-tile:nth-child(4n + 2) { border-color: #e5eddf; background: #f0f6ec; }
 .service-tile:nth-child(4n + 3) { border-color: #eee5f6; background: #f5effa; }
 .service-tile:nth-child(4n + 4) { border-color: #f4e9db; background: #fdf3e8; }
-.service-logo { width: 50rpx; height: 50rpx; }
 .service-name { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .service-status { padding: 48rpx 20rpx; text-align: center; color: #52657d; }
 </style>
