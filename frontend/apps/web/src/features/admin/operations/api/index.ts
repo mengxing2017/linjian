@@ -11,6 +11,8 @@ export type {
   SchoolServiceVisibility,
   OperationReport,
   ServiceCatalog,
+  ServiceTag,
+  ServiceTagInput,
 } from '@linjian/api-contract/operations'
 export type {
   OperationResource,

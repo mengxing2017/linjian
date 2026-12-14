@@ -5,6 +5,7 @@ import { Alert, Button, Drawer, Dropdown, Input, Radio, Select, Space, Switch, T
 import { AdminPageTabs } from '../admin-page-tabs'
 import { serviceApi, type TargetVersion, type ShortcutInput, type SchoolServiceVisibility } from './api'
 import { ServiceIconPicker } from './service-icon-picker'
+import { ServiceTagManager, useServiceTags } from './service-tags'
 import { SchoolPermissionsContext, useSchoolPermission } from '../workspace/permissions-context'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { useSchools } from '../../school-context'
@@ -25,9 +26,12 @@ export function OperationServices({ school }: { school?: string }) {
 function ServiceLists({ school }: { school?: string }) {
   const can = useSchoolPermission()
   const [tab, setTab] = useState('owned')
+  const [tagsOpen, setTagsOpen] = useState(false)
   const showTabs = !!school && can('operation.shortcut.preview')
   const active = showTabs ? tab : 'owned'
   return <section>
+    {!school && <Button onClick={() => setTagsOpen(true)}>服务分类标签</Button>}
+    {tagsOpen && <ServiceTagManager close={() => setTagsOpen(false)} />}
     {showTabs ? <AdminPageTabs activeKey={active} onChange={setTab} items={[
       { key: 'owned', label: '本校入口', children: <OwnedServices school={school} active={active === 'owned'} /> },
       { key: 'visibility', label: '平台入口显隐', children: school && <SchoolServices school={school} active={active === 'visibility'} /> },
@@ -162,7 +166,7 @@ function OwnedServices({ school, active }: { school?: string; active: boolean })
   </section>
 }
 function initial(item?: RecordValue): RecordValue {
-  if (item) return Object.fromEntries(['revision','title','subtitle','badge','image_ref','note','action','active','featured','sort_order','starts_at','ends_at'].map(key => [key, item[key]]))
+  if (item) return Object.fromEntries(['revision','title','subtitle','badge','image_ref','note','action','active','featured','sort_order','starts_at','ends_at','category_tag_id'].map(key => [key, item[key]]))
   return { revision: 0, title: '', subtitle: '', badge: '', image_ref: { kind: 'builtin', name: 'service' }, note: null, action: { kind: 'none' }, active: false, featured: false, sort_order: 0, starts_at: null, ends_at: null }
 }
 type Field = 'title' | 'icon' | 'action' | 'page' | 'post' | 'shortLink'
@@ -198,6 +202,7 @@ function fieldFeedback(prefix: string, errors: Partial<Record<Field, string>>) {
 
 function ServiceEditor({ school, item, readOnly, saved, close }: { school?: string; item?: RecordValue; readOnly: boolean; saved: () => Promise<void>; close: () => void }) {
   const schools = useSchools()
+  const tags = useServiceTags(school)
   const [form, setForm] = useState<RecordValue>(() => initial(item)), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [submitCount, setSubmitCount] = useState(0)
   const prefix = useId()
@@ -265,6 +270,13 @@ function ServiceEditor({ school, item, readOnly, saved, close }: { school?: stri
             <label className="service-editor-field">{required('入口名称')}<Input aria-label="入口名称" placeholder="例如：校园图书馆" required maxLength={40} {...feedback.props('title')} value={String(form.title ?? '')} onChange={event => patch({ title: event.target.value })} />{feedback.hint('title')}</label>
             <ServiceIconPicker label="服务图标" value={(form.image_ref as ShortcutInput['image_ref'] | undefined)?.name} feedback={feedback.props('icon')} hint={feedback.hint('icon')} disabled={readOnly || busy} onChange={name => patch({ image_ref: { kind: 'builtin', name } })} />
           </div>
+          <label className="service-editor-field"><span className="service-editor-label">服务分类（可选）</span>
+            <Select aria-label="服务分类" placeholder="未分类" allowClear loading={tags.isFetching} disabled={readOnly || busy || tags.isError}
+              value={typeof form.category_tag_id === 'string' ? form.category_tag_id : undefined}
+              options={(tags.data?.items ?? []).filter(tag => !tag.archived || tag.id === item?.category_tag_id).map(tag => ({ value: tag.id, label: tag.archived ? `${tag.name}（已归档）` : tag.name, disabled: tag.archived }))}
+              onChange={value => patch({ category_tag_id: value ?? null })} />
+            {tags.isError && <Button type="link" onClick={() => void tags.refetch()}>分类加载失败，重试</Button>}
+          </label>
         </section>
         <section className="service-editor-section" aria-labelledby={`${prefix}-action`}>
           <ShortcutActionEditor action={action} school={school} disabled={readOnly || busy} prefix={prefix} feedback={feedback} change={next => patch({ action: next })} />
