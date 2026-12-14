@@ -6,7 +6,7 @@ import { AdminPageTabs } from '../admin-page-tabs'
 import { serviceApi, type TargetVersion, type ShortcutInput, type SchoolServiceVisibility } from './api'
 import { ServiceIconPicker } from './service-icon-picker'
 import { IconTonePicker } from './operation-icon'
-import { ServiceTagManager, useServiceTags } from './service-tags'
+import { ServiceTagManager, useCreateServiceTag, useServiceTags } from './service-tags'
 import { SchoolPermissionsContext, useSchoolPermission } from '../workspace/permissions-context'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { useSchools } from '../../school-context'
@@ -26,12 +26,13 @@ export function OperationServices({ school }: { school?: string }) {
 
 function ServiceLists({ school }: { school?: string }) {
   const can = useSchoolPermission()
+  const { platform } = useContext(SchoolPermissionsContext)
   const [tab, setTab] = useState('owned')
   const [tagsOpen, setTagsOpen] = useState(false)
   const showTabs = !!school && can('operation.shortcut.preview')
   const active = showTabs ? tab : 'owned'
   return <section>
-    {!school && <Button onClick={() => setTagsOpen(true)}>服务分类标签</Button>}
+    {(!school || platform) && <Button onClick={() => setTagsOpen(true)}>服务分类标签</Button>}
     {tagsOpen && <ServiceTagManager close={() => setTagsOpen(false)} />}
     {showTabs ? <AdminPageTabs activeKey={active} onChange={setTab} items={[
       { key: 'owned', label: '本校入口', children: <OwnedServices school={school} active={active === 'owned'} /> },
@@ -203,9 +204,14 @@ function fieldFeedback(prefix: string, errors: Partial<Record<Field, string>>) {
 
 function ServiceEditor({ school, item, readOnly, saved, close }: { school?: string; item?: RecordValue; readOnly: boolean; saved: () => Promise<void>; close: () => void }) {
   const schools = useSchools()
+  const { platform } = useContext(SchoolPermissionsContext)
   const tags = useServiceTags(school)
+  const createServiceTag = useCreateServiceTag(school)
   const [form, setForm] = useState<RecordValue>(() => initial(item)), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [submitCount, setSubmitCount] = useState(0)
+  const [tagName, setTagName] = useState<string>()
+  const [tagBusy, setTagBusy] = useState(false)
+  const [tagError, setTagError] = useState('')
   const prefix = useId()
   const formElement = useRef<HTMLFormElement>(null)
   const dirty = useRef(false)
@@ -224,7 +230,29 @@ function ServiceEditor({ school, item, readOnly, saved, close }: { school?: stri
   }, [submitCount])
   const patch = (value: Record<string, unknown>) => { dirty.current = true; setDirty(true); setError(''); setForm(previous => ({ ...previous, ...value })) }
   function requestClose() {
+    if (tagBusy) return
     if (!dirty.current || globalThis.confirm('有未保存的修改，确定放弃并关闭吗？')) close()
+  }
+  async function addCategory() {
+    const name = tagName?.trim()
+    if (!name || pending.current || readOnly || (school && !platform)) return
+    const active = capture()
+    pending.current = true
+    setTagBusy(true)
+    setTagError('')
+    try {
+      const tag = await createServiceTag(name)
+      if (!active()) return
+      patch({ category_tag_id: tag.id })
+      setTagName(undefined)
+    } catch (cause) {
+      if (active()) setTagError(message(cause))
+    } finally {
+      if (active()) {
+        pending.current = false
+        setTagBusy(false)
+      }
+    }
   }
   async function save() {
     if (pending.current || written.current || readOnly || busy) return
@@ -261,7 +289,7 @@ function ServiceEditor({ school, item, readOnly, saved, close }: { school?: stri
     footer={<div className="service-editor-footer">
       {error && <Alert type="error" title={error} />}
       <Space><Button onClick={requestClose}>{readOnly ? '关闭' : '取消'}</Button>
-        {!readOnly && <Button type="primary" htmlType="submit" form={prefix} loading={busy} disabled={written.current}>保存</Button>}</Space>
+        {!readOnly && <Button type="primary" htmlType="submit" form={prefix} loading={busy} disabled={written.current || tagBusy}>保存</Button>}</Space>
     </div>}>
     <form id={prefix} ref={formElement} noValidate onSubmit={event => { event.preventDefault(); void save() }}>
       <fieldset disabled={readOnly || busy} className="service-editor-fields">
@@ -273,12 +301,32 @@ function ServiceEditor({ school, item, readOnly, saved, close }: { school?: stri
           </div>
           <IconTonePicker value={form.icon_tone as ShortcutInput['icon_tone']} disabled={readOnly || busy} onChange={icon_tone => patch({ icon_tone })} />
           <label className="service-editor-field"><span className="service-editor-label">服务分类（可选）</span>
-            <Select aria-label="服务分类" placeholder="未分类" allowClear loading={tags.isFetching} disabled={readOnly || busy || tags.isError}
+            <Select aria-label="服务分类" placeholder="未分类" allowClear showSearch={{ optionFilterProp: 'label' }} loading={tags.isFetching} disabled={readOnly || busy || tagBusy || tags.isError}
               value={typeof form.category_tag_id === 'string' ? form.category_tag_id : undefined}
               options={(tags.data?.items ?? []).filter(tag => !tag.archived || tag.id === item?.category_tag_id).map(tag => ({ value: tag.id, label: tag.archived ? `${tag.name}（已归档）` : tag.name, disabled: tag.archived }))}
               onChange={value => patch({ category_tag_id: value ?? null })} />
             {tags.isError && <Button type="link" onClick={() => void tags.refetch()}>分类加载失败，重试</Button>}
           </label>
+          {!readOnly && (!school || platform) && (tagName === undefined ? (
+            <Button htmlType="button" disabled={busy} onClick={() => setTagName('')}>新增分类</Button>
+          ) : (
+            <div className="service-editor-field">
+              <label className="service-editor-field"><span className="service-editor-label">新分类名称</span>
+                <Input value={tagName} maxLength={20} disabled={busy || tagBusy} placeholder="输入新分类名称"
+                  onChange={event => { setTagName(event.target.value); setTagError('') }}
+                  onPressEnter={event => {
+                    if (event.nativeEvent.isComposing) return
+                    event.preventDefault()
+                    void addCategory()
+                  }} />
+              </label>
+              {tagError && <Alert type="error" title={tagError} />}
+              <Space>
+                <Button htmlType="button" type="primary" disabled={!tagName.trim() || busy} loading={tagBusy} onClick={() => void addCategory()}>创建并选中</Button>
+                <Button htmlType="button" disabled={tagBusy} onClick={() => { setTagName(undefined); setTagError('') }}>取消新增</Button>
+              </Space>
+            </div>
+          ))}
         </section>
         <section className="service-editor-section" aria-labelledby={`${prefix}-action`}>
           <ShortcutActionEditor action={action} school={school} disabled={readOnly || busy} prefix={prefix} feedback={feedback} change={next => patch({ action: next })} />
