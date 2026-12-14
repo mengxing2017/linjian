@@ -6,7 +6,7 @@ afterEach(() => vi.unstubAllGlobals())
 function setup(feed = true, sources = ['1', '2', '3']) {
   const hide: (() => void)[] = [], show: (() => void)[] = []
   const observers: { callback?: (result: { intersectionRatio: number }) => void; disconnect: ReturnType<typeof vi.fn> }[] = []
-  vi.stubGlobal('uni', { createIntersectionObserver: vi.fn(() => {
+  const createIntersectionObserver = vi.fn((_component: unknown, _options: { nativeMode: true }) => {
     const observer = {
       callback: undefined as ((result: { intersectionRatio: number }) => void) | undefined,
       relativeToViewport: () => observer,
@@ -15,14 +15,15 @@ function setup(feed = true, sources = ['1', '2', '3']) {
     }
     observers.push(observer)
     return observer
-  }) })
+  })
+  vi.stubGlobal('uni', { createIntersectionObserver })
   const created = vi.fn()
   const gallery = component(new URL('../src/features/media/PostGallery.vue', import.meta.url), {
     '@dcloudio/uni-app': { onHide: (callback: () => void) => hide.push(callback), onShow: (callback: () => void) => show.push(callback) },
     './PrivateImage.vue': { default: defineComponent({ props: ['wide'], setup: props => { created(); return () => h('view', { class: 'private-image', 'data-wide': props.wide }) } }) },
   })
   const mounted = mount(gallery, { school: 'school', sources, feed })
-  return { mounted, observers, created, hide: () => hide.forEach(callback => callback()), show: () => show.forEach(callback => callback()) }
+  return { mounted, observers, created, createIntersectionObserver, hide: () => hide.forEach(callback => callback()), show: () => show.forEach(callback => callback()) }
 }
 it('uses two wide slots before and after visibility without changing detail galleries', async () => {
   const state = setup(true, ['1', '2'])
@@ -38,6 +39,7 @@ it('uses two wide slots before and after visibility without changing detail gall
 })
 it('mounts no private image components offscreen and preserves all image slots', async () => {
   const state = setup()
+  expect(state.createIntersectionObserver).toHaveBeenCalledWith(expect.anything(), { nativeMode: true })
   expect(state.created).not.toHaveBeenCalled()
   expect(findAll(state.mounted.root, node => node.props.class === 'gallery-placeholder')).toHaveLength(3)
   state.observers[0].callback?.({ intersectionRatio: 0 })

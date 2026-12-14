@@ -13,24 +13,22 @@ async function settle() {
 
 function setup() {
   const observers: { callback?: (result: { intersectionRatio: number }) => void; disconnect: ReturnType<typeof vi.fn> }[] = []
+  const createIntersectionObserver = vi.fn((_component: unknown, _options: { nativeMode: true }) => {
+    const observer = {
+      callback: undefined as ((result: { intersectionRatio: number }) => void) | undefined,
+      disconnect: vi.fn(),
+      relativeToViewport() { return this },
+      observe(_selector: string, callback: (result: { intersectionRatio: number }) => void) { this.callback = callback },
+    }
+    observers.push(observer)
+    return observer
+  })
   const metric = vi.fn().mockResolvedValue(undefined)
   const catalog = vi.fn(async (_school: string, query: { page: number }) => ({
     server_time: new Date().toISOString(), has_more: true,
     items: [{ id: `service-${query.page}`, title: `服务${query.page}`, icon: 'service' }],
   }))
-  vi.stubGlobal('uni', {
-    pageScrollTo: vi.fn(), navigateTo: vi.fn(),
-    createIntersectionObserver: () => {
-      const observer = {
-        callback: undefined as ((result: { intersectionRatio: number }) => void) | undefined,
-        disconnect: vi.fn(),
-        relativeToViewport() { return this },
-        observe(_selector: string, callback: (result: { intersectionRatio: number }) => void) { this.callback = callback },
-      }
-      observers.push(observer)
-      return observer
-    },
-  })
+  vi.stubGlobal('uni', { pageScrollTo: vi.fn(), navigateTo: vi.fn(), createIntersectionObserver })
   const screen = component(new URL('../src/pages/operations/features/operations/Services.vue', import.meta.url), {
     './api': { serviceApi: { catalog } },
     '../school-context/context': { schoolContext: { id: 'school' }, scopeKey: () => 'scope', requireSchool: vi.fn().mockResolvedValue(true), onScopeChange: () => vi.fn() },
@@ -46,13 +44,14 @@ function setup() {
     './service-metrics': { sendServiceEvent: metric },
   })
   const mounted = mount(screen)
-  return { mounted, catalog, metric, observers }
+  return { mounted, catalog, metric, observers, createIntersectionObserver }
 }
 
 it('keeps unexposed earlier-page observers live across appends and disconnects after one impression', async () => {
-  const { mounted, metric, observers } = setup()
+  const { mounted, metric, observers, createIntersectionObserver } = setup()
   await mounted.exposed.value.show(); await nextTick()
   await mounted.exposed.value.loadMore(); await nextTick()
+  expect(createIntersectionObserver.mock.calls.map(([, options]) => options)).toEqual([{ nativeMode: true }, { nativeMode: true }])
   observers[0].callback!({ intersectionRatio: 1 })
   observers[0].callback!({ intersectionRatio: 1 })
   expect(metric).toHaveBeenCalledExactlyOnceWith('school', expect.objectContaining({ resource_id: 'service-1', event_type: 'view' }))
@@ -62,10 +61,11 @@ it('keeps unexposed earlier-page observers live across appends and disconnects a
 })
 
 it('replaces a full group, disconnects observers and rejects stale exposure callbacks', async () => {
-  const { mounted, metric, observers, catalog } = setup()
+  const { mounted, metric, observers, catalog, createIntersectionObserver } = setup()
   await mounted.exposed.value.show(); await nextTick()
   await mounted.exposed.value.loadMore()
   await mounted.exposed.value.loadMore(); await nextTick()
+  expect(createIntersectionObserver.mock.calls.every(([, options]) => options.nativeMode === true)).toBe(true)
   expect(findAll(mounted.root, target => target.type === 'image')).toHaveLength(3)
   expect(text(mounted.root)).toContain('下一组')
   await mounted.exposed.value.loadMore(); await nextTick()
