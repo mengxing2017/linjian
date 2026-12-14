@@ -1,4 +1,5 @@
 import type { Client, Cancellation } from '../../http/client'
+import type { IconTone, IconVisual } from './home-entries'
 export type BannerAction = { kind: 'none' } | { kind: 'internal_page'; page: 'feed' | 'post'; object_id?: string | null }
 export type TargetAction = { kind: 'mini_program'; short_link: string } | { kind: 'copy_link'; url: string } | { kind: 'qr_code'; asset_id: string }
 export interface TargetInput {
@@ -13,6 +14,7 @@ export interface ServiceTag extends ServiceTagSummary { archived: boolean; revis
 export type ServiceTagInput = Omit<ServiceTag, 'id'>
 export interface ShortcutInput {
   category_tag_id?: string | null
+  icon_tone?: IconTone | null
   revision: number; title: string; subtitle: string; badge: string; image_ref: ShortcutIcon; note: string | null
   action: ShortcutAction; active: boolean; featured: boolean; sort_order: number; starts_at: string | null; ends_at: string | null
 }
@@ -26,6 +28,7 @@ export type EntityRecord<Entity extends ServiceEntity> = Entity extends 'home-sh
 export type ExecutionAction = Exclude<TargetAction, { kind: 'qr_code' }> | { kind: 'qr_code'; image_url: string }
 export interface EffectiveChannel { key: string; label: string; action: ExecutionAction }
 export interface EffectiveService {
+  icon_visual?: IconVisual
   category_tag?: ServiceTagSummary | null
   id: string; school_id: string | null; title: string; subtitle: string; badge: string; icon: ShortcutIconName
   featured: boolean; sort_order: number
@@ -62,7 +65,7 @@ export function createServiceOperationsClient(client: Client) {
   return {
     tags: (school?: string) => client.requestResource<{ id: string; items: ServiceTag[] }>(`${root(school)}/operation-service-tags`),
     saveTag: (input: ServiceTagInput, id?: string) => client.requestResource<ServiceTag>(`${root()}/operation-service-tags${id ? `/${encoded(id)}` : ''}`, id ? 'PATCH' : 'POST', input),
-    icons: () => client.requestResource<{ id: string; items: { name: string; label: string; group: string }[] }>('/api/v1/service-icons'),
+    icons: () => client.requestResource<{ id: string; items: { name: string; label: string; group: string; icon_visual?: IconVisual }[] }>('/api/v1/service-icons'),
     list: <Entity extends ServiceEntity>(school: string | undefined, entity: Entity, filters: ServiceFilters = {}, signal?: Cancellation) => client.requestResource<ManageSet<Entity>>(`${root(school)}/${entity}${serviceQuery(filters)}`, 'GET', undefined, signal),
     get: <Entity extends ServiceEntity>(school: string | undefined, entity: Entity, id: string) => client.requestResource<EntityRecord<Entity>>(`${root(school)}/${entity}/${encoded(id)}`),
     postOptions: (school: string, search: string, selected?: string | null) => client.requestResource<{ id: string; items: { id: string; title: string; display_label: string }[] }>(`${root(school)}/home-shortcuts/post-options?search=${encoded(search)}${selected ? `&selected=${encoded(selected)}` : ''}`),

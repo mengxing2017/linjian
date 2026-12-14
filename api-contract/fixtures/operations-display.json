@@ -4,7 +4,7 @@
     "id": "current",
     "attributes": {
       "server_time": "2026-11-10T09:00:00Z",
-      "home_entries": {"id":"school","revision":0,"carousel":{"autoplay":true,"interval_seconds":5},"items":[]},
+      "home_entries": {"id":"school","revision":1,"carousel":{"autoplay":true,"interval_seconds":5},"items":[{"id":"entry-one","title":"校园公告","icon_key":"megaphone","icon_visual":{"version":2,"asset_key":"megaphone","tone":"scarlet"},"promoted":false,"ends_at":null,"action":{"kind":"internal_page","page":"feed","object_id":null}}]},
       "qrcode": null,
       "banners": [],
       "customer": {
