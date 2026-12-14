@@ -81,6 +81,25 @@ const image = defineComponent({
 const actions = component(new URL('../src/features/community/post-presentation/post-actions/PostActions.vue', import.meta.url), {
   '../../sharing': sharing, '../../../../shared/AppIcon.vue': { default: icon },
 })
+
+it('keeps detail actions accessible and preserves interaction and native sharing', async () => {
+  const like = vi.fn(), comment = vi.fn()
+  const mounted = mount(actions, { mode: 'detail', likeCount: 12000, commentCount: 0, liked: true, canLike: true, canShare: true, onLike: like, onComment: comment })
+  const buttons = () => findAll(mounted.root, node => node.type === 'button')
+  expect(buttons().map(text)).toEqual(['1.2万', '0', '分享'])
+  expect(buttons()[0].props['aria-pressed']).toBe(true)
+  expect(buttons()[2].props['open-type']).toBe('share')
+  tap(buttons()[0]); tap(buttons()[1])
+  expect(like).toHaveBeenCalledOnce()
+  expect(comment).toHaveBeenCalledOnce()
+  mounted.props.canShare = false
+  mounted.props.canLike = false
+  await nextTick()
+  expect(buttons()[0].props.disabled).toBe(true)
+  expect(buttons()[2].props).toMatchObject({ disabled: '', 'aria-label': '暂不可分享' })
+  expect(buttons()[1].props.disabled).toBeUndefined()
+  mounted.unmount()
+})
 const card = component(new URL('../src/features/community/post-presentation/post-card/PostCard.vue', import.meta.url), {
   '../../api': { isPersonallyHidden },
   '../../AuthorAvatar.vue': { default: defineComponent({ props: ['source', 'author', 'version'], setup: props => () => h('view', { class: 'test-avatar', ...props }) }) },

@@ -283,7 +283,7 @@ it('consumes the comments intent once without opening the editor or asking for p
 
 it('retains a failed comment draft in the editor and closes it after successful submission', async () => {
   const { mounted, api, button, ensure } = await setup()
-  tap(button('写评论……'))
+  tap(button('写评论'))
   await nextTick(); await nextTick()
   expect(ensure).not.toHaveBeenCalled()
   const container = () => findAll(mounted.root, target => target.type === 'page-container')[0]
@@ -306,7 +306,7 @@ it('retains a failed comment draft in the editor and closes it after successful 
 
 it('refreshes uncertain results without enabling a blind second send', async () => {
   const { mounted, api, button } = await setup()
-  tap(button('写评论……')); await nextTick(); await nextTick()
+  tap(button('写评论')); await nextTick(); await nextTick()
   const input = () => findAll(mounted.root, node => node.type === 'textarea')[0]
   ;(input().props.onInput as (event: unknown) => void)({ detail: { value: '待核对正文' } }); await nextTick()
   api.comment.mockRejectedValueOnce(Object.assign(new Error('服务中断'), { status: 503 }))
@@ -324,13 +324,13 @@ it('refreshes uncertain results without enabling a blind second send', async () 
 
 it('retains an unsent draft after native back and reopening the comment panel', async () => {
   const { mounted, button, api } = await setup()
-  tap(button('写评论……')); await nextTick(); await nextTick()
+  tap(button('写评论')); await nextTick(); await nextTick()
   const input = () => findAll(mounted.root, node => node.type === 'textarea')[0]
   const container = () => findAll(mounted.root, node => node.type === 'page-container')[0]
   ;(input().props.onInput as (event: unknown) => void)({ detail: { value: '收起也保留' } }); await nextTick()
   ;(container().props.onBeforeleave as () => void)(); await nextTick()
   expect(container().props.show).toBe(false)
-  tap(button('写评论……')); await nextTick(); await nextTick()
+  tap(button('写评论')); await nextTick(); await nextTick()
   expect(container().props.show).toBe(true)
   expect(input().props.value).toBe('收起也保留')
   expect(api.comment).not.toHaveBeenCalled()
@@ -339,7 +339,7 @@ it('retains an unsent draft after native back and reopening the comment panel', 
 
 it('closes the comment panel without losing its draft when phone verification takes over', async () => {
   const { mounted, button, api, ensure, phoneVisible } = await setup()
-  tap(button('写评论……')); await nextTick(); await nextTick()
+  tap(button('写评论')); await nextTick(); await nextTick()
   const input = () => findAll(mounted.root, node => node.type === 'textarea')[0]
   const container = () => findAll(mounted.root, node => node.type === 'page-container')[0]
   ;(input().props.onInput as (event: unknown) => void)({ detail: { value: '验证后再确认' } }); await nextTick()
@@ -376,7 +376,7 @@ it('shows direct reply context under an unavailable root and edits the actual ch
   ;(textarea.props.onInput as (event: unknown) => void)({ detail: { value: '我的回复草稿' } })
   tap(button('收起'))
   await nextTick()
-  tap(button('写评论……'))
+  tap(button('写评论'))
   await nextTick(); await nextTick(); await nextTick()
   expect(text(mounted.root)).toContain('回复 @王同学 · 考试周会延长')
   tap(button('发送'))
