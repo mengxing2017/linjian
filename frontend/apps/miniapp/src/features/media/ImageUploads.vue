@@ -10,8 +10,8 @@ import { onUnmounted } from 'vue'
 import { onHide } from '@dcloudio/uni-app'
 import { uploadBatch } from './upload-batch'
 import { createPostImagePreparation, type UploadImageItem } from './post-image'
-const props = defineProps<{ modelValue: string[]; assetIds?: boolean; purpose: UploadPurpose; disabled?: boolean; beforeUpload?: () => Promise<boolean>; composer?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string[]]; busy: [value: boolean]; pending: [value: number] }>()
+const props = defineProps<{ modelValue: string[]; assetIds?: boolean; purpose: UploadPurpose; disabled?: boolean; beforeUpload?: () => Promise<boolean>; composer?: boolean; feedback?: boolean }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string[]]; busy: [value: boolean]; pending: [value: number]; count: [value: number] }>()
 const failed = ref<{ path: string; key: string; message: string }[]>([])
 watch(() => failed.value.length, value => emit('pending', value), { immediate: true, flush: 'sync' })
 const result = ref('')
@@ -23,6 +23,7 @@ const pendingItems = ref<UploadImageItem[]>([])
 const busy = ref(false), error = ref('')
 const processing = computed(() => pendingItems.value.filter(item => !failed.value.some(failure => failure.key === item.key)))
 const count = computed(() => props.modelValue.length + failed.value.length + processing.value.length)
+watch(count, value => emit('count', value), { immediate: true, flush: 'sync' })
 const canChoose = computed(() => !busy.value && !props.disabled && count.value < 9)
 const uploadOrder = new Map<string, number>()
 const assetOrder = new Map<string, number>()
@@ -156,6 +157,22 @@ function failedActions(item: UploadImageItem) {
 defineExpose({ choose, count, canChoose })
 </script>
 <template>
+  <template v-if="feedback">
+    <view class="feedback-images">
+      <view v-for="(source, index) in modelValue" :key="source" class="feedback-image">
+        <PrivateImage :school="schoolContext.id" :source="assetIds ? mediaApi.source(schoolContext.id, source) : source" thumbnail crop />
+        <button class="feedback-remove" :disabled="busy || disabled" :aria-label="`移除截图 ${index + 1}`" @tap.stop="emit('update:modelValue', modelValue.filter((_, n) => n !== index))">×</button>
+        <button v-if="index > 0" class="feedback-move" :disabled="busy || disabled" :aria-label="`前移截图 ${index + 1}`" @tap.stop="emit('update:modelValue', [...modelValue.slice(0, index - 1), source, modelValue[index - 1]!, ...modelValue.slice(index + 1)])">前移</button>
+      </view>
+      <view v-for="item in processing" :key="item.key" class="feedback-image feedback-pending"><image :src="item.path" mode="aspectFill" /><text>上传中…</text></view>
+      <button v-for="item in failed" :key="item.key" class="feedback-image feedback-pending" :disabled="busy || disabled" :aria-label="`上传失败：${item.message}，点击重试或移除`" @tap="failedActions(item)"><image :src="item.path" mode="aspectFill" /><text>上传失败<br />点击处理</text></button>
+      <button v-if="count < 9" class="feedback-add" :disabled="!canChoose" aria-label="添加截图" @tap="choose"><text class="feedback-plus">＋</text><text>添加截图</text></button>
+    </view>
+    <text v-if="busy" class="feedback-status">{{ stage || '图片处理中…' }}</text>
+    <text v-if="result" class="feedback-status">{{ result }}</text>
+    <text v-if="error" class="error">{{ error }}</text>
+    <text class="feedback-hint">支持 PNG/JPEG/GIF/WebP，单张最大 5 MiB；存储为不超过 1 MiB 的静态 JPEG，动图取首帧，透明背景转白。提交表单后生效。</text>
+  </template>
   <view v-if="composer" class="composer-images">
     <view v-for="(source, index) in modelValue" :key="source" class="composer-image">
       <PrivateImage :school="schoolContext.id" :source="assetIds ? mediaApi.source(schoolContext.id, source) : source" thumbnail crop />
@@ -165,7 +182,7 @@ defineExpose({ choose, count, canChoose })
     <button v-for="item in failed" :key="item.key" class="composer-image composer-image-failed" :disabled="busy || disabled" aria-label="处理上传失败的图片" @tap="failedActions(item)"><image :src="item.path" mode="aspectFill" /><text>上传失败，点击处理</text></button>
   </view>
   <text v-if="composer && error" class="error">{{ error }}</text>
-  <view v-if="!composer" class="image-grid">
+  <view v-if="!composer && !feedback" class="image-grid">
     <view v-for="(src, i) in modelValue" :key="src">
       <PrivateImage :school="schoolContext.id" :source="assetIds ? mediaApi.source(schoolContext.id, src) : src" thumbnail />
       <button size="mini" :disabled="busy || disabled" @tap="result = ''; emit('update:modelValue', modelValue.filter((_, n) => n !== i))"><AppIcon name="close" :size="28" />移除</button>
@@ -177,7 +194,7 @@ defineExpose({ choose, count, canChoose })
       <button size="mini" :disabled="busy || disabled" @tap="result = ''; removeFailed(item)">移除失败项</button>
     </view>
   </view>
-  <template v-if="!composer">
+  <template v-if="!composer && !feedback">
   <button :disabled="!canChoose" @tap="choose"><AppIcon name="camera" />选择图片（{{ modelValue.length }}/9）</button>
   <text v-if="busy">{{ stage || '图片处理中…' }}</text>
   <text v-if="result">{{ result }}</text>
@@ -188,6 +205,17 @@ defineExpose({ choose, count, canChoose })
   </template>
 </template>
 <style scoped>
+.feedback-images { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.feedback-image { position: relative; min-width: 0; aspect-ratio: 1; overflow: hidden; border-radius: 10px; background: #f2f5f2; }
+.feedback-remove, .feedback-move { position: absolute; z-index: 1; top: 0; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: #1c3028b8; color: #fff; font-size: 18px; line-height: 1; }
+.feedback-remove { right: 0; }
+.feedback-move { left: 0; font-size: 12px; }
+.feedback-pending { display: block; width: 100%; height: auto; padding: 0; margin: 0; border: 0; }
+.feedback-pending image { position: absolute; inset: 0; width: 100%; height: 100%; }
+.feedback-pending text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #24233099; color: #fff; font-size: 12px; }
+.feedback-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 100%; min-width: 44px; min-height: 44px; aspect-ratio: 1; margin: 0; padding: 0; border: 1px dashed #c8d8cc; border-radius: 10px; background: #f9fbf9; color: #72877a; font-size: 12px; line-height: 1.3; }
+.feedback-plus { font-size: 27px; line-height: 1; }
+.feedback-status, .feedback-hint { display: block; margin-top: 8px; font-size: 12px; line-height: 1.5; color: #7a8880; }
 .composer-images { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .composer-images:empty { display: none; }
 .composer-image { position: relative; min-width: 0; overflow: hidden; border-radius: 8px; }

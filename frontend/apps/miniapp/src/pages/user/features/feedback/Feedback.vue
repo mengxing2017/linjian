@@ -20,7 +20,7 @@ const types: { value: FeedbackType; label: string }[] = [
 ]
 const feedbackType = ref<FeedbackType>(), contact = ref(''), content = ref(''), images = ref<string[]>([])
 const state = ref<State>('editing'), fieldErrors = ref<Partial<Record<Field, string>>>({}), submitError = ref('')
-const uploading = ref(false), pending = ref(0), screenshotsOpen = ref(false)
+const uploading = ref(false), pending = ref(0), imageCount = ref(0)
 const focused = ref<'' | 'contact' | 'content'>(''), activeField = ref<'contact' | 'content'>('contact'), keyboardHeight = ref(0)
 const { busy, error, run } = usePage()
 const locked = computed(() => busy.value || state.value === 'sending' || state.value === 'unknown')
@@ -39,7 +39,7 @@ function reset() {
   attempt = undefined
   state.value = 'editing'
   contact.value = ''; content.value = ''; feedbackType.value = undefined; images.value = []
-  fieldErrors.value = {}; submitError.value = ''; screenshotsOpen.value = false
+  fieldErrors.value = {}; submitError.value = ''
   clearKeyboard()
 }
 const stop = onScopeChange(reset)
@@ -87,6 +87,7 @@ function keyboardChange(event: { detail: { height: number } }) {
   if (!visible) return
   const height = Number(event.detail.height)
   keyboardHeight.value = Number.isFinite(height) ? Math.max(0, height) : 0
+  if (keyboardHeight.value) void nextTick(() => scrollToField(activeField.value))
 }
 function chooseType(event: { detail: { value: string } }) {
   if (locked.value) return
@@ -101,7 +102,7 @@ function input(field: 'contact' | 'content', raw: unknown) {
 function success() {
   attempt = undefined
   feedbackType.value = undefined; contact.value = ''; content.value = ''; images.value = []
-  fieldErrors.value = {}; submitError.value = ''; screenshotsOpen.value = false
+  fieldErrors.value = {}; submitError.value = ''
   state.value = 'submitted'
   clearKeyboard()
   uni.hideKeyboard?.()
@@ -125,7 +126,7 @@ async function submit(raw: unknown) {
     fieldErrors.value = errors
     if (Object.keys(errors).length || !type) {
       if (errors.feedback_type) { focused.value = ''; focusGeneration++; scrollToField('feedback_type') }
-      else void focusField(errors.contact ? 'contact' : 'content')
+      else void focusField(errors.content ? 'content' : 'contact')
       return
     }
     const payload = { feedback_type: type, contact: nextContact.trim(), content: nextContent.trim(), images: [...images.value] }
@@ -187,7 +188,7 @@ defineExpose({ show: load, hide })
 </script>
 
 <template>
-  <view class="page feedback-page" :style="{ paddingBottom: `calc(180px + ${keyboardHeight}px)` }">
+  <view class="page feedback-page" :style="{ paddingBottom: keyboardHeight ? `${keyboardHeight + 24}px` : 'calc(96px + env(safe-area-inset-bottom))' }">
     <PageStatus :busy="busy" :error="error" @retry="load" />
     <form @submit="submit">
       <view class="card feedback-fields">
@@ -201,34 +202,33 @@ defineExpose({ show: load, hide })
           </radio-group>
           <text v-if="fieldErrors.feedback_type" id="feedback-type-error" class="error">{{ fieldErrors.feedback_type }}</text>
         </view>
-        <view id="feedback-contact-field">
-          <label for="feedback-contact" class="field-label"><text class="required">*</text> 联系方式（必填）</label>
-          <view class="input lj-field"><input id="feedback-contact" :value="contact" name="contact" class="lj-field__input" placeholder-class="lj-placeholder" placeholder="邮箱 / 微信号 / 手机号，任选一种" :maxlength="-1" :disabled="locked" :focus="focused === 'contact'" confirm-type="next" :hold-keyboard="true" :adjust-position="false" :cursor-spacing="160" aria-label="联系方式，必填" :aria-invalid="!!fieldErrors.contact" aria-describedby="feedback-contact-error" @input="input('contact', $event)" @focus="activeField = 'contact'" @confirm="focusField('content')" @keyboardheightchange="keyboardChange" /></view>
-          <text v-if="fieldErrors.contact" id="feedback-contact-error" class="error">{{ fieldErrors.contact }}</text>
-        </view>
         <view id="feedback-content-field">
           <label for="feedback-content" class="field-label"><text class="required">*</text> 反馈内容（必填）</label>
           <textarea id="feedback-content" :value="content" name="content" class="input feedback-editor" placeholder="请描述你的意见或遇到的问题" :maxlength="-1" :disabled="locked" :focus="focused === 'content'" :adjust-position="false" :hold-keyboard="true" :show-confirm-bar="false" :cursor-spacing="160" aria-label="反馈内容，必填" :aria-invalid="!!fieldErrors.content" aria-describedby="feedback-content-error" @input="input('content', $event)" @focus="activeField = 'content'" @keyboardheightchange="keyboardChange" />
           <text class="muted" :class="{ error: count > 500 }">{{ count }} / 500 字{{ count >= 450 ? '，请留意字数限制' : '' }}</text>
           <text v-if="fieldErrors.content" id="feedback-content-error" class="error">{{ fieldErrors.content }}</text>
         </view>
-        <button class="attachment-toggle" :aria-expanded="screenshotsOpen" @tap="screenshotsOpen = !screenshotsOpen">{{ screenshotsOpen ? '收起截图' : '添加截图' }}（选填）{{ images.length }} / 9</button>
-        <view v-show="screenshotsOpen">
-          <ImageUploads v-model="images" purpose="feedback_evidence" :disabled="locked" @busy="uploading = $event" @pending="pending = $event" />
+        <view id="feedback-contact-field">
+          <label for="feedback-contact" class="field-label"><text class="required">*</text> 联系方式（必填）</label>
+          <view class="input lj-field"><input id="feedback-contact" :value="contact" name="contact" class="lj-field__input" placeholder-class="lj-placeholder" placeholder="邮箱 / 微信号 / 手机号，任选一种" :maxlength="-1" :disabled="locked" :focus="focused === 'contact'" confirm-type="next" :hold-keyboard="true" :adjust-position="false" :cursor-spacing="160" aria-label="联系方式，必填" :aria-invalid="!!fieldErrors.contact" aria-describedby="feedback-contact-error" @input="input('contact', $event)" @focus="activeField = 'contact'" @confirm="focusField('content')" @keyboardheightchange="keyboardChange" /></view>
+          <text v-if="fieldErrors.contact" id="feedback-contact-error" class="error">{{ fieldErrors.contact }}</text>
         </view>
-        <text v-if="pending" class="error">还有 {{ pending }} 张图片未上传，请展开截图重试或移除后提交。</text>
       </view>
-      <view class="feedback-dock" :class="{ 'keyboard-open': keyboardHeight > 0 }" :style="{ bottom: `${keyboardHeight}px` }">
+      <view class="card feedback-attachments">
+        <view class="attachment-heading"><text class="field-label">截图 <text class="attachment-optional">（选填）</text></text><text class="attachment-count">{{ imageCount }} / 9</text></view>
+        <ImageUploads v-model="images" purpose="feedback_evidence" feedback :disabled="locked" @busy="uploading = $event" @pending="pending = $event" @count="imageCount = $event" />
+        <text v-if="pending" class="error">还有 {{ pending }} 张图片未上传，请重试或移除后提交。</text>
+      </view>
+      <view v-show="keyboardHeight === 0" class="feedback-dock">
         <text v-if="busy" class="muted">页面正在加载，请稍后提交</text>
         <text v-if="uploading" class="muted">图片正在上传，请稍后提交</text>
-        <text v-if="pending" class="error">请展开截图，重试或移除未完成图片</text>
+        <text v-if="pending" class="error">请重试或移除未完成图片</text>
         <text v-if="submitError" class="error" role="alert">{{ submitError }}</text>
         <text v-if="state === 'unknown'" class="muted">将复用原提交标识确认；若此前未提交，本次会完成提交。内容暂时只读。</text>
         <view v-if="state === 'submitted'" class="receipt" role="status">
           <text>提交成功，感谢你的反馈。</text><button @tap="reset">再提一条</button>
         </view>
         <view v-else class="dock-actions">
-          <button :disabled="locked" class="switch-field" @tap="focusField(activeField === 'content' ? 'contact' : 'content')">{{ activeField === 'content' ? '填写联系方式' : '填写反馈内容' }}</button>
           <button form-type="submit" class="primary submit-feedback" :loading="state === 'sending'" :disabled="busy || state === 'sending' || uploading || pending > 0">{{ submitLabel }}</button>
         </view>
       </view>
@@ -240,16 +240,17 @@ defineExpose({ show: load, hide })
 .feedback-fields { display: flex; flex-direction: column; gap: 24rpx; }
 .field-label { display: block; font-weight: 600; margin-bottom: 16rpx; }
 .required { color: #b42318; margin-right: 6rpx; }
-.type-options { display: flex; flex-wrap: wrap; gap: 12rpx; }
-.type-option { display: flex; align-items: center; min-height: 88rpx; padding: 0 12rpx; border: 1px solid #dbe5f4; border-radius: 12rpx; }
+.type-options { display: flex; flex-wrap: nowrap; gap: 6rpx; }
+.type-option { display: flex; flex: 1; min-width: 0; justify-content: center; align-items: center; min-height: 44px; padding: 0 2rpx; border: 1px solid #dbe5f4; border-radius: 12rpx; font-size: 12px; white-space: nowrap; }
 .type-option.selected { border-color: var(--primary); }
-.type-option radio { transform: scale(.8); }
+.type-option radio { width: 20px; flex: none; transform: scale(.7); }
 .feedback-editor { box-sizing: border-box; width: 100%; height: 240rpx; min-height: 120px; }
-.attachment-toggle, .switch-field { min-height: 44px; font-size: 28rpx; }
+.feedback-attachments { display: flex; flex-direction: column; gap: 10px; }
+.attachment-heading { display: flex; justify-content: space-between; align-items: center; }
+.attachment-heading .field-label { margin: 0; }
+.attachment-optional, .attachment-count { color: #89988e; font-size: 12px; font-weight: 400; }
 .feedback-dock { position: fixed; left: 0; right: 0; z-index: 30; background: #fff; border-top: 1px solid #dbe5f4; padding: 20rpx 28rpx; padding-bottom: calc(20rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12rpx; }
-.feedback-dock.keyboard-open { padding-bottom: 20rpx; }
 .dock-actions, .receipt { display: flex; align-items: center; gap: 16rpx; }
 .submit-feedback { flex: 1; min-height: 44px; }
-.switch-field { margin: 0; }
 .error { display: block; }
 </style>
