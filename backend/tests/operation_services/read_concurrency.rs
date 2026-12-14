@@ -4,7 +4,7 @@ use linjian_api::{
     operations::{
         domain::{
             Query,
-            services::{CatalogQuery, ServiceCommand},
+            services::{CatalogQuery, ServiceCommand, ServiceTagInput},
         },
         north::local::Service,
         south::{adapter::postgres::Repository, port::Command},
@@ -18,6 +18,130 @@ struct Fixture {
     app: bootstrap::Application,
     root: Actor,
     school: Uuid,
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn service_tags_sort_before_pagination_and_legacy_writes_keep_the_tag() {
+    let fixture = Fixture::new().await;
+    let operations = fixture.operations();
+    let mut groups = Vec::new();
+    for (name, sort_order) in [("学习工具", 20), ("常用服务", 10)] {
+        let tag = operations
+            .execute(
+                &fixture.root,
+                None,
+                Command::Services(ServiceCommand::SaveTag {
+                    id: None,
+                    input: ServiceTagInput {
+                        name: name.into(),
+                        sort_order,
+                        archived: false,
+                        revision: 0,
+                    },
+                }),
+            )
+            .await
+            .unwrap();
+        groups.push(tag);
+    }
+    let mut entries = Vec::new();
+    for (title, tag) in [
+        ("课表", groups[0]["id"].clone()),
+        ("圈圈", groups[1]["id"].clone()),
+        ("校历", Value::Null),
+    ] {
+        let mut input = json!({"title":title,"revision":0,"subtitle":"","badge":"","image_ref":{"kind":"builtin","name":"school"},"note":null,"action":{"kind":"internal_page","page":"feed"},"active":false,"featured":false,"sort_order":0,"starts_at":null,"ends_at":null,"category_tag_id":tag});
+        let entry = operations
+            .execute(
+                &fixture.root,
+                Some(fixture.school),
+                super::workflow::save("home-shortcuts", input.clone(), None),
+            )
+            .await
+            .unwrap();
+        let id: Uuid = entry["id"].as_str().unwrap().parse().unwrap();
+        input["revision"] = entry["revision"].clone();
+        input["active"] = json!(true);
+        input.as_object_mut().unwrap().remove("category_tag_id");
+        let updated = operations
+            .execute(
+                &fixture.root,
+                Some(fixture.school),
+                super::workflow::save("home-shortcuts", input.clone(), Some(id)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(updated["category_tag_id"], tag);
+        entries.push((id, updated, input));
+    }
+    for (number, title) in [(1, "圈圈"), (2, "课表"), (3, "校历")] {
+        let response = operations
+            .execute(
+                &fixture.root,
+                Some(fixture.school),
+                Command::Services(ServiceCommand::Catalog(CatalogQuery {
+                    number: Some(number),
+                    size: Some(1),
+                    ..Default::default()
+                })),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response["items"][0]["title"], title);
+    }
+    let result = operations
+        .execute(
+            &fixture.root,
+            Some(fixture.school),
+            Command::Services(ServiceCommand::Catalog(CatalogQuery {
+                search: Some("学习工具".into()),
+                ..Default::default()
+            })),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["items"].as_array().unwrap().len(), 1);
+    assert_eq!(result["items"][0]["title"], "课表");
+    let tag = &groups[1];
+    operations
+        .execute(
+            &fixture.root,
+            None,
+            Command::Services(ServiceCommand::SaveTag {
+                id: Some(tag["id"].as_str().unwrap().parse().unwrap()),
+                input: ServiceTagInput {
+                    name: "常用服务".into(),
+                    sort_order: 10,
+                    archived: true,
+                    revision: 0,
+                },
+            }),
+        )
+        .await
+        .unwrap();
+    let (id, current, mut input) = entries.remove(1);
+    let detail = operations
+        .execute(
+            &fixture.root,
+            Some(fixture.school),
+            Command::Services(ServiceCommand::Detail(id)),
+        )
+        .await
+        .unwrap();
+    assert!(detail["category_tag"].is_null());
+    input["revision"] = current["revision"].clone();
+    input["category_tag_id"] = Value::Null;
+    let cleared = operations
+        .execute(
+            &fixture.root,
+            Some(fixture.school),
+            super::workflow::save("home-shortcuts", input, Some(id)),
+        )
+        .await
+        .unwrap();
+    assert!(cleared["category_tag_id"].is_null());
+    fixture.close().await;
 }
 
 impl Fixture {
