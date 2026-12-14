@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { nextTick } from 'vue'
 import { component, findAll, mount, tap, text, type TestNode } from './support/vue-component'
 import * as contactState from '../src/features/operations/use-customer-contacts'
@@ -49,6 +50,14 @@ function setup(options: { note?: string; business?: string | null; measure?: boo
   return { mounted, find, button, show, open, imagePath, releaseImages, invalidateImage, previewImage, showToast, callbacks, query, windowInfo, onWindowResize, offWindowResize,
     changeScope: () => { scope = 'other'; scopeChanged() }, resize: () => onWindowResize.mock.calls[0][0]() }
 }
+
+it('uses class-only selectors for contact dialog actions', () => {
+  const source = readFileSync(new URL('../src/features/operations/CustomerContactSession.vue', import.meta.url), 'utf8')
+  const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
+  expect(styles).not.toMatch(/(?:^|[,{\s])button(?:[\s.#:\[]|$)/m)
+  expect(styles).toContain('.contact-dialog .contact-close')
+  expect(styles).toContain('.contact-dialog .contact-action')
+})
 
 it('renders distinct modal identities even when two services download the same QR image', async () => {
   const state = setup()

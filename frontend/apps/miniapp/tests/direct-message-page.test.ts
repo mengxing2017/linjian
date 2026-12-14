@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { nextTick, reactive } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 import { normalizeMessageText } from '../src/features/direct-messages/api/contract'
@@ -10,6 +11,19 @@ const snapshot = (items = [message(1, '<img src=https://example.test/a.png>')], 
 const folder = new URL('../src/pages/user/features/direct-messages/', import.meta.url)
 afterEach(() => vi.unstubAllGlobals())
 async function settle() { for (let pass = 0; pass < 12; pass++) await Promise.resolve(); await nextTick() }
+it('uses class-only selectors in direct-message component styles', () => {
+  for (const name of ['Conversation.vue', 'MessageComposer.vue', 'MessageAvatar.vue']) {
+    const source = readFileSync(new URL(name, folder), 'utf8')
+    const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
+    expect(styles).not.toMatch(/(?:^|[,\s])(?:button|text|image|view)(?:[\s.#:\[]|$)/m)
+    expect(styles).not.toMatch(/\[disabled\]|:first-child/)
+  }
+  const composer = readFileSync(new URL('MessageComposer.vue', folder), 'utf8')
+  expect(composer).toContain("'send-disabled': !canSend")
+  expect(composer).toContain('class="emoji-item"')
+  expect(readFileSync(new URL('MessageAvatar.vue', folder), 'utf8')).toContain('class="message-avatar-image"')
+  expect(readFileSync(new URL('Conversation.vue', folder), 'utf8')).toContain('class="feedback-message"')
+})
 function setup() {
   const session = reactive({ user: { id: account } })
   const api = {

@@ -1,5 +1,18 @@
 import { expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { contactDialogContentHeight, contactDialogLayout } from '../src/features/operations/contact-dialog-layout'
+
+it('uses class-only selectors for service navigation and contact dialogs', () => {
+  for (const [path, required] of [
+    ['../src/features/operations/ServiceNavigationPanel.vue', '.navigation-actions .navigation-action'],
+    ['../src/features/operations/CustomerContactSession.vue', '.contact-dialog .contact-action'],
+  ]) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8')
+    const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
+    expect(styles).not.toMatch(/(?:^|[,{\s])button(?:[\s.#:\[]|$)/m)
+    expect(styles).toContain(required)
+  }
+})
 
 it('fits short content instead of reserving an entire tall card', () => {
   expect(contactDialogLayout({ windowHeight: 720, availableHeight: 654, contentHeight: 280, hasAction: true })).toEqual({ maxHeight: 604, bodyHeight: 280, inlineAction: false })

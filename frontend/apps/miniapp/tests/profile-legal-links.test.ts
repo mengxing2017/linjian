@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
@@ -8,6 +9,13 @@ const summaries = [
   { id: 'user_agreement', kind: 'user_agreement', revision: 2, updated_at: '2026-11-24T00:00:00Z' },
   { id: 'privacy_policy', kind: 'privacy_policy', revision: 3, updated_at: '2026-11-24T00:00:00Z' },
 ]
+
+it('uses class-only selectors for legal row actions', () => {
+  const source = readFileSync(new URL('../src/features/legal-documents/LegalLinks.vue', import.meta.url), 'utf8')
+  const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
+  expect(styles).not.toMatch(/(?:^|[,{\s])button(?:[\s.#:\[]|$)|:last-child|\[disabled\]/m)
+  expect(source).toContain("'legal-action-bordered': index < documents.length - 1")
+})
 
 function setup() {
   const list = vi.fn().mockResolvedValue(summaries)
@@ -205,14 +213,16 @@ it('shows a loading status without inventing policy rows and deduplicates concur
   expect(text(mounted.root)).toContain('正在读取协议目录')
   expect(text(mounted.root)).not.toContain('用户协议')
   expect(findAll(mounted.root, node => node.props['aria-busy'] === true)).toHaveLength(1)
-  request.resolve([summaries[1]])
+  request.resolve(summaries)
   await pending
   await nextTick()
   const entries = findAll(mounted.root, node => node.type === 'button')
-  expect(entries).toHaveLength(1)
-  expect(entries[0].props.class).toBe('legal-action')
-  expect(text(entries[0])).toBe('隐私政策')
-  tap(entries[0])
+  expect(entries).toHaveLength(2)
+  expect(String(entries[0].props.class)).toContain('legal-action-bordered')
+  expect(String(entries[1].props.class)).not.toContain('legal-action-bordered')
+  expect(text(entries[0])).toBe('用户协议')
+  expect(text(entries[1])).toBe('隐私政策')
+  tap(entries[1])
   expect(navigateTo).toHaveBeenCalledExactlyOnceWith({ url: '/pages/user/policy?kind=privacy_policy' })
   mounted.unmount()
 })
