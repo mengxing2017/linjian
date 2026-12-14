@@ -66,13 +66,11 @@ async function access(channel?: EffectiveChannel) {
     if (outcome === 'fail') uni.showToast({ title: '服务打开失败，可重试', icon: 'none' })
   })
 }
-function complaint() { const value=service.value; if(value) uni.navigateTo({url:`/pages/user/feedback?service_id=${encodeURIComponent(value.id)}&service_title=${encodeURIComponent(value.title)}`}) }
 defineExpose({ show, hide, refresh: show })
 </script>
 <template><view class="page">
   <view v-if="error" @tap="show">{{ error }}，点击重试</view>
   <view v-if="service" class="service-info"><text class="heading">{{ service.title }}</text>
-    <button size="mini" @tap="complaint">反馈此服务</button>
     <view v-if="service.destination">继续将离开当前小程序，打开第三方服务。</view>
     <button v-if="service.destination" class="lj-button--multiline" :disabled="busy" @tap="access(service.destination)">{{ service.destination.label }}</button>
     <button v-if="service.action.kind === 'internal_page'" @tap="access()">打开站内页面</button>
