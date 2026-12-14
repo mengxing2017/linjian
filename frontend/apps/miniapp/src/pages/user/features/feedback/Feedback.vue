@@ -249,7 +249,7 @@ defineExpose({ show: load, hide })
 .attachment-heading { display: flex; justify-content: space-between; align-items: center; }
 .attachment-heading .field-label { margin: 0; }
 .attachment-optional, .attachment-count { color: #89988e; font-size: 12px; font-weight: 400; }
-.feedback-dock { position: fixed; left: 0; right: 0; z-index: 30; background: #fff; border-top: 1px solid #dbe5f4; padding: 20rpx 28rpx; padding-bottom: calc(20rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12rpx; }
+.feedback-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: #fff; border-top: 1px solid #dbe5f4; padding: 20rpx 28rpx; padding-bottom: calc(20rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12rpx; }
 .dock-actions, .receipt { display: flex; align-items: center; gap: 16rpx; }
 .submit-feedback { flex: 1; min-height: 44px; }
 .error { display: block; }
