@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { defineAsyncComponent, defineComponent, nextTick, reactive } from 'vue'
 import * as notificationList from '../src/features/community/notification-list'
-import { notificationTarget } from '../src/features/community/notification-target'
+import * as notificationTargets from '../src/features/community/notification-target'
 import { schoolChangeNotice } from '../src/features/community/school-change-notice'
 import { notificationBadge } from '../src/features/community/notification-summary'
 import { messageTopbarLayout } from '../src/features/direct-messages/topbar-layout'
@@ -41,7 +41,7 @@ function setup(options: { delayedDirect?: boolean; delayedNotifications?: boolea
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
     './api': { accountNotificationsApi: api }, '../identity/session': { session },
     '../../app/credentials': { credentials }, '../school-context/context': schoolModule,
-    '../../app/navigation': { openPage: vi.fn() }, './notification-target': { notificationTarget },
+    '../../app/navigation': { openPage: vi.fn() }, './notification-target': notificationTargets,
     './school-change-notice': { schoolChangeNotice },
     '../school-context/branding': { defaultTheme: { theme_primary: '#246653', theme_text_color: '#FFFFFF' }, themeColor: (value: string, fallback: string) => value || fallback },
     '../../shared/use-page': errors, './notification-state': { notificationSummary: summary }, './notification-list': notificationList,

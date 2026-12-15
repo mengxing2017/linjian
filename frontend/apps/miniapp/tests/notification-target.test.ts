@@ -1,10 +1,20 @@
 import { expect, it } from 'vitest'
-import { notificationTarget } from '../src/features/community/notification-target'
+import { followNotificationTarget, notificationTarget } from '../src/features/community/notification-target'
 import type { Notification } from '../src/features/community/api'
 
 const school = '00000000-0000-4000-8000-000000000001'
 const post = '00000000-0000-4000-8000-000000000003'
 const item: Notification = { id: 'notice', kind: 'comment', object_id: 'comment', target_post_id: post, school_id: school, created_at: '', read_at: null }
+
+it('opens only validated follower targets in the bound school', () => {
+  const follow = { ...item, scope: 'school', kind: 'follow', object_id: post, follow_actor: { id: post, nickname: '小林' } }
+  expect(followNotificationTarget(follow, school)).toBe(`/pages/user/home?school=${school}&user=${post}`)
+  for (const invalid of [
+    { follow_actor: null }, { follow_actor: undefined }, { school_id: undefined }, { school_id: post },
+    { object_id: school }, { scope: 'account' }, { kind: 'like' },
+    { object_id: 'bad', follow_actor: { id: 'bad', nickname: '小林' } },
+  ]) expect(followNotificationTarget({ ...follow, ...invalid }, school)).toBeUndefined()
+})
 
 it('uses only the explicit post target and preserves comment intent', () => {
   expect(notificationTarget(item, school)).toBe(`/pages/index/detail?school=${school}&id=${post}&intent=comments`)

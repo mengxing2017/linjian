@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import * as notificationList from '../src/features/community/notification-list'
-import { notificationTarget } from '../src/features/community/notification-target'
+import * as notificationTargets from '../src/features/community/notification-target'
 import * as pageWindow from '../src/shared/page-window'
 import { iconPath } from '../src/shared/icons'
 import { component, findAll, mount, tap, text } from './support/vue-component'
@@ -44,7 +44,7 @@ function setup(kind = 'comment', readAt: string | null = null) {
     '../identity/session': { session },
     '../../app/navigation': { openPage },
     '../../app/credentials': { credentials },
-    './notification-target': { notificationTarget },
+    './notification-target': notificationTargets,
     './school-change-notice': { schoolChangeNotice },
     '../school-context/branding': {
       defaultTheme: { theme_primary: '#6A5AF9', theme_text_color: '#FFFFFF' },
@@ -248,6 +248,45 @@ it('keeps confirmed reads visible when the shared unread summary fails', async (
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
   expect(findAll(mounted.root, target => target.props.class === 'notification-title')[0].props['aria-label']).toBe('已读，收到评论')
   mounted.unmount()
+})
+
+const follower = '00000000-0000-4000-8000-000000000004'
+const followNotice = { id: 'follow-notice', scope: 'school', kind: 'follow', school_id: school, object_id: follower, follow_actor: { id: follower, nickname: '小林' }, created_at: '', read_at: null }
+const nicknameButtons = (root: ReturnType<typeof setup>['mounted']['root']) => findAll(root, target => String(target.props.class).includes('notification-follow-actor'))
+
+it.each(['all', 'follow'] as const)('links the follower nickname in the %s list and keeps the link after reading', async tab => {
+  const { mounted, communityApi, openPage, showToast } = setup()
+  communityApi.notifications.mockResolvedValue({ items: [followNotice], page: { has_more: false } })
+  await mounted.exposed.value.show(false, tab)
+  await settle()
+  expect(text(mounted.root)).toContain('关注了你')
+  expect(text(nicknameButtons(mounted.root)[0])).toContain('小林')
+  openPage.mockRejectedValueOnce(new Error('navigation failed'))
+  tap(nicknameButtons(mounted.root)[0])
+  await settle()
+  expect(communityApi.read).not.toHaveBeenCalled()
+  expect(showToast).toHaveBeenCalledWith({ title: '页面未能打开，请重试', icon: 'none' })
+  tap(nicknameButtons(mounted.root)[0])
+  await settle()
+  expect(openPage).toHaveBeenLastCalledWith(`/pages/user/home?school=${school}&user=${follower}`)
+  expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('follow-notice')
+  tap(nicknameButtons(mounted.root)[0])
+  await settle()
+  expect(openPage).toHaveBeenCalledTimes(3)
+  expect(communityApi.read).toHaveBeenCalledTimes(1)
+})
+
+it('keeps unavailable followers readable without exposing a profile link', async () => {
+  const { mounted, communityApi, openPage } = setup()
+  communityApi.notifications.mockResolvedValue({ items: [{ ...followNotice, follow_actor: null }], page: { has_more: false } })
+  await mounted.exposed.value.show()
+  await settle()
+  expect(text(mounted.root)).toContain('有人关注了你')
+  expect(nicknameButtons(mounted.root)).toHaveLength(0)
+  tap(findAll(mounted.root, target => target.props['aria-label'] === '将此条消息标记为已读')[0])
+  await settle()
+  expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('follow-notice')
+  expect(openPage).not.toHaveBeenCalled()
 })
 
 it.each(['like', 'comment'])('opens %s with the post target and only marks read after navigation succeeds, even after hide', async kind => {
