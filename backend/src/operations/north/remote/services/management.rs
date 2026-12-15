@@ -107,37 +107,3 @@ pub(super) async fn remove(
         .await?;
     Ok(completed())
 }
-pub(super) async fn decision(
-    State(app): State<Application>,
-    actor: Actor,
-    Path(keys): Keys,
-    input: Input,
-) -> Result<ApiResponse> {
-    let request: DecisionRequest = input.decode("operation-entry-reviews")?;
-    run(
-        app,
-        actor,
-        scope(&keys)?,
-        ServiceCommand::TargetDecision {
-            id: request.version_id,
-            input: DecisionInput {
-                entry_id: key(&keys, "target")?,
-                entry_revision: request.revision,
-                revision: request.version_revision,
-                decision: keys.get("action").cloned().ok_or(Error::NotFound)?,
-                reason: request.reason,
-            },
-        },
-        "operation-entry-reviews",
-    )
-    .await
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DecisionRequest {
-    revision: i64,
-    version_id: Uuid,
-    version_revision: i64,
-    reason: String,
-}

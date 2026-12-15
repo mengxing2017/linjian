@@ -28,10 +28,6 @@ pub enum ServiceCommand {
         id: Uuid,
         revision: i64,
     },
-    TargetDecision {
-        id: Uuid,
-        input: DecisionInput,
-    },
     Catalog(CatalogQuery),
     Detail(Uuid),
     SetVisibility {
@@ -126,25 +122,6 @@ impl ServiceCommand {
                         "navigation_api" | "clipboard_api" | "qr_display" | "webview_load"
                     ),
                     "动作阶段无效",
-                )?;
-            }
-            Self::TargetDecision { input, .. } => {
-                require(
-                    input.revision >= 0
-                        && matches!(
-                            input.decision.as_str(),
-                            "submit" | "approve" | "reject" | "withdraw"
-                        ),
-                    "审核动作无效",
-                )?;
-                text(
-                    &input.reason,
-                    if matches!(input.decision.as_str(), "reject" | "withdraw") {
-                        1
-                    } else {
-                        0
-                    },
-                    1000,
                 )?;
             }
             Self::SetVisibility { input, .. } => require(input.revision >= 0, "版本无效")?,

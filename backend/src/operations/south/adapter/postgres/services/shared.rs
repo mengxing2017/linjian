@@ -50,23 +50,28 @@ pub(super) async fn bump(tx: &mut Transaction<'_, Postgres>, scope: Option<Uuid>
     Ok(())
 }
 
-pub(super) fn permission(operation: &str) -> String {
-    format!("operation.shortcut.{operation}")
-}
-
 pub(super) async fn manage_auth(
     tx: &mut Transaction<'_, Postgres>,
     actor: &Actor,
     scope: Option<Uuid>,
-    entity: &str,
-    operation: &str,
+    writing: bool,
 ) -> Result<()> {
-    table(entity)?;
-    if operation == "read" {
-        auth_read(tx, actor, scope, &permission(operation)).await
-    } else {
-        auth(tx, actor, scope, &permission(operation)).await
+    actor.platform()?;
+    if writing {
+        if let Some(school) = scope {
+            crate::schools::south::adapter::postgres::permissions::fence(tx, school, false).await?;
+        }
+        auth(tx, actor, None, "platform").await?;
     }
+    auth_read(tx, actor, None, "platform").await?;
+    if let Some(school) = scope {
+        if writing {
+            crate::miniapp_users::south::adapter::postgres::guard_write(tx, actor, school).await?;
+        } else {
+            crate::miniapp_users::south::adapter::postgres::guard_read(tx, actor, school).await?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn table(entity: &str) -> Result<&'static str> {

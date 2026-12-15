@@ -33,14 +33,15 @@ pub(super) async fn write_shortcut(
         ShortcutAction::External { config } => Some(json!(config)),
         _ => None,
     };
-    let current: Option<(Uuid, Value)> = sqlx::query_as("SELECT v.id,v.config FROM operation_resources r JOIN operation_entry_versions v ON v.id=r.target_version_id AND v.entry_id=r.id WHERE r.id=$1")
+    let current: Option<(Uuid, Value)> = sqlx::query_as("SELECT v.id,v.config FROM operation_resources r JOIN operation_entry_versions v ON v.id=r.target_version_id AND v.entry_id=r.id WHERE r.id=$1 AND v.state='ready'")
         .bind(object).fetch_optional(&mut **tx).await?;
     let unchanged = external
         .as_ref()
         .zip(current.as_ref())
         .is_some_and(|(config, (_, previous))| config == previous);
-    if current.is_some() && !unchanged {
-        withdraw_versions(tx, actor, object).await?;
+    if let Some((version, _)) = current.as_ref().filter(|_| !unchanged) {
+        sqlx::query("UPDATE operation_entry_versions SET state='superseded',revision=revision+1 WHERE id=$1")
+            .bind(version).execute(&mut **tx).await?;
     }
     let action = if external.is_some() {
         json!({"kind":"external"})
@@ -60,7 +61,7 @@ pub(super) async fn write_shortcut(
         .bind(object).bind(scope).bind(&value.title).bind(&value.subtitle).bind(&value.badge).bind(image_ref).bind(&value.note).bind(action).bind(previous).bind(value.active).bind(value.featured).bind(value.sort_order).bind(value.starts_at).bind(value.ends_at).bind(value.category_tag_id).execute(&mut **tx).await?;
     if let Some(config) = external.filter(|_| !unchanged) {
         let version = Uuid::now_v7();
-        sqlx::query("INSERT INTO operation_entry_versions(id,entry_id,config,state,creator_id,version_number,content_digest) SELECT $1,$2,$3,'draft',$4,coalesce(max(version_number),0)+1,$5 FROM operation_entry_versions WHERE entry_id=$2")
+        sqlx::query("INSERT INTO operation_entry_versions(id,entry_id,config,state,creator_id,version_number,content_digest) SELECT $1,$2,$3,'ready',$4,coalesce(max(version_number),0)+1,$5 FROM operation_entry_versions WHERE entry_id=$2")
             .bind(version).bind(object).bind(&config).bind(actor.id).bind(crate::business::hash(&config.to_string())).execute(&mut **tx).await?;
         sqlx::query("UPDATE operation_resources SET target_version_id=$2 WHERE id=$1")
             .bind(object)
@@ -80,7 +81,7 @@ pub(super) async fn set_visibility(
         tx, actor, scope, ..
     } = context;
     let scope = school(scope)?;
-    auth(tx, actor, Some(scope), "operation.shortcut.update").await?;
+    manage_auth(tx, actor, Some(scope), true).await?;
     revision(tx, None, true).await?;
     revision(tx, Some(scope), true).await?;
     if token(tx, Some(scope)).await? != input.token {

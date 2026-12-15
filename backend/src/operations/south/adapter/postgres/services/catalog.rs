@@ -35,19 +35,12 @@ pub(super) async fn select(
         }
         let mut destination = Value::Null;
         if row["action"]["kind"] == "external" {
-            if row["version_state"] != "approved" {
-                reason = Some("外部动作未批准或已撤回");
-            }
-            if let Ok(config) = decode::<TargetInput>(&row["target_config"]) {
-                if !matches!(config.action, ChannelAction::MiniProgram { .. })
-                    || config.validate().is_err()
-                {
-                    reason = Some("当前不支持此外部动作");
-                }
+            if row["version_state"] == "ready"
+                && let Ok(config) = decode::<TargetInput>(&row["target_config"])
+                && config.mini_program_link().is_some()
+                && let Some(version) = row["target_version_id"].as_str()
+            {
                 let key = "mini_program";
-                let version = row["target_version_id"]
-                    .as_str()
-                    .ok_or(Error::Unavailable)?;
                 row["action"] = json!({"kind":"external","version_id":version,"channel":key});
                 destination = json!({"key":key,"label":"打开第三方小程序","action":config.action});
             } else {
@@ -89,6 +82,26 @@ pub(super) async fn select(
             .then_with(|| left["id"].as_str().cmp(&right["id"].as_str()))
     });
     Ok(result)
+}
+
+pub(in crate::operations::south::adapter::postgres) async fn external_targets(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: Uuid,
+    at: DateTime<Utc>,
+) -> Result<Vec<(Uuid, String, String)>> {
+    Ok(select(tx, scope, at, false)
+        .await?
+        .into_iter()
+        .filter_map(|entry| {
+            Some((
+                entry["action"]["version_id"].as_str()?.parse().ok()?,
+                entry["title"].as_str()?.to_owned(),
+                entry["destination"]["action"]["short_link"]
+                    .as_str()?
+                    .to_owned(),
+            ))
+        })
+        .collect())
 }
 
 pub(super) async fn selected(
@@ -190,7 +203,7 @@ pub(super) async fn list_visibility(
         tx, actor, scope, ..
     } = context;
     let scope = school(scope)?;
-    auth_read(tx, actor, Some(scope), "operation.shortcut.preview").await?;
+    manage_auth(tx, actor, Some(scope), false).await?;
     let (size, offset) = query.page().bounds()?;
     let search = query.search.as_deref().unwrap_or("").to_lowercase();
     let mut items: Vec<_> = select(tx, scope, Utc::now(), true)
@@ -246,7 +259,14 @@ pub(super) async fn media(
                 .fetch_one(&mut **tx)
                 .await?;
         require(expected_version == Some(version), "二维码目标版本已变化")?;
-        let config = channel_config(tx, version, false).await?;
+        let config: Value = sqlx::query_scalar(
+            "SELECT config FROM operation_entry_versions WHERE id=$1 AND state='ready'",
+        )
+        .bind(version)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(Error::NotFound)?;
+        let config: TargetInput = decode(&config)?;
         match config.action {
             ChannelAction::QrCode { asset_id } if channel == "qr_code" => asset_id,
             _ => return Err(Error::NotFound),

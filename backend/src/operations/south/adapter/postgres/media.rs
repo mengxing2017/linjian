@@ -88,7 +88,6 @@ impl Repository {
                 channel,
             } => {
                 services::media_asset(
-                    self,
                     &mut tx,
                     actor,
                     scope,

@@ -13,16 +13,16 @@ pub enum ChannelAction {
 pub struct TargetInput {
     pub action: ChannelAction,
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DecisionInput {
-    pub entry_id: Uuid,
-    pub entry_revision: i64,
-    pub revision: i64,
-    pub decision: String,
-    pub reason: String,
-}
 impl TargetInput {
+    pub fn mini_program_link(&self) -> Option<&str> {
+        match &self.action {
+            ChannelAction::MiniProgram { short_link } if valid_short_link(short_link) => {
+                Some(short_link)
+            }
+            _ => None,
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         match &self.action {
             ChannelAction::MiniProgram { short_link } => {

@@ -292,7 +292,7 @@ impl Store for Repository {
         };
         let result = match c {
             Command::HomeEntries(command) => home_entries::execute(&mut tx, a, s, command).await?,
-            Command::Services(command) => services::execute(self, &mut tx, a, s, command).await?,
+            Command::Services(command) => services::execute(&mut tx, a, s, command).await?,
             Command::PostOptions { page, context } => {
                 if !matches!(
                     context.as_str(),

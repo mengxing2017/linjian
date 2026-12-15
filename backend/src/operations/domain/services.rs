@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod target;
-pub use target::{ChannelAction, DecisionInput, TargetInput};
+pub use target::{ChannelAction, TargetInput};
 mod shortcut;
 pub use shortcut::{ShortcutAction, ShortcutIcon, ShortcutInput, VisibilityInput};
 mod catalog;

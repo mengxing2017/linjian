@@ -4,12 +4,14 @@ pub(super) async fn list(context: CommandContext<'_, '_>) -> Result<Value> {
     let CommandContext {
         tx, actor, scope, ..
     } = context;
-    manage_auth(tx, actor, scope, "home-shortcuts", "read").await?;
-    let items: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(tag) FROM operation_service_tags tag ORDER BY archived,sort_order,id",
-    )
-    .fetch_all(&mut **tx)
-    .await?;
+    let statement = if scope.is_some() {
+        auth_read(tx, actor, scope, "operation.report.read").await?;
+        "SELECT jsonb_build_object('id',id,'name',name,'sort_order',sort_order) FROM operation_service_tags WHERE NOT archived ORDER BY sort_order,id"
+    } else {
+        manage_auth(tx, actor, None, false).await?;
+        "SELECT to_jsonb(tag) FROM operation_service_tags tag ORDER BY archived,sort_order,id"
+    };
+    let items: Vec<Value> = sqlx::query_scalar(statement).fetch_all(&mut **tx).await?;
     Ok(json!({"id":"current","items":items}))
 }
 
@@ -19,7 +21,7 @@ pub(super) async fn save(
     input: ServiceTagInput,
 ) -> Result<Value> {
     let CommandContext { tx, actor, .. } = context;
-    auth(tx, actor, None, &permission("update")).await?;
+    manage_auth(tx, actor, None, true).await?;
     revision(tx, None, true).await?;
     let object = id.unwrap_or_else(Uuid::now_v7);
     let name = input.name.trim();

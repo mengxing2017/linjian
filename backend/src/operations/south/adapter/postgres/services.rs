@@ -9,17 +9,19 @@ mod reports;
 mod shared;
 mod shortcut;
 mod tags;
-mod target;
 
+pub(super) use catalog::external_targets;
 pub(super) use catalog::home_catalog;
 use catalog::{select, selected};
-use management::*;
 use shared::*;
 use shortcut::*;
-use target::*;
+
+pub(super) async fn lock_configuration(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+    revision(tx, None, true).await?;
+    Ok(())
+}
 
 struct CommandContext<'scope, 'connection> {
-    repository: &'scope Repository,
     tx: &'scope mut Transaction<'connection, Postgres>,
     actor: &'scope Actor,
     scope: Option<Uuid>,
@@ -55,7 +57,6 @@ async fn lock_metric_revisions(
     Ok(())
 }
 pub(super) async fn media_asset(
-    repository: &Repository,
     tx: &mut Transaction<'_, Postgres>,
     actor: &Actor,
     scope: Uuid,
@@ -63,7 +64,6 @@ pub(super) async fn media_asset(
 ) -> Result<Uuid> {
     catalog::media(
         CommandContext {
-            repository,
             tx,
             actor,
             scope: Some(scope),
@@ -77,7 +77,6 @@ pub(super) async fn media_asset(
 }
 
 pub(super) async fn execute(
-    repository: &Repository,
     tx: &mut Transaction<'_, Postgres>,
     actor: &Actor,
     scope: Option<Uuid>,
@@ -86,12 +85,7 @@ pub(super) async fn execute(
     if matches!(&command, ServiceCommand::Metric(_)) {
         lock_metric_revisions(tx, scope).await?;
     }
-    let context = CommandContext {
-        repository,
-        tx,
-        actor,
-        scope,
-    };
+    let context = CommandContext { tx, actor, scope };
     match command {
         ServiceCommand::ListTags => tags::list(context).await,
         ServiceCommand::SaveTag { id, input } => tags::save(context, id, input).await,
@@ -112,7 +106,6 @@ pub(super) async fn execute(
             id,
             revision: expected,
         } => management::delete(context, entity, id, expected).await,
-        ServiceCommand::TargetDecision { id, input } => target::decide(context, id, input).await,
         ServiceCommand::Catalog(query) => catalog::catalog(context, query).await,
         ServiceCommand::ListVisibility(query) => catalog::list_visibility(context, query).await,
         ServiceCommand::Detail(id) => catalog::detail(context, id).await,

@@ -9,7 +9,7 @@ pub(super) async fn post_options(
         tx, actor, scope, ..
     } = context;
     let scope = school(scope)?;
-    manage_auth(tx, actor, Some(scope), "home-shortcuts", "read").await?;
+    manage_auth(tx, actor, Some(scope), false).await?;
     let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
         "SELECT p.id,p.title,p.content,EXISTS(SELECT 1 FROM post_images i WHERE i.school_id=p.school_id AND i.post_id=p.id)
          FROM posts p WHERE p.school_id=$1 AND linjian_post_public(p)
@@ -41,7 +41,7 @@ pub(super) async fn get_manage(
         " AND $2::uuid IS NULL"
     };
     let projection = if entity == "home-shortcuts" {
-        "to_jsonb(t) || CASE WHEN t.action->>'kind'='external' THEN jsonb_build_object('action',jsonb_build_object('kind','external','config',v.config)) ELSE '{}'::jsonb END || jsonb_build_object('versions',coalesce((SELECT jsonb_agg(to_jsonb(item)||jsonb_build_object('reviews',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.created_at,r.id),'[]') FROM operation_entry_reviews r WHERE r.version_id=item.id)) ORDER BY item.version_number DESC) FROM operation_entry_versions item WHERE item.entry_id=t.id),'[]'))"
+        "to_jsonb(t) || CASE WHEN t.action->>'kind'='external' THEN jsonb_build_object('action',jsonb_build_object('kind','external','config',v.config)) ELSE '{}'::jsonb END"
     } else {
         "to_jsonb(t)"
     };
@@ -62,6 +62,14 @@ pub(super) async fn get_manage(
     .fetch_optional(&mut **tx)
     .await?
     .ok_or(Error::NotFound)?;
+    if record["action"]["kind"] == "external" {
+        let action = &record["action"]["config"]["action"];
+        let link = (action["kind"] == "mini_program")
+            .then(|| action["short_link"].as_str())
+            .flatten()
+            .unwrap_or_default();
+        record["action"]["config"] = json!({"action":{"kind":"mini_program","short_link":link}});
+    }
     if entity == "home-shortcuts"
         && let Some(image) = record["image_ref"].as_object_mut()
     {
@@ -79,7 +87,7 @@ pub(super) async fn manage_detail(
     let CommandContext {
         tx, actor, scope, ..
     } = context;
-    manage_auth(tx, actor, scope, &entity, "read").await?;
+    manage_auth(tx, actor, scope, false).await?;
     get_manage(tx, scope, &entity, id).await
 }
 
@@ -91,7 +99,7 @@ pub(super) async fn manage_list(
     let CommandContext {
         tx, actor, scope, ..
     } = context;
-    manage_auth(tx, actor, scope, &entity, "read").await?;
+    manage_auth(tx, actor, scope, false).await?;
     let name = table(&entity)?;
     let predicate = if entity == "home-shortcuts" {
         "school_id IS NOT DISTINCT FROM $1 AND kind='shortcut' AND deleted_at IS NULL"
@@ -128,14 +136,7 @@ pub(super) async fn save(
     let CommandContext {
         tx, actor, scope, ..
     } = context;
-    manage_auth(
-        tx,
-        actor,
-        scope,
-        &entity,
-        if id.is_some() { "update" } else { "create" },
-    )
-    .await?;
+    manage_auth(tx, actor, scope, true).await?;
     revision(tx, None, true).await?;
     if scope.is_some() {
         revision(tx, scope, true).await?;
@@ -180,8 +181,10 @@ pub(super) async fn save(
             value.subtitle.clear();
             value.badge.clear();
             value.sort_order = current["sort_order"].as_i64().unwrap_or_default() as i32;
-            value.starts_at = None;
-            value.ends_at = None;
+            value.starts_at = serde_json::from_value(current["starts_at"].clone())
+                .map_err(|error| Error::Invalid(error.to_string()))?;
+            value.ends_at = serde_json::from_value(current["ends_at"].clone())
+                .map_err(|error| Error::Invalid(error.to_string()))?;
             if id.is_none() {
                 value.active = false;
                 value.featured = false;
@@ -220,8 +223,7 @@ pub(super) async fn delete(
     let CommandContext {
         tx, actor, scope, ..
     } = context;
-    require(entity == "home-shortcuts", "此配置请通过停用或撤回处理")?;
-    manage_auth(tx, actor, scope, &entity, "delete").await?;
+    manage_auth(tx, actor, scope, true).await?;
     revision(tx, None, true).await?;
     if scope.is_some() {
         revision(tx, scope, true).await?;

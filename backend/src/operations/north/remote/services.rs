@@ -12,7 +12,7 @@ mod reports;
 mod shortcut;
 
 use catalog::{catalog, detail, media};
-use management::{decision, list, manage_detail, post_options, remove, save};
+use management::{list, manage_detail, post_options, remove, save};
 use metrics::{metric, outcome};
 use reports::{
     export, platform_export, platform_read_report, platform_report, read_report, report,
@@ -48,10 +48,6 @@ pub(super) fn router() -> Router<Application> {
             .route(
                 &format!("{root}/{entity}/{{id}}"),
                 get(manage_detail).patch(save).delete(remove),
-            )
-            .route(
-                &format!("{root}/{entity}/{{target}}/review/{{action}}"),
-                post(decision),
             );
     }
     router

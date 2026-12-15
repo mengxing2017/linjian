@@ -35,13 +35,12 @@ pub(super) async fn config(tx: &mut Transaction<'_, Postgres>, school: Uuid) -> 
     })
 }
 
-const TARGET_SELECT: &str = "SELECT v.id,r.title,v.config->'action'->>'short_link' AS short_link FROM operation_entry_versions v JOIN operation_resources r ON r.id=v.entry_id AND r.target_version_id=v.id WHERE r.kind='shortcut' AND r.deleted_at IS NULL AND (r.school_id IS NULL OR r.school_id=$1) AND v.state='approved' AND v.config->'action'->>'kind'='mini_program' AND v.config->'action'->>'short_link' IS NOT NULL";
-
 async fn destination(
     tx: &mut Transaction<'_, Postgres>,
     school: Uuid,
     action: &Action,
     lock: bool,
+    targets: &[(Uuid, String, String)],
 ) -> Result<Option<Value>> {
     Ok(match action {
         Action::Image {
@@ -79,16 +78,31 @@ async fn destination(
         }
         Action::MiniProgram {
             version_id: Some(version_id),
-        } => {
-            let statement = format!(
-                "{TARGET_SELECT} AND v.id=$2{}",
-                if lock { " FOR SHARE OF r,v" } else { "" }
-            );
-            sqlx::query_as::<_,(Uuid,String,String)>(sqlx::AssertSqlSafe(statement)).bind(school).bind(version_id).fetch_optional(&mut **tx).await?
-                .map(|(_,title,short_link)| json!({"kind":"mini_program","target_title":title,"short_link":short_link}))
-        }
+        } => targets.iter().find(|(id, _, _)| id == version_id)
+            .map(|(_,title,short_link)| json!({"kind":"mini_program","target_title":title,"short_link":short_link})),
         _ => None,
     })
+}
+
+async fn service_targets(
+    tx: &mut Transaction<'_, Postgres>,
+    school: Uuid,
+    entries: &[Entry],
+    at: DateTime<Utc>,
+) -> Result<Vec<(Uuid, String, String)>> {
+    if entries.iter().any(|entry| {
+        entry.active
+            && matches!(
+                entry.action,
+                Action::MiniProgram {
+                    version_id: Some(_)
+                }
+            )
+    }) {
+        services::external_targets(tx, school, at).await
+    } else {
+        Ok(Vec::new())
+    }
 }
 
 pub(super) async fn display(
@@ -99,8 +113,9 @@ pub(super) async fn display(
     preview: bool,
 ) -> Result<Value> {
     let mut items = Vec::new();
+    let targets = service_targets(tx, school, &config.items, at).await?;
     for entry in config.items.iter().filter(|entry| entry.scheduled(at)) {
-        if let Some(mut action) = destination(tx, school, &entry.action, false).await? {
+        if let Some(mut action) = destination(tx, school, &entry.action, false, &targets).await? {
             if action["kind"] == "image" {
                 action["image_url"] = if preview {
                     Value::Null
@@ -129,7 +144,7 @@ async fn current_entry(
     id: Uuid,
     revision: i64,
 ) -> Result<Entry> {
-    let row: Value = sqlx::query_scalar("SELECT i.item FROM operation_home_entry_items i JOIN operation_home_entry_configs c USING(school_id) WHERE i.school_id=$1 AND i.id=$2 AND c.revision=$3 FOR SHARE OF c")
+    let row: Value = sqlx::query_scalar("SELECT i.item FROM operation_home_entry_items i JOIN operation_home_entry_configs c USING(school_id) WHERE i.school_id=$1 AND i.id=$2 AND c.revision=$3")
         .bind(school).bind(id).bind(revision).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     let entry: Entry = decode(&row)?;
     if !entry.scheduled(Utc::now()) {
@@ -154,7 +169,7 @@ pub(super) async fn image(
     else {
         return Err(Error::NotFound);
     };
-    destination(tx, school, &entry.action, false)
+    destination(tx, school, &entry.action, false, &[])
         .await?
         .ok_or(Error::NotFound)?;
     Ok(*asset_id)
@@ -180,8 +195,20 @@ pub(super) async fn execute(
                 return Err(Error::Conflict);
             }
             inherit_tones(&mut input, &before);
+            if input.items.iter().any(|entry| {
+                entry.active
+                    && matches!(
+                        entry.action,
+                        Action::MiniProgram {
+                            version_id: Some(_)
+                        }
+                    )
+            }) {
+                services::lock_configuration(tx).await?;
+            }
+            let targets = service_targets(tx, school, &input.items, Utc::now()).await?;
             for entry in input.items.iter().filter(|entry| entry.active) {
-                if destination(tx, school, &entry.action, true)
+                if destination(tx, school, &entry.action, true, &targets)
                     .await?
                     .is_none()
                 {
@@ -235,12 +262,8 @@ pub(super) async fn execute(
         }
         Command::Targets => {
             auth_read(tx, actor, scope, READ).await?;
-            let rows = sqlx::query_as::<_, (Uuid, String, String)>(sqlx::AssertSqlSafe(format!(
-                "{TARGET_SELECT} ORDER BY r.title,v.id"
-            )))
-            .bind(school)
-            .fetch_all(&mut **tx)
-            .await?;
+            let mut rows = services::external_targets(tx, school, Utc::now()).await?;
+            rows.sort_by(|left, right| (&left.1, left.0).cmp(&(&right.1, right.0)));
             Ok(
                 json!({"id":school,"items":rows.into_iter().map(|(id,title,_)| json!({"id":id,"title":title})).collect::<Vec<_>>() }),
             )
@@ -251,7 +274,9 @@ pub(super) async fn execute(
             if !matches!(&entry.action, Action::MiniProgram { .. }) {
                 return Err(Error::NotFound);
             }
-            let action = destination(tx, school, &entry.action, false)
+            let targets =
+                service_targets(tx, school, std::slice::from_ref(&entry), Utc::now()).await?;
+            let action = destination(tx, school, &entry.action, false, &targets)
                 .await?
                 .ok_or(Error::NotFound)?;
             Ok(json!({"id":id,"action":action}))
