@@ -37,6 +37,146 @@ async fn read_at(fixture: &Fixture, notice: Uuid) -> Option<chrono::DateTime<chr
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn delete_hides_only_visible_owned_notifications_and_preserves_history() {
+    let fixture = Fixture::new().await;
+    let school = fixture.schools[0];
+    let owner = fixture.applicant.id;
+    let unread = insert_school_notice(&fixture, owner, school, "like").await;
+    let read = insert_school_notice(&fixture, owner, school, "follow").await;
+    let other_school = insert_school_notice(&fixture, owner, fixture.schools[1], "like").await;
+    let other_owner = insert_school_notice(&fixture, fixture.reviewer.id, school, "like").await;
+    let account_result = insert_account_notice(&fixture).await;
+    let community = &fixture.app.community;
+    community
+        .read_account_notification(&fixture.applicant, read)
+        .await
+        .unwrap();
+    let original_read = read_at(&fixture, read).await;
+    assert_eq!(
+        community
+            .account_notification_summary(&fixture.applicant)
+            .await
+            .unwrap()
+            .unread_count,
+        2
+    );
+
+    let expected: Value = serde_json::from_str(include_str!(
+        "../../../api-contract/fixtures/account-notifications-delete.json"
+    ))
+    .unwrap();
+    let router = linjian_api::http::app_router(fixture.app.clone());
+    for (id, suffix, body, expected_status) in [
+        (unread, "?school=other", "", StatusCode::BAD_REQUEST),
+        (unread, "", "{}", StatusCode::UNPROCESSABLE_ENTITY),
+        (unread, "", "", StatusCode::OK),
+        (unread, "", "", StatusCode::OK),
+        (read, "", "", StatusCode::OK),
+        (other_school, "", "", StatusCode::OK),
+        (other_owner, "", "", StatusCode::OK),
+        (Uuid::new_v4(), "", "", StatusCode::OK),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/v1/miniapp/notifications/{id}{suffix}"))
+                    .header("authorization", format!("Bearer {}", fixture.token))
+                    .header("content-type", "application/vnd.api+json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected_status);
+        if expected_status == StatusCode::OK {
+            assert_eq!(response.headers()["cache-control"], "private, no-store");
+            let actual: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                    .unwrap();
+            assert_eq!(actual, expected);
+        }
+    }
+    let rows = community
+        .account_notifications(&fixture.applicant, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], json!(account_result));
+    assert!(rows[0].get("deleted_at").is_none());
+    assert!(
+        community
+            .notifications(&fixture.applicant, school, Default::default())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        community
+            .notification_summary(&fixture.applicant, school)
+            .await
+            .unwrap()
+            .unread_count,
+        0
+    );
+    assert_eq!(
+        community
+            .account_notification_summary(&fixture.applicant)
+            .await
+            .unwrap()
+            .unread_count,
+        1
+    );
+    assert!(matches!(
+        community
+            .read_account_notification(&fixture.applicant, unread)
+            .await,
+        Err(Error::NotFound)
+    ));
+    community
+        .read(&fixture.applicant, school, unread)
+        .await
+        .unwrap();
+    community
+        .read_all_account_notifications(&fixture.applicant)
+        .await
+        .unwrap();
+    assert_eq!(read_at(&fixture, unread).await, None);
+    assert_eq!(read_at(&fixture, read).await, original_read);
+
+    sqlx::query("UPDATE accounts SET bound_school_id=NULL WHERE id=$1")
+        .bind(owner)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    community
+        .delete_account_notification(&fixture.applicant, account_result)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO notifications(id,account_id,scope,kind,object_id,payload) SELECT $1,account_id,scope,kind,object_id,payload FROM notifications WHERE id=$2 ON CONFLICT DO NOTHING")
+        .bind(Uuid::new_v4()).bind(account_result).execute(&fixture.pool).await.unwrap();
+    assert!(
+        community
+            .account_notifications(&fixture.applicant, Default::default())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let mut deleted =
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM notifications WHERE deleted_at IS NOT NULL")
+            .fetch_all(&fixture.pool)
+            .await
+            .unwrap();
+    let mut expected_deleted = vec![unread, read, account_result];
+    deleted.sort_unstable();
+    expected_deleted.sort_unstable();
+    assert_eq!(deleted, expected_deleted);
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn follow_notifications_resolve_current_school_visible_nicknames() {
     let fixture = Fixture::new().await;
     let school = fixture.schools[0];
