@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-15.1",
+      "catalog_version": "2026-12-15.2",
       "permissions": [
         {
           "id": "P01",
@@ -886,42 +886,6 @@
           },
           "requires": [
             "school.message_advertisement.read"
-          ],
-          "high_risk": false
-        },
-        {
-          "id": "P62",
-          "key": "operation.home_entry.read",
-          "name": "首页快捷入口：查看",
-          "description": "查看本校入口列表和预览",
-          "group": "运营展示",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": false,
-            "operator": false
-          },
-          "requires": [],
-          "high_risk": false
-        },
-        {
-          "id": "P63",
-          "key": "operation.home_entry.publish",
-          "name": "首页快捷入口：发布",
-          "description": "配置、上传素材、发布和撤下本校快捷入口",
-          "group": "运营展示",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": false,
-            "operator": false
-          },
-          "requires": [
-            "operation.home_entry.read"
           ],
           "high_risk": false
         }
