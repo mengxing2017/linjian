@@ -5,7 +5,7 @@ import { DatePicker } from '../../../shared/date-picker'
 import { UserAvatar } from './user-avatar'
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Descriptions, Drawer, Empty, Input, Modal, Select, Space, Table, Tag } from 'antd'
+import { Alert, Button, Descriptions, Drawer, Empty, Input, InputNumber, Modal, Select, Space, Table, Tag } from 'antd'
 import { miniappUsers, type MiniappUser, type UserFilters } from './api'
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { PaginationControls } from '../../../shared/pagination-controls'
@@ -15,8 +15,11 @@ import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 import { directMessagesApi } from '../direct-messages/api'
 
-type UserAction = 'ban' | 'unban' | 'mobile' | 'school'
-const titles = { ban: '封禁账号', unban: '解除封禁', mobile: '纠正手机号', school: '纠正所属学校' }
+type UserAction = 'ban' | 'adjust' | 'unban' | 'mobile' | 'school'
+const titles = { ban: '封禁账号', adjust: '调整封禁期限', unban: '解除封禁', mobile: '纠正手机号', school: '纠正所属学校' }
+const daySeconds = 86_400
+const maxBanDays = 365
+const banOptions = [1, 3, 7, 30].map(days => ({ value: days, label: `${days} 天` }))
 
 export function MiniappUsers({
   school,
@@ -51,7 +54,13 @@ export function MiniappUsers({
     [reload, setReload] = useState<'verify' | 'committed'>(),
     [reason, setReason] = useState(''),
     [value, setValue] = useState(''),
+    [banOption, setBanOption] = useState<number | 'custom'>(),
+    [customDays, setCustomDays] = useState<number>(),
+    [deadline, setDeadline] = useState<dayjs.Dayjs | null>(null),
     [busy, setBusy] = useState(false)
+  const banDays = banOption === 'custom' ? customDays : banOption
+  const validDays = banDays !== undefined && Number.isInteger(banDays) && banDays >= 1 && banDays <= maxBanDays
+  const validDeadline = deadline?.isValid() && deadline.valueOf() > Date.now() && deadline.valueOf() <= Date.now() + maxBanDays * daySeconds * 1000
   const scope = platformAdmin && global ? undefined : school
   const capture = useOperationScope(JSON.stringify([school, scope, global, selected, platformAdmin, schoolAdmin]))
   const officialAgent = useQuery({ queryKey: ['linjian', 'official-agent', operatorId], queryFn: () => directMessagesApi.agent(operatorId!), enabled: platformAdmin && !!operatorId, staleTime: 0, retry: false })
@@ -72,6 +81,9 @@ export function MiniappUsers({
     setReload(undefined)
     setReason('')
     setValue('')
+    setBanOption(undefined)
+    setCustomDays(undefined)
+    setDeadline(null)
   }
   function closeDetail() {
     setSelected(undefined)
@@ -93,6 +105,7 @@ export function MiniappUsers({
     closeAction()
     setOperation({ action, target })
     setValue(initialValue)
+    if (action === 'adjust' && target.ban_expires_at) setDeadline(dayjs(target.ban_expires_at))
   }
   async function save() {
     if (!operation || locked.current || (!reload && !reason.trim())) return
@@ -108,7 +121,15 @@ export function MiniappUsers({
         return
       }
       try {
-        if (action === 'ban' || action === 'unban') await miniappUsers.status(scope, target, action === 'ban' ? 'banned' : 'normal', reason.trim())
+        if (action === 'ban') {
+          if (!validDays || banDays === undefined) return
+          await miniappUsers.status(scope, target, 'banned', reason.trim(), { operation: 'ban', duration_seconds: banDays * daySeconds })
+        } else if (action === 'adjust') {
+          if (!validDeadline || !deadline || !target.ban_id) return
+          await miniappUsers.status(scope, target, 'banned', reason.trim(), { operation: 'adjust', ban_id: target.ban_id, ban_expires_at: deadline.toISOString() })
+        } else if (action === 'unban') {
+          await miniappUsers.status(scope, target, 'normal', reason.trim(), { operation: 'unban', ban_id: target.ban_id })
+        }
         else if (action === 'mobile') await miniappUsers.correctMobile(target, value, reason.trim())
         else await miniappUsers.correctSchool(target, value, reason.trim())
       } catch (failure) {
@@ -124,7 +145,7 @@ export function MiniappUsers({
       void cache.invalidateQueries({ queryKey: ['linjian', 'miniapp-user'], refetchType: 'none' })
       if (action === 'ban') void cache.invalidateQueries({ queryKey: registrationBlocksKey, refetchType: 'none' })
       if (!active()) return
-      notifySuccess({ ban: '账号已封禁', unban: '账号封禁已解除', mobile: '手机号已纠正', school: '所属学校已纠正' }[action])
+      notifySuccess({ ban: '账号已封禁', adjust: '封禁期限已更新', unban: '账号封禁已解除', mobile: '手机号已纠正', school: '所属学校已纠正' }[action])
       setReload('committed')
       await refreshAction(active, true)
     } finally {
@@ -323,6 +344,7 @@ export function MiniappUsers({
                   ['发帖数', String(detail.data.post_count)],
                   ['创建时间', formatAdminDateTime(detail.data.created_at)],
                   ['状态', detail.data.status === 'normal' ? '正常' : '封禁'],
+                  ...(detail.data.ban_expires_at ? [['封禁到期（北京时间）', formatAdminDateTime(detail.data.ban_expires_at)]] : []),
                 ].map(([label, children]) => ({ key: label, label, children })),
               ]}
             />
@@ -335,6 +357,9 @@ export function MiniappUsers({
                 >
                   {user.status === 'normal' ? '封禁账号' : '解除封禁'}
                 </Button>
+              )}
+              {user?.ban_id && (schoolAdmin || platformAdmin) && (!user.lifecycle_state || user.lifecycle_state === 'active') && (
+                <Button disabled={detail.isError || detail.isFetching} onClick={() => startAction('adjust', user)}>调整封禁期限</Button>
               )}
               {user && platformAdmin && (!user.lifecycle_state || user.lifecycle_state === 'active') && (
                 <>
@@ -359,8 +384,10 @@ export function MiniappUsers({
             <h3>状态处置记录</h3>
             {detail.data.history?.map((record, i) => (
               <p key={i}>
-                {formatAdminDateTime(record.created_at)} · {record.to === 'banned' ? '封禁' : '解封'} ·{' '}
+                {formatAdminDateTime(record.created_at)} · {record.operation === 'adjust' ? '调整期限' : record.to === 'banned' ? '封禁' : '解封'} ·{' '}
                 {record.reason} · 操作者 {record.actor_id}
+                {record.previous_ban_expires_at && ` · 原期限 ${formatAdminDateTime(record.previous_ban_expires_at)}（北京时间）`}
+                {record.ban_expires_at && ` · 到期 ${formatAdminDateTime(record.ban_expires_at)}（北京时间）`}
               </p>
             ))}
           </>
@@ -370,15 +397,29 @@ export function MiniappUsers({
           keyboard={!busy} mask={{ closable: false }} footer={<Space>
             <Button disabled={busy} onClick={closeAction}>{reload ? '关闭' : '取消'}</Button>
             <Button type="primary" danger={!reload && action === 'ban'} loading={busy}
-              disabled={!reload && (!reason.trim() || ((action === 'school' || action === 'mobile') && !value))}
+              disabled={!reload && (!reason.trim() || ((action === 'school' || action === 'mobile') && !value) || (action === 'ban' && !validDays) || (action === 'adjust' && !validDeadline))}
               onClick={() => void save()}>{reload ? '重试刷新' : titles[action]}</Button>
           </Space>}>
           <Space orientation="vertical" style={{ width: '100%' }}>
                 <p>目标账号：{operation.target.nickname} · {operation.target.id} · {operation.target.school_name || '未绑定学校'}</p>
                 {error && <Alert type={reload === 'committed' ? 'warning' : 'error'} title={error} />}
                 {!reload && <>
-                {action === 'ban' && <Alert type="warning" title="将撤销该账号的小程序会话，并禁止同一微信身份重新注册。不会自动下架历史内容，也不影响后台登录身份。" />}
-                {action === 'unban' && <Alert type="warning" title="只解除原账号封禁，不解除微信注册禁令，也不恢复旧会话。" />}
+                {action === 'ban' && <>
+                  <Alert type="warning" title="将撤销该账号的小程序会话，同一微信身份在封禁期间无法重新注册。" />
+                  <Select aria-label="封禁时长" placeholder="选择封禁时长" value={banOption} onChange={setBanOption}
+                    options={[...banOptions, { value: 'custom', label: '自定义' }]} style={{ minWidth: 180 }} />
+                  {banOption === 'custom' && <InputNumber aria-label="自定义封禁天数" placeholder="1–365 天" min={1} max={maxBanDays}
+                    precision={0} value={customDays} onChange={days => setCustomDays(days ?? undefined)} />}
+                  {validDays && banDays !== undefined && <p>预计到期（北京时间）{formatAdminDateTime(new Date(Date.now() + banDays * daySeconds * 1000).toISOString())}</p>}
+                </>}
+                {action === 'adjust' && <>
+                  <p>选择新的到期时间（浏览器本地时区）</p>
+                  <DatePicker aria-label="新的封禁到期时间" showTime value={deadline} onChange={setDeadline} />
+                  {validDeadline && <p>新到期时间（北京时间）{formatAdminDateTime(deadline?.toISOString())}</p>}
+                </>}
+                {action === 'unban' && <Alert type="warning" title={operation.target.ban_id
+                  ? '将同时解除本次限时封禁产生的注册限制。其他注册禁令继续生效，用户需重新登录。'
+                  : '将解除原账号封禁。现有微信注册禁令继续生效，用户需重新登录。'} />}
                 {action === 'mobile' && <p>这里只纠正历史联系号码，不改变微信手机号认证状态，也不授予普通用户发布资格。</p>}
                 {action === 'mobile' && (
                   <Input
