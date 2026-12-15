@@ -295,23 +295,7 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
     use linjian_api::operations::domain::home_entries::{
         Action, Command as HomeCommand, Config, Entry,
     };
-    let home_targets = |value: &Value| {
-        value["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|item| item["id"].clone())
-            .collect::<Vec<_>>()
-    };
-    let targets = ops
-        .execute(
-            &root,
-            Some(school),
-            Command::HomeEntries(HomeCommand::Targets),
-        )
-        .await
-        .unwrap();
-    assert!(home_targets(&targets).contains(&json!(version)));
+    let home_link = "mp://HomeEntryFixture";
     let home_id = Uuid::new_v4();
     let published = ops
         .execute(
@@ -321,14 +305,14 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
                 items: vec![Entry {
                     id: home_id,
                     title: "图书服务".into(),
-                    icon_key: "service".into(),
+                    icon_key: "star".into(),
                     icon_tone: None,
                     promoted: false,
                     active: true,
                     starts_at: None,
                     ends_at: None,
                     action: Action::MiniProgram {
-                        version_id: Some(version),
+                        short_link: home_link.into(),
                     },
                 }],
                 ..Default::default()
@@ -347,10 +331,7 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
         .execute(&root, Some(school), resolve_home())
         .await
         .unwrap();
-    assert_eq!(
-        resolved["action"]["short_link"],
-        input["action"]["config"]["action"]["short_link"]
-    );
+    assert_eq!(resolved["action"]["short_link"], home_link);
     let other_catalog = ops
         .execute(
             &root,
@@ -410,19 +391,12 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
         )
         .await
         .unwrap();
-    let targets = ops
-        .execute(
-            &root,
-            Some(school),
-            Command::HomeEntries(HomeCommand::Targets),
-        )
-        .await
-        .unwrap();
-    assert!(!home_targets(&targets).contains(&json!(version)));
-    assert!(matches!(
-        ops.execute(&root, Some(school), resolve_home()).await,
-        Err(Error::NotFound)
-    ));
+    assert_eq!(
+        ops.execute(&root, Some(school), resolve_home())
+            .await
+            .unwrap()["action"]["short_link"],
+        home_link
+    );
     assert!(
         ops.execute(
             &root,
@@ -578,10 +552,12 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
         .parse()
         .unwrap();
     assert_ne!(new_version, version);
-    assert!(matches!(
-        ops.execute(&root, Some(school), resolve_home()).await,
-        Err(Error::NotFound)
-    ));
+    assert_eq!(
+        ops.execute(&root, Some(school), resolve_home())
+            .await
+            .unwrap()["action"]["short_link"],
+        home_link
+    );
     let states: Vec<String> = sqlx::query_scalar(
         "SELECT state FROM operation_entry_versions WHERE entry_id=$1 ORDER BY version_number",
     )

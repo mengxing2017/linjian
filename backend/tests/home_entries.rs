@@ -3,7 +3,7 @@ use linjian_api::{
     business::{Error, SessionKind},
     operations::{
         domain::home_entries::{Command as Home, Config},
-        south::port::Command,
+        south::port::{Command, MediaRequest},
     },
 };
 
@@ -51,7 +51,7 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         0
     );
     let entry_id = Uuid::new_v4();
-    let mut input: Config = serde_json::from_value(json!({"revision":0,"carousel":{"autoplay":false,"interval_seconds":7},"items":[{"id":entry_id,"title":"校内活动","icon_key":"star","promoted":true,"active":true,"starts_at":null,"ends_at":null,"action":{"kind":"internal_page","page":"feed","object_id":null}}]})).unwrap();
+    let mut input: Config = serde_json::from_value(json!({"revision":0,"carousel":{"autoplay":false,"interval_seconds":7},"items":[{"id":entry_id,"title":"校内活动","icon_key":"star","promoted":true,"active":true,"starts_at":null,"ends_at":null,"action":{"kind":"mini_program","short_link":" #小程序://校内活动/FixtureToken "}}]})).unwrap();
     input.items[0].icon_tone = Some(Some(
         linjian_api::operations::domain::operation_icons::Tone::Rose,
     ));
@@ -99,12 +99,45 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         display["home_entries"]["items"][0]["icon_visual"],
         json!({"version":2,"asset_key":"star","tone":"rose"})
     );
+    assert_eq!(
+        display["home_entries"]["items"][0]["action"],
+        json!({"kind":"mini_program","target_title":"校内活动"})
+    );
+    let resolve = |school, revision| {
+        execute(
+            school,
+            Home::Resolve {
+                id: entry_id,
+                revision,
+            },
+        )
+    };
+    assert_eq!(
+        resolve(school, 1).await.unwrap()["action"],
+        json!({"kind":"mini_program","target_title":"校内活动","short_link":"#小程序://校内活动/FixtureToken"})
+    );
+    assert!(matches!(resolve(schools[1], 1).await, Err(Error::NotFound)));
     assert!(
         display["home_entries"]["items"][1]["action"]["image_url"]
             .as_str()
             .unwrap()
             .ends_with(&format!("/{image_id}/image?revision=1"))
     );
+    let download = |school, revision| {
+        app.operations.download(
+            &root,
+            school,
+            MediaRequest::HomeEntry {
+                id: image_id,
+                revision,
+            },
+        )
+    };
+    assert!(download(school, 1).await.is_ok());
+    assert!(matches!(
+        download(schools[1], 1).await,
+        Err(Error::NotFound)
+    ));
     let other = app
         .operations
         .execute(&root, Some(schools[1]), Command::Display)
@@ -115,12 +148,15 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     input.items[0].icon_tone = None;
     let legacy = execute(school, Home::Publish(input.clone())).await.unwrap();
     assert_eq!(legacy["config"]["items"][0]["icon_tone"], "rose");
+    assert!(matches!(resolve(school, 1).await, Err(Error::NotFound)));
+    assert!(matches!(download(school, 1).await, Err(Error::NotFound)));
+    assert!(download(school, 2).await.is_ok());
     input.revision = 2;
     input.items[0].icon_tone = Some(None);
     let cleared = execute(school, Home::Publish(input.clone())).await.unwrap();
     assert!(cleared["config"]["items"][0]["icon_tone"].is_null());
     input.revision = 3;
-    input.items.clear();
+    input.items.remove(0);
     assert_eq!(
         execute(school, Home::Publish(input)).await.unwrap()["config"]["revision"],
         4
@@ -128,7 +164,58 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     let details: Vec<Value> = sqlx::query_scalar("SELECT detail FROM audit_events WHERE school_id=$1 AND action='operation.home_entry.publish'")
         .bind(school).fetch_all(&pool).await.unwrap();
     assert_eq!(details.len(), 4);
-    assert!(details.iter().any(|detail| detail["after"]["revision"] == 4 && detail["after"]["items"] == json!([])));
+    assert!(matches!(resolve(school, 4).await, Err(Error::NotFound)));
+
+    let legacy_feed = Uuid::new_v4();
+    let legacy_entries = [
+        (
+            Uuid::new_v4(),
+            true,
+            json!({"kind":"mini_program","version_id":Uuid::new_v4()}),
+        ),
+        (
+            Uuid::new_v4(),
+            false,
+            json!({"kind":"mini_program","version_id":null}),
+        ),
+        (
+            legacy_feed,
+            true,
+            json!({"kind":"internal_page","page":"feed","object_id":null}),
+        ),
+    ];
+    for (order, (id, active, action)) in (1..).zip(legacy_entries) {
+        sqlx::query("INSERT INTO operation_home_entry_items (school_id,id,sort_order,item) VALUES ($1,$2,$3,$4)")
+            .bind(school).bind(id).bind(order).bind(json!({"id":id,"title":"旧入口","icon_key":"star","active":active,"promoted":false,"action":action}))
+            .execute(&pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO operation_home_entry_configs (school_id,revision,autoplay,interval_seconds,edited_by) VALUES ($1,7,false,7,$2)")
+        .bind(schools[1]).bind(root.id).execute(&pool).await.unwrap();
+    sqlx::raw_sql(include_str!(
+        "../migrations/0032_home_entry_short_links.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let migrated = execute(school, Home::Read).await.unwrap();
+    assert_eq!(migrated["config"]["revision"], 5);
+    assert_eq!(migrated["config"]["items"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        migrated["config"]["items"][1]["id"],
+        legacy_feed.to_string()
+    );
+    assert_eq!(
+        execute(schools[1], Home::Read).await.unwrap()["config"]["revision"],
+        7
+    );
+    let display = app
+        .operations
+        .execute(&root, Some(school), Command::Display)
+        .await
+        .unwrap();
+    let items = display["home_entries"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], image_id.to_string());
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
