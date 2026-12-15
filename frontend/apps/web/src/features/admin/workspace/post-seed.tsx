@@ -1,8 +1,9 @@
 import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Card, Input, Modal, Select, Space, Table, Tabs, Tag } from 'antd'
-import { ApiError, browserClient, createHomeMenuClient, postSeed, type SeedBatch, type SeedPreviewInput, type SeedRow } from './api'
+import { Alert, Button, Card, Input, Modal, Select, Space, Table, Tabs, Tag, Upload } from 'antd'
+import { ApiError, browserClient, createHomeMenuClient, postImageAssetIds, postSeed, workspace, type SeedBatch, type SeedPreviewInput, type SeedRow } from './api'
+import { ReviewImage } from './review-image'
 import { SeedPublishTimeField } from './seed-publish-time-field'
 import { AvatarTile, SeedAvatarPicker } from './seed-avatar-picker'
 import './post-seed.css'
@@ -22,6 +23,7 @@ function blank(index: number) {
     title: '',
     content: '',
     tags: [],
+    image_asset_ids: [],
     display_published_at: fromBeijingInput(toBeijingInput()),
   } satisfies SeedRow
 }
@@ -46,6 +48,9 @@ export function PostSeed({
   const [preview, setPreview] = useState<SeedBatch>()
   const [completed, setCompleted] = useState<SeedBatch>()
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [failedUpload, setFailedUpload] = useState<{ key: string; file: File; message: string }>()
+  const uploadPending = useRef(false)
   const [uncertain, setUncertain] = useState(false)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState('')
@@ -57,11 +62,11 @@ export function PostSeed({
   const [invalidTimes, setInvalidTimes] = useState<string[]>([])
   const nextAuthor = useRef(2)
   const commitKey = useRef('')
-  const locked = busy || uncertain || !can('content.simulation.manage')
+  const locked = busy || uncertain || uploading || !can('content.simulation.manage')
   useEffect(() => {
-    onBlockingChange(busy || uncertain)
+    onBlockingChange(busy || uncertain || uploading)
     return () => onBlockingChange(false)
-  }, [busy, uncertain, onBlockingChange])
+  }, [busy, uncertain, uploading, onBlockingChange])
   const batches = useQuery({
     queryKey: ['linjian', 'seed-batches', school, page, state],
     queryFn: ({ signal }) => postSeed.list(school, page, state, signal),
@@ -92,6 +97,29 @@ export function PostSeed({
   function edit(index: number, update: Partial<SeedRow>) {
     setPreview(undefined)
     setRows((old) => old.map((row, position) => (position === index ? { ...row, ...update } : row)))
+  }
+  async function uploadImage(key: string, file: File) {
+    if (uploadPending.current || busy || uncertain) return
+    setPreview(undefined)
+    if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
+      setFailedUpload({ key, file, message: '请选择不超过 5 MiB 的 PNG、JPEG、GIF 或 WebP 图片' })
+      return
+    }
+    const active = capture()
+    uploadPending.current = true
+    setUploading(true)
+    setFailedUpload(undefined)
+    try {
+      const result = await workspace.upload(school, file)
+      const [asset] = postImageAssetIds(school, [result.url])
+      if (active()) setRows(old => old.map(row => row.author_key === key
+        ? { ...row, image_asset_ids: [...(row.image_asset_ids ?? []), asset] } : row))
+    } catch (failure) {
+      if (active()) setFailedUpload({ key, file, message: failure instanceof Error ? failure.message : '图片上传失败' })
+    } finally {
+      uploadPending.current = false
+      if (active()) setUploading(false)
+    }
   }
   function authorEdit(key: string, update: Partial<SeedPreviewInput['authors'][number]>) {
     setPreview(undefined)
@@ -165,6 +193,7 @@ export function PostSeed({
                       extra={<Button aria-label={`移除帖子 ${index + 1}`} disabled={locked || rows.length === 1} onClick={() => {
                         setPreview(undefined)
                         setRows((old) => old.filter((_, position) => position !== index))
+                        setFailedUpload(old => old?.key === row.author_key ? undefined : old)
                         setAuthors((old) => old.filter((candidate) => candidate.key !== row.author_key))
                         setInvalidTimes((old) => old.filter((key) => key !== row.author_key))
                       }}>移除</Button>}>
@@ -177,6 +206,19 @@ export function PostSeed({
                           tokenSeparators={[',', '，']} value={row.tags} disabled={locked} loading={tags.isFetching}
                           options={tags.data?.tags.map(tag => ({ value: tag.name, label: tag.name }))}
                           onChange={(value) => edit(index, { tags: value })} /></label>
+                        <div className="seed-images">
+                          <strong>图片（选填） {(row.image_asset_ids ?? []).length} / 9</strong>
+                          <p className="seed-field-hint">第一张为主图；每张不超过 5 MiB，支持 PNG、JPEG、GIF、WebP，上传后转为静态 JPEG。</p>
+                          <Space wrap>{(row.image_asset_ids ?? []).map((asset, position) => <div key={asset}>
+                            <ReviewImage school={school} source={`/api/v1/schools/${encodeURIComponent(school)}/media/${asset}`} index={position} attachmentLabel={`帖子 ${index + 1} 图片`} />
+                            <Button disabled={locked || position === 0} onClick={() => edit(index, { image_asset_ids: [asset, ...(row.image_asset_ids ?? []).filter((_, i) => i !== position)] })}>{position === 0 ? '主图' : '设为主图'}</Button>
+                            <Button disabled={locked} danger onClick={() => edit(index, { image_asset_ids: (row.image_asset_ids ?? []).filter((_, i) => i !== position) })}>移除图片 {position + 1}</Button>
+                          </div>)}</Space>
+                          {failedUpload?.key === row.author_key && <Alert type="error" title={failedUpload.message} action={<Space><Button disabled={locked} onClick={() => void uploadImage(row.author_key, failedUpload.file)}>重试</Button><Button disabled={locked} onClick={() => setFailedUpload(undefined)}>移除</Button></Space>} />}
+                          <Upload accept="image/png,image/jpeg,image/gif,image/webp" showUploadList={false} disabled={locked || !!failedUpload || (row.image_asset_ids ?? []).length >= 9} beforeUpload={file => { void uploadImage(row.author_key, file); return false }}>
+                            <Button loading={uploading} disabled={locked || !!failedUpload || (row.image_asset_ids ?? []).length >= 9}>上传图片</Button>
+                          </Upload>
+                        </div>
                       </div>
                       <section className="seed-author-section" aria-label={`帖子作者 ${index + 1}`}>
                         <div className="seed-author-fields">
@@ -211,7 +253,7 @@ export function PostSeed({
                   setAuthors((old) => [...old, { key: `author-${index}` }])
                 }}>添加一行</Button>
                 <div className="seed-create-actions">
-                  <Button type="primary" disabled={locked || !name.trim() || invalidTimes.length > 0}
+                  <Button type="primary" disabled={locked || !!failedUpload || !name.trim() || invalidTimes.length > 0}
                     loading={busy} onClick={() => void act(async () => {
                       const result = await postSeed.preview(school, { name, authors, rows })
                       setPreview(result)
@@ -236,6 +278,7 @@ export function PostSeed({
                       }))}
                       columns={[
                         { title: '内容概览', render: (_, _row, index) => <EmojiText text={preview.row_labels[index]} segments={preview.row_labels_segments?.[index]} /> },
+                        { title: '图片', render: (_, row) => <Space wrap>{(row.image_asset_ids ?? []).map((asset, index) => <div key={asset}><ReviewImage school={school} source={`/api/v1/schools/${encodeURIComponent(school)}/media/${asset}`} index={index} attachmentLabel="预览图片" />{index === 0 && <Tag>主图</Tag>}</div>)}</Space> },
                         {
                           title: '作者',
                           render: (_, row) =>
