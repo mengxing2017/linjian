@@ -37,8 +37,8 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const scopeListeners = new Set<() => void>()
   const session = { user: { id: 'user' } }
   const context = { schoolContext: { id: 'school' }, scopeKey: () => scope, onScopeChange: (callback: () => void) => { scopeListeners.add(callback); return () => scopeListeners.delete(callback) } }
-  const resolveHomeEntry = vi.fn().mockResolvedValue({ action: { kind: 'mini_program', target_title: '校友小程序', short_link: 'approved' } })
-  const executeServiceChannel = vi.fn((_channel, _telemetry, done) => done('success'))
+  const resolveHomeEntry = vi.fn(async (_school: string, id: string, _revision: number) => ({ id, action: { kind: 'mini_program', target_title: '校友小程序', short_link: 'mp://FixtureToken' } }))
+  const executeMiniProgram = vi.fn((_link, done) => done('api_success'))
   const api = { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, operationsApi: { display, event, resolveHomeEntry } }
   const media = { imagePath, releaseImages, invalidateImage: vi.fn() }
   const imagePreview = component(new URL('../src/features/operations/ImagePreview.vue', import.meta.url))
@@ -47,7 +47,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const common = { './api': api, './policy': policy, '../media/files': media, '../school-context/context': context, '../identity/session': { session } }
   const homeEntries = component(new URL('../src/features/operations/HomeEntries.vue', import.meta.url), {
     ...common, './ImagePreview.vue': { default: imagePreview }, './banner-actions': { executeBannerAction },
-    './service-actions': { executeServiceChannel },
+    './service-actions': { executeMiniProgram },
     './ServiceIcon.vue': { default: defineComponent({ render: () => h('image') }) },
   })
   const bannersComponent = component(new URL('../src/features/operations/HomeBannerCarousel.vue', import.meta.url), {
@@ -70,7 +70,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const mounted = mount(operations)
   cleanup.push(mounted.unmount)
   const change = () => { scope += ':next'; session.user = { id: 'next-user' }; scopeListeners.forEach(callback => callback()) }
-  return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, executeBannerAction, resolveHomeEntry, executeServiceChannel, manualQr: () => qr?.manual() }
+  return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, executeBannerAction, resolveHomeEntry, executeMiniProgram, manualQr: () => qr?.manual() }
 }
 
 function deferred<T>() {
@@ -94,7 +94,7 @@ it('uses component-safe class selectors in shortcut component styles', () => {
 
 it('renders four shortcuts across two swipeable pages and supports exactly the configured actions', async () => {
   const entry = (id: string, action: object) => ({ id, title: id, icon_key: 'star', promoted: false, ends_at: null, action })
-  const internal = { kind: 'internal_page', page: 'feed', object_id: null }
+  const internal = { kind: 'internal_page', page: 'post', object_id: '50000000-0000-0000-0000-000000000001' }
   const env = setup(null, [], [entry('校内页面', internal), entry('活动图片', { kind: 'image', image_url: '/uploaded-event', description: '海报' }), entry('合作小程序', { kind: 'mini_program', target_title: '校友小程序' }), entry('末页链接', internal)])
   await env.mounted.exposed.value.show(); await settle()
   const root = env.mounted.root
@@ -112,17 +112,58 @@ it('renders four shortcuts across two swipeable pages and supports exactly the c
   expect(findAll(root, node => node.props['aria-label'] === '第 2 页')[0].props['aria-pressed']).toBe(true)
   expect(env.executeBannerAction).not.toHaveBeenCalled()
   dispatch('onTouchstart', touch(40)); dispatch('onTouchend', {}); tap(button('末页链接')); await settle()
-  expect(env.executeBannerAction).toHaveBeenCalledWith(internal)
+  expect(env.executeBannerAction).toHaveBeenCalledWith(internal, 'school')
   dispatch('onChange', { detail: { current: 0, source: 'touch' } }); await settle()
   dispatch('onTouchstart', touch(40)); dispatch('onTouchend', {}); tap(button('活动图片')); await settle()
   expect(env.imagePath).toHaveBeenCalledWith('school', '/uploaded-event', expect.any(Object), undefined, 'interaction')
   expect(text(root)).toContain('海报')
   tap(button('关闭')); await settle()
   tap(button('合作小程序')); await settle()
-  expect(env.resolveHomeEntry).not.toHaveBeenCalled()
-  tap(button('确认打开')); await settle()
   expect(env.resolveHomeEntry).toHaveBeenCalledWith('school', '合作小程序', 1)
-  expect(env.executeServiceChannel).toHaveBeenCalledOnce()
+  expect(env.executeMiniProgram).not.toHaveBeenCalled()
+  tap(button('确认打开'))
+  expect(env.executeMiniProgram).toHaveBeenCalledExactlyOnceWith('mp://FixtureToken', expect.any(Function))
+})
+
+it('never opens a shortcut while loading, after expiry, or after switching schools', async () => {
+  const target = { id: 'external', title: '外部入口', icon_key: 'star', ends_at: null, action: { kind: 'mini_program', target_title: '外部入口' } }
+  const env = setup(null, [], [target])
+  const response = { id: target.id, action: { kind: 'mini_program', target_title: target.title, short_link: 'mp://FixtureToken' } }
+  const pending = deferred<typeof response>()
+  env.resolveHomeEntry.mockImplementationOnce(() => pending.promise)
+  await env.mounted.exposed.value.show(); await settle()
+  const button = (title: string) => findAll(env.mounted.root, node => node.type === 'button' && text(node) === title)[0]
+  tap(button(target.title)); await settle()
+  expect(button('确认打开').props.disabled).toBe(true)
+  tap(button('确认打开'))
+  expect(env.executeMiniProgram).not.toHaveBeenCalled()
+  pending.resolve(response); await settle()
+  expect(button('确认打开').props.disabled).toBe(false)
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(button('确认打开').props.disabled).toBe(true)
+  expect(text(env.mounted.root)).toContain('跳转准备已过期')
+  const late = deferred<typeof response>()
+  env.resolveHomeEntry.mockImplementationOnce(() => late.promise)
+  tap(button('重试'))
+  env.change(); late.resolve(response); await settle()
+  expect(button('确认打开')).toBeUndefined()
+  expect(env.executeMiniProgram).not.toHaveBeenCalled()
+})
+
+it('lets the user retry a shortcut image and enlarge it', async () => {
+  const env = setup(null, [], [{ id: 'image', title: '活动图片', icon_key: 'star', ends_at: null, action: { kind: 'image', image_url: '/event', description: '海报' } }])
+  env.imagePath.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('/local-event')
+  await env.mounted.exposed.value.show(); await settle()
+  const button = (title: string) => findAll(env.mounted.root, node => node.type === 'button' && text(node) === title)[0]
+  tap(button('活动图片')); await settle()
+  expect(text(env.mounted.root)).toContain('图片加载失败')
+  tap(button('重试')); await settle()
+  const image = findAll(env.mounted.root, node => node.type === 'image' && node.props.src === '/local-event')[0]
+  tap(image); await settle()
+  expect(text(env.mounted.root)).toContain('双指缩放')
+  env.change(); await settle()
+  expect(findAll(env.mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
+  expect(env.releaseImages).toHaveBeenCalledWith(expect.any(Object))
 })
 
 it('does not render legacy contact entries when no shortcuts are published', async () => {
@@ -327,7 +368,7 @@ it('does not autoplay a single banner and separates enlarged viewing from naviga
   expect(env.executeBannerAction).not.toHaveBeenCalled()
   tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '关闭')[0]); await settle()
   tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '查看详情')[0])
-  expect(env.executeBannerAction).toHaveBeenCalledWith({ kind: 'internal_page', page: 'feed' })
+  expect(env.executeBannerAction).toHaveBeenCalledWith({ kind: 'internal_page', page: 'feed' }, 'school')
   expect(env.imagePath).toHaveBeenCalledOnce()
   expect(env.event.mock.calls.map(([, event]) => event.event_type)).toEqual(['view', 'click', 'click'])
 })
