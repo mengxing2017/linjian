@@ -157,6 +157,26 @@ it('blocks preview after upload failure until the image is removed or retried', 
   expect(screen.getByRole('button', { name: '生成预览' }).hasAttribute('disabled')).toBe(false)
   expect(upload.mock.calls[0][1]).toBe(upload.mock.calls[1][1])
 })
+it('keeps each post gallery separate and submits the selected main image first', async () => {
+  upload.mockResolvedValueOnce({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001' })
+    .mockResolvedValueOnce({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000002' })
+    .mockResolvedValueOnce({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000003' })
+  show()
+  const file = () => new File(['image'], 'campus.png', { type: 'image/png' })
+  const picker = () => document.querySelectorAll<HTMLInputElement>('input[type=file]')
+  fireEvent.change(picker()[0], { target: { files: [file()] } })
+  await screen.findByRole('button', { name: '移除图片 1' })
+  fireEvent.change(picker()[0], { target: { files: [file()] } })
+  fireEvent.click(await screen.findByRole('button', { name: '帖子 1 图片 2 设为主图' }))
+  fireEvent.click(screen.getByRole('button', { name: '添加一行' }))
+  fireEvent.change(picker()[1], { target: { files: [file()] } })
+  await screen.findByRole('button', { name: '帖子 2 主图' })
+  fireEvent.click(screen.getByRole('button', { name: '生成预览' }))
+  await waitFor(() => expect(postSeed.preview).toHaveBeenCalledWith('school', expect.objectContaining({ rows: [
+    expect.objectContaining({ image_asset_ids: ['00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001'] }),
+    expect.objectContaining({ image_asset_ids: ['00000000-0000-4000-8000-000000000003'] }),
+  ] })))
+})
 it('lists and searches school tags and includes the selected tag in the preview', async () => {
   show()
   const input = screen.getByRole('combobox', { name: '标签 1' })
@@ -400,6 +420,14 @@ it('hides pagination for a single batch and its only page of posts', async () =>
   await screen.findByRole('button', { name: '撤销整批' })
   expect(screen.queryByText('第 1 页')).toBeNull()
   expect(screen.queryByRole('button', { name: /上一页|下一页/ })).toBeNull()
+})
+it('shows committed post images in batch details', async () => {
+  vi.mocked(postSeed.list).mockResolvedValue({ items: [committed], page: { number: 1, size: 20, has_more: false } })
+  vi.mocked(postSeed.items).mockResolvedValue({ items: [{ id: 'post', row_number: 1, title: '帖子', display_label: '帖子', author_id: 'author', author_nickname: '作者', audit_status: 'pending', visibility: 'visible', created_at: '2026-01-01T00:00:00Z', display_published_at: '2026-01-01T00:00:00Z', images: ['/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001'] }], page: { number: 1, size: 20, has_more: false } })
+  show()
+  fireEvent.click(screen.getByRole('tab', { name: '批次管理' }))
+  fireEvent.click(await screen.findByRole('button', { name: /查\s*看/ }))
+  expect(await screen.findByText('/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001')).toBeTruthy()
 })
 
 it('confirms batch revocation even when refreshing the accepted result fails', async () => {
