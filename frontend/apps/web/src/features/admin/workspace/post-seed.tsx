@@ -48,7 +48,8 @@ export function PostSeed({
   const [preview, setPreview] = useState<SeedBatch>()
   const [completed, setCompleted] = useState<SeedBatch>()
   const [busy, setBusy] = useState(false)
-  const [uploading, setUploading] = useState(false)
+  const [uploadingKey, setUploadingKey] = useState<string>()
+  const uploading = !!uploadingKey
   const [failedUpload, setFailedUpload] = useState<{ key: string; file: File; message: string }>()
   const uploadPending = useRef(false)
   const [uncertain, setUncertain] = useState(false)
@@ -107,7 +108,7 @@ export function PostSeed({
     }
     const active = capture()
     uploadPending.current = true
-    setUploading(true)
+    setUploadingKey(key)
     setFailedUpload(undefined)
     try {
       const result = await workspace.upload(school, file)
@@ -118,7 +119,7 @@ export function PostSeed({
       if (active()) setFailedUpload({ key, file, message: failure instanceof Error ? failure.message : '图片上传失败' })
     } finally {
       uploadPending.current = false
-      if (active()) setUploading(false)
+      if (active()) setUploadingKey(undefined)
     }
   }
   function authorEdit(key: string, update: Partial<SeedPreviewInput['authors'][number]>) {
@@ -209,15 +210,17 @@ export function PostSeed({
                         <div className="seed-images">
                           <strong>图片（选填） {(row.image_asset_ids ?? []).length} / 9</strong>
                           <p className="seed-field-hint">第一张为主图；每张不超过 5 MiB，支持 PNG、JPEG、GIF、WebP，上传后转为静态 JPEG。</p>
-                          <Space wrap>{(row.image_asset_ids ?? []).map((asset, position) => <div key={asset}>
+                          <div className="seed-image-grid">{(row.image_asset_ids ?? []).map((asset, position) => <div className="seed-image-card" key={asset}>
                             <ReviewImage school={school} source={`/api/v1/schools/${encodeURIComponent(school)}/media/${asset}`} index={position} attachmentLabel={`帖子 ${index + 1} 图片`} />
-                            <Button disabled={locked || position === 0} onClick={() => edit(index, { image_asset_ids: [asset, ...(row.image_asset_ids ?? []).filter((_, i) => i !== position)] })}>{position === 0 ? '主图' : '设为主图'}</Button>
-                            <Button disabled={locked} danger onClick={() => edit(index, { image_asset_ids: (row.image_asset_ids ?? []).filter((_, i) => i !== position) })}>移除图片 {position + 1}</Button>
-                          </div>)}</Space>
-                          {failedUpload?.key === row.author_key && <Alert type="error" title={failedUpload.message} action={<Space><Button disabled={locked} onClick={() => void uploadImage(row.author_key, failedUpload.file)}>重试</Button><Button disabled={locked} onClick={() => setFailedUpload(undefined)}>移除</Button></Space>} />}
-                          <Upload accept="image/png,image/jpeg,image/gif,image/webp" showUploadList={false} disabled={locked || !!failedUpload || (row.image_asset_ids ?? []).length >= 9} beforeUpload={file => { void uploadImage(row.author_key, file); return false }}>
-                            <Button loading={uploading} disabled={locked || !!failedUpload || (row.image_asset_ids ?? []).length >= 9}>上传图片</Button>
+                            {position === 0 && <Tag color="blue" className="seed-image-cover">主图</Tag>}
+                            <div className="seed-image-actions"><Button type="link" size="small" disabled={locked || position === 0} aria-label={position === 0 ? `帖子 ${index + 1} 主图` : `帖子 ${index + 1} 图片 ${position + 1} 设为主图`} onClick={() => edit(index, { image_asset_ids: [asset, ...(row.image_asset_ids ?? []).filter((_, i) => i !== position)] })}>{position === 0 ? '主图' : '设为主图'}</Button>
+                            <Button type="link" size="small" disabled={locked} danger aria-label={`移除图片 ${position + 1}`} onClick={() => edit(index, { image_asset_ids: (row.image_asset_ids ?? []).filter((_, i) => i !== position) })}>移除</Button></div>
+                          </div>)}
+                          {(row.image_asset_ids ?? []).length < 9 && <Upload accept="image/png,image/jpeg,image/gif,image/webp" showUploadList={false} disabled={locked || !!failedUpload} beforeUpload={file => { void uploadImage(row.author_key, file); return false }}>
+                            <Button className="seed-image-upload" loading={uploadingKey === row.author_key} disabled={locked || !!failedUpload} aria-label={`帖子 ${index + 1} 上传图片`}><span className="seed-image-plus">＋</span>上传图片</Button>
                           </Upload>
+                          }</div>
+                          {failedUpload?.key === row.author_key && <Alert type="error" title={failedUpload.message} action={<Space><Button disabled={locked} onClick={() => void uploadImage(row.author_key, failedUpload.file)}>重试</Button><Button disabled={locked} onClick={() => setFailedUpload(undefined)}>移除</Button></Space>} />}
                         </div>
                       </div>
                       <section className="seed-author-section" aria-label={`帖子作者 ${index + 1}`}>
@@ -278,7 +281,7 @@ export function PostSeed({
                       }))}
                       columns={[
                         { title: '内容概览', render: (_, _row, index) => <EmojiText text={preview.row_labels[index]} segments={preview.row_labels_segments?.[index]} /> },
-                        { title: '图片', render: (_, row) => <Space wrap>{(row.image_asset_ids ?? []).map((asset, index) => <div key={asset}><ReviewImage school={school} source={`/api/v1/schools/${encodeURIComponent(school)}/media/${asset}`} index={index} attachmentLabel="预览图片" />{index === 0 && <Tag>主图</Tag>}</div>)}</Space> },
+                        { title: '图片', render: (_, row) => <div><span>{(row.image_asset_ids ?? []).length} 张</span><Space wrap>{(row.image_asset_ids ?? []).map((asset, index) => <div key={asset}><ReviewImage school={school} source={`/api/v1/schools/${encodeURIComponent(school)}/media/${asset}`} index={index} attachmentLabel="预览图片" />{index === 0 && <Tag>主图</Tag>}</div>)}</Space></div> },
                         {
                           title: '作者',
                           render: (_, row) =>
@@ -442,6 +445,7 @@ export function PostSeed({
                             ),
                         },
                         { title: '作者', dataIndex: 'author_nickname' },
+                        { title: '图片', render: (_, item) => item.images?.length ? <Space wrap>{item.images.map((source, index) => <ReviewImage key={source} school={school} source={source} index={index} attachmentLabel="批次帖子图片" />)}</Space> : '—' },
                         { title: '审核状态', dataIndex: 'audit_status' },
                         { title: '展示状态', dataIndex: 'visibility' },
                         {
