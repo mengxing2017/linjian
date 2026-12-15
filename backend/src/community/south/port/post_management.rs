@@ -6,6 +6,7 @@ use crate::community::domain::post_management::PostManagementFilters;
 use crate::community::domain::post_management::PostManagementPage;
 use crate::community::domain::post_management::PostManagementView;
 use crate::community::domain::post_management::ReorderPostsInput;
+use crate::community::domain::post_management::SetAdminAuthorOnlyInput;
 use crate::community::domain::post_management::SetPostStatusInput;
 use uuid::Uuid;
 
@@ -42,6 +43,13 @@ pub trait PostManagementStore: Clone + Send + Sync + 'static {
         s: Uuid,
         id: Uuid,
         v: SetPostStatusInput,
+    ) -> impl std::future::Future<Output = Result<PostManagementView>> + Send;
+    fn management_author_only(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        input: SetAdminAuthorOnlyInput,
     ) -> impl std::future::Future<Output = Result<PostManagementView>> + Send;
     fn management_delete(
         &self,

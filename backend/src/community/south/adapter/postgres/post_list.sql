@@ -1,4 +1,4 @@
-SELECT linjian_post_list_document(p,$3)
+SELECT linjian_post_list_document(p,$3)||jsonb_build_object('admin_author_only',p.admin_author_only)
 FROM posts p JOIN accounts a ON a.id=p.author_id
 WHERE p.school_id=$1 AND p.visibility<>'deleted'
 AND (NOT linjian_post_disliked(p.school_id,p.id,$3) OR (linjian_post_public(p) AND a.lifecycle_state='active'))

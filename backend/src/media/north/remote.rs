@@ -30,6 +30,8 @@ enum ImageVariant {
 struct Download {
     #[serde(default)]
     variant: ImageVariant,
+    #[serde(default)]
+    management: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,8 +63,14 @@ async fn download(
     Query(query): Query<Download>,
 ) -> Result<Response> {
     let (mime, b) = match query.variant {
+        ImageVariant::Original if query.management => a.media.review_image(&actor, s, id).await?,
         ImageVariant::Original => a.media.get(&actor, s, id).await?,
-        ImageVariant::Feed => a.media.feed_thumbnail(&actor, s, id).await?,
+        ImageVariant::Feed => {
+            a.media
+                .0
+                .feed_thumbnail_with_scope(&actor, s, id, query.management)
+                .await?
+        }
     };
     Ok((
         [

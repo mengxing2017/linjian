@@ -77,6 +77,7 @@ fn project_fields(value: Value, summary: bool) -> Result<Value> {
         "audit_status",
         "visibility",
         "audience",
+        "admin_author_only",
         "is_top",
         "browse",
         "revision",

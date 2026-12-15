@@ -193,6 +193,11 @@ impl IntoResponse for Error {
                 "赞同列表仅本人可见".into(),
             ),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "记录不存在".into()),
+            Self::PostAdminHidden => (
+                StatusCode::NOT_FOUND,
+                "post_admin_hidden",
+                "该帖子已隐藏".into(),
+            ),
             Self::RateLimited | Self::ResourceLimited => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",
@@ -316,6 +321,12 @@ impl IntoResponse for Error {
             }
         };
         let mut response = response(status, code, &message);
+        if code == "post_admin_hidden" {
+            response.headers_mut().insert(
+                axum::http::header::CACHE_CONTROL,
+                axum::http::HeaderValue::from_static("private, no-store"),
+            );
+        }
         if resource_overload {
             response.extensions_mut().insert(ResourceOverload);
         }

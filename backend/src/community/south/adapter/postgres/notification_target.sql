@@ -11,4 +11,4 @@ WHERE p.school_id=n.school_id
     ELSE NULL
   END
   AND p.visibility<>'deleted'
-  AND ($6 OR p.author_id=$2 OR (linjian_post_public(p)))
+  AND (p.author_id=$2 OR (NOT p.admin_author_only AND ($6 OR linjian_post_public(p))))

@@ -61,7 +61,7 @@ pub(super) async fn guard_read(
         Err(Error::SchoolUnavailable)
     }
 }
-const VIEW: &str = "jsonb_build_object('id',p.id,'school_id',p.school_id,'school_name',s.name,'author_id',p.author_id,'author_nickname',coalesce(nullif(btrim(u.nickname),''),nullif(btrim(a.display_name),''),'未知用户'),'title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id),'tags',p.tags,'created_at',p.created_at,'audit_status',p.audit_status,'visibility',p.visibility,'audience',p.audience,'revision',p.revision,'content_revision',p.content_revision,'is_top',p.is_top,'cover_image',linjian_post_image_urls(p.id)->>0,'created_via',p.created_via,'author_kind',a.account_kind,'seed_batch_id',p.seed_batch_id,'created_by',(SELECT created_by FROM post_seed_batches WHERE id=p.seed_batch_id),'display_published_at',p.display_published_at,'source_summary',(SELECT jsonb_build_object('id',o.id,'state',CASE WHEN o.delivery_state='accepted' THEN 'accepted' WHEN o.delivery_state='cancelled' THEN 'cancelled' WHEN o.delivery_state IN ('blocked','waiting_binding','waiting_configuration','paused') OR prep.state='blocked' THEN 'blocked' WHEN o.request_body IS NULL THEN 'preparing' ELSE 'processing' END,'created_at',o.created_at) FROM forum_outbox o LEFT JOIN forum_publication_preparations prep ON prep.event_id=o.id WHERE o.school_id=p.school_id AND o.post_id=p.id ORDER BY o.created_at DESC,o.id DESC LIMIT 1))||forum_decision_details(p.school_id,p.id,'post',p.content_revision,p.audit_status)";
+const VIEW: &str = "jsonb_build_object('id',p.id,'school_id',p.school_id,'school_name',s.name,'author_id',p.author_id,'author_nickname',coalesce(nullif(btrim(u.nickname),''),nullif(btrim(a.display_name),''),'未知用户'),'title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id),'tags',p.tags,'created_at',p.created_at,'audit_status',p.audit_status,'visibility',p.visibility,'audience',p.audience,'admin_author_only',p.admin_author_only,'revision',p.revision,'content_revision',p.content_revision,'is_top',p.is_top,'cover_image',linjian_post_image_urls(p.id)->>0,'created_via',p.created_via,'author_kind',a.account_kind,'seed_batch_id',p.seed_batch_id,'created_by',(SELECT created_by FROM post_seed_batches WHERE id=p.seed_batch_id),'display_published_at',p.display_published_at,'source_summary',(SELECT jsonb_build_object('id',o.id,'state',CASE WHEN o.delivery_state='accepted' THEN 'accepted' WHEN o.delivery_state='cancelled' THEN 'cancelled' WHEN o.delivery_state IN ('blocked','waiting_binding','waiting_configuration','paused') OR prep.state='blocked' THEN 'blocked' WHEN o.request_body IS NULL THEN 'preparing' ELSE 'processing' END,'created_at',o.created_at) FROM forum_outbox o LEFT JOIN forum_publication_preparations prep ON prep.event_id=o.id WHERE o.school_id=p.school_id AND o.post_id=p.id ORDER BY o.created_at DESC,o.id DESC LIMIT 1))||forum_decision_details(p.school_id,p.id,'post',p.content_revision,p.audit_status)";
 const JOIN: &str = " FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN accounts a ON a.id=p.author_id LEFT JOIN miniapp_users u ON u.account_id=p.author_id ";
 fn decode(row: Value) -> Result<PostManagementView> {
     let mut row = crate::community::domain::post_text::project(row);
@@ -71,6 +71,12 @@ fn decode(row: Value) -> Result<PostManagementView> {
         .ok_or(Error::Unavailable)?
         .remove("source_summary");
     let cover_image = row["cover_image"].as_str().map(str::to_owned);
+    let admin_author_only = row
+        .as_object_mut()
+        .ok_or(Error::Unavailable)?
+        .remove("admin_author_only")
+        .and_then(|value| value.as_bool())
+        .ok_or(Error::Unavailable)?;
     row.as_object_mut().unwrap().remove("cover_image");
     let created_via = row.as_object_mut().unwrap().remove("created_via").unwrap();
     let author_kind = row.as_object_mut().unwrap().remove("author_kind").unwrap();
@@ -86,6 +92,7 @@ fn decode(row: Value) -> Result<PostManagementView> {
         .remove("display_published_at")
         .unwrap();
     Ok(PostManagementView {
+        admin_author_only,
         created_via: serde_json::from_value(created_via).map_err(|_| Error::Unavailable)?,
         author_kind: serde_json::from_value(author_kind).map_err(|_| Error::Unavailable)?,
         seed_batch_id: serde_json::from_value(seed_batch_id).map_err(|_| Error::Unavailable)?,
@@ -286,6 +293,46 @@ impl Repository {
         tx.commit().await?;
         Ok(item)
     }
+    pub async fn management_author_only(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        input: SetAdminAuthorOnlyInput,
+    ) -> Result<PostManagementView> {
+        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        crate::schools::south::adapter::postgres::permissions::authorize(
+            &mut tx,
+            actor,
+            school,
+            "content.post.visibility",
+        )
+        .await?;
+        guard(&mut tx, actor, school, false).await?;
+        let admin: bool = sqlx::query_scalar(
+            "SELECT platform_admin OR EXISTS(SELECT 1 FROM school_memberships WHERE account_id=$1 AND school_id=$2 AND role='admin') FROM accounts WHERE id=$1",
+        ).bind(actor.id).bind(school).fetch_one(&mut *tx).await?;
+        if !admin {
+            return Err(Error::Forbidden);
+        }
+        let (restricted, revision): (bool, i64) = sqlx::query_as(
+            "SELECT admin_author_only,revision FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' FOR UPDATE",
+        ).bind(school).bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        if restricted != input.admin_author_only {
+            if revision != input.revision {
+                return Err(Error::Conflict);
+            }
+            sqlx::query("UPDATE posts SET admin_author_only=$3,revision=revision+1,updated_at=now() WHERE school_id=$1 AND id=$2")
+                .bind(school).bind(id).bind(input.admin_author_only).execute(&mut *tx).await?;
+            crate::audit::south::adapter::postgres::record(
+                &mut tx, actor, school, "post.author_only", id,
+                json!({"admin_author_only":input.admin_author_only,"previous_revision":revision,"revision":revision+1}),
+            ).await?;
+        }
+        let item = detail(&mut tx, school, id).await?;
+        tx.commit().await?;
+        Ok(item)
+    }
     pub async fn management_delete(
         &self,
         a: &Actor,
@@ -355,6 +402,15 @@ impl crate::community::south::port::PostManagementStore for Repository {
         v: SetPostStatusInput,
     ) -> Result<PostManagementView> {
         Repository::management_status(self, a, s, id, v).await
+    }
+    async fn management_author_only(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        input: SetAdminAuthorOnlyInput,
+    ) -> Result<PostManagementView> {
+        Repository::management_author_only(self, actor, school, id, input).await
     }
     async fn management_delete(&self, a: &Actor, s: Uuid, id: Uuid, revision: i64) -> Result<()> {
         Repository::management_delete(self, a, s, id, revision).await

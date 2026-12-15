@@ -21,6 +21,7 @@ pub enum Error {
     Forbidden,
     ProfileLikesPrivate,
     NotFound,
+    PostAdminHidden,
     Conflict,
     BannerLimitExceeded,
     RateLimited,

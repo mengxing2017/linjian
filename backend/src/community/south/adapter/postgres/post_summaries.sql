@@ -2,7 +2,7 @@ SELECT CASE WHEN linjian_post_disliked(p.school_id,p.id,$3) THEN linjian_hidden_
 ELSE jsonb_build_object(
  'id',p.id,'school_id',p.school_id,'author_id',p.author_id,'title',p.title,
  '_summary_content',p.content,'tags',p.tags,'audit_status',p.audit_status,
- 'visibility',p.visibility,'audience',p.audience,'browse',p.browse,'is_top',p.is_top,
+ 'visibility',p.visibility,'audience',p.audience,'admin_author_only',p.admin_author_only,'browse',p.browse,'is_top',p.is_top,
  'revision',p.revision,'display_published_at',p.display_published_at,
  'author_name',(SELECT coalesce(u.nickname,a.display_name) FROM accounts a LEFT JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=p.author_id),
  'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND kind='like'),

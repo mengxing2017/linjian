@@ -42,7 +42,7 @@ async fn eligibility(
     lock: bool,
 ) -> Result<Value> {
     let suffix = if lock { " FOR UPDATE OF p" } else { "" };
-    let row:Value=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT linjian_post_document(p)||jsonb_build_object('school_name',s.name,'summary',snap.summary,'evidence_valid',forum_post_has_publication_evidence(p)) FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN forum_publication_snapshots snap ON snap.id=p.approved_snapshot_id WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted'{suffix}")))
+    let row:Value=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT linjian_post_document(p)||jsonb_build_object('admin_author_only',p.admin_author_only,'school_name',s.name,'summary',snap.summary,'evidence_valid',forum_post_has_publication_evidence(p)) FROM posts p JOIN schools s ON s.id=p.school_id LEFT JOIN forum_publication_snapshots snap ON snap.id=p.approved_snapshot_id WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted'{suffix}")))
         .bind(s).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     Ok(row)
 }
@@ -56,7 +56,8 @@ async fn unavailable(
     if row["created_via"] == "seed" {
         return Ok(Some("seed_content_not_recommendable"));
     }
-    if row["audience"] != "public"
+    if row["admin_author_only"] == true
+        || row["audience"] != "public"
         || row["audit_status"] != "approved"
         || row["visibility"] != "visible"
         || row["evidence_valid"] != true

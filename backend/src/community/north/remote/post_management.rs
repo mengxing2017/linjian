@@ -131,6 +131,24 @@ async fn status(
             .await?,
     ))
 }
+async fn author_only(
+    State(app): State<Application>,
+    actor: Actor,
+    Path((school, id)): Path<(Uuid, Uuid)>,
+    input: Input,
+) -> Result<Response> {
+    Ok(private(resource(
+        "post-management",
+        app.community
+            .management_author_only(
+                &actor,
+                school,
+                id,
+                input.decode::<SetAdminAuthorOnlyInput>("post-management")?,
+            )
+            .await?,
+    )))
+}
 async fn delete(
     State(app): State<Application>,
     a: Actor,
@@ -307,6 +325,10 @@ pub(super) fn router() -> Router<Application> {
         .route(
             "/api/v1/schools/{school}/post-management/{id}/status",
             put(status),
+        )
+        .route(
+            "/api/v1/schools/{school}/post-management/{id}/author-only",
+            put(author_only),
         )
         .route(
             "/api/v1/schools/{school}/post-imports",

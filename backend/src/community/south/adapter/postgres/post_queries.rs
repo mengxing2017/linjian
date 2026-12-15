@@ -82,7 +82,8 @@ impl Repository {
                 if row["state"] == "personally_hidden" {
                     return Ok(crate::community::domain::content_preference::folded(row));
                 }
-                let allowed = row["audience"] == "public"
+                let allowed = row["admin_author_only"] != true
+                    && row["audience"] == "public"
                     && crate::community::domain::interaction::interactions_allowed(
                         active_member,
                         row["audit_status"].as_str().ok_or(Error::Unavailable)?,
@@ -105,7 +106,11 @@ impl Repository {
         crate::schools::south::adapter::postgres::Repository(self.0.clone())
             .require_active(s)
             .await?;
-        let v:Value=sqlx::query_scalar("SELECT linjian_public_post(posts)||jsonb_build_object('author_name',(SELECT coalesce((SELECT nickname FROM miniapp_users WHERE account_id=accounts.id),display_name) FROM accounts WHERE id=posts.author_id),'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=posts.school_id AND post_id=posts.id AND kind='like'),'comment_count',(SELECT count(*) FROM comments WHERE school_id=posts.school_id AND post_id=posts.id AND audit_status='approved' AND visibility='visible' AND NOT deleted)) FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND ($3 OR author_id=$4 OR (linjian_post_public(posts)))").bind(s).bind(id).bind(a.has_permission(s,"content.post.read")).bind(a.id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
+        let (restricted, v): (bool, Option<Value>) = sqlx::query_as("SELECT admin_author_only AND author_id<>$4,CASE WHEN admin_author_only AND author_id<>$4 THEN NULL ELSE linjian_public_post(posts)||(CASE WHEN author_id=$4 THEN jsonb_build_object('admin_author_only',admin_author_only) ELSE '{}'::jsonb END)||jsonb_build_object('author_name',(SELECT coalesce((SELECT nickname FROM miniapp_users WHERE account_id=accounts.id),display_name) FROM accounts WHERE id=posts.author_id),'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=posts.school_id AND post_id=posts.id AND kind='like'),'comment_count',(SELECT count(*) FROM comments WHERE school_id=posts.school_id AND post_id=posts.id AND audit_status='approved' AND visibility='visible' AND NOT deleted)) END FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND ($3 OR author_id=$4 OR admin_author_only OR linjian_post_public(posts))").bind(s).bind(id).bind(a.has_permission(s,"content.post.read")).bind(a.id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
+        if restricted {
+            return Err(Error::PostAdminHidden);
+        }
+        let v = v.ok_or(Error::Unavailable)?;
         if self.post_disliked(a, s, id).await? {
             return Ok(crate::community::domain::content_preference::hidden(
                 s,
@@ -124,7 +129,7 @@ impl Repository {
             sqlx::query("SET LOCAL statement_timeout='150ms'")
                 .execute(&mut *tx)
                 .await?;
-            let browse: Option<i64> = sqlx::query_scalar("WITH candidate AS (SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (created_via<>'seed' OR display_published_at<=statement_timestamp()) AND ($3 OR author_id=$4 OR (linjian_post_public(posts))) FOR UPDATE SKIP LOCKED) UPDATE posts SET browse=browse+1 WHERE id IN (SELECT id FROM candidate) RETURNING browse")
+            let browse: Option<i64> = sqlx::query_scalar("WITH candidate AS (SELECT id FROM posts WHERE school_id=$1 AND id=$2 AND visibility<>'deleted' AND (created_via<>'seed' OR display_published_at<=statement_timestamp()) AND (author_id=$4 OR (NOT admin_author_only AND ($3 OR linjian_post_public(posts)))) FOR UPDATE SKIP LOCKED) UPDATE posts SET browse=browse+1 WHERE id IN (SELECT id FROM candidate) RETURNING browse")
                 .bind(s).bind(id).bind(a.has_permission(s,"content.post.read")).bind(a.id).fetch_optional(&mut *tx).await?;
             tx.commit().await?;
             Ok::<_, Error>(browse)

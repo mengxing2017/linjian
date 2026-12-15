@@ -69,6 +69,20 @@ impl<R: PostManagementStore> Service<R> {
         a.permission(s, "content.post.delete")?;
         self.0.management_delete(a, s, id, revision).await
     }
+    pub async fn management_author_only(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        input: SetAdminAuthorOnlyInput,
+    ) -> Result<PostManagementView> {
+        actor.authorize(school, "admin")?;
+        actor.permission(school, "content.post.visibility")?;
+        crate::business::require(input.id == id && input.revision > 0, "帖子或版本号无效")?;
+        self.0
+            .management_author_only(actor, school, id, input)
+            .await
+    }
     pub async fn management_reorder(
         &self,
         a: &Actor,

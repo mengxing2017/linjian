@@ -6,6 +6,7 @@ use uuid::Uuid;
 pub struct PostManagementView {
     #[serde(flatten)]
     pub post: PostReview,
+    pub admin_author_only: bool,
     pub cover_image: Option<String>,
     pub source_summary: Option<serde_json::Value>,
     pub created_via: String,
@@ -114,6 +115,13 @@ pub struct SetPostStatusInput {
     pub visibility: PostVisibility,
     #[serde(default)]
     pub reason: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetAdminAuthorOnlyInput {
+    pub id: Uuid,
+    pub revision: i64,
+    pub admin_author_only: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

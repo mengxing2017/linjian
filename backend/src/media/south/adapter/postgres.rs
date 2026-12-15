@@ -39,7 +39,17 @@ impl Repository {
         school: Uuid,
         id: Uuid,
     ) -> Result<(String, Vec<u8>)> {
-        self.authorize_image(actor, school, id).await?;
+        self.feed_thumbnail_with_scope(actor, school, id, false)
+            .await
+    }
+    pub async fn feed_thumbnail_with_scope(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        management: bool,
+    ) -> Result<(String, Vec<u8>)> {
+        self.authorize_image(actor, school, id, management).await?;
         let row = sqlx::query("SELECT f.store_id,f.size_bytes,f.sha256 FROM file_assets f JOIN accounts a ON a.id=f.owner_id WHERE f.id=$1 AND f.state='ready' AND a.lifecycle_state='active'")
             .bind(id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
         let bytes = self
@@ -51,7 +61,7 @@ impl Repository {
                 row.get("sha256"),
             )
             .await?;
-        self.authorize_image(actor, school, id).await?;
+        self.authorize_image(actor, school, id, management).await?;
         Ok(("image/jpeg".into(), bytes))
     }
     pub async fn upload(
@@ -300,13 +310,22 @@ impl Repository {
         ))
     }
     pub async fn get(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<(String, Vec<u8>)> {
-        self.authorize_image(a, s, id).await?;
+        self.authorize_image(a, s, id, false).await?;
         self.read(id).await
     }
-    async fn authorize_image(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<()> {
+    pub async fn review_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+    ) -> Result<(String, Vec<u8>)> {
+        self.authorize_image(actor, school, id, true).await?;
+        self.read(id).await
+    }
+    async fn authorize_image(&self, a: &Actor, s: Uuid, id: Uuid, management: bool) -> Result<()> {
         a.authorize(s, "member")?;
-        let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_assets f WHERE f.id=$1 AND f.school_id=$2 AND f.state='ready' AND ((f.owner_id=$3 AND ((NOT f.ever_bound AND f.expires_at>now() AND NOT EXISTS(SELECT 1 FROM file_asset_references r WHERE r.asset_id=f.id)) OR EXISTS(SELECT 1 FROM file_asset_leases l WHERE l.asset_id=f.id AND l.owner_id=$3 AND l.expires_at>now()))) OR (f.purpose='post_image' AND EXISTS(SELECT 1 FROM posts p WHERE p.school_id=$2 AND EXISTS(SELECT 1 FROM post_images i WHERE i.post_id=p.id AND i.asset_id=f.id) AND p.visibility<>'deleted' AND ($5 OR NOT linjian_post_disliked(p.school_id,p.id,$3)) AND (p.author_id=$3 OR $5 OR (linjian_post_public(p))))) OR (f.purpose='feedback_evidence' AND EXISTS(SELECT 1 FROM cases c WHERE c.school_id=$2 AND c.kind='feedback' AND c.deleted_at IS NULL AND c.images @> $4 AND (c.account_id=$3 OR $6)))))")
-            .bind(id).bind(s).bind(a.id).bind(json!([format!("/api/v1/schools/{s}/media/{id}")])).bind(a.has_permission(s,"content.post.read")).bind(a.has_permission(s,"content.case.read")).fetch_one(&self.0).await?;
+        let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_assets f WHERE f.id=$1 AND f.school_id=$2 AND f.state='ready' AND ((f.owner_id=$3 AND ((NOT f.ever_bound AND f.expires_at>now() AND NOT EXISTS(SELECT 1 FROM file_asset_references r WHERE r.asset_id=f.id)) OR (NOT EXISTS(SELECT 1 FROM post_images i JOIN posts p ON p.id=i.post_id WHERE i.asset_id=f.id AND p.admin_author_only AND p.author_id<>$3) AND EXISTS(SELECT 1 FROM file_asset_leases l WHERE l.asset_id=f.id AND l.owner_id=$3 AND l.expires_at>now())))) OR (f.purpose='post_image' AND EXISTS(SELECT 1 FROM posts p WHERE p.school_id=$2 AND EXISTS(SELECT 1 FROM post_images i WHERE i.post_id=p.id AND i.asset_id=f.id) AND p.visibility<>'deleted' AND ($5 OR NOT linjian_post_disliked(p.school_id,p.id,$3)) AND (p.author_id=$3 OR ($5 AND ($7 OR NOT p.admin_author_only)) OR (linjian_post_public(p))))) OR (f.purpose='feedback_evidence' AND EXISTS(SELECT 1 FROM cases c WHERE c.school_id=$2 AND c.kind='feedback' AND c.deleted_at IS NULL AND c.images @> $4 AND (c.account_id=$3 OR $6)))))")
+            .bind(id).bind(s).bind(a.id).bind(json!([format!("/api/v1/schools/{s}/media/{id}")])).bind(a.has_permission(s,"content.post.read")).bind(a.has_permission(s,"content.case.read")).bind(management).fetch_one(&self.0).await?;
         if !allowed {
             return Err(Error::NotFound);
         }
