@@ -22,6 +22,77 @@ fn commit_input(batch: &Value, key: Uuid) -> CommitInput {
 }
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn seed_creator_can_review_own_images_without_post_read_permission() {
+    let (pool, app, root, school) = setup("image_permission").await;
+    let user = app
+        .identity
+        .bootstrap("image-operator", "运营", "test-password-at-least-12", false)
+        .await
+        .unwrap();
+    app.schools
+        .grant(&root, school, user, "operator")
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO school_member_permission_overrides(school_id,account_id,permission_key,effect,updated_by) VALUES($1,$2,'content.post.read','deny',$3)")
+        .bind(school).bind(user).bind(root.id).execute(&pool).await.unwrap();
+    let (_, actor) = app
+        .identity
+        .0
+        .session(
+            user,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    assert!(actor.has_permission(school, "content.simulation.manage"));
+    assert!(!actor.has_permission(school, "content.post.read"));
+    let bytes = linjian_api::community::south::adapter::postgres::post_seed::avatar_png(1).unwrap();
+    let asset: Uuid = app
+        .media
+        .put(&actor, school, "post_image", bytes, Uuid::new_v4())
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut input = preview_input();
+    input.rows[0].image_asset_ids = vec![asset];
+    let preview = app.post_seeds.preview(&actor, school, input).await.unwrap();
+    let batch: Uuid = preview["id"].as_str().unwrap().parse().unwrap();
+    app.post_seeds
+        .commit(
+            &actor,
+            school,
+            batch,
+            commit_input(&preview, Uuid::new_v4()),
+        )
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM file_asset_leases WHERE draft_id=$1")
+        .bind(batch)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(app.media.review_image(&actor, school, asset).await.is_ok());
+    assert!(app.media.get(&actor, school, asset).await.is_err());
+    let post: Uuid = sqlx::query_scalar(
+        "SELECT post_id FROM post_seed_items WHERE batch_id=$1 AND row_number=1",
+    )
+    .bind(batch)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE posts SET admin_author_only=true WHERE id=$1")
+        .bind(post)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(app.media.review_image(&actor, school, asset).await.is_err());
+}
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn seed_images_are_protected_and_committed_in_preview_order() {
     let (pool, app, actor, school) = setup("images").await;
     let bytes = linjian_api::community::south::adapter::postgres::post_seed::avatar_png(1).unwrap();
