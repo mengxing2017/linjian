@@ -13,6 +13,8 @@ export interface MiniappUser {
   post_count: number
   created_at: string
   status: 'normal' | 'banned'
+  ban_id?: string
+  ban_expires_at?: string
   revision: number
   history?: Array<{
     created_at: string
@@ -21,8 +23,16 @@ export interface MiniappUser {
     reason: string
     from: string
     to: string
+    operation?: 'ban' | 'adjust' | 'unban' | null
+    ban_id?: string | null
+    previous_ban_expires_at?: string | null
+    ban_expires_at?: string | null
   }>
 }
+export type MiniappBanOperation =
+  | { operation: 'ban'; duration_seconds: number }
+  | { operation: 'adjust'; ban_id: string; ban_expires_at: string }
+  | { operation: 'unban'; ban_id?: string }
 export interface PhoneBinding {
   id: string
   status: 'unverified' | 'verified' | 'revoked'

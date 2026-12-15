@@ -94,6 +94,8 @@
                 "banned"
               ]
             },
+            "ban_id": { "type": "string", "format": "uuid" },
+            "ban_expires_at": { "type": "string", "format": "date-time" },
             "revision": {
               "type": "integer",
               "minimum": 1
@@ -111,6 +113,10 @@
                   "actor_id"
                 ],
                 "properties": {
+                  "operation": { "enum": ["ban", "adjust", "unban", null] },
+                  "ban_id": { "type": ["string", "null"], "format": "uuid" },
+                  "previous_ban_expires_at": { "type": ["string", "null"], "format": "date-time" },
+                  "ban_expires_at": { "type": ["string", "null"], "format": "date-time" },
                   "created_at": {
                     "type": "string",
                     "format": "date-time"

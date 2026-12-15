@@ -60,8 +60,9 @@ export interface CancellationReceipt {
 }
 export interface RegistrationBlock {
   id: string
-  origin: 'account_ban' | 'platform'
-  status: 'active' | 'revoked'
+  origin: 'account_ban' | 'platform' | 'timed_account_ban'
+  status: 'active' | 'revoked' | 'expired'
+  expires_at?: string | null
   reason: string
   created_at: string
   revoked_at: string | null

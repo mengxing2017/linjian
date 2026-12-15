@@ -1,6 +1,6 @@
 import type { Cancellation, Client } from '../../http/client'
 import { userQuery } from './query'
-import type { DefaultAvatar, MiniappUser, UserFilters, PhoneBinding, BindPhoneInput } from './types'
+import type { DefaultAvatar, MiniappUser, UserFilters, PhoneBinding, BindPhoneInput, MiniappBanOperation } from './types'
 const part = encodeURIComponent
 export function createMiniappUsersClient(
   client: Pick<Client, 'requestResource' | 'requestCollection' | 'requestBinary'>,
@@ -26,11 +26,13 @@ export function createMiniappUsersClient(
       user: MiniappUser,
       status: 'normal' | 'banned',
       reason: string,
+      operation: MiniappBanOperation,
     ) =>
       client.requestResource<null>(`${base(school)}/${part(user.id)}/status`, 'PUT', {
         status,
         reason,
         revision: user.revision,
+        ...operation,
       }),
     correctMobile: (user: MiniappUser, mobile: string, reason: string) =>
       client.requestResource<null>(`${base()}/${part(user.id)}/mobile`, 'PUT', {

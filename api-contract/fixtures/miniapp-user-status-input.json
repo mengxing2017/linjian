@@ -4,7 +4,9 @@
     "attributes": {
       "status": "banned",
       "reason": "违反学校规则",
-      "revision": 1
+      "revision": 1,
+      "operation": "ban",
+      "duration_seconds": 259200
     }
   }
 }
