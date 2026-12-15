@@ -215,7 +215,7 @@ const navigationPermissions: Record<string, readonly string[]> = {
   'blocked-words': ['school.blocked_word.read'], 'group-qrcodes': ['operation.qrcode.read'],
   'home-entry-config': ['operation.home_entry.read'],
   'home-banners': ['operation.banner.read'], feedback: ['operation.feedback.read'],
-  'home-shortcuts': ['operation.shortcut.read'], 'operation-reports': ['operation.report.read'],
+  'operation-reports': ['operation.report.read'],
   'message-advertisements': ['school.message_advertisement.read'],
   'miniapp-users': ['school.user.read'], members: ['school.member.read'],
   settings: ['school.profile.read'],

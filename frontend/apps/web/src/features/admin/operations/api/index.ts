@@ -4,7 +4,6 @@ export type {
   EntityRecord,
   TargetAction,
   TargetInput,
-  TargetVersion,
   ShortcutInput,
   ShortcutIconName,
   EffectiveService,

@@ -5,19 +5,16 @@ import { serviceApi, type ServiceTag, type ServiceTagInput } from './api'
 
 const queryKey = ['operation-service-tags'] as const
 const blank: ServiceTagInput = { name: '', sort_order: 0, archived: false, revision: 0 }
-const scopedQueryKey = (school?: string) => [...queryKey, school ?? 'platform']
-
-export function useServiceTags(school?: string) {
-  return useQuery({ queryKey: scopedQueryKey(school), queryFn: () => serviceApi.tags(school) })
+export function useServiceTags() {
+  return useQuery({ queryKey, queryFn: () => serviceApi.tags() })
 }
 
-export function useCreateServiceTag(school?: string) {
+export function useCreateServiceTag() {
   const cache = useQueryClient()
   return async (name: string) => {
     const tag = await serviceApi.saveTag({ ...blank, name })
-    const key = scopedQueryKey(school)
-    await cache.cancelQueries({ queryKey: key, exact: true })
-    cache.setQueryData<Awaited<ReturnType<typeof serviceApi.tags>>>(key, current => ({
+    await cache.cancelQueries({ queryKey, exact: true })
+    cache.setQueryData<Awaited<ReturnType<typeof serviceApi.tags>>>(queryKey, current => ({
       id: current?.id ?? 'current',
       items: [...(current?.items ?? []).filter(item => item.id !== tag.id), tag],
     }))
