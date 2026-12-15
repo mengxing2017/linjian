@@ -265,7 +265,7 @@ async function openMore() {
     if (post.value.author_id !== session.user?.id) choices.push({ label: interaction.value?.author_followed ? '取消关注' : '关注作者', action: () => detail.follow() })
   }
   if (post.value.author_id === session.user?.id) {
-    choices.push({ label: post.value.audience === 'author_only' ? '恢复公开' : '设为仅自己可见', action: changeAudience })
+    if (!post.value.admin_author_only || post.value.audience !== 'author_only') choices.push({ label: post.value.audience === 'author_only' ? '恢复公开' : '设为仅自己可见', action: changeAudience })
     choices.push({ label: '编辑', action: () => navigate(`/pages/community/edit?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(props.id)}`) })
     choices.push({ label: '删除', action: remove })
   }
@@ -315,6 +315,7 @@ defineExpose({
         <view class="body" @longpress="longPressBody"><EmojiText :text="post.content" :segments="post.content_segments" /></view>
         <PostGallery :school="props.school" :sources="post.images" />
         <view class="row"><text v-for="tag in post.tags" :key="tag" class="tag">#{{ tag }}</text></view>
+        <text v-if="post.admin_author_only" class="muted">管理员已限制公开</text>
         <text v-if="post.audience === 'author_only'" class="muted">🔒 仅自己可见 · 其他用户不可见，平台仍可按权限审核。</text>
         <text v-if="post.author_id === session.user?.id && postAuditLabel(post.audit_status)" class="muted">{{ postAuditLabel(post.audit_status) }}</text>
         <text v-if="!canInteract" class="muted">当前帖子或账号状态不支持互动，请刷新核对。</text>

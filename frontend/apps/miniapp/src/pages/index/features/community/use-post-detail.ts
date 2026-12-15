@@ -1,4 +1,4 @@
-import { isContentHidden } from '../../../../features/community/api/contract'
+import { isContentHidden, isPostAdminHidden } from '../../../../features/community/api/contract'
 import { setPreference, preferenceChanged } from '../../../../features/community/content-preferences'
 import { commentExcerpt } from './comment-excerpt'
 import { computed, ref, shallowRef, watch } from 'vue'
@@ -61,6 +61,16 @@ export function createPostDetail(env: Environment) {
   }
   function failure(cause: unknown, prefix = '') {
     const current = token()
+    if (isPostAdminHidden(cause)) {
+      validated.value = false
+      personallyHidden.value = false
+      post.value = undefined
+      interaction.value = undefined
+      parent.value = undefined
+      clearComments()
+      error.value = '该帖子已隐藏'
+      return
+    }
     if (isContentHidden(cause)) {
       if (cause.targetType === 'post') { personallyHidden.value = true; post.value = undefined; interaction.value = undefined; clearComments() }
       else hiddenComment.value = cause.targetId
@@ -79,18 +89,26 @@ export function createPostDetail(env: Environment) {
     if (state.audience !== 'author_only' && (state.audit_status !== 'approved' || state.visibility !== 'visible')) { clearComments() }
     validated.value = true
   }
-  async function sync(current: () => boolean, resetComments = false) {
+  async function sync(current: () => boolean, resetComments = false, refreshPost = false) {
     const started = postStateVersion()
     const stateTurn = ++stateGeneration
     const commentsTurn = resetComments ? ++commentGeneration : commentGeneration
     if (resetComments) loadingMore.value = false
-    const state = await env.api.interactionState(env.school(), env.id())
+    const stateRequest = env.api.interactionState(env.school(), env.id())
+    const [itemResult, stateResult] = await Promise.allSettled([
+      refreshPost ? env.api.post(env.school(), env.id()) : Promise.resolve(undefined),
+      stateRequest,
+    ])
     if (!current() || stateTurn !== stateGeneration) return
+    if (itemResult.status === 'rejected') throw itemResult.reason
+    if (stateResult.status === 'rejected') throw stateResult.reason
+    const state = stateResult.value
     let resolved = env.scope ? mergePostState(env.scope(), state, started) : state
     const result = resetComments && (resolved.audience === 'author_only' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible'))
       ? await env.api.commentThreads(env.school(), env.id(), 1) : undefined
     if (!current() || stateTurn !== stateGeneration) return
     if (env.scope) resolved = mergePostState(env.scope(), state, started)
+    if (itemResult.value) post.value = itemResult.value
     applyState(resolved)
     if (result && commentsTurn === commentGeneration) {
       comments.value = (resolved.audience === 'author_only' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible')) ? result.items.flatMap(item => item.root ? [item.root] : []) : []
@@ -111,11 +129,15 @@ export function createPostDetail(env: Environment) {
     validated.value = false
     error.value = ''
     try {
-      const [item, state] = await Promise.all([
+      const [itemResult, stateResult] = await Promise.allSettled([
         env.api.post(env.school(), env.id()),
         env.api.interactionState(env.school(), env.id()),
       ])
       if (!current() || stateTurn !== stateGeneration) return
+      if (itemResult.status === 'rejected') throw itemResult.reason
+      if (stateResult.status === 'rejected') throw stateResult.reason
+      const item = itemResult.value
+      const state = stateResult.value
       let resolved = env.scope ? mergePostState(env.scope(), state, started) : state
       const result = (resolved.audience === 'author_only' || (resolved.audit_status === 'approved' && resolved.visibility === 'visible'))
         ? await env.api.commentThreads(env.school(), env.id()) : undefined
@@ -152,8 +174,11 @@ export function createPostDetail(env: Environment) {
     board.clear()
     if (parent.value) { replyValid.value = false; parent.value = { id: parent.value.id, authorName: '原评论', excerpt: '请重新选择回复对象以核对内容' } }
     const resumeTurn = stateGeneration + 1
-    try { await sync(current, true); if (current() && resumeTurn === stateGeneration && previousTarget) await board.locate(previousTarget) } catch (cause) {
-      if (current()) {
+    try {
+      await sync(current, true, true)
+      if (current() && resumeTurn === stateGeneration && previousTarget) await board.locate(previousTarget)
+    } catch (cause) {
+      if (current() && resumeTurn === stateGeneration) {
         if (cause && typeof cause === 'object' && 'status' in cause && [401, 403, 404].includes(Number(cause.status))) { post.value = undefined; clearComments() }
         failure(cause)
       }
