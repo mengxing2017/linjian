@@ -391,6 +391,10 @@ async fn media_reads_do_not_lock_identity_or_schools_and_reject_committed_bans()
                 status: "banned".into(),
                 reason: "读图授权回归".into(),
                 revision,
+                operation: None,
+                ban_id: None,
+                duration_seconds: None,
+                ban_expires_at: None,
             },
         )
         .await
@@ -649,6 +653,10 @@ async fn persistent_sessions_enforce_idle_absolute_expiry_logout_bans_and_http_b
                 status: "banned".into(),
                 reason: "测试撤销登录".into(),
                 revision,
+                operation: None,
+                ban_id: None,
+                duration_seconds: None,
+                ban_expires_at: None,
             },
         )
         .await

@@ -106,6 +106,10 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                     status: "banned".into(),
                     reason: "违规封禁".into(),
                     revision: profile.revision,
+                    operation: None,
+                    ban_id: None,
+                    duration_seconds: None,
+                    ban_expires_at: None,
                 },
             )
             .await
@@ -119,6 +123,10 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                     status: "banned".into(),
                     reason: "重复处置".into(),
                     revision: profile.revision,
+                    operation: None,
+                    ban_id: None,
+                    duration_seconds: None,
+                    ban_expires_at: None,
                 },
             )
             .await
@@ -190,6 +198,10 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                     status: "normal".into(),
                     reason: "独立解封账号".into(),
                     revision: profile.revision,
+                    operation: None,
+                    ban_id: None,
+                    duration_seconds: None,
+                    ban_expires_at: None,
                 },
             )
             .await
@@ -205,6 +217,10 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                     status: "banned".into(),
                     reason: "再次封禁".into(),
                     revision: profile.revision,
+                    operation: None,
+                    ban_id: None,
+                    duration_seconds: None,
+                    ban_expires_at: None,
                 },
             )
             .await

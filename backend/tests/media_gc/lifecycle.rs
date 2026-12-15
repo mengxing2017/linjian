@@ -1077,7 +1077,7 @@ async fn draft_expiry_and_immutable_history_protect_files() {
         "snapshot protection grants no read access"
     );
     let mut snapshot = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
-    assert_eq!(snapshot.schema_version, 16);
+    assert_eq!(snapshot.schema_version, 17);
     let target_name = format!("forum_gc_restore_{}", Uuid::new_v4().simple());
     let target = isolated(&f.admin, &target_name).await;
     database::migrate(&target).await.unwrap();
@@ -1089,7 +1089,7 @@ async fn draft_expiry_and_immutable_history_protect_files() {
             .await
             .is_err()
     );
-    snapshot.schema_version = 16;
+    snapshot.schema_version = 17;
     migration::import(&target, &snapshot, false, &target_files)
         .await
         .unwrap();

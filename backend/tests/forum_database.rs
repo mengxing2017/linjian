@@ -1472,6 +1472,179 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn timed_miniapp_bans_expire_and_revoke_their_registration_restriction() {
+    use linjian_api::{
+        business::{Error, SessionKind},
+        identity::south::adapter::postgres::lifecycle::registration_allowed,
+        miniapp_users::{
+            domain::*,
+            north::local::register,
+            south::{adapter::postgres::Repository, port::ProfileStore},
+        },
+    };
+    let admin = PgPool::connect(&std::env::var("LINJIAN_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let name = format!("timed_ban_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &name).await;
+    database::migrate(&pool).await.unwrap();
+    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
+    let root = app
+        .identity
+        .bootstrap("root", "管理员", "test-password-at-least-12", true)
+        .await
+        .unwrap();
+    let (_, actor) = app
+        .identity
+        .0
+        .session(
+            root,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    let repo = Repository(pool.clone());
+    let id = register(&repo, "timed-app", "timed-openid").await.unwrap();
+    let (old_token, _) = app
+        .identity
+        .0
+        .session(id, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    let ban = |revision| StatusInput {
+        status: "banned".into(),
+        reason: "违规封禁".into(),
+        revision,
+        operation: Some(BanOperation::Ban),
+        ban_id: None,
+        duration_seconds: Some(259_200),
+        ban_expires_at: None,
+    };
+    repo.status(&actor, None, id, ban(repo.own(id).await.unwrap().revision))
+        .await
+        .unwrap();
+    let banned = repo.detail(&actor, None, id).await.unwrap();
+    let ban_id = banned.ban_id.unwrap();
+    let expiry = banned.ban_expires_at.unwrap();
+    assert_eq!(banned.status, "banned");
+    assert!(
+        matches!(app.identity.0.session(id, SessionKind::Miniapp, None).await, Err(Error::MiniappBannedUntil(value)) if value == expiry)
+    );
+    let mut connection = pool.acquire().await.unwrap();
+    assert!(matches!(
+        registration_allowed(&mut connection, "timed-app", "timed-openid").await,
+        Err(Error::Policy("registration_blocked"))
+    ));
+    drop(connection);
+    let adjust = || StatusInput {
+        status: "banned".into(),
+        reason: "缩短封禁".into(),
+        revision: banned.revision,
+        operation: Some(BanOperation::Adjust),
+        ban_id: Some(ban_id),
+        duration_seconds: None,
+        ban_expires_at: Some(expiry - chrono::TimeDelta::days(1)),
+    };
+    repo.status(&actor, None, id, adjust()).await.unwrap();
+    assert!(matches!(
+        repo.status(&actor, None, id, adjust()).await,
+        Err(Error::Conflict)
+    ));
+    let adjusted = repo.detail(&actor, None, id).await.unwrap();
+    assert_eq!(adjusted.history.unwrap()[0]["operation"], "adjust");
+    let block_expiry: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT expires_at FROM miniapp_registration_blocks WHERE ban_id=$1")
+            .bind(ban_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(Some(block_expiry), adjusted.ban_expires_at);
+    let unban = |revision, ban_id| StatusInput {
+        status: "normal".into(),
+        reason: "解除封禁".into(),
+        revision,
+        operation: Some(BanOperation::Unban),
+        ban_id: Some(ban_id),
+        duration_seconds: None,
+        ban_expires_at: None,
+    };
+    repo.status(&actor, None, id, unban(adjusted.revision, ban_id))
+        .await
+        .unwrap();
+    let mut connection = pool.acquire().await.unwrap();
+    registration_allowed(&mut connection, "timed-app", "timed-openid")
+        .await
+        .unwrap();
+    drop(connection);
+    repo.status(&actor, None, id, ban(repo.own(id).await.unwrap().revision))
+        .await
+        .unwrap();
+    let current = repo.own(id).await.unwrap();
+    let current_ban = current.ban_id.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE miniapp_users SET ban_expires_at=now() WHERE account_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE miniapp_registration_blocks SET expires_at=now() WHERE ban_id=$1")
+        .bind(current_ban)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(matches!(
+        repo.status(&actor, None, id, unban(current.revision, current_ban))
+            .await,
+        Err(Error::Conflict)
+    ));
+    let normal = repo
+        .list(
+            &actor,
+            None,
+            &Query {
+                status: Some("normal".into()),
+                ..Query::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        normal
+            .iter()
+            .any(|user| user.id == id && user.ban_expires_at.is_none())
+    );
+    assert!(
+        app.identity
+            .authenticate(&old_token, SessionKind::Miniapp)
+            .await
+            .is_err()
+    );
+    assert!(
+        app.identity
+            .0
+            .session(id, SessionKind::Miniapp, None)
+            .await
+            .is_ok()
+    );
+    let mut connection = pool.acquire().await.unwrap();
+    registration_allowed(&mut connection, "timed-app", "timed-openid")
+        .await
+        .unwrap();
+    let boundary: (String, String) = sqlx::query_as("SELECT linjian_miniapp_status('banned',now(),now()),linjian_registration_block_status('active',now(),now())").fetch_one(&mut *connection).await.unwrap();
+    assert_eq!(boundary, ("normal".into(), "expired".into()));
+    drop(connection);
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {name} CASCADE")))
+        .execute(&admin)
+        .await
+        .unwrap();
+    admin.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn miniapp_users_registration_school_scope_and_ban() {
     use linjian_api::miniapp_users::{
         domain::*,
@@ -1787,6 +1960,10 @@ async fn miniapp_users_registration_school_scope_and_ban() {
             status: "banned".into(),
             reason: "违反学校规则".into(),
             revision: profile.revision,
+            operation: None,
+            ban_id: None,
+            duration_seconds: None,
+            ban_expires_at: None,
         },
     )
     .await
@@ -1848,6 +2025,10 @@ async fn miniapp_users_registration_school_scope_and_ban() {
             status: "normal".into(),
             reason: "验证旧会话".into(),
             revision: moved.revision,
+            operation: None,
+            ban_id: None,
+            duration_seconds: None,
+            ban_expires_at: None,
         },
     )
     .await
@@ -1881,6 +2062,10 @@ async fn miniapp_users_registration_school_scope_and_ban() {
             status: "normal".into(),
             reason: "复核解封".into(),
             revision: moved.revision,
+            operation: None,
+            ban_id: None,
+            duration_seconds: None,
+            ban_expires_at: None,
         },
     )
     .await
@@ -1944,6 +2129,10 @@ async fn miniapp_users_registration_school_scope_and_ban() {
             status: "banned".into(),
             reason: "并发封禁".into(),
             revision: race.revision,
+            operation: None,
+            ban_id: None,
+            duration_seconds: None,
+            ban_expires_at: None,
         },
     );
     let (issued, result) = tokio::join!(issue, ban);
