@@ -16,6 +16,7 @@
       "created_at": "2026-11-09T00:00:00Z",
       "audit_status": "pending",
       "visibility": "visible",
+      "admin_author_only": false,
       "is_top": false,
       "revision": 2,
       "content_revision": 1,

@@ -20,6 +20,7 @@
       "created_at": "2026-11-09T00:00:00Z",
       "audit_status": "approved",
       "visibility": "hidden",
+      "admin_author_only": false,
       "is_top": true,
       "revision": 2,
       "content_revision": 1,

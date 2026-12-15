@@ -4,6 +4,9 @@ import type { CommunityPost, PostInteractionState, PostSummary, Notification } f
 import { validAuthorAvatar } from './author-avatar'
 import { validEmojiFields } from './emoji'
 import { readFoldedPost, type PostListItem, type PostSummaryItem } from './folded-content'
+export function isPostAdminHidden(error: unknown): boolean {
+  return !!error && typeof error === 'object' && 'code' in error && error.code === 'post_admin_hidden'
+}
 export function readPostListItem(resource: ResourceObject, school: string): PostListItem {
   return resource.type === 'personally-hidden-posts' ? readFoldedPost(resource, school) : readPost(resource, school)
 }
@@ -28,6 +31,7 @@ function imageItems(value: unknown, school: string): value is PostImage[] {
 }
 export function readPost(resource: ResourceObject, school: string, id?: string): CommunityPost {
   const value = decodeResource(resource)
+  if (value.admin_author_only !== undefined && typeof value.admin_author_only !== 'boolean') return invalidDocument()
   if (value.state !== undefined && value.state !== 'available') return invalidDocument()
   if (value.audience !== undefined && value.audience !== 'public' && value.audience !== 'author_only') return invalidDocument()
   const images = value.image_items

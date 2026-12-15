@@ -58,7 +58,7 @@ export const workspace = {
   review: (s: string, id: string, signal?: AbortSignal) =>
     requestResource<PostReview>(scope(s, `posts/${part(id)}/review`), 'GET', undefined, signal),
   reviewImage: (s: string, id: string, signal?: AbortSignal, variant?: 'feed') =>
-    requestBinary(scope(s, `media/${part(id)}`) + (variant ? '?variant=feed' : ''), signal),
+    requestBinary(scope(s, `media/${part(id)}`) + (variant ? '?management=true&variant=feed' : '?management=true'), signal),
   retryPreparation: (s: string, id: string, reason: string, revision: number) =>
     requestResource(scope(s, `source-outbox/${part(id)}/preparation-retries`), 'POST', {
       reason,

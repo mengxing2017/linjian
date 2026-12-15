@@ -4,6 +4,7 @@ import { decodeResource, invalidDocument, type PageMeta } from "../../http/proto
 import type { PostReview, Row } from "./types";
 export type PostVisibility = "visible" | "hidden" | "offline";
 export type PostManagementView = PostReview & {
+  admin_author_only?: boolean;
   created_via: "miniapp" | "web" | "seed";
   author_kind: "ordinary" | "simulated";
   seed_batch_id: string | null;
@@ -201,8 +202,10 @@ export const postManagement = {
       Number(doc.meta?.order_revision) < 1
     )
       return invalidDocument();
+    const items = doc.data.map(decodeResource);
+    if (items.some(item => item.admin_author_only !== undefined && typeof item.admin_author_only !== 'boolean')) return invalidDocument();
     return {
-      items: doc.data.map(decodeResource) as PostManagementView[],
+      items: items as PostManagementView[],
       page: doc.meta?.page,
       order_revision: Number(doc.meta?.order_revision),
       can_recommend: doc.meta?.can_recommend === true,
@@ -241,6 +244,10 @@ export const postManagement = {
       "PUT",
       { revision, visibility, reason },
     ),
+  authorOnly: (school: string, id: string, revision: number, admin_author_only: boolean) =>
+    requestResource<PostManagementView>(path(school, `/${part(id)}/author-only`), "PUT", {
+      id, revision, admin_author_only,
+    }),
   delete: (school: string, id: string, revision: number) =>
     requestResource<null>(
       path(school, `/${part(id)}`),
