@@ -8,8 +8,10 @@ const { loadTags } = vi.hoisted(() => ({ loadTags: vi.fn() }))
 vi.mock('./api', async original => ({
   ...await original<typeof import('./api')>(),
   createHomeMenuClient: () => ({ public: loadTags }),
-  workspace: { upload: vi.fn(), postManagement: { create: vi.fn(), update: vi.fn(), detail: vi.fn() } },
+  workspace: { upload: vi.fn(), reviewImage: vi.fn(), postManagement: { create: vi.fn(), update: vi.fn(), detail: vi.fn() } },
 }))
+Object.defineProperty(URL, 'createObjectURL', { writable: true, value: () => 'blob:post-image' })
+Object.defineProperty(URL, 'revokeObjectURL', { writable: true, value: () => {} })
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
 it('keeps the accepted post locked while retrying only a failed list refresh', async () => {
@@ -28,6 +30,7 @@ it('keeps the accepted post locked while retrying only a failed list refresh', a
 
 function show(id?: string) {
   loadTags.mockResolvedValue({ tags: [{ name: '校园活动' }, { name: '失物招领' }] })
+  vi.mocked(workspace.reviewImage).mockResolvedValue(new ArrayBuffer(1))
   const saved = vi.fn().mockResolvedValue(undefined)
   const close = vi.fn()
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -35,6 +38,84 @@ function show(id?: string) {
   </QueryClientProvider>)
   return { saved, close }
 }
+
+it('reorders uploaded images and submits the main image first', async () => {
+  vi.mocked(workspace.upload)
+    .mockResolvedValueOnce({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001' })
+    .mockResolvedValueOnce({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000002' })
+  show()
+  const upload = () => fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['image'], 'photo.png', { type: 'image/png' })] } })
+  upload()
+  await screen.findByRole('button', { name: '移除图片 1' })
+  upload()
+  const makeMain = await screen.findByRole('button', { name: '将图片 2 设为主图' })
+  await waitFor(() => expect(makeMain).not.toHaveProperty('disabled', true))
+  fireEvent.click(makeMain)
+  fireEvent.change(screen.getByLabelText('正文'), { target: { value: '正文' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存帖子' }))
+  await waitFor(() => expect(workspace.postManagement.create).toHaveBeenCalledWith('school', expect.objectContaining({
+    image_asset_ids: ['00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001'],
+  })))
+})
+
+it('warns before closing a draft changed only by an uploaded image', async () => {
+  vi.mocked(workspace.upload).mockResolvedValue({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001' })
+  const { close } = show()
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['image'], 'photo.png', { type: 'image/png' })] } })
+  await screen.findByRole('button', { name: '移除图片 1' })
+  await waitFor(() => expect(screen.getByRole('button', { name: '移除图片 1' })).not.toHaveProperty('disabled', true))
+  fireEvent.click(document.querySelector<HTMLButtonElement>('.ant-drawer-close')!)
+  expect((await screen.findAllByText('有未保存的修改')).length).toBeGreaterThan(0)
+  expect(close).not.toHaveBeenCalled()
+})
+
+it('retries an image that could not be read', async () => {
+  vi.mocked(workspace.upload).mockResolvedValue({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001' })
+  show()
+  vi.mocked(workspace.reviewImage).mockRejectedValueOnce(new Error('读取失败'))
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['image'], 'photo.png', { type: 'image/png' })] } })
+  fireEvent.click(await screen.findByRole('button', { name: '重试图片 1' }))
+  expect(await screen.findByRole('button', { name: '查看图片 1' })).toBeTruthy()
+})
+
+it('limits existing images to nine and keeps the remaining order after removing the main image', async () => {
+  const sources = Array.from({ length: 9 }, (_, index) => `/api/v1/schools/school/media/00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`)
+  vi.mocked(workspace.postManagement.detail).mockResolvedValue({ id: 'post', title: '', content: '正文', images: sources, tags: [], revision: 4 } as unknown as PostManagementView)
+  show('post')
+  expect(await screen.findByText('已达到 9 张图片上限。')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '上传图片' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '移除图片 1' }))
+  expect(await screen.findByRole('button', { name: '上传图片' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '保存帖子' }))
+  await waitFor(() => expect(workspace.postManagement.update).toHaveBeenCalledWith('school', 'post', expect.objectContaining({
+    image_asset_ids: sources.slice(1).map(source => source.split('/').at(-1)),
+  })))
+})
+
+it('prevents saving while an image is uploading', async () => {
+  let resolveUpload!: (value: { url: string }) => void
+  vi.mocked(workspace.upload).mockReturnValue(new Promise(resolve => { resolveUpload = resolve }))
+  show()
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['image'], 'photo.png', { type: 'image/png' })] } })
+  await waitFor(() => expect(screen.getByRole('button', { name: '保存帖子' })).toHaveProperty('disabled', true))
+  resolveUpload({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001' })
+  await waitFor(() => expect(screen.getByRole('button', { name: '保存帖子' })).not.toHaveProperty('disabled', true))
+})
+
+it('does not carry an unfinished upload into another school', async () => {
+  let resolveUpload!: (value: { url: string }) => void
+  vi.mocked(workspace.upload).mockReturnValue(new Promise(resolve => { resolveUpload = resolve }))
+  loadTags.mockResolvedValue({ tags: [] })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const close = vi.fn(), saved = vi.fn().mockResolvedValue(undefined)
+  const view = render(<QueryClientProvider client={client}><PostEditor school="school" close={close} saved={saved} /></QueryClientProvider>)
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['image'], 'photo.png', { type: 'image/png' })] } })
+  await waitFor(() => expect(workspace.upload).toHaveBeenCalledTimes(1))
+  view.rerender(<QueryClientProvider client={client}><PostEditor school="other" close={close} saved={saved} /></QueryClientProvider>)
+  resolveUpload({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001' })
+  await waitFor(() => expect(screen.getByRole('button', { name: '上传图片' })).not.toHaveProperty('disabled', true))
+  expect(screen.queryByRole('button', { name: '移除图片 1' })).toBeNull()
+})
 
 it('lists and searches school tags when creating a post', async () => {
   show()
