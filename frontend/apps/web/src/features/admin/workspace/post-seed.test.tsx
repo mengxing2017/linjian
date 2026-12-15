@@ -5,8 +5,10 @@ import { PostSeed } from './post-seed'
 import { postSeed, type SeedBatch } from './api'
 import { SchoolPermissionsContext } from './permissions-context'
 
+const { loadTags } = vi.hoisted(() => ({ loadTags: vi.fn() }))
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
+  createHomeMenuClient: () => ({ public: loadTags }),
   postSeed: {
     preview: vi.fn(),
     commit: vi.fn(),
@@ -94,6 +96,7 @@ function avatarCatalog(count = 3) {
   }
 }
 beforeEach(() => {
+  loadTags.mockResolvedValue({ tags: [{ name: '校园活动' }, { name: '失物招领' }] })
   const page = { items: [], page: { number: 1, size: 20, has_more: false } }
   vi.mocked(postSeed.list).mockResolvedValue(page)
   vi.mocked(postSeed.authors).mockResolvedValue(page)
@@ -126,6 +129,24 @@ async function generate() {
   fireEvent.click(screen.getByRole('button', { name: '生成预览' }))
   await screen.findByText('固定作者')
 }
+it('lists and searches school tags and includes the selected tag in the preview', async () => {
+  show()
+  const input = screen.getByRole('combobox', { name: '标签 1' })
+  fireEvent.mouseDown(input)
+  expect(await screen.findByTitle('校园活动')).toBeTruthy()
+  expect(loadTags).toHaveBeenCalledWith('school', expect.any(AbortSignal))
+  fireEvent.change(input, { target: { value: '失物' } })
+  expect(await screen.findByTitle('失物招领')).toBeTruthy()
+  expect(screen.queryByTitle('校园活动')).toBeNull()
+  fireEvent.click(screen.getByTitle('失物招领'))
+  await generate()
+  expect(postSeed.preview).toHaveBeenCalledWith('school', expect.objectContaining({
+    rows: [expect.objectContaining({ tags: ['失物招领'] })],
+  }))
+  fireEvent.mouseDown(input)
+  fireEvent.click(await screen.findByTitle('校园活动'))
+  expect(screen.queryByRole('button', { name: '确认提交批次' })).toBeNull()
+})
 it('submits only the fixed server preview with a stable idempotency key', async () => {
   const saved = show()
   await generate()

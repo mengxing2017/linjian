@@ -4,8 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PostEditor } from './post-editor'
 import { workspace, type PostManagementView } from './api'
 
+const { loadTags } = vi.hoisted(() => ({ loadTags: vi.fn() }))
 vi.mock('./api', async original => ({
   ...await original<typeof import('./api')>(),
+  createHomeMenuClient: () => ({ public: loadTags }),
   workspace: { upload: vi.fn(), postManagement: { create: vi.fn(), update: vi.fn(), detail: vi.fn() } },
 }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
@@ -25,6 +27,7 @@ it('keeps the accepted post locked while retrying only a failed list refresh', a
 })
 
 function show(id?: string) {
+  loadTags.mockResolvedValue({ tags: [{ name: '校园活动' }, { name: '失物招领' }] })
   const saved = vi.fn().mockResolvedValue(undefined)
   const close = vi.fn()
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -32,6 +35,21 @@ function show(id?: string) {
   </QueryClientProvider>)
   return { saved, close }
 }
+
+it('lists and searches school tags when creating a post', async () => {
+  show()
+  const input = screen.getByRole('combobox', { name: '标签名称' })
+  fireEvent.mouseDown(input)
+  expect(await screen.findByTitle('校园活动')).toBeTruthy()
+  expect(loadTags).toHaveBeenCalledWith('school', expect.any(AbortSignal))
+  fireEvent.change(input, { target: { value: '失物' } })
+  expect(await screen.findByTitle('失物招领')).toBeTruthy()
+  expect(screen.queryByTitle('校园活动')).toBeNull()
+  fireEvent.click(screen.getByTitle('失物招领'))
+  fireEvent.change(screen.getByLabelText('正文'), { target: { value: '测试正文' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存帖子' }))
+  await waitFor(() => expect(workspace.postManagement.create).toHaveBeenCalledWith('school', expect.objectContaining({ tags: ['失物招领'] })))
+})
 
 it('creates a body-only post without expanding the optional title', async () => {
   show()
