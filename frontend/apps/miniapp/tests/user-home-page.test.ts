@@ -12,11 +12,11 @@ const school = '11111111-1111-4111-8111-111111111111'
 const user = '22222222-2222-4222-8222-222222222222'
 const blank = defineComponent({ setup: () => () => h('view') })
 async function flush() { for (let turn = 0; turn < 8; turn++) await nextTick() }
-function setup(own = false) {
+function setup(own = false, canFollow = !own) {
   const value: UserProfile = {
     id: user, school_id: school, nickname: '小林', school_name: '邻间大学', avatar_url: null, avatar_version: null,
     stats: { post_count: 12, collection_count: 8, received_like_count: 24, received_collect_count: 6, following_count: 3, follower_count: 9 },
-    viewer: { is_self: own, following: false, followed_by: false, can_follow: !own, can_view_likes: own, likes_visibility: 'private' },
+    viewer: { is_self: own, following: false, followed_by: false, can_follow: canFollow, can_view_likes: own, likes_visibility: 'private' },
     ...(own ? { preference_revision: 0 } : {}),
   }
   const api = {
@@ -34,7 +34,7 @@ function setup(own = false) {
     './use-user-home': { createUserHome }, './user-follow': { setUserFollow }, './post-invalidations': { invalidateFollow: vi.fn() },
     './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': { formatContentTime: () => '', formatContentTimestamp: () => '' },
     './use-post-list-actions': { createPostListActions: () => ({ reset: vi.fn(), pending: ref([]), errors: ref({}), unconfirmed: ref([]) }) },
-    './CommunityUserAvatar.vue': { default: blank }, './AuthorAvatar.vue': { default: blank }, './post-presentation': { PostCard: blank },
+    './CommunityUserAvatar.vue': { default: blank }, './AuthorAvatar.vue': { default: blank }, '../../../../features/community/post-presentation/post-card/PostCard.vue': { default: blank },
     '../../shared/PageStatus.vue': { default: blank }, '../../shared/PageWindow.vue': { default: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: blank },
   })
@@ -69,6 +69,17 @@ it('offers editing and confirms a single optimistic-version privacy write', asyn
   expect(confirm).toHaveBeenCalledOnce()
   expect(api.setProfilePreferences).toHaveBeenCalledOnce()
   expect(api.setProfilePreferences).toHaveBeenCalledWith(school, 'public', 0)
+  mounted.unmount()
+})
+it('loads a simulated author home with following disabled', async () => {
+  const { mounted, api, setUserFollow } = setup(false, false)
+  await mounted.exposed.value.show(); await flush()
+  expect(text(mounted.root)).toContain('小林')
+  expect(api.userPosts).toHaveBeenCalledWith(school, user, expect.anything())
+  const follow = button(mounted.root, '＋ 关注')
+  expect(follow.props.disabled).toBe(true)
+  tap(follow)
+  expect(setUserFollow).not.toHaveBeenCalled()
   mounted.unmount()
 })
 it('deduplicates follow taps and ignores a result after hiding', async () => {
