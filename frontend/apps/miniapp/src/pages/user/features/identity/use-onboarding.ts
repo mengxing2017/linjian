@@ -67,6 +67,13 @@ export function createOnboarding(dependencies: {
     catch (failure) {
       if (turn !== generation) return
       error.value = failure instanceof Error ? failure.message : '请求失败，请重试'
+      if (failure instanceof Error && 'code' in failure && failure.code === 'miniapp_user_banned' && 'meta' in failure) {
+        const expiry = (failure.meta as { ban_expires_at?: unknown } | undefined)?.ban_expires_at
+        if (typeof expiry === 'string' && Number.isFinite(Date.parse(expiry))) {
+          const beijing = new Date(Date.parse(expiry) + 8 * 60 * 60 * 1000).toISOString()
+          error.value += `。封禁到期时间：${beijing.slice(0, 19).replace('T', ' ')}（北京时间）`
+        }
+      }
       if (failure && typeof failure === 'object' && 'status' in failure && failure.status === 401) { progress.value = undefined; checked.value = {}; resetDraft() }
     } finally { if (turn === generation) busy.value = false }
   }
