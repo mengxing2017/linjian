@@ -38,7 +38,10 @@ it('keeps platform account and school management separate from school operators'
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).toContain('posts')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).toContain('group-qrcodes')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).not.toContain('home-entry-config')
-  expect(visibleNavigationKeys(false, 'operator', [...rolePermissions('operator'), 'operation.home_entry.read'])).toContain('home-entry-config')
+  for (const role of ['admin', 'operator'] as const) {
+    expect(visibleNavigationKeys(false, role, [...rolePermissions(role), 'operation.home_entry.read', 'operation.home_entry.publish'])).not.toContain('home-entry-config')
+  }
+  expect(visibleNavigationKeys(true)).toContain('home-entry-config')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).not.toContain('customer-config')
   expect(visibleNavigationKeys(true)).toContain('customer-config')
   expect(visibleNavigationKeys(true)).toContain('home-shortcuts')

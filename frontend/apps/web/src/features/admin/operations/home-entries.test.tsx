@@ -11,6 +11,16 @@ vi.mock('./media-picker', () => ({ MediaPicker: () => null }))
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
+it('does not load management data with old school grants', () => {
+  vi.clearAllMocks()
+  render(<SchoolPermissionsContext.Provider value={{ platform: false, effective: ['operation.home_entry.read', 'operation.home_entry.publish'] }}>
+    <HomeEntryManagement school="school" />
+  </SchoolPermissionsContext.Provider>)
+  expect(screen.getByText('首页快捷入口仅限平台管理员管理')).toBeTruthy()
+  expect(operationsApi.homeEntries).not.toHaveBeenCalled()
+  expect(operationsApi.homeEntryIcons).not.toHaveBeenCalled()
+})
+
 it('publishes a trimmed short link and retires the old home target', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addListener: vi.fn(), removeListener: vi.fn() }))
   const legacy = { id: 'legacy', title: '回到首页', icon_key: 'star', active: true, promoted: false, starts_at: null, ends_at: null, action: { kind: 'internal_page' as const, page: 'feed' as const, object_id: null } }

@@ -24,7 +24,7 @@ vi.mock('../../school-context/api', async () => ({ schoolsApi: (await import('./
 vi.mock('../../identity/api', async importOriginal => ({ ...await importOriginal<typeof import('../../identity/api')>(), identity: { ...(await import('./api')).identity, adminLoginCaptcha: async () => ({ id: 'challenge', image_data_url: 'data:image/png;base64,cG5n', expires_at: new Date(Date.now() + 120000).toISOString() }) }, subscribeUnauthorized: () => () => {} }))
 const permissions = vi.hoisted(() => ({ mine: vi.fn(), catalog: vi.fn(), members: vi.fn(), candidates: vi.fn(), detail: vi.fn(), save: vi.fn(), action: vi.fn(), recommendation: vi.fn() }))
 const blockedWords = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), remove: vi.fn(), order: vi.fn(), commitImport: vi.fn() }))
-vi.mock('./api', () => ({ browserClient: {}, createSchoolPermissionsClient: () => permissions, createBlockedWordsClient: () => blockedWords, requestMultipart: vi.fn(), identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
+vi.mock('./api', async original => ({ ...await original<typeof import('./api')>(), browserClient: {}, createSchoolPermissionsClient: () => permissions, createBlockedWordsClient: () => blockedWords, requestMultipart: vi.fn(), identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
 class TestResizeObserver { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal('ResizeObserver', TestResizeObserver)
 configure({ asyncUtilTimeout: 5000 })
@@ -65,6 +65,13 @@ function showManagement(view: string, platformAdmin = true, role: 'member' | 'op
   const client = new QueryClient({defaultOptions:{queries:{retry:false}}})
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/admin?school=school&view=${view}`]}><Workspace/><LocationProbe/></MemoryRouter></QueryClientProvider>)
 }
+
+it.each(['admin', 'operator'] as const)('denies a direct home-entry link for a school %s with stale grants', async role => {
+  permissions.mine.mockResolvedValue({ effective_permissions: [...rolePermissions(role), 'operation.home_entry.read', 'operation.home_entry.publish'] })
+  showManagement('home-entry-config', false, role)
+  expect(await screen.findByText('当前账号没有此功能的访问权限')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '新增入口' })).toBeNull()
+})
 
 it('clears only the account filter from the school change review URL', async () => {
   vi.mocked(schoolChanges.list).mockResolvedValue({ items: [], page: { number: 1, size: 30, has_more: false } })
