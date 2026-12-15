@@ -18,6 +18,7 @@ function setup() {
     read: vi.fn().mockResolvedValue(result()),
     markRead: vi.fn().mockResolvedValue(null),
     markAllRead: vi.fn().mockResolvedValue(null),
+    remove: vi.fn().mockResolvedValue(null),
     refreshSummary: vi.fn().mockResolvedValue(undefined),
     invalidateSummary: vi.fn().mockResolvedValue(undefined),
     failure: vi.fn((error: unknown) => error instanceof Error ? error.message : '失败'),
@@ -25,6 +26,62 @@ function setup() {
   }
   return { board: createNotificationList(options), options, changeScope: (next: typeof scope) => { scope = next } }
 }
+
+it('removes the notification from all cached tabs and restarts pagination and summary', async () => {
+  const { board, options } = setup()
+  options.read.mockResolvedValue(result([item()], true))
+  await board.show()
+  await board.select('comment')
+  const append = deferred<ReturnType<typeof result>>()
+  options.read.mockReturnValueOnce(append.promise).mockResolvedValueOnce(result([item('next')]))
+  const pagination = board.loadMore()
+  const write = deferred<null>()
+  options.remove.mockReturnValueOnce(write.promise)
+  const removal = board.remove('one')
+  await board.remove('one')
+  await board.read(item())
+  await board.readAll()
+  expect(options.remove).toHaveBeenCalledExactlyOnceWith('school', 'one')
+  expect(options.markRead).not.toHaveBeenCalled()
+  expect(options.markAllRead).not.toHaveBeenCalled()
+  write.resolve(null)
+  await removal
+  append.resolve(result([item(), item('stale')]))
+  await pagination
+  expect(board.state.categories.all.items).toEqual([])
+  expect(board.current.value.items).toEqual([item('next')])
+  expect(options.read).toHaveBeenLastCalledWith('school', 1, { kind: 'comment' })
+  expect(options.invalidateSummary).toHaveBeenCalledOnce()
+})
+
+it('keeps confirmed failures visible and refreshes after an ambiguous deletion', async () => {
+  const { board, options } = setup()
+  await board.show()
+  options.remove.mockRejectedValueOnce(Object.assign(new Error('拒绝'), { status: 403 }))
+  await board.remove('one')
+  expect(board.current.value.items).toEqual([item()])
+  expect(board.state.deleteError).toContain('请重试')
+  expect(options.read).toHaveBeenCalledOnce()
+  options.remove.mockRejectedValueOnce(new Error('timeout'))
+  options.read.mockResolvedValueOnce(result([]))
+  await board.remove('one')
+  expect(board.current.value.items).toEqual([])
+  expect(options.invalidateSummary).toHaveBeenCalledOnce()
+})
+
+it('ignores a deletion completion from a previous account', async () => {
+  const { board, options, changeScope } = setup()
+  await board.show()
+  const write = deferred<null>()
+  options.remove.mockReturnValueOnce(write.promise)
+  const removal = board.remove('one')
+  changeScope({ key: 'other-account', school: 'school' })
+  await board.show()
+  write.resolve(null)
+  await removal
+  expect(board.current.value.items).toEqual([item()])
+  expect(options.invalidateSummary).not.toHaveBeenCalled()
+})
 
 it('applies a restored category before issuing the first request on show', async () => {
   const { board, options } = setup()

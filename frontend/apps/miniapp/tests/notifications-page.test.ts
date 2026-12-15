@@ -22,17 +22,19 @@ function setup(kind = 'comment', readAt: string | null = null) {
     notifications: vi.fn().mockResolvedValue({ items: [{ id: 'notice', kind, object_id: 'comment-id', target_post_id: post, school_id: school, created_at: '2026-11-24T02:30:00Z', read_at: readAt }], page: { has_more: false } }),
     read: vi.fn().mockResolvedValue(null),
     readAll: vi.fn().mockResolvedValue(null),
+    remove: vi.fn().mockResolvedValue(null),
   }
   const summary = { state: reactive({ error: '', count: 1 as number | undefined }), refresh: vi.fn().mockResolvedValue(undefined), invalidate: vi.fn().mockResolvedValue(undefined) }
   const requireSchool = vi.fn().mockResolvedValue(true)
   const stop = vi.fn(), pageScrollTo = vi.fn(), showToast = vi.fn()
   const showModal = vi.fn()
+  const showActionSheet = vi.fn()
   const credentials = { revision: 1 }
   const openPage = vi.fn().mockResolvedValue(undefined)
   const context = { id: school, school: { id: school, theme_primary: '#FFFFFF', theme_text_color: '#FFFFFF' } }
   const session = { user: { id: 'account', bound_school_id: school } }
   let scopeChanged = () => {}
-  vi.stubGlobal('uni', { pageScrollTo, showToast, showModal })
+  vi.stubGlobal('uni', { pageScrollTo, showToast, showModal, showActionSheet })
   const screen = component(new URL('../src/features/community/Notifications.vue', import.meta.url), {
     '../../shared/AppIcon.vue': { default: component(new URL('../src/shared/AppIcon.vue', import.meta.url), { './icons': { iconPath } }) },
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
@@ -54,8 +56,62 @@ function setup(kind = 'comment', readAt: string | null = null) {
     './notification-state': { notificationSummary: summary },
     './notification-list': notificationList,
   })
-  return { mounted: mount(screen), communityApi, summary, requireSchool, stop, pageScrollTo, openPage, showToast, showModal, credentials, context, session, changeScope: () => scopeChanged() }
+  return { mounted: mount(screen), communityApi, summary, requireSchool, stop, pageScrollTo, openPage, showToast, showModal, showActionSheet, credentials, context, session, changeScope: () => scopeChanged() }
 }
+
+it('reveals deletion on a horizontal swipe and requires confirmation', async () => {
+  const { mounted, communityApi, openPage, showModal } = setup()
+  await mounted.exposed.value.show()
+  await settle()
+  const row = findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-row'))[0]
+  const move = (clientX: number, clientY: number) => ({ touches: [{ clientX, clientY }] })
+  const dispatch = (name: string, event?: ReturnType<typeof move>) => (row.props[name] as (event?: ReturnType<typeof move>) => void)(event)
+  const deleteButtons = () => findAll(mounted.root, target => target.props['aria-label'] === '删除此条通知')
+  dispatch('onTouchstart', move(100, 0))
+  dispatch('onTouchmove', move(90, 70))
+  dispatch('onTouchend')
+  await settle()
+  expect(deleteButtons()).toHaveLength(0)
+  dispatch('onTouchstart', move(100, 0))
+  dispatch('onTouchmove', move(35, 0))
+  dispatch('onTouchend')
+  tap(row)
+  await settle()
+  expect(openPage).not.toHaveBeenCalled()
+  expect(deleteButtons()).toHaveLength(1)
+  dispatch('onTouchstart', move(35, 0))
+  dispatch('onTouchmove', move(100, 0))
+  dispatch('onTouchend')
+  await settle()
+  expect(deleteButtons()).toHaveLength(0)
+  dispatch('onTouchstart', move(100, 0))
+  dispatch('onTouchmove', move(35, 0))
+  dispatch('onTouchend')
+  await settle()
+  tap(deleteButtons()[0])
+  expect(communityApi.remove).not.toHaveBeenCalled()
+  communityApi.notifications.mockResolvedValue({ items: [], page: { has_more: false } })
+  showModal.mock.lastCall![0].success({ confirm: true })
+  await settle()
+  expect(communityApi.remove).toHaveBeenCalledExactlyOnceWith('notice')
+})
+
+it.each(['more', 'long press'])('opens the deletion menu via %s and supports cancellation', async entry => {
+  const { mounted, communityApi, showActionSheet, showModal, openPage } = setup()
+  await mounted.exposed.value.show()
+  await settle()
+  const row = findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-row'))[0]
+  if (entry === 'more') tap(findAll(mounted.root, target => target.props['aria-label'] === '此条通知的更多操作')[0])
+  else (row.props.onLongpress as () => void)()
+  expect(showActionSheet.mock.lastCall![0].itemList).toEqual(['删除'])
+  showActionSheet.mock.lastCall![0].success({ tapIndex: 0 })
+  await settle()
+  expect(showModal).toHaveBeenCalledOnce()
+  showModal.mock.lastCall![0].success({ confirm: false })
+  await settle()
+  expect(communityApi.remove).not.toHaveBeenCalled()
+  expect(openPage).not.toHaveBeenCalled()
+})
 
 it('uses class-only component selectors for notification actions', () => {
   const source = readFileSync(new URL('../src/features/community/Notifications.vue', import.meta.url), 'utf8')
@@ -376,7 +432,8 @@ it('shows one unread indicator and places independent actions in the card footer
   expect(title.props['aria-label']).toBe('未读，收到评论')
   expect(findAll(row, target => target.props.class === 'notification-read-state')).toHaveLength(0)
   const footer = findAll(row, target => target.props.class === 'notification-footer')[0]
-  expect(findAll(footer, target => target.type === 'button')).toHaveLength(2)
+  expect(findAll(footer, target => target.type === 'button')).toHaveLength(3)
+  expect(findAll(footer, target => target.props['aria-label'] === '此条通知的更多操作')).toHaveLength(1)
   const button = findAll(footer, target => String(target.props.class).split(' ').includes('notification-read'))[0]
   expect(button.props['aria-label']).toBe('将此条消息标记为已读')
   expect(button.props.size).toBeUndefined()
@@ -400,7 +457,7 @@ it.each(['like', 'comment', 'follow', 'moderation'])('renders read %s without a 
   expect(text(row)).not.toContain('已读')
   expect(findAll(row, target => target.props.class === 'notification-title')[0].props['aria-label']).toMatch(/^已读，/)
   expect(findAll(row, target => String(target.props.class).split(' ').includes('notification-open'))).toHaveLength(['like', 'comment'].includes(kind) ? 1 : 0)
-  expect(findAll(row, target => target.props.class === 'notification-footer')).toHaveLength(['like', 'comment'].includes(kind) ? 1 : 0)
+  expect(findAll(row, target => target.props['aria-label'] === '此条通知的更多操作')).toHaveLength(1)
   mounted.unmount()
 })
 
@@ -415,7 +472,7 @@ it.each(['follow', 'moderation', 'future_kind'])('keeps unread %s manually actio
   await settle()
   expect(communityApi.read).toHaveBeenCalledExactlyOnceWith('notice')
   expect(openPage).not.toHaveBeenCalled()
-  expect(findAll(mounted.root, target => target.props.class === 'notification-footer')).toHaveLength(0)
+  expect(findAll(mounted.root, target => target.props['aria-label'] === '此条通知的更多操作')).toHaveLength(1)
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
   mounted.unmount()
 })
@@ -465,14 +522,14 @@ it('retains the unread action after failure and only removes it after a successf
   mounted.unmount()
 })
 
-it('renders a read message with no target without an empty footer', async () => {
+it('offers more actions for a read message with no navigation target', async () => {
   const { mounted, communityApi } = setup()
   communityApi.notifications.mockResolvedValueOnce({ items: [{ id: 'notice', kind: 'comment', object_id: post, target_post_id: null, created_at: '', read_at: '2026-12-05T00:00:00Z' }], page: { has_more: false } })
   await mounted.exposed.value.show()
   await settle()
   expect(text(mounted.root)).toContain('该消息暂无法打开对应帖子')
   expect(findAll(mounted.root, target => String(target.props.class).split(' ').includes('notification-open'))).toHaveLength(0)
-  expect(findAll(mounted.root, target => target.props.class === 'notification-footer')).toHaveLength(0)
+  expect(findAll(mounted.root, target => target.props['aria-label'] === '此条通知的更多操作')).toHaveLength(1)
   expect(findAll(mounted.root, target => target.props.class === 'notification-unread-dot')).toHaveLength(0)
   mounted.unmount()
 })
