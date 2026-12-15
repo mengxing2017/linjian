@@ -2,7 +2,7 @@ import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Input, Modal, Select, Space, Table, Tabs, Tag } from 'antd'
-import { ApiError, postSeed, type SeedBatch, type SeedPreviewInput, type SeedRow } from './api'
+import { ApiError, browserClient, createHomeMenuClient, postSeed, type SeedBatch, type SeedPreviewInput, type SeedRow } from './api'
 import { SeedPublishTimeField } from './seed-publish-time-field'
 import { AvatarTile, SeedAvatarPicker } from './seed-avatar-picker'
 import './post-seed.css'
@@ -15,6 +15,7 @@ import { notifySuccess } from '../../../shared/notify'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 
+const homeMenu = createHomeMenuClient(browserClient)
 function blank(index: number) {
   return {
     author_key: `author-${index}`,
@@ -70,6 +71,12 @@ export function PostSeed({
     queryKey: ['linjian', 'seed-avatars', school],
     queryFn: ({ signal }) => postSeed.avatars(school, signal),
     enabled: can('content.simulation.manage'),
+  })
+  const tags = useQuery({
+    queryKey: ['linjian', 'post-editor-tags', school],
+    queryFn: ({ signal }) => homeMenu.public(school, signal),
+    enabled: can('content.simulation.manage'),
+    retry: false,
   })
   const detail = useQuery({
     queryKey: ['linjian', 'seed-batch', school, selected],
@@ -149,6 +156,7 @@ export function PostSeed({
                   <Input aria-label="批次名称" maxLength={100} value={name} disabled={locked}
                     onChange={(event) => { setName(event.target.value); setPreview(undefined) }} />
                 </label>
+                {tags.isError && <Alert type="warning" title="标签列表加载失败，仍可手动输入标签" action={<Button disabled={locked} onClick={() => void tags.refetch()}>重试</Button>} />}
                 {rows.map((row, index) => {
                   const author = authors.find((candidate) => candidate.key === row.author_key)!
                   return (
@@ -165,9 +173,10 @@ export function PostSeed({
                           value={row.title} disabled={locked} onChange={(event) => edit(index, { title: event.target.value })} /></label>
                         <label>正文<Input.TextArea aria-label={`正文 ${index + 1}`} rows={4} value={row.content}
                           disabled={locked} onChange={(event) => edit(index, { content: event.target.value })} /></label>
-                        <label>标签（选填）<Input aria-label={`标签 ${index + 1}`} placeholder="多个标签用中文或英文逗号分隔"
-                          value={row.tags.join(',')} disabled={locked}
-                          onChange={(event) => edit(index, { tags: event.target.value.split(/[,，]/).filter(Boolean) })} /></label>
+                        <label>标签（选填）<Select mode="tags" aria-label={`标签 ${index + 1}`} placeholder="选择或输入标签"
+                          tokenSeparators={[',', '，']} value={row.tags} disabled={locked} loading={tags.isFetching}
+                          options={tags.data?.tags.map(tag => ({ value: tag.name, label: tag.name }))}
+                          onChange={(value) => edit(index, { tags: value })} /></label>
                       </div>
                       <section className="seed-author-section" aria-label={`帖子作者 ${index + 1}`}>
                         <div className="seed-author-fields">

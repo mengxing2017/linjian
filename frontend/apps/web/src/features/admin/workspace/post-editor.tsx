@@ -2,13 +2,14 @@ import { EmojiTextarea } from '../../../shared/emoji/emoji-textarea'
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Form, Image, Input, Modal, Select, Space, Upload } from 'antd'
-import { workspace, normalizePostContent, postFieldError, postImageAssetIds, type PostContentInput } from './api'
+import { workspace, browserClient, createHomeMenuClient, normalizePostContent, postFieldError, postImageAssetIds, type PostContentInput } from './api'
 import { ReviewImage } from './review-image'
 import { notifySuccess } from '../../../shared/notify'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 
 type EditorContent = Omit<PostContentInput, 'image_asset_ids'> & { images: string[] }
+const homeMenu = createHomeMenuClient(browserClient)
 
 function ContentForm({
   school,
@@ -30,6 +31,11 @@ function ContentForm({
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const [form] = Form.useForm<EditorContent>()
+  const tags = useQuery({
+    queryKey: ['linjian', 'post-editor-tags', school],
+    queryFn: ({ signal }) => homeMenu.public(school, signal),
+    retry: false,
+  })
   const [titleExpanded, setTitleExpanded] = useState(!!initial.title)
   const images = Form.useWatch('images', form) ?? initial.images
   const capture = useOperationScope(`${school}:${id ?? 'new'}`)
@@ -117,8 +123,10 @@ function ContentForm({
           },
         ]}
       >
-        <Select mode="tags" tokenSeparators={[',', '，']} />
+        <Select mode="tags" tokenSeparators={[',', '，']} loading={tags.isFetching}
+          options={tags.data?.tags.map(tag => ({ value: tag.name, label: tag.name }))} />
       </Form.Item>
+      {tags.isError && <Alert type="warning" title="标签列表加载失败，仍可手动输入标签" action={<Button onClick={() => void tags.refetch()}>重试</Button>} />}
       <Form.Item name="images" hidden>
         <Input />
       </Form.Item>
