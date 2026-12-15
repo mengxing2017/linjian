@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Empty, Input, InputNumber, Select, Space, Switch, Tag } from 'antd'
-import { useSchoolPermission } from '../workspace/permissions-context'
+import { SchoolPermissionsContext } from '../workspace/permissions-context'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { ApiError, operationsApi, type HomeEntryAction, type HomeEntryConfig, type HomeEntryDisplay, type HomeEntryIcon, type HomeEntryInput, type IconTone, type IconVisual } from './api'
 import { MediaPicker } from './media-picker'
@@ -34,7 +34,12 @@ function problem(item: HomeEntryInput) {
 }
 
 export function HomeEntryManagement({ school }: { school: string }) {
-  const can = useSchoolPermission(), writable = can('operation.home_entry.publish')
+  const { platform } = useContext(SchoolPermissionsContext)
+  if (!platform) return <Alert type="warning" title="首页快捷入口仅限平台管理员管理" />
+  return <HomeEntryEditor school={school} />
+}
+
+function HomeEntryEditor({ school }: { school: string }) {
   const setDirty = useUnsavedChanges()
   const cache = useQueryClient()
   const configKey = ['linjian','home-entry-config',school]
@@ -53,7 +58,7 @@ export function HomeEntryManagement({ school }: { school: string }) {
   useEffect(() => { setDirty(!!draft || !!editing); return () => setDirty(false) },[draft,editing,setDirty])
   function update(value: HomeEntryConfig) { previewTurn.current++; setPreview(undefined); setDraft(value) }
   function reorder(index: number, to: number) {
-    if (!list || !writable || busy || index === to || to < 0 || to >= list.items.length) return
+    if (!list || busy || index === to || to < 0 || to >= list.items.length) return
     const items = [...list.items]; const [item] = items.splice(index,1); items.splice(to,0,item); update({...list,items})
   }
   async function showPreview() {
@@ -66,7 +71,7 @@ export function HomeEntryManagement({ school }: { school: string }) {
     } catch (failure) { if (turn === previewTurn.current) setError(message(failure)) }
   }
   async function publish() {
-    if (!list || busy || !writable || conflict) return
+    if (!list || busy || conflict) return
     const invalid = list.items.find(item => problem(item))
     if (invalid) { setError(`${invalid.title}：${problem(invalid)}`); return }
     setBusy(true); setError('')
@@ -88,7 +93,7 @@ export function HomeEntryManagement({ school }: { school: string }) {
   }
   function edit(item: HomeEntryInput) { setEditorError(''); setEditing(item) }
   function saveEntry() {
-    if (!editing || !list || !writable || uploading) return
+    if (!editing || !list || uploading) return
     const errorText = problem(editing)
     if (errorText) { setEditorError(errorText); return }
     const action = editing.action.kind === 'mini_program'
@@ -102,24 +107,24 @@ export function HomeEntryManagement({ school }: { school: string }) {
   if (!list) return <p>加载中…</p>
   return <section className="home-entry-management">
     <div className="home-entry-toolbar"><Space><Tag>{list.revision ? `发布版本 ${list.revision}` : '尚未发布'}</Tag>{draft && <Tag color="gold">有未发布编辑</Tag>}</Space>
-      {writable && <Button type="primary" disabled={!draft || conflict} loading={busy} onClick={() => void publish()}>发布列表</Button>}
+      <Button type="primary" disabled={!draft || conflict} loading={busy} onClick={() => void publish()}>发布列表</Button>
     </div>
     {error && <Alert type="error" title={error} action={conflict ? <Button onClick={() => void reload()}>重新载入</Button> : undefined} />}
     <div className="home-entry-layout">
       <div className="home-entry-panel">
-        <div className="home-entry-toolbar"><strong>入口列表 · {list.items.length} 条</strong>{writable && <Button disabled={busy || list.items.length >= 100} onClick={() => edit(fresh())}>新增入口</Button>}</div>
+        <div className="home-entry-toolbar"><strong>入口列表 · {list.items.length} 条</strong><Button disabled={busy || list.items.length >= 100} onClick={() => edit(fresh())}>新增入口</Button></div>
         {!list.items.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无配置" /> : <ol className="home-entry-list">{list.items.map((item,index) =>
-          <li key={item.id} draggable={writable && !busy} onDragStart={() => { dragging.current = index }} onDragOver={event => event.preventDefault()} onDragEnd={() => { dragging.current = undefined }} onDrop={event => { event.preventDefault(); if (dragging.current !== undefined) reorder(dragging.current,index); dragging.current = undefined }}>
+          <li key={item.id} draggable={!busy} onDragStart={() => { dragging.current = index }} onDragOver={event => event.preventDefault()} onDragEnd={() => { dragging.current = undefined }} onDrop={event => { event.preventDefault(); if (dragging.current !== undefined) reorder(dragging.current,index); dragging.current = undefined }}>
             <Space size={7}>{iconImage(findIcon(item.icon_key), item.icon_tone)}<strong>{item.title}</strong>{item.promoted && <Tag color="gold">推广</Tag>}</Space>
             <div><Tag>{actions[item.action.kind]}</Tag><Tag>{legacyHome(item) ? '首页目标已停用' : entryStatus(item,isoTime(previewAt) ?? new Date().toISOString())}</Tag></div>
             <small>{item.starts_at ? inputTime(item.starts_at).replace('T',' ') : '不限开始'} — {item.ends_at ? inputTime(item.ends_at).replace('T',' ') : '不限截止'}</small>
-            {writable && <Space size={2}><Button size="small" disabled={busy || index === 0} aria-label={`上移 ${item.title}`} onClick={() => reorder(index,index-1)}>↑</Button><Button size="small" disabled={busy || index === list.items.length-1} aria-label={`下移 ${item.title}`} onClick={() => reorder(index,index+1)}>↓</Button><Button size="small" disabled={busy} onClick={() => edit(item)}>编辑</Button><Button size="small" danger disabled={busy} onClick={() => update({...list,items:list.items.filter(value => value.id !== item.id)})}>移除</Button></Space>}
+            <Space size={2}><Button size="small" disabled={busy || index === 0} aria-label={`上移 ${item.title}`} onClick={() => reorder(index,index-1)}>↑</Button><Button size="small" disabled={busy || index === list.items.length-1} aria-label={`下移 ${item.title}`} onClick={() => reorder(index,index+1)}>↓</Button><Button size="small" disabled={busy} onClick={() => edit(item)}>编辑</Button><Button size="small" danger disabled={busy} onClick={() => update({...list,items:list.items.filter(value => value.id !== item.id)})}>移除</Button></Space>
           </li>)}</ol>}
       </div>
       <aside className="home-entry-panel">
         <div className="home-entry-toolbar"><strong>首页预览</strong><Button size="small" onClick={() => void showPreview()}>预览</Button></div>
-        <div className="home-entry-toolbar"><label>自动轮播 <Switch aria-label="自动轮播" checked={list.carousel.autoplay} disabled={!writable || busy} onChange={autoplay => update({...list,carousel:{...list.carousel,autoplay}})} /></label>
-          <label>间隔（秒） <InputNumber aria-label="轮播间隔" size="small" min={3} max={15} precision={0} value={list.carousel.interval_seconds} disabled={!writable || busy || !list.carousel.autoplay} onChange={value => { if (value && value >= 3 && value <= 15) update({...list,carousel:{...list.carousel,interval_seconds:value}}) }} /></label></div>
+        <div className="home-entry-toolbar"><label>自动轮播 <Switch aria-label="自动轮播" checked={list.carousel.autoplay} disabled={busy} onChange={autoplay => update({...list,carousel:{...list.carousel,autoplay}})} /></label>
+          <label>间隔（秒） <InputNumber aria-label="轮播间隔" size="small" min={3} max={15} precision={0} value={list.carousel.interval_seconds} disabled={busy || !list.carousel.autoplay} onChange={value => { if (value && value >= 3 && value <= 15) update({...list,carousel:{...list.carousel,interval_seconds:value}}) }} /></label></div>
         <label>预览时间（北京时间）<Input aria-label="预览时间" type="datetime-local" value={previewAt} onChange={event => { previewTurn.current++; setPreview(undefined); setAt(event.target.value) }} /></label>
         <EntryPreview key={preview?.items.map(item => item.id).join(',') ?? ''} preview={preview} icons={icons} />
       </aside>
