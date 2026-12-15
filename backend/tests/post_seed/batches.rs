@@ -22,6 +22,67 @@ fn commit_input(batch: &Value, key: Uuid) -> CommitInput {
 }
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn seed_images_are_protected_and_committed_in_preview_order() {
+    let (pool, app, actor, school) = setup("images").await;
+    let bytes = linjian_api::community::south::adapter::postgres::post_seed::avatar_png(1).unwrap();
+    let first: Uuid = app
+        .media
+        .put(&actor, school, "post_image", bytes.clone(), Uuid::new_v4())
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let second: Uuid = app
+        .media
+        .put(&actor, school, "post_image", bytes, Uuid::new_v4())
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut input = preview_input();
+    input.rows[0].image_asset_ids = vec![second, first];
+    let preview = app.post_seeds.preview(&actor, school, input).await.unwrap();
+    let batch: Uuid = preview["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(
+        preview["preview_payload"]["rows"][0]["image_asset_ids"],
+        json!([second, first])
+    );
+    let protected: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM file_asset_leases WHERE draft_id=$1 AND expires_at>now()",
+    )
+    .bind(batch)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(protected, 2);
+    let key = Uuid::new_v4();
+    app.post_seeds
+        .commit(&actor, school, batch, commit_input(&preview, key))
+        .await
+        .unwrap();
+    app.post_seeds
+        .commit(&actor, school, batch, commit_input(&preview, key))
+        .await
+        .unwrap();
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT i.asset_id FROM post_images i JOIN posts p ON p.id=i.post_id WHERE p.seed_batch_id=$1 ORDER BY i.position")
+        .bind(batch).fetch_all(&pool).await.unwrap();
+    assert_eq!(ids, vec![second, first]);
+    let mut input = preview_input();
+    input.rows[0].image_asset_ids = vec![first, first];
+    let invalid = app.post_seeds.preview(&actor, school, input).await.unwrap();
+    assert!(
+        !invalid["preview_payload"]["errors"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn ordinary_own_posts_expose_only_server_formatted_publication_time() {
     let (pool, app, actor, school) = setup("publication_time").await;
     let member_id = app
