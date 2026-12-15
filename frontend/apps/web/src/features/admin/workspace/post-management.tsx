@@ -20,11 +20,13 @@ import { useOperationScope } from '../../../shared/use-operation-scope'
 export function PostManagement({
   school,
   platformAdmin,
+  schoolAdmin = false,
   context,
   publisherId,
 }: {
   school: string
   platformAdmin: boolean
+  schoolAdmin?: boolean
   context?: string
   publisherId?: string
 }) {
@@ -305,6 +307,7 @@ export function PostManagement({
                   school={school}
                   row={row}
                   disabled={disabled}
+                  canRestrict={(platformAdmin || (schoolAdmin && can('content.post.visibility'))) && typeof row.admin_author_only === 'boolean'}
                   review={setSelected}
                   recommend={q.data?.can_recommend ? setRecommendation : undefined}
                   edit={setEditor}

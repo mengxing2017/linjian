@@ -62,6 +62,7 @@ export function PostCards({
           {!detail && <Link to={`/community/${s}/posts/${p.id}`} aria-label={`查看全文：${p.display_label}`}>查看全文</Link>}
           <PrivateGallery sources={p.images} load={(source, signal, variant) => workspace.reviewImage(s, postImageAssetIds(s, [source])[0]!, signal, variant)} />
           {p.audience === 'author_only' && <p>🔒 仅自己可见 · 其他用户不可见，平台仍可按权限审核。</p>}
+          {detail && p.admin_author_only && p.author_id === user.id && <p>管理员已限制公开</p>}
           {(p.audit_status !== 'approved' || p.visibility !== 'visible') && <p className="community-comment-meta">
             {p.audit_status !== 'approved' && (p.audit_status === 'pending' ? '待审核' : '审核未通过')}{p.visibility !== 'visible' && ' · 已隐藏'}
           </p>}
@@ -71,7 +72,7 @@ export function PostCards({
               return (
                 <Button
                   key={kind}
-                  disabled={busy || (!active && p.audience === 'author_only') || p.audit_status !== 'approved' || p.visibility !== 'visible'}
+                  disabled={busy || p.admin_author_only || (!active && p.audience === 'author_only') || p.audit_status !== 'approved' || p.visibility !== 'visible'}
                   onClick={() =>
                     run(() =>
                       workspace.mutate(
@@ -119,14 +120,14 @@ export function PostCards({
             </Button>
             {p.author_id === user.id && (
               <>
-                <Button disabled={busy} onClick={async () => {
+                {(!p.admin_author_only || p.audience !== 'author_only') && <Button disabled={busy} onClick={async () => {
                   const audience = p.audience === 'author_only' ? 'public' : 'author_only'
                   if (await dialogs.confirm(audience === 'author_only' ? '设为仅自己可见后，其他用户将无法查看和互动。此前被保存或转发的内容无法自动撤回。' : '恢复后，帖子仍需符合审核及上架要求。'))
                     void run(async () => {
                       try { await communityApi.setAudience(s, p.id, { audience, revision: p.revision }) }
                       catch (cause) { await communityApi.post(s, p.id); throw cause }
                     })
-                }}>{p.audience === 'author_only' ? '恢复公开' : '设为仅自己可见'}</Button>
+                }}>{p.audience === 'author_only' ? '恢复公开' : '设为仅自己可见'}</Button>}
                 <Button
                   onClick={() => {
                     onEdit(p)

@@ -47,6 +47,7 @@ export function postColumns(
       ),
     },
     { title: '作者范围', width: 130, render: (_, row) => row.audience === 'author_only' ? '🔒 仅自己可见' : '公开' },
+    { title: '管理限制', width: 140, render: (_, row) => row.admin_author_only ? '仅作者可见' : '—' },
     { title: '投稿来源', width: 140, render: (_, row) => ({ miniapp: '小程序投稿', web: '后台直接发布', seed: '运营仿真' })[row.created_via] },
     { title: '模拟批次', dataIndex: 'seed_batch_id', width: 180, ellipsis: true },
     { title: '创建操作者', dataIndex: 'created_by', width: 180, ellipsis: true },

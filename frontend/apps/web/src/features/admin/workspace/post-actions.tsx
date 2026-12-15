@@ -6,6 +6,7 @@ export function PostRowActions({
   school,
   row,
   disabled,
+  canRestrict,
   review,
   recommend,
   edit,
@@ -14,6 +15,7 @@ export function PostRowActions({
   school: string
   row: PostManagementView
   disabled: boolean
+  canRestrict?: boolean
   recommend?: (id: string) => void
   review: (id: string) => void
   edit: (id: string) => void
@@ -44,6 +46,19 @@ export function PostRowActions({
           },
         ]
       : []),
+    ...(canRestrict ? [{
+      key: 'author-only',
+      label: row.admin_author_only ? '解除仅作者可见' : '设为仅作者可见',
+      disabled,
+      onClick: async () => {
+        const message = row.admin_author_only
+          ? '确认解除限制？帖子将按作者设置、审核和上下架状态决定是否公开。'
+          : '设置后，仅作者可在社区查看此帖，其他用户打开时会看到「该帖子已隐藏」。'
+        if (await dialogs.confirm(message)) {
+          await act(() => workspace.postManagement.authorOnly(school, row.id, row.revision, !row.admin_author_only))
+        }
+      },
+    }] : []),
     {
       key: 'delete',
       label: '删除',

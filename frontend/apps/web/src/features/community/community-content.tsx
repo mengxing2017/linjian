@@ -6,7 +6,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSchools, useSchoolDirectory } from '../school-context'
 import { PaginationControls } from '../../shared/pagination-controls'
-import { workspace, communityApi, isContentHidden, type User, type Post } from './api'
+import { workspace, communityApi, isContentHidden, isPostAdminHidden, type User, type Post } from './api'
 import { PostCards } from './post-cards'
 import { PostComments } from './post-comments'
 import { PostEditor } from './post-editor'
@@ -78,7 +78,7 @@ export function CommunityContent({ user }: { user: User }) {
   const comments = useQuery({
     queryKey: ['business', s, 'comment-threads', params.id, user.id, commentPage],
     queryFn: () => communityApi.commentThreads(s, params.id!, commentPage),
-    enabled: !!s && !!params.id && !preferences.hidden('post', params.id) && !isContentHidden(detail.error),
+    enabled: !!s && !!params.id && detail.isSuccess && !preferences.hidden('post', params.id),
     gcTime: 0,
   })
   const reactions = useQuery({
@@ -181,6 +181,7 @@ export function CommunityContent({ user }: { user: User }) {
       </section>
     )
   const hiddenPost = !!params.id && (preferences.hidden('post', params.id) || isContentHidden(detail.error))
+  const adminHidden = isPostAdminHidden(detail.error)
   const list = hiddenPost || (params.id && detail.isError) ? [] : params.id ? (detail.data ? [detail.data] : []) : (posts.data?.items ?? [])
   const filtered = list
     .filter(
@@ -231,7 +232,7 @@ export function CommunityContent({ user }: { user: User }) {
             </Button>
           ))}
         </nav>
-        {(error || posts.error || (detail.error && !isContentHidden(detail.error))) && (
+        {!adminHidden && (error || posts.error || (detail.error && !isContentHidden(detail.error))) && (
           <Alert
             type="error"
             showIcon
@@ -265,8 +266,8 @@ export function CommunityContent({ user }: { user: User }) {
                 setView('publish')
               }}
             />
-            {hiddenPost && <section role="status"><p>该帖子已被你屏蔽，无法查看详情</p><Button onClick={() => navigate(`/community?school=${encodeURIComponent(s)}`)}>返回列表</Button></section>}
-            {!filtered.length && !hiddenPost && <p>暂无内容</p>}
+            {adminHidden ? <p role="status">该帖子已隐藏</p> : hiddenPost && <section role="status"><p>该帖子已被你屏蔽，无法查看详情</p><Button onClick={() => navigate(`/community?school=${encodeURIComponent(s)}`)}>返回列表</Button></section>}
+            {!filtered.length && !hiddenPost && !adminHidden && <p>暂无内容</p>}
             {!params.id && (
               <PaginationControls
                 page={page}
@@ -277,7 +278,7 @@ export function CommunityContent({ user }: { user: User }) {
             )}
             {params.id && !hiddenPost && !detail.isError && (
               <PostComments
-                readOnly={detail.data?.audience === 'author_only'}
+                readOnly={detail.data?.audience === 'author_only' || detail.data?.admin_author_only === true}
                 form={commentForm}
                 school={s}
                 postId={params.id}
