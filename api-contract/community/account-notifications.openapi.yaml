@@ -88,6 +88,24 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/v1/miniapp/notifications/{id}:
+    delete:
+      operationId: deleteAccountNotification
+      description: Removes a notification from the authenticated recipient's inbox using current account and school visibility. Missing, already deleted, and out-of-scope IDs return the same completion. No request body or query parameters are accepted.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Deletion completed, including when no visible notification matched
+          headers:
+            Cache-Control: { schema: { const: 'private, no-store' } }
+          content:
+            application/vnd.api+json:
+              schema: { type: object, required: [data], properties: { data: { type: 'null' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/v1/miniapp/notifications/{id}/read:
     post:
       operationId: readAccountNotification
