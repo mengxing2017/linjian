@@ -294,17 +294,18 @@ impl Store for Repository {
             Command::HomeEntries(command) => home_entries::execute(&mut tx, a, s, command).await?,
             Command::Services(command) => services::execute(&mut tx, a, s, command).await?,
             Command::PostOptions { page, context } => {
-                if !matches!(
-                    context.as_str(),
-                    "operation.banner.create"
-                        | "operation.banner.update"
-                        | "operation.home_entry.read"
-                ) {
-                    return Err(Error::Forbidden);
+                let school = school(s)?;
+                match context.as_str() {
+                    crate::schools::domain::permissions::HOME_ENTRY_READ_CONTEXT => {
+                        preview::platform_school_read(&mut tx, a, school).await?;
+                    }
+                    "operation.banner.create" | "operation.banner.update" => {
+                        auth_read(&mut tx, a, s, &context).await?;
+                    }
+                    _ => return Err(Error::Forbidden),
                 }
-                auth_read(&mut tx, a, s, &context).await?;
                 let (limit, offset) = page.fetch_bounds()?;
-                let rows: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title,'content',content,'images',linjian_post_image_urls(id)) FROM posts WHERE school_id=$1 AND linjian_post_public(posts) AND (title ILIKE $2 OR content ILIKE $2) ORDER BY created_at DESC,id LIMIT $3 OFFSET $4").bind(school(s)?).bind(format!("%{}%",page.search.as_deref().unwrap_or(""))).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
+                let rows: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title,'content',content,'images',linjian_post_image_urls(id)) FROM posts WHERE school_id=$1 AND linjian_post_public(posts) AND (title ILIKE $2 OR content ILIKE $2) ORDER BY created_at DESC,id LIMIT $3 OFFSET $4").bind(school).bind(format!("%{}%",page.search.as_deref().unwrap_or(""))).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
                 let rows: Vec<Value> = rows
                     .into_iter()
                     .map(|row| {

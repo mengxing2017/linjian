@@ -6,9 +6,6 @@ use crate::operations::domain::{
 };
 use chrono::{DateTime, Utc};
 
-const READ: &str = "operation.home_entry.read";
-const PUBLISH: &str = "operation.home_entry.publish";
-
 fn inherit_tones(input: &mut Config, before: &Config) {
     for entry in &mut input.items {
         if entry.icon_tone.is_none() {
@@ -153,12 +150,11 @@ pub(super) async fn execute(
     let school = school(scope)?;
     match command {
         Command::Read => {
-            auth_read(tx, actor, scope, READ).await?;
+            preview::platform_school_read(tx, actor, school).await?;
             Ok(json!({"id":school,"server_time":Utc::now(),"config":config(tx,school).await?}))
         }
         Command::Publish(mut input) => {
-            auth(tx, actor, scope, READ).await?;
-            auth(tx, actor, scope, PUBLISH).await?;
+            preview::platform_school_write(tx, actor, school).await?;
             let before = config(tx, school).await?;
             if before.revision != input.revision {
                 return Err(Error::Conflict);
@@ -199,12 +195,12 @@ pub(super) async fn execute(
             Ok(json!({"id":school,"server_time":Utc::now(),"config":published}))
         }
         Command::Preview(mut preview) => {
-            auth_read(tx, actor, scope, READ).await?;
+            super::preview::platform_school_read(tx, actor, school).await?;
             inherit_tones(&mut preview.config, &config(tx, school).await?);
             display(tx, school, &preview.config, preview.at, true).await
         }
         Command::Icons => {
-            auth_read(tx, actor, scope, READ).await?;
+            preview::platform_school_read(tx, actor, school).await?;
             let items: Vec<_> = icons()
                 .map(|icon| {
                     let mut value = json!(icon);

@@ -1,5 +1,6 @@
 //! Shared persistence for short-lived, actor-bound business confirmations.
 use crate::business::{Actor, Error, Result, hash, require};
+use crate::schools::domain::permissions::{HOME_ENTRY_ARTWORK_CONTEXT, HOME_ENTRY_READ_CONTEXT};
 use serde_json::{Value, json};
 use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
@@ -22,6 +23,9 @@ pub async fn authorize_read(
     s: Option<Uuid>,
     role: &str,
 ) -> Result<()> {
+    if matches!(role, HOME_ENTRY_READ_CONTEXT | HOME_ENTRY_ARTWORK_CONTEXT) {
+        return platform_school_read(tx, a, s.ok_or(Error::Forbidden)?).await;
+    }
     let Some(school) = s else {
         return platform_read(tx, a).await;
     };
@@ -56,12 +60,36 @@ pub async fn platform(tx: &mut Transaction<'_, Postgres>, a: &Actor) -> Result<(
         .ok_or(Error::Forbidden)?;
     Ok(())
 }
+pub(crate) async fn platform_school_read(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &Actor,
+    school: Uuid,
+) -> Result<()> {
+    platform_read(tx, actor).await?;
+    crate::miniapp_users::south::adapter::postgres::guard_read(tx, actor, school).await
+}
+
+pub(crate) async fn platform_school_write(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &Actor,
+    school: Uuid,
+) -> Result<()> {
+    actor.platform()?;
+    super::permissions::fence(tx, school, false).await?;
+    platform(tx, actor).await?;
+    platform_read(tx, actor).await?;
+    super::profiles::share_active_school(tx, school).await
+}
+
 pub async fn authorize(
     tx: &mut Transaction<'_, Postgres>,
     a: &Actor,
     s: Option<Uuid>,
     role: &str,
 ) -> Result<()> {
+    if role == HOME_ENTRY_ARTWORK_CONTEXT {
+        return platform_school_write(tx, a, s.ok_or(Error::Forbidden)?).await;
+    }
     if let Some(school) = s {
         super::permissions::fence(tx, school, false).await?;
     }

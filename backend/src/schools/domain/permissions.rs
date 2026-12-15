@@ -5,15 +5,17 @@ use std::{
     sync::OnceLock,
 };
 
-pub const CATALOG_VERSION: &str = "2026-12-15.1";
+pub const CATALOG_VERSION: &str = "2026-12-15.2";
+pub(crate) const HOME_ENTRY_READ_CONTEXT: &str = "operation.home_entry.read";
+pub(crate) const HOME_ENTRY_ARTWORK_CONTEXT: &str = "operation.home_entry.publish";
 
 pub fn artwork_context(permission: &str, writing: bool) -> Result<&'static str> {
     match permission {
         "school.profile.update" => Ok("school.profile."),
         "operation.qrcode.create" | "operation.qrcode.update" => Ok("operation.qrcode."),
         "operation.banner.create" | "operation.banner.update" => Ok("operation.banner."),
-        "operation.home_entry.publish" => Ok("operation.home_entry."),
-        "operation.home_entry.read" if !writing => Ok("operation.home_entry."),
+        HOME_ENTRY_ARTWORK_CONTEXT => Ok("operation.home_entry."),
+        HOME_ENTRY_READ_CONTEXT if !writing => Ok("operation.home_entry."),
         "school.profile.read" if !writing => Ok("school.profile."),
         "operation.qrcode.read" if !writing => Ok("operation.qrcode."),
         "operation.banner.read" if !writing => Ok("operation.banner."),
@@ -211,16 +213,18 @@ mod tests {
     }
     #[test]
     fn catalog_is_complete_unique_and_dependencies_are_known() {
-        assert_eq!(catalog().len(), 50);
+        assert_eq!(catalog().len(), 48);
         assert!(catalog().iter().all(|definition| !matches!(
             definition.key.as_str(),
             "audit.school.read"
                 | "source.binding.read"
                 | "resource.school.read"
                 | "resource.school.write"
+                | HOME_ENTRY_READ_CONTEXT
+                | HOME_ENTRY_ARTWORK_CONTEXT
         )));
         let keys: BTreeSet<_> = catalog().iter().map(|definition| &definition.key).collect();
-        assert_eq!(keys.len(), 50);
+        assert_eq!(keys.len(), 48);
         for definition in catalog() {
             assert!(
                 definition
