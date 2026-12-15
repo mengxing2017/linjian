@@ -5,10 +5,11 @@ import { PostSeed } from './post-seed'
 import { postSeed, type SeedBatch } from './api'
 import { SchoolPermissionsContext } from './permissions-context'
 
-const { loadTags } = vi.hoisted(() => ({ loadTags: vi.fn() }))
+const { loadTags, upload } = vi.hoisted(() => ({ loadTags: vi.fn(), upload: vi.fn() }))
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   createHomeMenuClient: () => ({ public: loadTags }),
+  workspace: { upload },
   postSeed: {
     preview: vi.fn(),
     commit: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('./api', async (original) => ({
     authorAvatar: vi.fn(),
   },
 }))
+vi.mock('./review-image', () => ({ ReviewImage: ({ source }: { source: string }) => <span>{source}</span> }))
 class ResizeObserver {
   observe() {}
   unobserve() {}
@@ -97,6 +99,7 @@ function avatarCatalog(count = 3) {
 }
 beforeEach(() => {
   loadTags.mockResolvedValue({ tags: [{ name: '校园活动' }, { name: '失物招领' }] })
+  upload.mockResolvedValue({ url: '/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001' })
   const page = { items: [], page: { number: 1, size: 20, has_more: false } }
   vi.mocked(postSeed.list).mockResolvedValue(page)
   vi.mocked(postSeed.authors).mockResolvedValue(page)
@@ -129,6 +132,31 @@ async function generate() {
   fireEvent.click(screen.getByRole('button', { name: '生成预览' }))
   await screen.findByText('固定作者')
 }
+it('uploads images per post, previews the chosen images and invalidates the preview on removal', async () => {
+  vi.mocked(postSeed.preview).mockResolvedValue({ ...preview, preview_payload: { ...preview.preview_payload, rows: [{ ...preview.preview_payload.rows[0], image_asset_ids: ['00000000-0000-4000-8000-000000000001'] }] } })
+  show()
+  const picker = document.querySelector<HTMLInputElement>('input[type=file]')!
+  fireEvent.change(picker, { target: { files: [new File(['image'], 'campus.png', { type: 'image/png' })] } })
+  await screen.findByRole('button', { name: '移除图片 1' })
+  await generate()
+  expect(screen.getAllByText('/api/v1/schools/school/media/00000000-0000-4000-8000-000000000001')).toHaveLength(2)
+  expect(postSeed.preview).toHaveBeenCalledWith('school', expect.objectContaining({
+    rows: [expect.objectContaining({ image_asset_ids: ['00000000-0000-4000-8000-000000000001'] })],
+  }))
+  fireEvent.click(screen.getByRole('button', { name: '移除图片 1' }))
+  expect(screen.queryByRole('button', { name: '确认提交批次' })).toBeNull()
+})
+it('blocks preview after upload failure until the image is removed or retried', async () => {
+  upload.mockRejectedValueOnce(new Error('上传失败'))
+  show()
+  fireEvent.change(document.querySelector<HTMLInputElement>('input[type=file]')!, { target: { files: [new File(['image'], 'campus.png', { type: 'image/png' })] } })
+  await screen.findByText('上传失败')
+  expect(screen.getByRole('button', { name: '生成预览' }).hasAttribute('disabled')).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }))
+  await screen.findByRole('button', { name: '移除图片 1' })
+  expect(screen.getByRole('button', { name: '生成预览' }).hasAttribute('disabled')).toBe(false)
+  expect(upload.mock.calls[0][1]).toBe(upload.mock.calls[1][1])
+})
 it('lists and searches school tags and includes the selected tag in the preview', async () => {
   show()
   const input = screen.getByRole('combobox', { name: '标签 1' })
