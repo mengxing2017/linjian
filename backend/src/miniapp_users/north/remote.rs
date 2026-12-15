@@ -117,7 +117,7 @@ async fn status(
     v: Input,
 ) -> Result<ApiResponse> {
     Repository(a.pool)
-        .status(&actor, Some(s), id, v.decode("miniapp-user-statuses")?)
+        .status(&actor, Some(s), id, decode_status(v)?)
         .await?;
     Ok(completed())
 }
@@ -128,9 +128,17 @@ async fn platform_status(
     v: Input,
 ) -> Result<ApiResponse> {
     Repository(a.pool)
-        .status(&actor, None, id, v.decode("miniapp-user-statuses")?)
+        .status(&actor, None, id, decode_status(v)?)
         .await?;
     Ok(completed())
+}
+fn decode_status(input: Input) -> Result<StatusInput> {
+    let status: StatusInput = input.decode("miniapp-user-statuses")?;
+    crate::business::require(
+        status.operation.is_some() || status.status != "banned",
+        "请刷新后台并选择封禁时长",
+    )?;
+    Ok(status)
 }
 async fn profile(State(a): State<Application>, actor: Actor) -> Result<ApiResponse> {
     crate::business::require(!actor.is_admin_browser(), "请使用小程序身份")?;

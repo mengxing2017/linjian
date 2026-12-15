@@ -24,7 +24,7 @@ fn record_session_result<T>(stage: &'static str, started: std::time::Instant, re
         Err(Error::SessionRevoked) => "revoked",
         Err(Error::RefreshReused) => "reused",
         Err(Error::RefreshExpired) => "expired",
-        Err(Error::MiniappBanned) => "banned",
+        Err(Error::MiniappBanned | Error::MiniappBannedUntil(_)) => "banned",
         Err(Error::SchoolUnavailable | Error::Forbidden) => "scope_unavailable",
         Err(Error::Unauthorized) => "invalid",
         Err(Error::Database(_)) => "database_failed",

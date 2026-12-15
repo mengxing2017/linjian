@@ -22,6 +22,10 @@ pub struct UserView {
     pub post_count: i64,
     pub created_at: DateTime<Utc>,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ban_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ban_expires_at: Option<DateTime<Utc>>,
     pub revision: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history: Option<Vec<serde_json::Value>>,
@@ -114,6 +118,53 @@ pub struct StatusInput {
     pub status: String,
     pub reason: String,
     pub revision: i64,
+    pub operation: Option<BanOperation>,
+    pub ban_id: Option<Uuid>,
+    pub duration_seconds: Option<i64>,
+    pub ban_expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BanOperation {
+    Ban,
+    Adjust,
+    Unban,
+}
+
+pub const MAX_BAN_DAYS: i64 = 365;
+
+impl StatusInput {
+    pub fn validate(&self) -> Result<()> {
+        let valid = match self.operation {
+            Some(BanOperation::Ban) => {
+                self.status == "banned"
+                    && self.ban_id.is_none()
+                    && self.ban_expires_at.is_none()
+                    && self.duration_seconds.is_some_and(|seconds| {
+                        (86_400..=MAX_BAN_DAYS * 86_400).contains(&seconds) && seconds % 86_400 == 0
+                    })
+            }
+            Some(BanOperation::Adjust) => {
+                self.status == "banned"
+                    && self.ban_id.is_some()
+                    && self.ban_expires_at.is_some()
+                    && self.duration_seconds.is_none()
+            }
+            Some(BanOperation::Unban) => {
+                self.status == "normal"
+                    && self.ban_expires_at.is_none()
+                    && self.duration_seconds.is_none()
+            }
+            None => {
+                matches!(self.status.as_str(), "normal" | "banned")
+                    && self.ban_id.is_none()
+                    && self.ban_expires_at.is_none()
+                    && self.duration_seconds.is_none()
+            }
+        };
+        require(valid, "封禁操作或时长无效")
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

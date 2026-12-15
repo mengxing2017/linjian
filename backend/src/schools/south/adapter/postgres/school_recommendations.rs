@@ -47,7 +47,7 @@ impl Store for Repository {
             .await?;
         crate::miniapp_users::south::adapter::postgres::guard_session(&mut transaction, actor)
             .await?;
-        let account = sqlx::query("SELECT a.bound_school_id FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 AND a.active AND u.status='normal'")
+        let account = sqlx::query("SELECT a.bound_school_id FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 AND a.active AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal'")
             .bind(actor.id).fetch_optional(&mut *transaction).await?.ok_or(Error::Unauthorized)?;
         let bound: Option<Uuid> = account.get("bound_school_id");
         require(
@@ -68,7 +68,7 @@ impl Store for Repository {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *transaction)
             .await?;
-        let attempt = sqlx::query("SELECT a.id,a.active,a.bound_school_id,u.status FROM miniapp_onboarding_attempts t LEFT JOIN miniapp_identities i ON i.app_id=t.app_id AND i.openid=t.openid LEFT JOIN accounts a ON a.id=i.account_id LEFT JOIN miniapp_users u ON u.account_id=a.id WHERE t.token_hash=$1 AND NOT t.cancelled AND NOT t.completed AND t.expires_at>now()")
+        let attempt = sqlx::query("SELECT a.id,a.active,a.bound_school_id,linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp()) AS status FROM miniapp_onboarding_attempts t LEFT JOIN miniapp_identities i ON i.app_id=t.app_id AND i.openid=t.openid LEFT JOIN accounts a ON a.id=i.account_id LEFT JOIN miniapp_users u ON u.account_id=a.id WHERE t.token_hash=$1 AND NOT t.cancelled AND NOT t.completed AND t.expires_at>now()")
             .bind(hash(ticket)).fetch_optional(&mut *transaction).await?.ok_or(Error::Unauthorized)?;
         if attempt.get::<Option<Uuid>, _>("id").is_some() {
             require(

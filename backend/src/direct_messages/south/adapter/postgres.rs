@@ -132,7 +132,7 @@ async fn sending_reason(tx: &mut Tx<'_>, actor: &Actor, value: &Value) -> Result
                 .bind(OFFICIAL)
                 .fetch_one(&mut **tx)
                 .await?;
-        let normal: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_users u JOIN accounts a ON a.id=u.account_id WHERE a.id=$1 AND a.active AND a.lifecycle_state='active' AND u.status='normal')").bind(uuid(value,"low_account_id")?).fetch_one(&mut **tx).await?;
+        let normal: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_users u JOIN accounts a ON a.id=u.account_id WHERE a.id=$1 AND a.active AND a.lifecycle_state='active' AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal')").bind(uuid(value,"low_account_id")?).fetch_one(&mut **tx).await?;
         return Ok((!enabled || !normal).then(|| "messaging_unavailable".into()));
     }
     let target = if uuid(value, "low_account_id")? == actor.id {
@@ -472,7 +472,7 @@ impl DirectMessageStore for Repository {
                 require(["complaint","content","account"].contains(&reason.as_str()),"联系事由无效")?;
                 let basis=text(&input.internal_basis,1,1000)?;
                 let target=input.target_account_id;
-                let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 AND a.active AND a.lifecycle_state='active' AND u.status='normal')").bind(target).fetch_one(&mut *tx).await?;
+                let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 AND a.active AND a.lifecycle_state='active' AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal')").bind(target).fetch_one(&mut *tx).await?;
                 if !valid {return Err(Error::NotFound);}
                 let existing:Option<Uuid>=sqlx::query_scalar("SELECT id FROM dm_conversations WHERE official_identity_id=$1 AND low_account_id=$2").bind(OFFICIAL).bind(target).fetch_optional(&mut *tx).await?;
                 let id=if let Some(id)=existing {id} else {

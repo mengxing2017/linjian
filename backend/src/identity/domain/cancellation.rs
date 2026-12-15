@@ -99,7 +99,10 @@ impl GovernanceQuery {
         if blocks {
             require(self.phase.is_none(), "禁令查询不支持清理阶段")?;
             require(
-                matches!(self.status.as_deref(), None | Some("active" | "revoked")),
+                matches!(
+                    self.status.as_deref(),
+                    None | Some("active" | "revoked" | "expired")
+                ),
                 "禁令状态无效",
             )?;
             if let Some(nickname) = &self.nickname {

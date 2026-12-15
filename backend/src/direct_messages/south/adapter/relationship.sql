@@ -3,8 +3,8 @@ SELECT jsonb_build_object(
     'avatar_url',CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/miniapp/avatar-assets/'||u.avatar_asset_id WHEN u.default_avatar_key IS NOT NULL THEN '/api/v1/miniapp/default-avatar-assets/'||u.default_avatar_key ELSE NULL END,
     'following',r.following,'followed_by',r.followed_by,'is_mutual',r.following AND r.followed_by,
     'blocked_by_me',r.blocked_by_me,
-    'can_message',r.following AND r.followed_by AND NOT r.blocked AND u.status='normal',
-    'message_disabled_reason',CASE WHEN r.blocked OR u.status<>'normal' THEN 'messaging_unavailable' WHEN NOT(r.following AND r.followed_by) THEN 'mutual_follow_required' ELSE NULL END
+    'can_message',r.following AND r.followed_by AND NOT r.blocked AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal',
+    'message_disabled_reason',CASE WHEN r.blocked OR linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())<>'normal' THEN 'messaging_unavailable' WHEN NOT(r.following AND r.followed_by) THEN 'mutual_follow_required' ELSE NULL END
 )
 FROM accounts a JOIN miniapp_users u ON u.account_id=a.id
 JOIN schools s ON s.id=$1 AND s.active

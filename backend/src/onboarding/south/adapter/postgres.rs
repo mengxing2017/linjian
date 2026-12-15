@@ -108,7 +108,13 @@ impl Store for Repository {
             )
             .await?;
             if status != "normal" {
-                return Err(Error::MiniappBanned);
+                return Err(
+                    crate::miniapp_users::south::adapter::postgres::banned_error(
+                        &mut transaction,
+                        account,
+                    )
+                    .await?,
+                );
             }
             sqlx::query("SELECT id FROM accounts WHERE id=$1 AND active AND account_kind='ordinary' FOR UPDATE").bind(account).fetch_optional(&mut *transaction).await?.ok_or(Error::Unauthorized)?;
         }

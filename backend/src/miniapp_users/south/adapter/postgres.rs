@@ -5,6 +5,7 @@ use crate::{
         south::port::{ProfileStore, RegistrationStore},
     },
 };
+use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
@@ -13,7 +14,7 @@ pub mod registration;
 pub mod school_binding;
 #[derive(Clone)]
 pub struct Repository(pub PgPool);
-const VIEW: &str = "SELECT u.account_id AS id,a.lifecycle_state,CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/miniapp/avatar-assets/'||u.avatar_asset_id WHEN a.lifecycle_state='active' AND u.default_avatar_key IS NOT NULL THEN '/api/v1/miniapp/default-avatar-assets/'||u.default_avatar_key ELSE NULL END AS avatar_url,u.avatar_asset_id,u.nickname,a.account_kind,u.mobile,coalesce((SELECT status FROM miniapp_phone_bindings WHERE account_id=u.account_id),'unverified') AS phone_status,a.bound_school_id AS school_id,s.name AS school_name,(SELECT count(*) FROM posts p WHERE p.author_id=u.account_id AND p.school_id=a.bound_school_id AND p.visibility<>'deleted') AS post_count,u.created_at,u.status,u.revision FROM miniapp_users u JOIN accounts a ON a.id=u.account_id LEFT JOIN schools s ON s.id=a.bound_school_id";
+const VIEW: &str = "SELECT u.account_id AS id,a.lifecycle_state,CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/miniapp/avatar-assets/'||u.avatar_asset_id WHEN a.lifecycle_state='active' AND u.default_avatar_key IS NOT NULL THEN '/api/v1/miniapp/default-avatar-assets/'||u.default_avatar_key ELSE NULL END AS avatar_url,u.avatar_asset_id,u.nickname,a.account_kind,u.mobile,coalesce((SELECT status FROM miniapp_phone_bindings WHERE account_id=u.account_id),'unverified') AS phone_status,a.bound_school_id AS school_id,s.name AS school_name,(SELECT count(*) FROM posts p WHERE p.author_id=u.account_id AND p.school_id=a.bound_school_id AND p.visibility<>'deleted') AS post_count,u.created_at,linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp()) AS status,CASE WHEN u.ban_expires_at>statement_timestamp() THEN u.ban_id END AS ban_id,CASE WHEN u.ban_expires_at>statement_timestamp() THEN u.ban_expires_at END AS ban_expires_at,u.revision FROM miniapp_users u JOIN accounts a ON a.id=u.account_id LEFT JOIN schools s ON s.id=a.bound_school_id";
 fn decode(v: Value) -> Result<UserView> {
     serde_json::from_value(v).map_err(|_| Error::Unavailable)
 }
@@ -42,7 +43,7 @@ pub async fn read_user(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<(Option<Uuid>, String, i64)> {
-    let row = sqlx::query("SELECT a.bound_school_id,a.lifecycle_state,a.active,u.status,u.revision FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1")
+    let row = sqlx::query("SELECT a.bound_school_id,a.lifecycle_state,a.active,linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp()) AS status,u.revision FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1")
         .bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     if row.get::<String, _>("lifecycle_state") != "active" {
         return Err(Error::Policy("account_cancelled"));
@@ -61,6 +62,14 @@ pub async fn lock_user(
     id: Uuid,
 ) -> Result<(Option<Uuid>, String, i64)> {
     lock_user_rows(tx, id, false).await
+}
+pub async fn banned_error(connection: &mut sqlx::PgConnection, account: Uuid) -> Result<Error> {
+    let expiry: Option<DateTime<Utc>> =
+        sqlx::query_scalar("SELECT ban_expires_at FROM miniapp_users WHERE account_id=$1")
+            .bind(account)
+            .fetch_one(connection)
+            .await?;
+    Ok(expiry.map_or(Error::MiniappBanned, Error::MiniappBannedUntil))
 }
 async fn lock_user_rows(
     tx: &mut Transaction<'_, Postgres>,
@@ -85,7 +94,7 @@ async fn lock_user_rows(
         return Err(Error::Policy("account_cancelled"));
     }
     let row =
-        sqlx::query("SELECT status,revision FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
+        sqlx::query("SELECT linjian_miniapp_status(status,ban_expires_at,statement_timestamp()) AS status,revision FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
             .bind(id)
             .fetch_optional(&mut **tx)
             .await?
@@ -124,7 +133,7 @@ impl Repository {
         }
         let scope = school.or(q.school_id);
         let sql = format!(
-            "SELECT to_jsonb(v) FROM ({VIEW} WHERE ($1::uuid IS NULL OR a.bound_school_id=$1) AND (NOT $2 OR a.bound_school_id IS NULL) AND ($3::text IS NULL OR u.status=$3) AND ($4::text IS NULL OR u.nickname ILIKE '%'||$4||'%') AND ($5::text IS NULL OR u.mobile LIKE '%'||$5||'%') AND ($6::timestamptz IS NULL OR u.created_at>=$6) AND ($7::timestamptz IS NULL OR u.created_at<=$7) AND a.account_kind=coalesce($10,'ordinary') ORDER BY {order} LIMIT $8 OFFSET $9) v"
+            "SELECT to_jsonb(v) FROM ({VIEW} WHERE ($1::uuid IS NULL OR a.bound_school_id=$1) AND (NOT $2 OR a.bound_school_id IS NULL) AND ($3::text IS NULL OR linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())=$3) AND ($4::text IS NULL OR u.nickname ILIKE '%'||$4||'%') AND ($5::text IS NULL OR u.mobile LIKE '%'||$5||'%') AND ($6::timestamptz IS NULL OR u.created_at>=$6) AND ($7::timestamptz IS NULL OR u.created_at<=$7) AND a.account_kind=coalesce($10,'ordinary') ORDER BY {order} LIMIT $8 OFFSET $9) v"
         );
         let rows: Vec<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(scope)
@@ -147,7 +156,7 @@ impl Repository {
         if school.is_some() && v.school_id != school {
             return Err(Error::NotFound);
         }
-        let records:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('created_at',created_at,'actor_id',actor_id,'action',action,'reason',detail->>'reason','from',detail->>'from','to',detail->>'to') FROM audit_events WHERE object_id=$1 AND action='miniapp_user.status' AND ($2 OR school_id=$3) ORDER BY created_at DESC,id DESC LIMIT 50").bind(id).bind(a.platform_admin).bind(school).fetch_all(&self.0).await?;
+        let records:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('created_at',created_at,'actor_id',actor_id,'action',action,'reason',detail->>'reason','from',detail->>'from','to',detail->>'to','operation',detail->>'operation','ban_id',detail->>'ban_id','previous_ban_expires_at',detail->>'previous_ban_expires_at','ban_expires_at',detail->>'ban_expires_at') FROM audit_events WHERE object_id=$1 AND action='miniapp_user.status' AND ($2 OR school_id=$3) ORDER BY created_at DESC,id DESC LIMIT 50").bind(id).bind(a.platform_admin).bind(school).fetch_all(&self.0).await?;
         v.history = Some(records);
         Ok(v)
     }
@@ -159,10 +168,7 @@ impl Repository {
         v: StatusInput,
     ) -> Result<()> {
         authorize(a, school, true)?;
-        require(
-            matches!(v.status.as_str(), "normal" | "banned"),
-            "用户状态无效",
-        )?;
+        v.validate()?;
         let reason = reason(&v.reason)?;
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
         crate::identity::south::adapter::postgres::lifecycle::lock_account_identity(&mut tx, id)
@@ -176,30 +182,68 @@ impl Repository {
             )
             .await?;
         }
-        let (bound, status, revision) = lock_user(&mut tx, id).await?;
+        let (bound, _, revision) = lock_user(&mut tx, id).await?;
         if school.is_some() && bound != school {
             return Err(Error::NotFound);
         }
         if v.revision != revision {
             return Err(Error::Conflict);
         }
-        if v.status == "banned" {
-            crate::identity::south::adapter::postgres::lifecycle::ensure_block(
-                &mut tx,
-                id,
-                Some(a.id),
-                &reason,
-                "account_ban",
-            )
-            .await?;
-            crate::identity::south::adapter::postgres::lifecycle::revoke_credentials(&mut tx, id)
+        let (status, previous_id, previous_expiry, checked_at): (String, Option<Uuid>, Option<DateTime<Utc>>, DateTime<Utc>) =
+            sqlx::query_as("SELECT linjian_miniapp_status(status,ban_expires_at,statement_timestamp()),ban_id,ban_expires_at,statement_timestamp() FROM miniapp_users WHERE account_id=$1")
+                .bind(id).fetch_one(&mut *tx).await?;
+        use crate::identity::south::adapter::postgres::lifecycle;
+        let (ban_id, expiry, operation) = match v.operation {
+            Some(BanOperation::Ban) if status == "normal" => {
+                let ban_id = Uuid::now_v7();
+                let expiry =
+                    checked_at + TimeDelta::seconds(v.duration_seconds.ok_or(Error::Conflict)?);
+                lifecycle::ensure_timed_block(&mut tx, id, Some(a.id), &reason, ban_id, expiry)
+                    .await?;
+                lifecycle::revoke_credentials(&mut tx, id).await?;
+                (Some(ban_id), Some(expiry), "ban")
+            }
+            Some(BanOperation::Adjust) if status == "banned" && v.ban_id == previous_id => {
+                let expiry = v.ban_expires_at.ok_or(Error::Conflict)?;
+                require(
+                    expiry > checked_at && expiry <= checked_at + TimeDelta::days(MAX_BAN_DAYS),
+                    "封禁到期时间超出允许范围",
+                )?;
+                lifecycle::update_timed_block(
+                    &mut tx,
+                    previous_id.ok_or(Error::Conflict)?,
+                    a.id,
+                    &reason,
+                    Some(expiry),
+                )
                 .await?;
-        }
-        if status == v.status {
-            tx.commit().await?;
-            return Ok(());
-        }
-        sqlx::query("UPDATE miniapp_users SET status=$2,revision=revision+1,updated_at=now(),status_reason=$3,status_changed_at=now(),status_changed_by=$4 WHERE account_id=$1").bind(id).bind(&v.status).bind(&reason).bind(a.id).execute(&mut *tx).await?;
+                (previous_id, Some(expiry), "adjust")
+            }
+            Some(BanOperation::Unban) | None
+                if v.status == "normal" && status == "banned" && v.ban_id == previous_id =>
+            {
+                if let Some(ban_id) = previous_id {
+                    lifecycle::update_timed_block(&mut tx, ban_id, a.id, &reason, None).await?;
+                }
+                (None, None, "unban")
+            }
+            None if v.status == "normal" && status == "normal" && previous_id.is_none() => {
+                tx.commit().await?;
+                return Ok(());
+            }
+            None if v.status == "banned" && previous_id.is_none() => {
+                lifecycle::ensure_block(&mut tx, id, Some(a.id), &reason, "account_ban").await?;
+                lifecycle::revoke_credentials(&mut tx, id).await?;
+                if status == "banned" {
+                    tx.commit().await?;
+                    return Ok(());
+                }
+                (None, None, "ban")
+            }
+            _ => return Err(Error::Conflict),
+        };
+        sqlx::query("UPDATE miniapp_users SET status=$2,revision=revision+1,updated_at=$7,status_reason=$3,status_changed_at=$7,status_changed_by=$4,ban_id=$5,ban_expires_at=$6 WHERE account_id=$1")
+            .bind(id).bind(&v.status).bind(&reason).bind(a.id).bind(ban_id).bind(expiry).bind(checked_at).execute(&mut *tx).await?;
         crate::identity::south::adapter::postgres::Repository::revoke_account_in(
             &mut tx,
             id,
@@ -216,7 +260,8 @@ impl Repository {
             bound,
             id,
             "miniapp_user.status",
-            json!({"from":status,"to":v.status,"reason":reason}),
+            json!({"from":status,"to":v.status,"reason":reason,"operation":operation,
+                "ban_id":ban_id.or(previous_id),"previous_ban_expires_at":previous_expiry,"ban_expires_at":expiry}),
         )
         .await?;
         tx.commit().await?;
@@ -398,7 +443,7 @@ async fn audit(
 pub async fn guard_read(tx: &mut Transaction<'_, Postgres>, a: &Actor, school: Uuid) -> Result<()> {
     // Authorization and eligibility are evaluated at one snapshot, without
     // making a refresh/ban/school correction wait for a reader to finish.
-    let row = sqlx::query("SELECT a.active,a.lifecycle_state,u.status,EXISTS(SELECT 1 FROM schools WHERE id=$3 AND active) AS school_active,EXISTS(SELECT 1 FROM sessions se WHERE se.account_id=a.id AND se.token_hash=$2 AND se.kind=$4 AND linjian_session_valid(se)) AS session_valid,EXISTS(SELECT 1 FROM school_memberships WHERE account_id=a.id AND school_id=$3 AND role<>'revoked') AS member FROM accounts a LEFT JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1")
+    let row = sqlx::query("SELECT a.active,a.lifecycle_state,linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp()) AS status,EXISTS(SELECT 1 FROM schools WHERE id=$3 AND active) AS school_active,EXISTS(SELECT 1 FROM sessions se WHERE se.account_id=a.id AND se.token_hash=$2 AND se.kind=$4 AND linjian_session_valid(se)) AS session_valid,EXISTS(SELECT 1 FROM school_memberships WHERE account_id=a.id AND school_id=$3 AND role<>'revoked') AS member FROM accounts a LEFT JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1")
         .bind(a.id).bind(&a.session_hash).bind(school).bind(a.session_kind.as_str()).fetch_optional(&mut **tx).await?.ok_or(Error::Unauthorized)?;
     if !row.get::<bool, _>("active") || row.get::<String, _>("lifecycle_state") != "active" {
         return Err(Error::Unauthorized);

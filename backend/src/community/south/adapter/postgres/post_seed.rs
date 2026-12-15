@@ -118,7 +118,7 @@ impl Store for Repository {
             let mut revision = None;
             let mut avatar_url = None;
             if let Some(existing) = author.existing_id {
-                let row=sqlx::query("SELECT u.nickname,u.revision,u.avatar_asset_id FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 AND a.bound_school_id=$2 AND a.account_kind='simulated' AND a.active AND u.status='normal' FOR SHARE OF a,u")
+                let row=sqlx::query("SELECT u.nickname,u.revision,u.avatar_asset_id FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 AND a.bound_school_id=$2 AND a.account_kind='simulated' AND a.active AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal' FOR SHARE OF a,u")
                     .bind(existing).bind(school).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
                 name = row.get("nickname");
                 revision = Some(row.get("revision"));
@@ -246,7 +246,7 @@ impl Store for Repository {
                 .bind(school).bind(&author.nickname).fetch_one(&mut *tx).await?;
             require(!blocked, "昵称校验已变化，请重新预览")?;
             if author.existing {
-                let valid:bool=sqlx::query_scalar("SELECT true FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 AND a.bound_school_id=$2 AND a.account_kind='simulated' AND a.active AND u.status='normal' AND u.revision=$3 AND u.nickname=$4 FOR SHARE OF a,u")
+                let valid:bool=sqlx::query_scalar("SELECT true FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 AND a.bound_school_id=$2 AND a.account_kind='simulated' AND a.active AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal' AND u.revision=$3 AND u.nickname=$4 FOR SHARE OF a,u")
                     .bind(author.id).bind(school).bind(author.revision).bind(&author.nickname).fetch_optional(&mut *tx).await?.unwrap_or(false);
                 if !valid {
                     return Err(Error::Conflict);
@@ -369,7 +369,7 @@ impl Store for Repository {
                 json!({"id":id})
             },
             "avatars"=>json!((0..AVATAR_COUNT).map(|slot|json!({"id":slot.to_string(),"slot":slot,"version":AVATAR_VERSION,"url":format!("/api/v1/schools/{school}/post-seed-avatars/{slot}")})).collect::<Vec<_>>()),
-            "authors"=>json!(sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',a.id,'nickname',u.nickname,'revision',u.revision,'avatar_url',CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/miniapp/avatar-assets/'||u.avatar_asset_id END) FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.account_kind='simulated' AND a.bound_school_id=$1 AND a.active AND u.status='normal' AND u.nickname ILIKE $2 ORDER BY a.created_at DESC,a.id LIMIT $3 OFFSET $4")
+            "authors"=>json!(sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',a.id,'nickname',u.nickname,'revision',u.revision,'avatar_url',CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/miniapp/avatar-assets/'||u.avatar_asset_id END) FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.account_kind='simulated' AND a.bound_school_id=$1 AND a.active AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal' AND u.nickname ILIKE $2 ORDER BY a.created_at DESC,a.id LIMIT $3 OFFSET $4")
                 .bind(school).bind(format!("%{}%",query.search.unwrap_or_default())).bind(limit).bind(offset).fetch_all(&mut *tx).await?),
             "items"=>{
                 let id=batch.ok_or(Error::NotFound)?;

@@ -40,7 +40,13 @@ impl Repository {
             crate::miniapp_users::south::adapter::postgres::lock_user(&mut transaction, account)
                 .await?;
         if status != "normal" {
-            return Err(Error::MiniappBanned);
+            return Err(
+                crate::miniapp_users::south::adapter::postgres::banned_error(
+                    &mut transaction,
+                    account,
+                )
+                .await?,
+            );
         }
         let eligible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts a JOIN miniapp_onboarding o ON o.account_id=a.id WHERE a.id=$1 AND a.active AND a.account_kind='ordinary' AND o.completed_at IS NOT NULL)")
             .bind(account).fetch_one(&mut *transaction).await?;
@@ -161,7 +167,7 @@ impl Repository {
             .bind(&digest).fetch_optional(&mut *transaction).await?.ok_or(Error::Unauthorized)?;
         // Refresh changes only session state: shared identity fences permit other
         // readers/refreshes while still excluding banning, school changes and cancellation.
-        let identity = sqlx::query("SELECT a.bound_school_id,a.lifecycle_state,a.active AND a.account_kind='ordinary' AS active,u.status FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 FOR SHARE OF a,u")
+        let identity = sqlx::query("SELECT a.bound_school_id,a.lifecycle_state,a.active AND a.account_kind='ordinary' AS active,linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp()) AS status FROM accounts a JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=$1 FOR SHARE OF a,u")
             .bind(account).fetch_optional(&mut *transaction).await?.ok_or(Error::NotFound)?;
         if identity.get::<String, _>("lifecycle_state") != "active" {
             return Err(Error::Policy("account_cancelled"));

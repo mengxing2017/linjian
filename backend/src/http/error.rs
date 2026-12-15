@@ -4,7 +4,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use cairnkit_jsonapi::api::{JSON_API_MEDIA_TYPE, error_document};
+use cairnkit_jsonapi::api::{JSON_API_MEDIA_TYPE, Meta, error_document};
 
 #[derive(Clone)]
 struct ErrorCode(String);
@@ -51,6 +51,15 @@ pub async fn log_errors(request: axum::extract::Request, next: axum::middleware:
 
 /// Map application policy to Cairnkit's shared JSON:API document model.
 pub fn response(status: StatusCode, code: &str, detail: &str) -> Response {
+    response_with_meta(status, code, detail, None)
+}
+
+fn response_with_meta(
+    status: StatusCode,
+    code: &str,
+    detail: &str,
+    meta: Option<Meta>,
+) -> Response {
     let mut response = (
         status,
         [(axum::http::header::CONTENT_TYPE, JSON_API_MEDIA_TYPE)],
@@ -59,7 +68,7 @@ pub fn response(status: StatusCode, code: &str, detail: &str) -> Response {
             code,
             status.canonical_reason().unwrap_or("HTTP Error").to_owned(),
             detail.to_owned(),
-            None,
+            meta,
         )),
     )
         .into_response();
@@ -108,6 +117,13 @@ pub async fn normalize_errors(
 }
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        let meta = match &self {
+            Self::MiniappBannedUntil(expiry) => Some(Meta::from([(
+                "ban_expires_at".into(),
+                expiry.to_rfc3339().into(),
+            )])),
+            _ => None,
+        };
         let resource_overload = matches!(&self, Self::ResourceLimited);
         let retry_after = match &self {
             Self::CaptchaRateLimited(seconds) => Some(*seconds),
@@ -176,7 +192,7 @@ impl IntoResponse for Error {
                 "unauthorized",
                 "请重新登录".into(),
             ),
-            Self::MiniappBanned => (
+            Self::MiniappBanned | Self::MiniappBannedUntil(_) => (
                 StatusCode::FORBIDDEN,
                 "miniapp_user_banned",
                 "账号已封禁，请联系学校管理员".into(),
@@ -320,7 +336,7 @@ impl IntoResponse for Error {
                 )
             }
         };
-        let mut response = response(status, code, &message);
+        let mut response = response_with_meta(status, code, &message, meta);
         if code == "post_admin_hidden" {
             response.headers_mut().insert(
                 axum::http::header::CACHE_CONTROL,

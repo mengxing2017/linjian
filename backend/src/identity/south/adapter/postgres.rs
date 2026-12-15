@@ -57,7 +57,10 @@ impl Repository {
             let (_, status, _) =
                 crate::miniapp_users::south::adapter::postgres::lock_user(&mut tx, id).await?;
             if status != "normal" {
-                return Err(Error::MiniappBanned);
+                return Err(
+                    crate::miniapp_users::south::adapter::postgres::banned_error(&mut tx, id)
+                        .await?,
+                );
             }
         }
         let token = if kind == SessionKind::Miniapp {
@@ -103,9 +106,9 @@ impl Repository {
         // needlessly serializes parallel homepage requests against session writes.
         // Browser sessions retain their sliding 30-minute activity window.
         let authentication_sql = if kind == SessionKind::AdminBrowser {
-            "UPDATE sessions s SET last_seen_at=now() FROM accounts a WHERE s.account_id=a.id AND s.token_hash=$1 AND s.kind=$2 AND linjian_session_valid(s) AND a.active AND a.account_kind='ordinary' AND ($3 OR EXISTS(SELECT 1 FROM miniapp_users u WHERE u.account_id=a.id AND u.status='normal')) RETURNING a.id,a.username,CASE WHEN $3 THEN a.display_name ELSE coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name) END AS display_name,a.platform_admin,a.bound_school_id,s.csrf,s.login_origin"
+            "UPDATE sessions s SET last_seen_at=now() FROM accounts a WHERE s.account_id=a.id AND s.token_hash=$1 AND s.kind=$2 AND linjian_session_valid(s) AND a.active AND a.account_kind='ordinary' AND ($3 OR EXISTS(SELECT 1 FROM miniapp_users u WHERE u.account_id=a.id AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal')) RETURNING a.id,a.username,CASE WHEN $3 THEN a.display_name ELSE coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name) END AS display_name,a.platform_admin,a.bound_school_id,s.csrf,s.login_origin"
         } else {
-            "SELECT a.id,a.username,CASE WHEN $3 THEN a.display_name ELSE coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name) END AS display_name,a.platform_admin,a.bound_school_id,s.csrf,s.login_origin FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.kind=$2 AND linjian_session_valid(s) AND a.active AND a.account_kind='ordinary' AND EXISTS(SELECT 1 FROM miniapp_users u WHERE u.account_id=a.id AND u.status='normal')"
+            "SELECT a.id,a.username,CASE WHEN $3 THEN a.display_name ELSE coalesce((SELECT nickname FROM miniapp_users WHERE account_id=a.id),a.display_name) END AS display_name,a.platform_admin,a.bound_school_id,s.csrf,s.login_origin FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.kind=$2 AND linjian_session_valid(s) AND a.active AND a.account_kind='ordinary' AND EXISTS(SELECT 1 FROM miniapp_users u WHERE u.account_id=a.id AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal')"
         };
         let row = sqlx::query(authentication_sql)
             .bind(&h)
@@ -116,7 +119,7 @@ impl Repository {
         let row = match row {
             Some(row) => row,
             None if kind == SessionKind::Miniapp => {
-                let expired: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.id=s.account_id JOIN miniapp_users u ON u.account_id=a.id WHERE s.token_hash=$1 AND s.kind='miniapp' AND a.active AND u.status='normal' AND s.expires_at<=now() AND EXISTS(SELECT 1 FROM miniapp_session_families f WHERE f.id=s.family_id AND f.revoked_at IS NULL))")
+                let expired: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.id=s.account_id JOIN miniapp_users u ON u.account_id=a.id WHERE s.token_hash=$1 AND s.kind='miniapp' AND a.active AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal' AND s.expires_at<=now() AND EXISTS(SELECT 1 FROM miniapp_session_families f WHERE f.id=s.family_id AND f.revoked_at IS NULL))")
                     .bind(&h).fetch_one(&mut *connection).await?;
                 return Err(if expired {
                     Error::SessionExpired

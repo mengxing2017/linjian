@@ -9,6 +9,7 @@ use crate::{
         },
     },
 };
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -51,7 +52,7 @@ pub async fn registration_allowed(
     app: &str,
     openid: &str,
 ) -> Result<()> {
-    let versions: Vec<String> = sqlx::query_scalar("SELECT DISTINCT k.key_version FROM miniapp_registration_block_keys k JOIN miniapp_registration_blocks b ON b.id=k.block_id WHERE b.status='active'").fetch_all(&mut *connection).await?;
+    let versions: Vec<String> = sqlx::query_scalar("SELECT DISTINCT k.key_version FROM miniapp_registration_block_keys k JOIN miniapp_registration_blocks b ON b.id=k.block_id WHERE linjian_registration_block_status(b.status,b.expires_at,statement_timestamp())='active'").fetch_all(&mut *connection).await?;
     if versions.is_empty() {
         return Ok(());
     }
@@ -59,7 +60,7 @@ pub async fn registration_allowed(
     if versions.iter().any(|version| version != VERSION) {
         return Err(Error::Configuration("LINJIAN_IDENTITY_FINGERPRINT_KEYS only supports fingerprint version v1, but active registration blocks reference another version; resolve the stored version mismatch without deleting registration blocks".into()));
     }
-    let blocked: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_registration_blocks b JOIN miniapp_registration_block_keys k ON k.block_id=b.id WHERE b.status='active' AND k.app_id=$1 AND k.key_version=$2 AND k.fingerprint=$3)").bind(app).bind(VERSION).bind(key.sign(app, openid)).fetch_one(&mut *connection).await?;
+    let blocked: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_registration_blocks b JOIN miniapp_registration_block_keys k ON k.block_id=b.id WHERE linjian_registration_block_status(b.status,b.expires_at,statement_timestamp())='active' AND k.app_id=$1 AND k.key_version=$2 AND k.fingerprint=$3)").bind(app).bind(VERSION).bind(key.sign(app, openid)).fetch_one(&mut *connection).await?;
     if blocked {
         return Err(Error::Policy("registration_blocked"));
     }
@@ -73,6 +74,36 @@ pub async fn ensure_block(
     reason: &str,
     origin: &str,
 ) -> Result<Uuid> {
+    store_block(connection, account, actor, reason, origin, None).await
+}
+
+pub async fn ensure_timed_block(
+    connection: &mut PgConnection,
+    account: Uuid,
+    actor: Option<Uuid>,
+    reason: &str,
+    ban_id: Uuid,
+    expiry: DateTime<Utc>,
+) -> Result<Uuid> {
+    store_block(
+        connection,
+        account,
+        actor,
+        reason,
+        "timed_account_ban",
+        Some((ban_id, expiry)),
+    )
+    .await
+}
+
+async fn store_block(
+    connection: &mut PgConnection,
+    account: Uuid,
+    actor: Option<Uuid>,
+    reason: &str,
+    origin: &str,
+    timed_ban: Option<(Uuid, DateTime<Utc>)>,
+) -> Result<Uuid> {
     let identities: Vec<(String, String)> = sqlx::query_as(
         "SELECT app_id,openid FROM miniapp_identities WHERE account_id=$1 ORDER BY app_id,openid",
     )
@@ -83,16 +114,44 @@ pub async fn ensure_block(
         return Err(Error::Policy("identity_evidence_missing"));
     }
     let key = Fingerprint::from_env()?;
-    let existing: Option<Uuid>=sqlx::query_scalar("SELECT id FROM miniapp_registration_blocks WHERE source_account_id=$1 AND status='active' AND origin=$2 LIMIT 1").bind(account).bind(origin).fetch_optional(&mut *connection).await?;
+    let existing: Option<Uuid> = if timed_ban.is_some() {
+        None
+    } else {
+        sqlx::query_scalar("SELECT id FROM miniapp_registration_blocks WHERE source_account_id=$1 AND status='active' AND origin=$2 LIMIT 1")
+            .bind(account).bind(origin).fetch_optional(&mut *connection).await?
+    };
     let id = existing.unwrap_or_else(Uuid::now_v7);
     if existing.is_none() {
-        sqlx::query("INSERT INTO miniapp_registration_blocks(id,source_account_id,origin,reason,created_by) VALUES($1,$2,$3,$4,$5)").bind(id).bind(account).bind(origin).bind(reason).bind(actor).execute(&mut *connection).await?;
+        sqlx::query("INSERT INTO miniapp_registration_blocks(id,source_account_id,origin,reason,created_by,ban_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)")
+            .bind(id).bind(account).bind(origin).bind(reason).bind(actor)
+            .bind(timed_ban.map(|(ban_id, _)| ban_id)).bind(timed_ban.map(|(_, expiry)| expiry))
+            .execute(&mut *connection).await?;
         sqlx::query("INSERT INTO audit_events(id,actor_id,action,object_id,detail) VALUES($1,$2,'registration_block.create',$3,jsonb_build_object('origin',$4::text))").bind(Uuid::now_v7()).bind(actor).bind(id).bind(origin).execute(&mut *connection).await?;
     }
     for (app, openid) in identities {
         sqlx::query("INSERT INTO miniapp_registration_block_keys(block_id,app_id,key_version,fingerprint) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING").bind(id).bind(&app).bind(VERSION).bind(key.sign(&app, &openid)).execute(&mut *connection).await?;
     }
     Ok(id)
+}
+
+pub async fn update_timed_block(
+    connection: &mut PgConnection,
+    ban_id: Uuid,
+    actor: Uuid,
+    reason: &str,
+    expiry: Option<DateTime<Utc>>,
+) -> Result<()> {
+    let count = if let Some(expiry) = expiry {
+        sqlx::query("UPDATE miniapp_registration_blocks SET expires_at=$2,revision=revision+1 WHERE ban_id=$1 AND status='active'")
+            .bind(ban_id).bind(expiry).execute(connection).await?
+    } else {
+        sqlx::query("UPDATE miniapp_registration_blocks SET status='revoked',revoked_at=statement_timestamp(),revoked_by=$2,revoke_reason=$3,revision=revision+1 WHERE ban_id=$1 AND status='active'")
+            .bind(ban_id).bind(actor).bind(reason).execute(connection).await?
+    };
+    if count.rows_affected() != 1 {
+        return Err(Error::Conflict);
+    }
+    Ok(())
 }
 
 pub async fn revoke_credentials(connection: &mut PgConnection, account: Uuid) -> Result<()> {
@@ -122,7 +181,7 @@ async fn cancellation_session(connection: &mut PgConnection, actor: &Actor) -> R
         return Err(Error::Unauthorized);
     }
     let status: String =
-        sqlx::query_scalar("SELECT status FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
+        sqlx::query_scalar("SELECT linjian_miniapp_status(status,ban_expires_at,statement_timestamp()) FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
             .bind(actor.id)
             .fetch_optional(&mut *connection)
             .await?
@@ -175,7 +234,7 @@ impl Repository {
             return Ok(());
         }
         let status: String =
-            sqlx::query_scalar("SELECT status FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
+            sqlx::query_scalar("SELECT CASE WHEN ban_id IS NULL THEN status ELSE 'normal' END FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
                 .bind(account)
                 .fetch_one(&mut *tx)
                 .await?;
@@ -337,7 +396,7 @@ impl LifecycleStore for Repository {
             return Err(Error::Policy("cancellation_manual_required"));
         }
         let status: String =
-            sqlx::query_scalar("SELECT status FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
+            sqlx::query_scalar("SELECT CASE WHEN ban_id IS NULL THEN status ELSE 'normal' END FROM miniapp_users WHERE account_id=$1 FOR UPDATE")
                 .bind(account)
                 .fetch_one(&mut *tx)
                 .await?;
@@ -386,20 +445,20 @@ impl LifecycleStore for Repository {
         )
         .await?;
         let rows = sqlx::query_scalar("SELECT jsonb_build_object(
-            'id',b.id,'origin',b.origin,'status',b.status,'reason',b.reason,
+            'id',b.id,'origin',b.origin,'status',linjian_registration_block_status(b.status,b.expires_at,statement_timestamp()),'expires_at',b.expires_at,'reason',b.reason,
             'created_at',b.created_at,'revoked_at',b.revoked_at,'revision',b.revision,
             'subject',jsonb_build_object(
                 'account_id',a.id,'lifecycle',COALESCE(a.lifecycle_state,'unresolved'),
                 'nickname',CASE WHEN a.lifecycle_state='active' THEN u.nickname END,
                 'school_name',CASE WHEN a.lifecycle_state='active' THEN s.name END,
-                'account_status',CASE WHEN a.lifecycle_state='active' THEN u.status END))
+                'account_status',CASE WHEN a.lifecycle_state='active' THEN linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp()) END))
             FROM miniapp_registration_blocks b
             LEFT JOIN miniapp_users u ON u.account_id=b.source_account_id
             LEFT JOIN accounts a ON a.id=u.account_id AND a.account_kind='ordinary'
             LEFT JOIN schools s ON s.id=a.bound_school_id AND a.lifecycle_state='active'
             WHERE ($1::uuid IS NULL OR b.id=$1) AND ($2::uuid IS NULL OR a.id=$2)
               AND ($3::text IS NULL OR (a.lifecycle_state='active' AND strpos(lower(u.nickname),lower($3)) > 0))
-              AND ($4::text IS NULL OR b.status=$4)
+              AND ($4::text IS NULL OR linjian_registration_block_status(b.status,b.expires_at,statement_timestamp())=$4)
             ORDER BY b.created_at DESC,b.id DESC LIMIT 30 OFFSET $5")
             .bind(query.record_id)
             .bind(query.account_id)
@@ -423,6 +482,13 @@ impl LifecycleStore for Repository {
         if identities.is_empty() || state != "active" {
             return Err(Error::Policy("identity_evidence_missing"));
         }
+        let active_timed_ban: Option<(Uuid, DateTime<Utc>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT u.ban_id,u.ban_expires_at,a.bound_school_id FROM miniapp_users u JOIN accounts a ON a.id=u.account_id
+            WHERE u.account_id=$1 AND u.ban_expires_at>statement_timestamp() FOR UPDATE OF u",
+        )
+        .bind(input.account_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         let id = ensure_block(
             &mut tx,
             input.account_id,
@@ -431,7 +497,13 @@ impl LifecycleStore for Repository {
             "platform",
         )
         .await?;
-        sqlx::query("UPDATE miniapp_users SET status='banned',status_reason=$2,status_changed_at=now(),status_changed_by=$3,revision=revision+1 WHERE account_id=$1").bind(input.account_id).bind(input.reason.trim()).bind(actor.id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE miniapp_users SET status='banned',ban_id=NULL,ban_expires_at=NULL,status_reason=$2,status_changed_at=now(),status_changed_by=$3,revision=revision+1 WHERE account_id=$1").bind(input.account_id).bind(input.reason.trim()).bind(actor.id).execute(&mut *tx).await?;
+        if let Some((ban_id, expiry, school)) = active_timed_ban {
+            sqlx::query("INSERT INTO audit_events(id,school_id,actor_id,action,object_id,detail) VALUES($1,$2,$3,'miniapp_user.status',$4,$5)")
+                .bind(Uuid::now_v7()).bind(school).bind(actor.id).bind(input.account_id)
+                .bind(json!({"operation":"ban","from":"banned","to":"banned","reason":input.reason.trim(),"ban_id":ban_id,"previous_ban_expires_at":expiry}))
+                .execute(&mut *tx).await?;
+        }
         revoke_credentials(&mut tx, input.account_id).await?;
         let block=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'origin',origin,'status',status,'reason',reason,'created_at',created_at,'revoked_at',revoked_at,'revision',revision) FROM miniapp_registration_blocks WHERE id=$1").bind(id).fetch_one(&mut *tx).await?;
         tx.commit().await?;
@@ -456,7 +528,7 @@ impl LifecycleStore for Repository {
         let count = sqlx::query(
             "UPDATE miniapp_registration_blocks SET status='revoked',revoked_at=now(),
             revoked_by=$2,revoke_reason=$3,revision=revision+1
-            WHERE id=$1 AND status='active' AND revision=$4 AND source_account_id=$5",
+            WHERE id=$1 AND origin<>'timed_account_ban' AND status='active' AND revision=$4 AND source_account_id=$5",
         )
         .bind(id)
         .bind(actor.id)

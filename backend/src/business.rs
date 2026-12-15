@@ -17,6 +17,7 @@ pub enum Error {
     CaptchaExpired,
     CaptchaRateLimited(u64),
     MiniappBanned,
+    MiniappBannedUntil(chrono::DateTime<chrono::Utc>),
     SchoolUnavailable,
     Forbidden,
     ProfileLikesPrivate,
