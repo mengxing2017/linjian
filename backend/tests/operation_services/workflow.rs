@@ -1,3 +1,4 @@
+use crate::SchoolFixtures;
 use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, migration, to_bytes,
@@ -15,24 +16,6 @@ pub(super) fn save(entity: &str, input: Value, id: Option<Uuid>) -> Command {
         entity: entity.into(),
         id,
         input,
-    })
-}
-fn decision(
-    entry_id: Uuid,
-    entry_revision: i64,
-    id: Uuid,
-    revision: i64,
-    decision: &str,
-) -> Command {
-    Command::Services(ServiceCommand::TargetDecision {
-        id,
-        input: DecisionInput {
-            entry_id,
-            entry_revision,
-            revision,
-            decision: decision.into(),
-            reason: "隔离测试审核".into(),
-        },
     })
 }
 pub(super) async fn actor(app: &bootstrap::Application, name: &str) -> Actor {
@@ -54,7 +37,7 @@ pub(super) async fn actor(app: &bootstrap::Application, name: &str) -> Actor {
 }
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_loop() {
+async fn platform_manages_service_visibility_versions_and_metrics() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
@@ -65,7 +48,6 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = actor(&app, "root").await;
-    let reviewer = actor(&app, "reviewer").await;
     let school: Uuid = app
         .schools
         .create(
@@ -180,45 +162,9 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .unwrap();
     let local_id = local["id"].as_str().unwrap().parse().unwrap();
-    let local_version = local["target_version_id"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert!(
-        ops.execute(
-            &root,
-            Some(other),
-            decision(local_id, 1, local_version, 1, "submit")
-        )
-        .await
-        .is_err()
-    );
-    ops.execute(
-        &root,
-        Some(school),
-        decision(local_id, 1, local_version, 1, "submit"),
-    )
-    .await
-    .unwrap();
-    assert!(
-        ops.execute(
-            &reviewer,
-            None,
-            decision(local_id, 2, local_version, 2, "approve")
-        )
-        .await
-        .is_err()
-    );
-    ops.execute(
-        &reviewer,
-        Some(school),
-        decision(local_id, 2, local_version, 2, "approve"),
-    )
-    .await
-    .unwrap();
+    assert!(!local["active"].as_bool().unwrap());
     let mut enable_local = input.clone();
-    enable_local["revision"] = json!(3);
+    enable_local["revision"] = local["revision"].clone();
     enable_local["featured"] = json!(false);
     ops.execute(
         &root,
@@ -249,7 +195,7 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .is_err()
     );
     let mut disable_local = input.clone();
-    disable_local["revision"] = json!(4);
+    disable_local["revision"] = json!(2);
     disable_local["active"] = json!(false);
     ops.execute(
         &root,
@@ -263,7 +209,65 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .unwrap();
     let id: Uuid = shortcut["id"].as_str().unwrap().parse().unwrap();
-    let version: Uuid = shortcut["versions"][0]["id"]
+    let manager_id = app
+        .identity
+        .bootstrap("manager", "学校管理员", "test-password-at-least-12", false)
+        .await
+        .unwrap();
+    app.schools
+        .grant(&root, school, manager_id, "admin")
+        .await
+        .unwrap();
+    let (manager_token, manager) = app
+        .identity
+        .0
+        .session(
+            manager_id,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    for command in [
+        save("home-shortcuts", input.clone(), None),
+        Command::Services(ServiceCommand::ManageDetail {
+            entity: "home-shortcuts".into(),
+            id: local_id,
+        }),
+        Command::Services(ServiceCommand::Delete {
+            entity: "home-shortcuts".into(),
+            id: local_id,
+            revision: 3,
+        }),
+        Command::Services(ServiceCommand::ListVisibility(CatalogQuery::default())),
+        Command::Services(ServiceCommand::SetVisibility {
+            id,
+            input: VisibilityInput {
+                revision: 0,
+                token: String::new(),
+                active: false,
+            },
+        }),
+        Command::Services(ServiceCommand::PostOptions {
+            search: String::new(),
+            selected: None,
+        }),
+    ] {
+        assert!(matches!(
+            ops.execute(&manager, Some(school), command).await,
+            Err(Error::Forbidden)
+        ));
+    }
+    assert!(
+        ops.execute(
+            &manager,
+            Some(school),
+            Command::Services(ServiceCommand::ListTags)
+        )
+        .await
+        .is_ok()
+    );
+    let version: Uuid = shortcut["target_version_id"]
         .as_str()
         .unwrap()
         .parse()
@@ -277,19 +281,8 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await
         .is_err()
     );
-    ops.execute(&root, None, decision(id, 1, version, 1, "submit"))
-        .await
-        .unwrap();
-    assert!(
-        ops.execute(&root, None, decision(id, 2, version, 2, "approve"))
-            .await
-            .is_err()
-    );
-    ops.execute(&reviewer, None, decision(id, 2, version, 2, "approve"))
-        .await
-        .unwrap();
     let mut note_edit = input.clone();
-    note_edit["revision"] = json!(3);
+    note_edit["revision"] = shortcut["revision"].clone();
     note_edit["note"] = json!("更新后台备注");
     note_edit["active"] = json!(true);
     note_edit["featured"] = json!(true);
@@ -297,8 +290,67 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .execute(&root, None, save("home-shortcuts", note_edit, Some(id)))
         .await
         .unwrap();
-    assert_eq!(saved["versions"].as_array().unwrap().len(), 1);
-    assert_eq!(saved["versions"][0]["state"], "approved");
+    assert_eq!(saved["target_version_id"], json!(version));
+    assert!(saved.get("versions").is_none());
+    use linjian_api::operations::domain::home_entries::{
+        Action, Command as HomeCommand, Config, Entry,
+    };
+    let home_targets = |value: &Value| {
+        value["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let targets = ops
+        .execute(
+            &root,
+            Some(school),
+            Command::HomeEntries(HomeCommand::Targets),
+        )
+        .await
+        .unwrap();
+    assert!(home_targets(&targets).contains(&json!(version)));
+    let home_id = Uuid::new_v4();
+    let published = ops
+        .execute(
+            &root,
+            Some(school),
+            Command::HomeEntries(HomeCommand::Publish(Config {
+                items: vec![Entry {
+                    id: home_id,
+                    title: "图书服务".into(),
+                    icon_key: "service".into(),
+                    icon_tone: None,
+                    promoted: false,
+                    active: true,
+                    starts_at: None,
+                    ends_at: None,
+                    action: Action::MiniProgram {
+                        version_id: Some(version),
+                    },
+                }],
+                ..Default::default()
+            })),
+        )
+        .await
+        .unwrap();
+    let home_revision = published["config"]["revision"].as_i64().unwrap();
+    let resolve_home = || {
+        Command::HomeEntries(HomeCommand::Resolve {
+            id: home_id,
+            revision: home_revision,
+        })
+    };
+    let resolved = ops
+        .execute(&root, Some(school), resolve_home())
+        .await
+        .unwrap();
+    assert_eq!(
+        resolved["action"]["short_link"],
+        input["action"]["config"]["action"]["short_link"]
+    );
     let other_catalog = ops
         .execute(
             &root,
@@ -358,6 +410,19 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         )
         .await
         .unwrap();
+    let targets = ops
+        .execute(
+            &root,
+            Some(school),
+            Command::HomeEntries(HomeCommand::Targets),
+        )
+        .await
+        .unwrap();
+    assert!(!home_targets(&targets).contains(&json!(version)));
+    assert!(matches!(
+        ops.execute(&root, Some(school), resolve_home()).await,
+        Err(Error::NotFound)
+    ));
     assert!(
         ops.execute(
             &root,
@@ -443,7 +508,11 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .await,
         Err(Error::Conflict)
     ));
-    ops.execute(&reviewer, None, decision(id, 4, version, 3, "withdraw"))
+    let mut disabled = input.clone();
+    disabled["revision"] = saved["revision"].clone();
+    disabled["active"] = json!(false);
+    let disabled = ops
+        .execute(&root, None, save("home-shortcuts", disabled, Some(id)))
         .await
         .unwrap();
     assert!(
@@ -497,35 +566,30 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
     let counts:(i64,i64)=sqlx::query_as("SELECT clicks,api_success FROM operation_daily_metrics WHERE school_id=$1 AND resource_id=$2").bind(school).bind(id).fetch_one(&pool).await.unwrap();
     assert_eq!(counts, (1, 1));
     let mut changed = input;
-    changed["revision"] = json!(5);
+    changed["revision"] = disabled["revision"].clone();
     changed["action"]["config"]["action"]["short_link"] = json!("mp://UpdatedFixtureToken");
     let changed = ops
         .execute(&root, None, save("home-shortcuts", changed, Some(id)))
         .await
         .unwrap();
-    let new_version = changed["versions"][0]["id"]
+    let new_version: Uuid = changed["target_version_id"]
         .as_str()
         .unwrap()
         .parse()
         .unwrap();
     assert_ne!(new_version, version);
-    assert_eq!(changed["versions"][0]["state"], "draft");
-    assert_eq!(changed["versions"][1]["state"], "withdrawn");
     assert!(matches!(
-        ops.execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::Detail(id))
-        )
-        .await,
+        ops.execute(&root, Some(school), resolve_home()).await,
         Err(Error::NotFound)
     ));
-    ops.execute(&root, None, decision(id, 6, new_version, 1, "submit"))
-        .await
-        .unwrap();
-    ops.execute(&reviewer, None, decision(id, 7, new_version, 2, "approve"))
-        .await
-        .unwrap();
+    let states: Vec<String> = sqlx::query_scalar(
+        "SELECT state FROM operation_entry_versions WHERE entry_id=$1 ORDER BY version_number",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(states, ["superseded", "ready"]);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
             .fetch_one(&pool)
@@ -570,6 +634,18 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         );
     }
     let router = linjian_api::http::app_router(app.clone());
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/schools/{school}/home-shortcuts"))
+                .header("cookie", format!("linjian_session={manager_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
     let detail_path = format!("/api/v1/schools/{school}/operation-services/{id}");
     let response = router
         .clone()
@@ -605,6 +681,14 @@ async fn service_review_school_overrides_metrics_and_withdrawal_are_one_closed_l
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     for (method, path) in [
+        (
+            "POST",
+            format!("/api/v1/platform/home-shortcuts/{id}/review/approve"),
+        ),
+        (
+            "POST",
+            format!("/api/v1/schools/{school}/home-shortcuts/{id}/review/submit"),
+        ),
         (
             "GET",
             format!("/api/v1/schools/{school}/home-shortcuts/preview"),
