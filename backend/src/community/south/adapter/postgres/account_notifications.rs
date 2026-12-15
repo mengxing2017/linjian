@@ -57,7 +57,7 @@ async fn account_scope(
 }
 fn visibility() -> String {
     format!(
-        "n.account_id=$2 AND ((n.scope='account' AND n.kind='school_change_result') OR (n.scope='school' AND ({}) AND EXISTS(SELECT 1 FROM schools s JOIN school_memberships m ON m.school_id=s.id WHERE s.id=$1 AND s.active AND m.account_id=$2 AND m.role<>'revoked')))",
+        "n.account_id=$2 AND ((n.scope='account' AND n.kind='school_change_result' AND n.deleted_at IS NULL) OR (n.scope='school' AND ({}) AND EXISTS(SELECT 1 FROM schools s JOIN school_memberships m ON m.school_id=s.id WHERE s.id=$1 AND s.active AND m.account_id=$2 AND m.role<>'revoked')))",
         include_str!("notification_visibility.sql")
     )
 }
@@ -90,7 +90,7 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
             .await?;
         let school = account_scope(&mut tx, actor, false).await?;
         let sql = format!(
-            "SELECT to_jsonb(n)||jsonb_build_object('target_post_id',({}), 'target_comment_id',CASE WHEN n.kind='comment' AND EXISTS(SELECT 1 FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts author ON author.id=c.author_id WHERE c.id=n.object_id AND c.school_id=n.school_id AND NOT c.deleted AND c.visibility='visible' AND c.audit_status='approved' AND author.lifecycle_state='active' AND linjian_post_public(p)) THEN n.object_id ELSE NULL END)
+            "SELECT (to_jsonb(n)-'deleted_at')||jsonb_build_object('target_post_id',({}), 'target_comment_id',CASE WHEN n.kind='comment' AND EXISTS(SELECT 1 FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts author ON author.id=c.author_id WHERE c.id=n.object_id AND c.school_id=n.school_id AND NOT c.deleted AND c.visibility='visible' AND c.audit_status='approved' AND author.lifecycle_state='active' AND linjian_post_public(p)) THEN n.object_id ELSE NULL END)
              || CASE WHEN n.scope='school' AND n.kind='follow' THEN jsonb_build_object('follow_actor', (
                  SELECT jsonb_build_object('id', follower.account_id, 'nickname', follower.nickname)
                  FROM miniapp_users follower
@@ -167,6 +167,23 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
         if affected == 0 {
             return Err(Error::NotFound);
         }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn delete_account_notification(&self, actor: &Actor, id: Uuid) -> Result<()> {
+        let mut tx = self.0.begin().await?;
+        let school = account_scope(&mut tx, actor, true).await?;
+        let sql = format!(
+            "UPDATE notifications n SET deleted_at=now() WHERE ({}) AND n.id=$3",
+            visibility()
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(school)
+            .bind(actor.id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }

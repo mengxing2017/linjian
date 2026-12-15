@@ -8,7 +8,7 @@ WITH school_access AS MATERIALIZED (
 ), visible AS (
     SELECT n.kind,n.object_id,n.school_id
     FROM notifications n
-    WHERE n.account_id=$2 AND n.read_at IS NULL
+    WHERE n.account_id=$2 AND n.read_at IS NULL AND n.deleted_at IS NULL
       AND (
           (n.scope='account' AND n.kind='school_change_result')
           OR (n.scope='school' AND n.school_id=$1
@@ -21,7 +21,7 @@ WITH school_access AS MATERIALIZED (
     LEFT JOIN posts p ON p.id=n.object_id AND p.school_id=n.school_id
     LEFT JOIN comments c ON c.id=n.object_id AND c.school_id=n.school_id
     LEFT JOIN posts cp ON cp.id=c.post_id
-    WHERE n.account_id=$2 AND n.read_at IS NULL
+    WHERE n.account_id=$2 AND n.read_at IS NULL AND n.deleted_at IS NULL
       AND n.scope='school' AND n.school_id=$1
       AND (SELECT allowed FROM school_access)
       AND n.kind IN ('comment','moderation')

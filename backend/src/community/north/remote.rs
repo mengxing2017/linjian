@@ -9,7 +9,7 @@ use crate::{
 use axum::{
     Router,
     extract::{Path, Query, State},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use uuid::Uuid;
 mod account_notifications;
@@ -50,6 +50,10 @@ pub fn router() -> Router<Application> {
         .route(
             "/api/v1/miniapp/notifications/{id}/read",
             post(account_notifications::account_read),
+        )
+        .route(
+            "/api/v1/miniapp/notifications/{id}",
+            delete(account_notifications::account_delete),
         )
         .merge(hot_posts::router())
         .route(

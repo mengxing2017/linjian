@@ -25,6 +25,11 @@ pub trait AccountNotificationStore: Clone + Send + Sync + 'static {
         &self,
         actor: &Actor,
     ) -> impl std::future::Future<Output = Result<()>> + Send;
+    fn delete_account_notification(
+        &self,
+        actor: &Actor,
+        id: Uuid,
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
 }
 
 /// Implemented by the transaction adapter; no database type crosses the local API.

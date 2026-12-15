@@ -57,3 +57,18 @@ pub(super) async fn account_read(
     a.community.read_account_notification(&actor, id).await?;
     Ok(private(completed()))
 }
+
+pub(super) async fn account_delete(
+    State(application): State<Application>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+    Query(_query): Query<EmptyQuery>,
+    body: axum::body::Bytes,
+) -> Result<Response> {
+    crate::business::require(body.is_empty(), "删除通知不接受请求体")?;
+    application
+        .community
+        .delete_account_notification(&actor, id)
+        .await?;
+    Ok(private(completed()))
+}
