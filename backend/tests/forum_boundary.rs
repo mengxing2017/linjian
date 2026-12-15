@@ -538,10 +538,18 @@ async fn post_management_and_import_shared_fixtures() {
         )
         .unwrap();
         attrs.as_object_mut().unwrap().remove("source_summary");
+        let admin_author_only = attrs
+            .as_object_mut()
+            .unwrap()
+            .remove("admin_author_only")
+            .unwrap()
+            .as_bool()
+            .unwrap();
         let post: PostReview = serde_json::from_value(attrs).unwrap();
         let response = linjian_api::http::jsonapi::resource(
             "post-management",
             PostManagementView {
+                admin_author_only,
                 created_via,
                 author_kind,
                 seed_batch_id,

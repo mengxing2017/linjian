@@ -5,7 +5,10 @@ use crate::{
 };
 use linjian_api::{
     business::{Actor, Error, Page, SessionKind},
-    community::domain::{CommentInput, PostAudience, PostInput, SetPostAudience},
+    community::domain::{
+        CommentInput, PostAudience, PostInput, SetPostAudience,
+        post_management::SetAdminAuthorOnlyInput,
+    },
 };
 
 fn input(audience: Option<&str>, revision: Option<i64>, content: &str) -> PostInput {
@@ -280,14 +283,11 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         0
     );
     let revision = approved["revision"].as_i64().unwrap();
+    let mut legacy_edit = input(None, Some(revision), "旧客户端编辑");
+    legacy_edit.image_asset_ids.push(asset);
     let kept = app
         .community
-        .post(
-            author,
-            school,
-            Some(post),
-            input(None, Some(revision), "旧客户端编辑"),
-        )
+        .post(author, school, Some(post), legacy_edit)
         .await
         .unwrap();
     assert_eq!(kept["audience"], "author_only");
@@ -341,14 +341,11 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         .unwrap();
     assert_eq!(unchanged["revision"], rev);
     // A normal public content edit creates an intent, then narrowing cancels it atomically.
+    let mut public_edit = input(None, Some(rev), "新的公开正文");
+    public_edit.image_asset_ids.push(asset);
     let edited = app
         .community
-        .post(
-            author,
-            school,
-            Some(post),
-            input(None, Some(rev), "新的公开正文"),
-        )
+        .post(author, school, Some(post), public_edit)
         .await
         .unwrap();
     let _ = edited;
@@ -372,6 +369,120 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         .unwrap();
     let comment_id: Uuid = comment["id"].as_str().unwrap().parse().unwrap();
     let rev = approved["revision"].as_i64().unwrap();
+    let restriction = |revision, admin_author_only| SetAdminAuthorOnlyInput {
+        id: post,
+        revision,
+        admin_author_only,
+    };
+    assert!(matches!(
+        app.community
+            .management_author_only(reader, school, post, restriction(rev, true))
+            .await,
+        Err(Error::Forbidden)
+    ));
+    let restricted = app
+        .community
+        .management_author_only(&manager, school, post, restriction(rev, true))
+        .await
+        .unwrap();
+    assert!(restricted.admin_author_only);
+    assert_eq!(restricted.post.revision, rev + 1);
+    assert_eq!(
+        restricted.post.content_revision,
+        approved["content_revision"].as_i64().unwrap()
+    );
+    let repeated = app
+        .community
+        .management_author_only(&manager, school, post, restriction(rev, true))
+        .await
+        .unwrap();
+    assert_eq!(repeated.post.revision, restricted.post.revision);
+    assert!(matches!(
+        app.community
+            .management_author_only(&manager, school, post, restriction(rev, false))
+            .await,
+        Err(Error::Conflict)
+    ));
+    for viewer in [reader, &manager] {
+        assert!(matches!(
+            app.community.detail(viewer, school, post).await,
+            Err(Error::PostAdminHidden)
+        ));
+        assert!(
+            app.community
+                .posts(viewer, school, Page::default())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            app.community
+                .interaction_state(viewer, school, post)
+                .await
+                .is_err()
+        );
+        assert!(
+            app.community
+                .comment_context(viewer, school, post, comment_id)
+                .await
+                .is_err()
+        );
+        assert!(app.media.get(viewer, school, asset).await.is_err());
+    }
+    assert!(
+        app.media
+            .review_image(&manager, school, asset)
+            .await
+            .is_ok()
+    );
+    assert!(app.media.review_image(reader, school, asset).await.is_err());
+    let owner_detail = app.community.detail(author, school, post).await.unwrap();
+    assert_eq!(owner_detail["admin_author_only"], true);
+    assert_eq!(owner_detail["audience"], "public");
+    assert!(app.media.get(author, school, asset).await.is_ok());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM audit_events WHERE object_id=$1 AND action='post.author_only'"
+        )
+        .bind(post)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM forum_outbox WHERE post_id=$1 AND delivery_state<>'cancelled'"
+        )
+        .bind(post)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
+    let unrestricted = app
+        .community
+        .management_author_only(
+            &manager,
+            school,
+            post,
+            restriction(restricted.post.revision, false),
+        )
+        .await
+        .unwrap();
+    assert!(!unrestricted.admin_author_only);
+    assert!(app.community.detail(reader, school, post).await.is_ok());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM forum_outbox WHERE post_id=$1 AND delivery_state<>'cancelled'"
+        )
+        .bind(post)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
+    let rev = unrestricted.post.revision;
     let (one, two) = tokio::join!(
         app.community.set_audience(
             author,
