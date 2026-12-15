@@ -1,6 +1,6 @@
 import type { Cancellation, Client } from '../../http/client'
 import { operationsQuery } from './query'
-import type { HomeEntryConfig, HomeEntryDisplay, HomeEntryIcon, HomeEntryManagement, HomeEntryResolved, HomeEntryTarget } from './home-entries'
+import type { HomeEntryConfig, HomeEntryDisplay, HomeEntryIcon, HomeEntryManagement, HomeEntryResolved } from './home-entries'
 import type {
   CustomerConfig,
   CustomerInput,
@@ -56,7 +56,6 @@ export function createOperationsClient(c: Client) {
     publishHomeEntries: (school: string, config: HomeEntryConfig) => c.requestResource<HomeEntryManagement>(`${root(school)}/home-entry-config`, 'PUT', config),
     previewHomeEntries: (school: string, config: HomeEntryConfig, at: string) => c.requestResource<HomeEntryDisplay>(`${root(school)}/home-entry-config/preview`, 'POST', { config, at }),
     homeEntryIcons: (school: string) => c.requestResource<{ id: string; items: HomeEntryIcon[] }>(`${root(school)}/home-entry-icons`),
-    homeEntryTargets: (school: string) => c.requestResource<{ id: string; items: HomeEntryTarget[] }>(`${root(school)}/home-entry-targets`),
     resolveHomeEntry: (school: string, id: string, revision: number) => c.requestResource<HomeEntryResolved>(`${root(school)}/home-entries/${encodeURIComponent(id)}/resolve`, 'POST', { revision }),
     event: (
       s: string,

@@ -1,6 +1,6 @@
 export { createOperationsClient } from './client'
 export type { IconTone, IconVisual } from './home-entries'
-export type { HomeEntryAction, HomeEntryInput, HomeEntryCarousel, HomeEntryConfig, HomeEntryManagement, HomeEntryIcon, HomeEntryTarget, HomeEntryDisplay, HomeEntryDisplayItem, HomeEntryResolved } from './home-entries'
+export type { HomeEntryAction, HomeEntryInput, HomeEntryCarousel, HomeEntryConfig, HomeEntryManagement, HomeEntryIcon, HomeEntryDisplay, HomeEntryDisplayItem, HomeEntryResolved } from './home-entries'
 export { operationsQuery } from './query'
 export { createServiceOperationsClient, serviceQuery } from './services'
 export type {

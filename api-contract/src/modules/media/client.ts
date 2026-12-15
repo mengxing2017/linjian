@@ -21,6 +21,15 @@ export function createMediaClient(client: Client) {
         { asset_ids },
       ),
     download(school: string, path: string, signal?: Cancellation, variant?: 'feed', priority?: TransportRequest['priority']) {
+      const entryPrefix = `${schoolPath(school)}/home-entries/`
+      if (path.startsWith(entryPrefix)) {
+        const match = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/image\?revision=([1-9][0-9]{0,18})$/i.exec(path.slice(entryPrefix.length))
+        const revision = match?.[1]
+        if (!revision || match?.[0] !== path.slice(entryPrefix.length) || (revision.length === 19 && revision > '9223372036854775807')) {
+          throw new Error('快捷入口图片地址无效')
+        }
+        return client.requestBinary(path, signal, priority)
+      }
       const pathname = path.split('?')[0]
       const prefix =
         ['media', 'operation-media', 'resource-artwork', 'customer-images']
