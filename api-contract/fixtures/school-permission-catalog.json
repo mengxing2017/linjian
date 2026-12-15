@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-14.1",
+      "catalog_version": "2026-12-15.1",
       "permissions": [
         {
           "id": "P01",
@@ -818,99 +818,6 @@
             "content.post.read"
           ],
           "high_risk": true
-        },
-        {
-          "id": "P47",
-          "key": "operation.shortcut.read",
-          "name": "服务入口：查看",
-          "description": "仅限当前学校，不授予平台目标审核或合作凭据访问权限",
-          "group": "服务运营",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": true
-          },
-          "requires": [],
-          "high_risk": false
-        },
-        {
-          "id": "P48",
-          "key": "operation.shortcut.create",
-          "name": "服务入口：创建",
-          "description": "仅限当前学校，不授予平台目标审核或合作凭据访问权限",
-          "group": "服务运营",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [
-            "operation.shortcut.read"
-          ],
-          "high_risk": false
-        },
-        {
-          "id": "P49",
-          "key": "operation.shortcut.update",
-          "name": "服务入口：更新",
-          "description": "仅限当前学校，不授予平台目标审核或合作凭据访问权限",
-          "group": "服务运营",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [
-            "operation.shortcut.read"
-          ],
-          "high_risk": false
-        },
-        {
-          "id": "P50",
-          "key": "operation.shortcut.delete",
-          "name": "服务入口：删除",
-          "description": "仅限当前学校，不授予平台目标审核或合作凭据访问权限",
-          "group": "服务运营",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [
-            "operation.shortcut.read"
-          ],
-          "high_risk": false
-        },
-        {
-          "id": "P51",
-          "key": "operation.shortcut.preview",
-          "name": "服务入口：预览",
-          "description": "仅限当前学校，不授予平台目标审核或合作凭据访问权限",
-          "group": "服务运营",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [
-            "operation.shortcut.read"
-          ],
-          "high_risk": false
         },
         {
           "id": "P56",

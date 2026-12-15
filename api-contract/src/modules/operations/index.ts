@@ -29,7 +29,6 @@ export type {
   ShortcutInput,
   TargetAction,
   TargetInput,
-  TargetVersion,
 } from './services'
 export type {
   CustomerConfig,

@@ -5,7 +5,6 @@ export type TargetAction = { kind: 'mini_program'; short_link: string } | { kind
 export interface TargetInput {
   action: Extract<TargetAction, { kind: 'mini_program' }>
 }
-export interface TargetVersion { version_number: number; content_digest: string; id: string; entry_id: string; revision: number; state: 'draft' | 'pending' | 'approved' | 'rejected' | 'withdrawn'; config: TargetInput; reviews: { id: string; actor_id: string; decision: string; reason: string; created_at: string }[] }
 export type ShortcutAction = BannerAction | { kind: 'external'; config: TargetInput }
 export type ShortcutIconName = string
 export type ShortcutIcon = { kind: 'builtin'; name: ShortcutIconName }
@@ -18,7 +17,7 @@ export interface ShortcutInput {
   revision: number; title: string; subtitle: string; badge: string; image_ref: ShortcutIcon; note: string | null
   action: ShortcutAction; active: boolean; featured: boolean; sort_order: number; starts_at: string | null; ends_at: string | null
 }
-export interface Shortcut extends ShortcutInput { id: string; school_id: string | null; versions: TargetVersion[]; target_version_id: string | null }
+export interface Shortcut extends ShortcutInput { id: string; school_id: string | null; target_version_id: string | null }
 export interface EntityInputs {
   'home-shortcuts': ShortcutInput
 
@@ -63,7 +62,8 @@ export function createServiceOperationsClient(client: Client) {
   const root = (school?: string) => school ? `/api/v1/schools/${encodeURIComponent(school)}` : '/api/v1/platform'
   const encoded = encodeURIComponent
   return {
-    tags: (school?: string) => client.requestResource<{ id: string; items: ServiceTag[] }>(`${root(school)}/operation-service-tags`),
+    tags: () => client.requestResource<{ id: string; items: ServiceTag[] }>(`${root()}/operation-service-tags`),
+    reportTags: (school: string) => client.requestResource<{ id: string; items: ServiceTagSummary[] }>(`${root(school)}/operation-service-tags`),
     saveTag: (input: ServiceTagInput, id?: string) => client.requestResource<ServiceTag>(`${root()}/operation-service-tags${id ? `/${encoded(id)}` : ''}`, id ? 'PATCH' : 'POST', input),
     icons: () => client.requestResource<{ id: string; items: { name: string; label: string; group: string; icon_visual?: IconVisual }[] }>('/api/v1/service-icons'),
     list: <Entity extends ServiceEntity>(school: string | undefined, entity: Entity, filters: ServiceFilters = {}, signal?: Cancellation) => client.requestResource<ManageSet<Entity>>(`${root(school)}/${entity}${serviceQuery(filters)}`, 'GET', undefined, signal),
@@ -71,7 +71,6 @@ export function createServiceOperationsClient(client: Client) {
     postOptions: (school: string, search: string, selected?: string | null) => client.requestResource<{ id: string; items: { id: string; title: string; display_label: string }[] }>(`${root(school)}/home-shortcuts/post-options?search=${encoded(search)}${selected ? `&selected=${encoded(selected)}` : ''}`),
     save: <Entity extends ServiceEntity>(school: string | undefined, entity: Entity, input: EntityInputs[Entity], id?: string) => client.requestResource<EntityRecord<Entity>>(`${root(school)}/${entity}${id ? `/${encoded(id)}` : ''}`, id ? 'PATCH' : 'POST', input),
     remove: (school: string | undefined, entity: ServiceEntity, id: string, revision: number) => client.requestResource<null>(`${root(school)}/${entity}/${encoded(id)}`, 'DELETE', { revision }),
-    decision: (target: string, target_revision: number, id: string, revision: number, decision: 'submit' | 'approve' | 'reject' | 'withdraw', reason: string, school?: string) => client.requestResource<{ id: string; revision: number; state: string }>(`${root(school)}/home-shortcuts/${encoded(target)}/review/${decision}`, 'POST', { revision:target_revision,version_id:id,version_revision:revision,reason }),
     catalog: (school: string, filters: ServiceFilters = {}) => client.requestResource<ServiceCatalog>(`${root(school)}/operation-services${serviceQuery(filters)}`),
     detail: (school: string, id: string) => client.requestResource<EffectiveService>(`${root(school)}/operation-services/${encoded(id)}`),
     listVisibility: (school: string, filters: Pick<ServiceFilters, 'page' | 'size' | 'search'> = {}) => client.requestResource<{ id: string; token: string; items: SchoolServiceVisibility[]; has_more: boolean }>(`${root(school)}/home-shortcut-visibility${serviceQuery(filters)}`),
