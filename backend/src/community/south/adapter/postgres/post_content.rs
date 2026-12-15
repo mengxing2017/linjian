@@ -162,13 +162,13 @@ pub(super) async fn update(
     Ok(item)
 }
 
-fn image_key(ids: &[Uuid]) -> String {
+pub(super) fn image_key(ids: &[Uuid]) -> String {
     ids.iter()
         .map(Uuid::to_string)
         .collect::<Vec<_>>()
         .join(",")
 }
-async fn replace_images(
+pub(super) async fn replace_images(
     tx: &mut Transaction<'_, Postgres>,
     school: Uuid,
     post: Uuid,

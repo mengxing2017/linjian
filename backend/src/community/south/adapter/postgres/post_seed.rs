@@ -70,6 +70,16 @@ async fn validate_rows(
     rows: &[SeedRow],
 ) -> Result<Vec<RowError>> {
     let mut errors = vec![];
+    let mut assets: Vec<Uuid> = rows
+        .iter()
+        .flat_map(|row| row.image_asset_ids.iter().copied())
+        .collect();
+    assets.sort_unstable();
+    assets.dedup();
+    sqlx::query("SELECT id FROM file_assets WHERE id=ANY($1) ORDER BY id FOR UPDATE")
+        .bind(&assets)
+        .fetch_all(&mut **tx)
+        .await?;
     for (index, row) in rows.iter().enumerate() {
         let result = async {
             row.validate(school)?;
@@ -155,10 +165,25 @@ impl Store for Repository {
             audit_mode: audit_mode.into(),
             avatar_version: AVATAR_VERSION.into(),
         };
+        let protected = if preview.errors.is_empty() {
+            preview
+                .rows
+                .iter()
+                .flat_map(|row| row.image_asset_ids.iter().copied())
+                .collect::<std::collections::HashSet<_>>()
+        } else {
+            std::collections::HashSet::new()
+        };
         let value = serde_json::to_value(preview).map_err(|_| Error::Unavailable)?;
         let id = Uuid::now_v7();
         sqlx::query("INSERT INTO post_seed_batches(id,school_id,created_by,name,preview_digest,policy_digest,preview_payload) VALUES($1,$2,$3,$4,$5,$6,$7)")
             .bind(id).bind(school).bind(actor.id).bind(input.name.trim()).bind(hash(&value.to_string())).bind(policy_digest(&policy)).bind(value).execute(&mut *tx).await?;
+        let mut protected: Vec<_> = protected.into_iter().collect();
+        protected.sort_unstable();
+        for asset in protected {
+            sqlx::query("INSERT INTO file_asset_leases(asset_id,owner_id,draft_id,expires_at) SELECT $1,$2,$3,expires_at FROM post_seed_batches WHERE id=$3")
+                .bind(asset).bind(actor.id).bind(id).execute(&mut *tx).await?;
+        }
         sqlx::query("DELETE FROM post_seed_batches WHERE school_id=$1 AND created_by=$2 AND state='preview' AND expires_at<now()")
             .bind(school).bind(actor.id).execute(&mut *tx).await?;
         let result = batch_view(&mut tx, school, id).await?;
@@ -281,8 +306,11 @@ impl Store for Repository {
                 .find(|author| author.key == row.author_key)
                 .ok_or(Error::Conflict)?;
             let id = Uuid::now_v7();
-            let item:Value=sqlx::query_scalar("INSERT INTO posts(id,school_id,author_id,title,content,tags,created_via,source_projection,seed_batch_id,display_published_at) VALUES($1,$2,$3,$4,$5,$6,'seed','message_v1',$7,$8) RETURNING linjian_post_document(posts)")
-                .bind(id).bind(school).bind(author.id).bind(row.title.trim()).bind(row.content.trim()).bind(json!(row.tags)).bind(batch).bind(row.display_published_at).fetch_one(&mut *tx).await?;
+            sqlx::query("INSERT INTO posts(id,school_id,author_id,title,content,tags,created_via,source_projection,seed_batch_id,display_published_at,image_digest) VALUES($1,$2,$3,$4,$5,$6,'seed','message_v1',$7,$8,$9)")
+                .bind(id).bind(school).bind(author.id).bind(row.title.trim()).bind(row.content.trim()).bind(json!(row.tags)).bind(batch).bind(row.display_published_at).bind(post_content::image_key(&row.image_asset_ids)).execute(&mut *tx).await?;
+            post_content::replace_images(&mut tx, school, id, &row.image_asset_ids).await?;
+            let item: Value = sqlx::query_scalar("UPDATE posts SET image_digest=image_digest WHERE id=$1 RETURNING linjian_post_document(posts)")
+                .bind(id).fetch_one(&mut *tx).await?;
             decisions::automatically_approve(
                 &mut tx,
                 item,

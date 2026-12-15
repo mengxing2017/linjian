@@ -23,6 +23,8 @@ pub struct SeedRow {
     pub content: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub image_asset_ids: Vec<Uuid>,
     pub display_published_at: DateTime<Utc>,
 }
 impl SeedRow {
@@ -32,7 +34,7 @@ impl SeedRow {
             title: self.title.clone(),
             content: self.content.clone(),
             tags: self.tags.clone(),
-            image_asset_ids: vec![],
+            image_asset_ids: self.image_asset_ids.clone(),
             candidate_tag_ids: vec![],
             revision: None,
         }
@@ -182,6 +184,7 @@ mod tests {
             title: "标题".into(),
             content: "正文".into(),
             tags: vec![],
+            image_asset_ids: vec![],
             display_published_at: Utc::now(),
         };
         input.rows = vec![row.clone(); 50];
@@ -196,5 +199,17 @@ mod tests {
         let mut scheduled = row;
         scheduled.display_published_at = Utc::now() + chrono::Duration::days(365);
         scheduled.validate(Uuid::nil()).unwrap();
+    }
+
+    #[test]
+    fn seed_images_accept_legacy_rows_and_enforce_post_limits() {
+        let legacy: SeedRow = serde_json::from_value(serde_json::json!({"author_key":"a","title":"","content":"正文","display_published_at":"2026-11-19T10:00:00Z"})).unwrap();
+        assert!(legacy.image_asset_ids.is_empty());
+        let asset = Uuid::new_v4();
+        let mut row = legacy;
+        row.image_asset_ids = vec![asset, asset];
+        assert!(row.validate(Uuid::nil()).is_err());
+        row.image_asset_ids = (0..10).map(|_| Uuid::new_v4()).collect();
+        assert!(row.validate(Uuid::nil()).is_err());
     }
 }
