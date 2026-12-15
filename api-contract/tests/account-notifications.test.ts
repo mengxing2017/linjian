@@ -7,6 +7,26 @@ function setup(body = fixture()) {
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
   return { transport, api: createAccountNotificationsClient(createClient(transport)) }
 }
+it('decodes the follower and accepts unavailable or legacy follow notifications', async () => {
+  const body = fixture()
+  const follow = body.data[1].attributes
+  expect((await setup(body).api.notifications()).items[1].follow_actor).toEqual(follow.follow_actor)
+  follow.follow_actor = null
+  expect((await setup(body).api.notifications()).items[1].follow_actor).toBeNull()
+  delete follow.follow_actor
+  expect((await setup(body).api.notifications()).items[1].follow_actor).toBeUndefined()
+})
+it('rejects invalid followers and followers attached to other notification kinds', async () => {
+  const follower = fixture().data[1].attributes.follow_actor
+  for (const invalid of ['小林', {}, { ...follower, nickname: '  ' }, { ...follower, id: 'bad' }, { ...follower, id: fixture().data[0].id }]) {
+    const body = fixture()
+    body.data[1].attributes.follow_actor = invalid
+    await expect(setup(body).api.notifications()).rejects.toThrow()
+  }
+  const body = fixture()
+  body.data[0].attributes.follow_actor = body.data[1].attributes.follow_actor
+  await expect(setup(body).api.notifications()).rejects.toThrow()
+})
 it('marks the whole visible inbox read with one bodyless POST and decodes completion', async () => {
   const { api, transport } = setup(fixture('account-notifications-read-all'))
   expect(await api.readAll()).toBeNull()
