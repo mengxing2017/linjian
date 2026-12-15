@@ -28,6 +28,7 @@ export function createNotificationList(options: {
   read: (school: string, page: number, filter: NotificationFilter) => Promise<{ items: Notification[]; page?: { has_more: boolean } }>
   markRead: (school: string, id: string) => Promise<unknown>
   markAllRead: (school: string) => Promise<unknown>
+  remove: (school: string, id: string) => Promise<unknown>
   refreshSummary: (force: boolean) => Promise<void>
   invalidateSummary: () => Promise<void>
   failure: (error: unknown) => string
@@ -37,6 +38,7 @@ export function createNotificationList(options: {
     activeTab: 'all' as NotificationTab, categories: categories(),
     readingIds: [] as string[], readError: '', summaryError: '',
     markingAll: false, markAllError: '', markAllNotice: '',
+    deletingId: '', deleteError: '',
   })
   const current = computed(() => state.categories[state.activeTab])
   let scope: ListScope | undefined
@@ -58,6 +60,8 @@ export function createNotificationList(options: {
     state.markingAll = false
     state.markAllError = ''
     state.markAllNotice = ''
+    state.deletingId = ''
+    state.deleteError = ''
     bulkWriting = false
     acknowledgedReads.clear()
   }
@@ -144,7 +148,7 @@ export function createNotificationList(options: {
   }
   async function read(item: Notification) {
     const active = sync()
-    if (!active || disposed || state.markingAll || item.read_at || acknowledgedReads.has(item.id) || state.readingIds.includes(item.id)) return
+    if (!active || disposed || state.markingAll || state.deletingId || item.read_at || acknowledgedReads.has(item.id) || state.readingIds.includes(item.id)) return
     if (!current.value.items.some(row => row.id === item.id)) return
     const turn = epoch
     state.readingIds = [...state.readingIds, item.id]
@@ -184,9 +188,62 @@ export function createNotificationList(options: {
       state.categories[tab.id].stale = true
     }
   }
+  async function remove(id: string) {
+    const active = sync()
+    if (!active || disposed || !visible || state.markingAll || state.deletingId || state.readingIds.length) return
+    if (!current.value.items.some(item => item.id === id)) return
+    const turn = epoch
+    state.deletingId = id
+    state.deleteError = ''
+    try {
+      let confirmed = false
+      try {
+        await options.remove(active.school, id)
+        confirmed = true
+      } catch (error) {
+        if (!valid(turn, active.key)) return
+        if (error && typeof error === 'object' && 'status' in error &&
+            typeof error.status === 'number' && error.status >= 400 && error.status < 500) {
+          const message = options.failure(error)
+          if (valid(turn, active.key)) state.deleteError = `删除失败：${message}，请重试。`
+          return
+        }
+        state.deleteError = '删除结果待确认，正在刷新。'
+      }
+      if (!valid(turn, active.key)) return
+      if (confirmed) {
+        for (const tab of notificationTabs) {
+          const list = state.categories[tab.id]
+          list.items = list.items.filter(item => item.id !== id)
+        }
+        acknowledgedReads.delete(id)
+      }
+      staleAll()
+      const version = ++summaryVersion
+      state.summaryError = ''
+      await Promise.all([
+        load(),
+        options.invalidateSummary().catch(error => {
+          if (!valid(turn, active.key) || version !== summaryVersion) return
+          const message = options.failure(error)
+          if (valid(turn, active.key) && version === summaryVersion) state.summaryError = message
+        }),
+      ])
+      if (!valid(turn, active.key)) return
+      if (confirmed) {
+        if (current.value.error || state.summaryError) state.deleteError = '已删除，状态更新失败，请刷新。'
+      } else if (current.value.items.some(item => item.id === id) && !current.value.stale) {
+        state.deleteError = '通知仍在列表中，可以重试删除。'
+      } else {
+        state.deleteError = current.value.stale || current.value.hasMore ? '删除结果待确认，请刷新查看。' : ''
+      }
+    } finally {
+      if (valid(turn, active.key)) state.deletingId = ''
+    }
+  }
   async function readAll() {
     const active = sync()
-    if (!active || disposed || !visible || state.markingAll || state.readingIds.length) return
+    if (!active || disposed || !visible || state.markingAll || state.deletingId || state.readingIds.length) return
     const turn = epoch
     state.markingAll = true
     bulkWriting = true
@@ -240,7 +297,10 @@ export function createNotificationList(options: {
       state.activeTab = tab
     }
     visible = true
-    if (force) for (const tab of notificationTabs) state.categories[tab.id].stale = true
+    if (force) {
+      if (!state.deletingId) state.deleteError = ''
+      for (const tab of notificationTabs) state.categories[tab.id].stale = true
+    }
     const loading = load()
     void summary(force)
     await loading
@@ -258,7 +318,7 @@ export function createNotificationList(options: {
     reset()
     disposed = true
   }
-  return { state, current, select, read, readAll, show, hide, refresh, reset, dispose, loadMore: () => load(false), loadPage: (page: number) => load(false, page), retry: () => load() }
+  return { state, current, select, read, readAll, remove, show, hide, refresh, reset, dispose, loadMore: () => load(false), loadPage: (page: number) => load(false, page), retry: () => load() }
 }
 
 export function formatNotificationTime(value: string, now = new Date()) {

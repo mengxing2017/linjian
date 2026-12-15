@@ -25,6 +25,7 @@ const board = createNotificationList({
   read: (_school, page, filter) => accountNotificationsApi.notifications(page, filter),
   markRead: (_school, id) => accountNotificationsApi.read(id),
   markAllRead: () => accountNotificationsApi.readAll(),
+  remove: (_school, id) => accountNotificationsApi.remove(id),
   refreshSummary,
   invalidateSummary: async () => {
     await notificationSummary.invalidate()
@@ -35,10 +36,13 @@ const board = createNotificationList({
 const { state, current } = board
 const opening = ref(false)
 const confirming = ref(false)
+const deletingPrompt = ref(false)
+const expandedId = ref('')
+const rowBusy = computed(() => opening.value || confirming.value || deletingPrompt.value || state.markingAll || !!state.deletingId)
 let confirmationEpoch = 0
 const showMarkAll = computed(() => confirming.value || state.markingAll || !!notificationSummary.state.error || notificationSummary.state.count !== 0)
 const canMarkAll = computed(() => {
-  if (confirming.value || state.markingAll || state.readingIds.length) return false
+  if (rowBusy.value || state.readingIds.length) return false
   const summary = notificationSummary.state
   if (!summary.error && summary.count !== undefined) return summary.count > 0
   return !!summary.error && current.value.items.some(item => !item.read_at)
@@ -53,6 +57,7 @@ async function markAll() {
   if (!visible || disposed || !canMarkAll.value) return
   const active = scope(), turn = confirmationEpoch
   if (!active) return
+  resetSwipe()
   confirming.value = true
   try {
     const confirmed = await new Promise<boolean>(resolve => uni.showModal({
@@ -68,7 +73,7 @@ async function markAll() {
   }
 }
 let openingEpoch = 0
-const stop = onScopeChange(() => { openingEpoch++; confirmationEpoch++; opening.value = false; confirming.value = false; board.reset() })
+const stop = onScopeChange(() => { openingEpoch++; resetActions(); opening.value = false; board.reset() })
 onUnmounted(() => { stop(); board.dispose() })
 const activeLabel = computed(() => notificationTabs.find(tab => tab.id === state.activeTab)!)
 const selectedStyle = computed(() => {
@@ -78,6 +83,7 @@ const selectedStyle = computed(() => {
 })
 async function select(tab: NotificationTab) {
   if (!visible || disposed || tab === state.activeTab) return
+  resetSwipe()
   const loading = board.select(tab)
   uni.pageScrollTo({ scrollTop: 0, duration: 0 })
   await loading
@@ -91,9 +97,95 @@ const categoryIcons: Record<string, string> = {
 let preparation = 0, disposed = false
 let visible = false
 const preparing = ref(false)
+type RowTouch = { touches?: ArrayLike<{ clientX: number; clientY: number }> }
+let gesture: { id: string; x: number; y: number; direction?: 'horizontal' | 'vertical'; delta: number } | undefined
+let suppressedTap: { id: string; until: number } | undefined
+
+function suppressTap(id: string) { suppressedTap = { id, until: Date.now() + 500 } }
+function resetSwipe() {
+  if (gesture) suppressTap(gesture.id)
+  gesture = undefined
+  expandedId.value = ''
+}
+function resetActions() {
+  confirmationEpoch++
+  confirming.value = false
+  deletingPrompt.value = false
+  resetSwipe()
+}
+function touchStart(id: string, event: RowTouch) {
+  if (rowBusy.value) return
+  const touches = event.touches
+  if (touches?.length !== 1) { resetSwipe(); suppressTap(id); return }
+  suppressedTap = undefined
+  gesture = { id, x: touches[0].clientX, y: touches[0].clientY, delta: 0 }
+}
+function touchMove(id: string, event: RowTouch) {
+  if (gesture?.id !== id) return
+  const touches = event.touches
+  if (touches?.length !== 1) { resetSwipe(); return }
+  const deltaX = touches[0].clientX - gesture.x
+  const deltaY = touches[0].clientY - gesture.y
+  if (!gesture.direction && Math.max(Math.abs(deltaX), Math.abs(deltaY)) >= 10) {
+    gesture.direction = Math.abs(deltaX) > Math.abs(deltaY) * 1.25 ? 'horizontal' : 'vertical'
+    if (gesture.direction === 'vertical') expandedId.value = ''
+  }
+  gesture.delta = deltaX
+}
+function touchEnd(id: string) {
+  if (gesture?.id !== id) return
+  if (gesture.direction) suppressTap(id)
+  if (!rowBusy.value && gesture.direction === 'horizontal') {
+    if (gesture.delta <= -36) expandedId.value = id
+    if (gesture.delta >= 36) expandedId.value = ''
+  }
+  gesture = undefined
+}
+function canTapRow(item: Notification) {
+  if (!visible || disposed || rowBusy.value || gesture || !current.value.items.includes(item)) return false
+  if (suppressedTap?.id === item.id && suppressedTap.until > Date.now()) return false
+  if (!expandedId.value) return true
+  expandedId.value = ''
+  return false
+}
+function read(item: Notification) {
+  if (canTapRow(item)) void board.read(item)
+}
+async function requestDelete(item: Notification, viaMenu = false) {
+  const active = scope(), turn = confirmationEpoch, tab = state.activeTab
+  const valid = () => !!active && visible && !disposed && turn === confirmationEpoch && active.key === scope()?.key &&
+    tab === state.activeTab && current.value.items.some(row => row.id === item.id)
+  if (rowBusy.value || state.readingIds.length || !valid()) return
+  deletingPrompt.value = true
+  resetSwipe()
+  try {
+    if (viaMenu) {
+      const selected = await new Promise<boolean>(resolve => uni.showActionSheet({
+        itemList: ['删除'], itemColor: '#b91c1c', success: result => resolve(result.tapIndex === 0), fail: () => resolve(false),
+      }))
+      if (!selected || !valid()) return
+    }
+    const confirmed = await new Promise<boolean>(resolve => uni.showModal({
+      title: '删除这条通知？', content: '删除后，这条通知将从该账号的消息列表中移除。',
+      cancelText: '取消', confirmText: '删除', confirmColor: '#b91c1c',
+      success: result => resolve(result.confirm), fail: () => resolve(false),
+    }))
+    if (confirmed && valid()) await board.remove(item.id)
+  } finally {
+    if (turn === confirmationEpoch) deletingPrompt.value = false
+  }
+}
+function longPress(item: Notification) {
+  if (gesture?.direction || (suppressedTap?.id === item.id && suppressedTap.until > Date.now())) return
+  suppressTap(item.id)
+  void requestDelete(item, true)
+}
+function more(item: Notification) {
+  if (canTapRow(item)) void requestDelete(item, true)
+}
 async function open(item: Notification, follow = false) {
   const active = scope()
-  if (!visible || disposed || opening.value || state.markingAll || !active || !current.value.items.includes(item)) return
+  if (!active || !canTapRow(item)) return
   if (!follow && item.kind !== 'like' && item.kind !== 'comment') return
   const url = follow ? followNotificationTarget(item, active.school) : notificationTarget(item, active.school)
   if (!url) {
@@ -113,6 +205,7 @@ async function open(item: Notification, follow = false) {
   }
 }
 async function show(force = false, category?: NotificationTab) {
+  if (force || (category && category !== state.activeTab)) resetSwipe()
   visible = true
   const turn = ++preparation
   preparing.value = true
@@ -130,41 +223,46 @@ async function show(force = false, category?: NotificationTab) {
 onUnmounted(() => { disposed = true; visible = false; openingEpoch++; preparation++ })
 defineExpose({
   show,
-  hide: () => { visible = false; confirmationEpoch++; confirming.value = false; preparation++; preparing.value = false; board.hide() },
+  hide: () => { visible = false; resetActions(); preparation++; preparing.value = false; board.hide() },
   refresh: () => show(true),
   loadMore: () => board.loadMore(),
   selectCategory: select,
 })
 </script>
 <template>
-  <view class="page compact-page notifications-page" :style="selectedStyle">
+  <view class="page compact-page notifications-page" :style="selectedStyle" @tap="resetSwipe">
     <view v-if="state.readError" class="notification-error">标记已读失败：{{ state.readError }}，请重试对应消息。</view>
+    <view v-if="state.deleteError" class="notification-error" role="status">{{ state.deleteError }}</view>
     <view v-if="state.summaryError" class="notification-hint">未读数量暂未更新，请下拉刷新重试。</view>
     <view v-if="current.loading || preparing" class="notification-hint">正在加载{{ activeLabel.label }}消息…</view>
     <PageWindow :page="current.page" :busy="state.markingAll || current.loading || current.loadingMore" @previous="board.loadPage" />
-    <view v-for="item in current.items" :key="item.id" class="notification-row" :class="{ unread: !item.read_at }" @tap="open(item)">
-      <view class="notification-category" :class="`notification-category--${item.kind}`" aria-hidden="true">
-        <AppIcon :name="categoryIcons[item.kind] || 'messages'" :size="36" />
-      </view>
-      <view class="notification-copy">
-        <view class="notification-title-line">
-          <view class="notification-state-slot" aria-hidden="true"><view v-if="!item.read_at" class="notification-unread-dot" /></view>
-          <view v-if="followNotificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-title notification-follow-title">
-            <button class="notification-open notification-follow-actor" :class="{ 'notification-disabled': opening || state.markingAll }" :disabled="opening || state.markingAll" hover-class="notification-action-pressed" :aria-label="`进入${item.follow_actor?.nickname}的个人主页`" @tap.stop="open(item, true)">{{ item.follow_actor?.nickname }}</button>
-            <text :aria-label="`${item.read_at ? '已读' : '未读'}，关注了你`">关注了你</text>
-          </view>
-          <text v-else class="notification-title" :aria-label="`${item.read_at ? '已读' : '未读'}，${schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息'}`">{{ schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息' }}</text>
+    <view v-for="item in current.items" :key="item.id" class="notification-swipe" :class="{ 'notification-swipe-open': expandedId === item.id }">
+      <button v-if="expandedId === item.id" class="notification-delete" aria-label="删除此条通知" :disabled="rowBusy || !!state.readingIds.length" @tap.stop="requestDelete(item)">删除</button>
+      <view class="notification-row" :class="{ unread: !item.read_at }" @tap.stop="open(item)" @longpress="longPress(item)" @touchstart="touchStart(item.id, $event)" @touchmove="touchMove(item.id, $event)" @touchend="touchEnd(item.id)" @touchcancel="resetSwipe">
+        <view class="notification-category" :class="`notification-category--${item.kind}`" aria-hidden="true">
+          <AppIcon :name="categoryIcons[item.kind] || 'messages'" :size="36" />
         </view>
-        <text v-if="schoolChangeNotice(item)" class="notification-result">{{ schoolChangeNotice(item)?.body }}</text>
-        <text class="notification-time">{{ formatNotificationTime(item.created_at) }}</text>
-        <text v-if="(item.kind === 'like' || item.kind === 'comment') && !notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-target-hint">该消息暂无法打开对应帖子</text>
-        <view v-if="!item.read_at || notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-footer">
-          <button v-if="notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-open" :class="{ 'notification-disabled': opening || state.markingAll }" hover-class="notification-action-pressed" :disabled="opening || state.markingAll" @tap.stop="open(item)">
-            {{ item.kind === 'comment' ? '查看评论 ›' : '查看帖子 ›' }}
-          </button>
-          <button v-if="!item.read_at" class="notification-read" :class="{ 'notification-disabled': state.markingAll || state.readingIds.includes(item.id) }" hover-class="notification-action-pressed" aria-label="将此条消息标记为已读" :disabled="state.markingAll || state.readingIds.includes(item.id)" @tap.stop="board.read(item)">
-            {{ state.readingIds.includes(item.id) ? '处理中…' : '标记已读' }}
-          </button>
+        <view class="notification-copy">
+          <view class="notification-title-line">
+            <view class="notification-state-slot" aria-hidden="true"><view v-if="!item.read_at" class="notification-unread-dot" /></view>
+            <view v-if="followNotificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-title notification-follow-title">
+              <button class="notification-open notification-follow-actor" :class="{ 'notification-disabled': rowBusy }" :disabled="rowBusy" hover-class="notification-action-pressed" :aria-label="`进入${item.follow_actor?.nickname}的个人主页`" @tap.stop="open(item, true)">{{ item.follow_actor?.nickname }}</button>
+              <text :aria-label="`${item.read_at ? '已读' : '未读'}，关注了你`">关注了你</text>
+            </view>
+            <text v-else class="notification-title" :aria-label="`${item.read_at ? '已读' : '未读'}，${schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息'}`">{{ schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息' }}</text>
+          </view>
+          <text v-if="schoolChangeNotice(item)" class="notification-result">{{ schoolChangeNotice(item)?.body }}</text>
+          <text class="notification-time">{{ formatNotificationTime(item.created_at) }}</text>
+          <text v-if="(item.kind === 'like' || item.kind === 'comment') && !notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-target-hint">该消息暂无法打开对应帖子</text>
+          <view class="notification-footer">
+            <button v-if="notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-open" :class="{ 'notification-disabled': rowBusy }" hover-class="notification-action-pressed" :disabled="rowBusy" @tap.stop="open(item)">
+              {{ item.kind === 'comment' ? '查看评论 ›' : '查看帖子 ›' }}
+            </button>
+            <button v-if="!item.read_at" class="notification-read" :class="{ 'notification-disabled': rowBusy || state.readingIds.includes(item.id) }" hover-class="notification-action-pressed" aria-label="将此条消息标记为已读" :disabled="rowBusy || state.readingIds.includes(item.id)" @tap.stop="read(item)">
+              {{ state.readingIds.includes(item.id) ? '处理中…' : '标记已读' }}
+            </button>
+            <button class="notification-more lj-button--plain" aria-label="此条通知的更多操作" hover-class="notification-action-pressed" :disabled="rowBusy || !!state.readingIds.length" @tap.stop="more(item)">更多</button>
+          </view>
         </view>
       </view>
     </view>
@@ -203,7 +301,12 @@ defineExpose({
 .notifications-page .notification-action-pressed { background: #edf2fa; }
 .notifications-page .notification-read-all.notification-disabled, .notifications-page .notification-read.notification-disabled, .notifications-page .notification-open.notification-disabled { color: #6b7280; background: transparent; }
 .notification-summary { min-width: 0; overflow-wrap: anywhere; color: #6b7280; font-size: var(--linjian-font-caption); }
-.notification-row { display: flex; align-items: flex-start; gap: 20rpx; padding: 28rpx 24rpx 12rpx; margin-bottom: 20rpx; border-radius: var(--linjian-radius-card); background: #fff; }
+.notification-swipe { position: relative; overflow: hidden; margin-bottom: 20rpx; border-radius: var(--linjian-radius-card); }
+.notification-row { position: relative; display: flex; align-items: flex-start; gap: 20rpx; padding: 28rpx 24rpx 12rpx; background: #fff; transition: transform 160ms ease-out; }
+.notification-swipe-open .notification-row { transform: translateX(-72px); }
+.notifications-page .notification-delete { position: absolute; top: 0; right: 0; display: flex; align-items: center; justify-content: center; width: 72px; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: #b91c1c; color: #fff; font-size: 14px; }
+.notifications-page .notification-more { min-height: 44px; min-width: 44px; margin: 0; padding: 0 8px; color: #667085; font-size: 14px; }
+.notifications-page .notification-delete::after { border: 0; }
 .notification-category { display: flex; align-items: center; justify-content: center; width: 72rpx; height: 72rpx; flex-shrink: 0; border-radius: 22rpx; background: #f1effb; }
 .notification-category--comment { background: #eef3ff; }
 .notification-category--like { background: #fdf0ef; }
