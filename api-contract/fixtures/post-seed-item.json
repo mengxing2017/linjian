@@ -5,6 +5,7 @@
     "attributes": {
       "row_number": 1,
       "title": "校园生活",
+      "images": ["/api/v1/schools/00000000-0000-4000-8000-000000000001/media/00000000-0000-4000-8000-000000000007"],
       "author_id": "00000000-0000-4000-8000-000000000002",
       "author_nickname": "校园微风",
       "audit_status": "pending",

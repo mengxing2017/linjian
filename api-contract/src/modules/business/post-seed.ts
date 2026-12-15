@@ -64,6 +64,7 @@ export interface SeedItem {
   id: string;
   row_number: number;
   title: string;
+  images?: string[];
   display_label: string;
   author_id: string;
   author_nickname: string;
