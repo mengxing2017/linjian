@@ -60,20 +60,6 @@ async fn icons(
 ) -> Result<ApiResponse> {
     execute(app, actor, school, "home-entry-icons", EntryCommand::Icons).await
 }
-async fn targets(
-    State(app): State<Application>,
-    actor: Actor,
-    Path(school): Path<Uuid>,
-) -> Result<ApiResponse> {
-    execute(
-        app,
-        actor,
-        school,
-        "home-entry-targets",
-        EntryCommand::Targets,
-    )
-    .await
-}
 async fn resolve(
     State(app): State<Application>,
     actor: Actor,
@@ -124,7 +110,6 @@ pub(super) fn router() -> Router<Application> {
             post(preview),
         )
         .route("/api/v1/schools/{school}/home-entry-icons", get(icons))
-        .route("/api/v1/schools/{school}/home-entry-targets", get(targets))
         .route(
             "/api/v1/schools/{school}/home-entries/{id}/resolve",
             post(resolve),

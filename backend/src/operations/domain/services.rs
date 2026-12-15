@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod target;
+pub(super) use target::valid_short_link;
 pub use target::{ChannelAction, TargetInput};
 mod shortcut;
 pub use shortcut::{ShortcutAction, ShortcutIcon, ShortcutInput, VisibilityInput};

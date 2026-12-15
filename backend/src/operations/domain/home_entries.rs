@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
 
-use super::ResourceAction;
 use super::operation_icons::{Tone, deserialize_tone};
+use super::services::valid_short_link;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +35,7 @@ pub enum Action {
         object_id: Option<Uuid>,
     },
     MiniProgram {
-        version_id: Option<Uuid>,
+        short_link: String,
     },
 }
 
@@ -78,7 +78,6 @@ pub enum Command {
     Publish(Config),
     Preview(Preview),
     Icons,
-    Targets,
     Resolve { id: Uuid, revision: i64 },
 }
 
@@ -134,16 +133,18 @@ impl Config {
                 Action::InternalPage {
                     page,
                     object_id: None,
-                } if !entry.active && page == "post" => {}
-                Action::InternalPage { page, object_id } => ResourceAction::InternalPage {
-                    page: page.clone(),
-                    object_id: *object_id,
-                }
-                .validate()?,
-                Action::MiniProgram { version_id } => require(
-                    !entry.active || version_id.is_some(),
-                    "启用入口前请选择小程序目标",
+                } if !entry.active && matches!(page.as_str(), "feed" | "post") => {}
+                Action::InternalPage { page, object_id } => require(
+                    page == "post" && object_id.is_some_and(|id| !id.is_nil()),
+                    "请选择目标帖子，首页目标已停用",
                 )?,
+                Action::MiniProgram { short_link } => {
+                    *short_link = short_link.trim().to_owned();
+                    require(
+                        (!entry.active && short_link.is_empty()) || valid_short_link(short_link),
+                        "请填写有效的微信小程序短链",
+                    )?;
+                }
             }
         }
         Ok(())
@@ -204,6 +205,28 @@ mod tests {
             36
         );
         assert!(serde_json::from_value::<Action>(json!({"kind":"school_group"})).is_err());
+        assert!(
+            serde_json::from_value::<Action>(json!({"kind":"mini_program","version_id":null}))
+                .is_err()
+        );
+        config.items[0].action = Action::InternalPage {
+            page: "feed".into(),
+            object_id: None,
+        };
+        assert!(config.validate().is_err());
+        config.items[0].active = false;
+        config.validate().unwrap();
+        config.items[0].action = Action::MiniProgram {
+            short_link: "https://example.com".into(),
+        };
+        assert!(config.validate().is_err());
+        config.items[0].action = Action::MiniProgram {
+            short_link: " mp://FixtureToken ".into(),
+        };
+        config.validate().unwrap();
+        assert!(
+            matches!(&config.items[0].action, Action::MiniProgram { short_link } if short_link == "mp://FixtureToken")
+        );
         config.carousel.interval_seconds = 2;
         assert!(config.validate().is_err());
     }

@@ -38,11 +38,10 @@ pub(super) async fn config(tx: &mut Transaction<'_, Postgres>, school: Uuid) -> 
 async fn destination(
     tx: &mut Transaction<'_, Postgres>,
     school: Uuid,
-    action: &Action,
+    entry: &Entry,
     lock: bool,
-    targets: &[(Uuid, String, String)],
 ) -> Result<Option<Value>> {
-    Ok(match action {
+    Ok(match &entry.action {
         Action::Image {
             asset_id: Some(asset_id),
             description,
@@ -58,51 +57,28 @@ async fn destination(
                 .await?;
             id.map(|_| json!({"kind":"image","description":description}))
         }
-        Action::InternalPage { page, object_id } => {
-            if let Some(id) = object_id {
-                let mut statement = "SELECT id FROM posts WHERE id=$1 AND school_id=$2 AND linjian_post_public(posts)".to_string();
-                if lock {
-                    statement.push_str(" FOR SHARE");
-                }
-                if sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(statement))
-                    .bind(id)
-                    .bind(school)
-                    .fetch_optional(&mut **tx)
-                    .await?
-                    .is_none()
-                {
-                    return Ok(None);
-                }
+        Action::InternalPage {
+            page,
+            object_id: Some(id),
+        } if page == "post" => {
+            let mut statement =
+                "SELECT id FROM posts WHERE id=$1 AND school_id=$2 AND linjian_post_public(posts)"
+                    .to_string();
+            if lock {
+                statement.push_str(" FOR SHARE");
             }
-            Some(json!({"kind":"internal_page","page":page,"object_id":object_id}))
+            sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(statement))
+                .bind(id)
+                .bind(school)
+                .fetch_optional(&mut **tx)
+                .await?
+                .map(|_| json!({"kind":"internal_page","page":page,"object_id":id}))
         }
-        Action::MiniProgram {
-            version_id: Some(version_id),
-        } => targets.iter().find(|(id, _, _)| id == version_id)
-            .map(|(_,title,short_link)| json!({"kind":"mini_program","target_title":title,"short_link":short_link})),
+        Action::MiniProgram { short_link } if !short_link.is_empty() => {
+            Some(json!({"kind":"mini_program","target_title":entry.title}))
+        }
         _ => None,
     })
-}
-
-async fn service_targets(
-    tx: &mut Transaction<'_, Postgres>,
-    school: Uuid,
-    entries: &[Entry],
-    at: DateTime<Utc>,
-) -> Result<Vec<(Uuid, String, String)>> {
-    if entries.iter().any(|entry| {
-        entry.active
-            && matches!(
-                entry.action,
-                Action::MiniProgram {
-                    version_id: Some(_)
-                }
-            )
-    }) {
-        services::external_targets(tx, school, at).await
-    } else {
-        Ok(Vec::new())
-    }
 }
 
 pub(super) async fn display(
@@ -113,9 +89,8 @@ pub(super) async fn display(
     preview: bool,
 ) -> Result<Value> {
     let mut items = Vec::new();
-    let targets = service_targets(tx, school, &config.items, at).await?;
     for entry in config.items.iter().filter(|entry| entry.scheduled(at)) {
-        if let Some(mut action) = destination(tx, school, &entry.action, false, &targets).await? {
+        if let Some(mut action) = destination(tx, school, entry, false).await? {
             if action["kind"] == "image" {
                 action["image_url"] = if preview {
                     Value::Null
@@ -125,12 +100,6 @@ pub(super) async fn display(
                         entry.id, config.revision
                     ))
                 };
-            }
-            if action["kind"] == "mini_program" {
-                action
-                    .as_object_mut()
-                    .expect("projected action")
-                    .remove("short_link");
             }
             items.push(json!({"id":entry.id,"title":entry.title,"icon_key":entry.icon_key,"icon_visual":operation_icons::home(&entry.icon_key, entry.icon_tone.flatten()),"promoted":entry.promoted,"ends_at":entry.ends_at,"action":action}));
         }
@@ -169,7 +138,7 @@ pub(super) async fn image(
     else {
         return Err(Error::NotFound);
     };
-    destination(tx, school, &entry.action, false, &[])
+    destination(tx, school, &entry, false)
         .await?
         .ok_or(Error::NotFound)?;
     Ok(*asset_id)
@@ -195,23 +164,8 @@ pub(super) async fn execute(
                 return Err(Error::Conflict);
             }
             inherit_tones(&mut input, &before);
-            if input.items.iter().any(|entry| {
-                entry.active
-                    && matches!(
-                        entry.action,
-                        Action::MiniProgram {
-                            version_id: Some(_)
-                        }
-                    )
-            }) {
-                services::lock_configuration(tx).await?;
-            }
-            let targets = service_targets(tx, school, &input.items, Utc::now()).await?;
             for entry in input.items.iter().filter(|entry| entry.active) {
-                if destination(tx, school, &entry.action, true, &targets)
-                    .await?
-                    .is_none()
-                {
+                if destination(tx, school, entry, true).await?.is_none() {
                     return Err(Error::Invalid(format!(
                         "入口「{}」的目标不可用",
                         entry.title
@@ -260,26 +214,15 @@ pub(super) async fn execute(
                 .collect();
             Ok(json!({"id":school,"items":items}))
         }
-        Command::Targets => {
-            auth_read(tx, actor, scope, READ).await?;
-            let mut rows = services::external_targets(tx, school, Utc::now()).await?;
-            rows.sort_by(|left, right| (&left.1, left.0).cmp(&(&right.1, right.0)));
-            Ok(
-                json!({"id":school,"items":rows.into_iter().map(|(id,title,_)| json!({"id":id,"title":title})).collect::<Vec<_>>() }),
-            )
-        }
         Command::Resolve { id, revision } => {
             auth_read(tx, actor, scope, "member").await?;
             let entry = current_entry(tx, school, id, revision).await?;
-            if !matches!(&entry.action, Action::MiniProgram { .. }) {
+            let Action::MiniProgram { short_link } = entry.action else {
                 return Err(Error::NotFound);
-            }
-            let targets =
-                service_targets(tx, school, std::slice::from_ref(&entry), Utc::now()).await?;
-            let action = destination(tx, school, &entry.action, false, &targets)
-                .await?
-                .ok_or(Error::NotFound)?;
-            Ok(json!({"id":id,"action":action}))
+            };
+            Ok(
+                json!({"id":id,"action":{"kind":"mini_program","target_title":entry.title,"short_link":short_link}}),
+            )
         }
     }
 }

@@ -10,16 +10,10 @@ mod shared;
 mod shortcut;
 mod tags;
 
-pub(super) use catalog::external_targets;
 pub(super) use catalog::home_catalog;
 use catalog::{select, selected};
 use shared::*;
 use shortcut::*;
-
-pub(super) async fn lock_configuration(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
-    revision(tx, None, true).await?;
-    Ok(())
-}
 
 struct CommandContext<'scope, 'connection> {
     tx: &'scope mut Transaction<'connection, Postgres>,

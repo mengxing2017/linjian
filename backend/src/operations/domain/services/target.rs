@@ -35,7 +35,7 @@ impl TargetInput {
     }
 }
 
-fn valid_short_link(link: &str) -> bool {
+pub(in crate::operations) fn valid_short_link(link: &str) -> bool {
     link == link.trim()
         && link.chars().count() <= 4096
         && !link.chars().any(char::is_control)

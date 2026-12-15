@@ -84,26 +84,6 @@ pub(super) async fn select(
     Ok(result)
 }
 
-pub(in crate::operations::south::adapter::postgres) async fn external_targets(
-    tx: &mut Transaction<'_, Postgres>,
-    scope: Uuid,
-    at: DateTime<Utc>,
-) -> Result<Vec<(Uuid, String, String)>> {
-    Ok(select(tx, scope, at, false)
-        .await?
-        .into_iter()
-        .filter_map(|entry| {
-            Some((
-                entry["action"]["version_id"].as_str()?.parse().ok()?,
-                entry["title"].as_str()?.to_owned(),
-                entry["destination"]["action"]["short_link"]
-                    .as_str()?
-                    .to_owned(),
-            ))
-        })
-        .collect())
-}
-
 pub(super) async fn selected(
     tx: &mut Transaction<'_, Postgres>,
     scope: Uuid,
