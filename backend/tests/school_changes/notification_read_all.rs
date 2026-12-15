@@ -1,6 +1,8 @@
 use super::Fixture;
 use crate::{Body, Request, StatusCode, Uuid, Value, json, to_bytes};
 use linjian_api::business::Error;
+use linjian_api::business::SessionKind;
+use linjian_api::community::domain::account_notifications::AccountNotificationQuery;
 use tower::ServiceExt;
 
 async fn insert_school_notice(fixture: &Fixture, owner: Uuid, school: Uuid, kind: &str) -> Uuid {
@@ -31,6 +33,127 @@ async fn read_at(fixture: &Fixture, notice: Uuid) -> Option<chrono::DateTime<chr
         .fetch_one(&fixture.pool)
         .await
         .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn follow_notifications_resolve_current_school_visible_nicknames() {
+    let fixture = Fixture::new().await;
+    let school = fixture.schools[0];
+    let follower_id = linjian_api::miniapp_users::north::local::register(
+        &linjian_api::miniapp_users::south::adapter::postgres::Repository(fixture.pool.clone()),
+        "test-app",
+        "test-follower",
+    )
+    .await
+    .unwrap();
+    let (token, follower) = fixture
+        .app
+        .identity
+        .0
+        .session(follower_id, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    fixture.app.schools.bind(&follower, school).await.unwrap();
+    let follower = fixture
+        .app
+        .identity
+        .0
+        .authenticate(&token, SessionKind::Miniapp)
+        .await
+        .unwrap();
+    let community = &fixture.app.community;
+    sqlx::query("UPDATE miniapp_users SET nickname='小林' WHERE account_id=$1")
+        .bind(follower_id)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    community
+        .follow(&follower, school, fixture.applicant.id, true)
+        .await
+        .unwrap();
+    let router = linjian_api::http::app_router(fixture.app.clone());
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/miniapp/notifications?kind=follow")
+                .header("authorization", format!("Bearer {}", fixture.token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let document: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(
+        document["data"][0]["attributes"]["follow_actor"],
+        json!({"id": follower_id, "nickname": "小林"})
+    );
+    let notice_id = document["data"][0]["id"].as_str().unwrap().parse().unwrap();
+
+    let old_notice = insert_school_notice(&fixture, fixture.applicant.id, school, "follow").await;
+    let cross_school =
+        insert_school_notice(&fixture, fixture.applicant.id, fixture.schools[1], "follow").await;
+    sqlx::query("UPDATE notifications SET object_id=$1 WHERE id=$2")
+        .bind(follower_id)
+        .bind(cross_school)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE miniapp_users SET nickname='林同学' WHERE account_id=$1")
+        .bind(follower_id)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    let query = AccountNotificationQuery {
+        kind: Some("follow".into()),
+        ..Default::default()
+    };
+    assert!(
+        community
+            .account_notifications(&follower, query.clone())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let rows = community
+        .account_notifications(&fixture.applicant, query.clone())
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["id"], json!(old_notice));
+    assert_eq!(rows[0]["follow_actor"], Value::Null);
+    assert_eq!(
+        rows[1]["follow_actor"],
+        json!({"id": follower_id, "nickname": "林同学"})
+    );
+
+    sqlx::query(
+        "UPDATE school_memberships SET role='revoked' WHERE account_id=$1 AND school_id=$2",
+    )
+    .bind(follower_id)
+    .bind(school)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let rows = community
+        .account_notifications(&fixture.applicant, query)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].get("follow_actor"), Some(&Value::Null));
+    community
+        .read_account_notification(&fixture.applicant, notice_id)
+        .await
+        .unwrap();
+    assert!(read_at(&fixture, notice_id).await.is_some());
+    let summary = community
+        .account_notification_summary(&fixture.applicant)
+        .await
+        .unwrap();
+    assert_eq!(summary.follow, 1);
+    fixture.close().await;
 }
 
 #[tokio::test]
