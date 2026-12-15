@@ -27,7 +27,10 @@
             "title": "校园生活",
             "content": "欢迎分享校园生活",
             "tags": [],
-            "display_published_at": "2026-01-01T01:00:00Z"
+            "display_published_at": "2026-01-01T01:00:00Z",
+            "image_asset_ids": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
           }
         ],
         "errors": [],

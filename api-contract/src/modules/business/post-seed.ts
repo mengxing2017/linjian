@@ -12,6 +12,7 @@ export interface SeedRow {
   title: string;
   content: string;
   tags: string[];
+  image_asset_ids?: string[];
   display_published_at: string;
 }
 export interface SeedPreviewInput {
