@@ -462,6 +462,15 @@ it('shows only a blocked detail with a return action, never an unblock action or
 })
 
 
+it('shows the moderation placeholder without requesting comments', async () => {
+  vi.mocked(communityApi.post).mockRejectedValue(Object.assign(new Error('记录不存在'), { status: 404, code: 'post_admin_hidden' }))
+  show('/community/s/posts/post')
+  expect(await screen.findByText('该帖子已隐藏')).toBeTruthy()
+  expect(screen.queryByText('暂无内容')).toBeNull()
+  expect(screen.queryByLabelText('评论内容')).toBeNull()
+  expect(communityApi.commentThreads).not.toHaveBeenCalled()
+})
+
 it('shows private scope and confirms the author command using the current revision', async () => {
   const post = { is_top: false, id: 'post', school_id: 's', author_id: 'u', author_name: '我', title: '仅作者的帖子', display_label: '仅作者的帖子', content: '私密正文', images: [], image_items: [], image_asset_ids: [], tags: [], audit_status: 'approved' as const, visibility: 'visible' as const, audience: 'author_only' as const, revision: 7, display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00', like_count: 0, comment_count: 0 }
   vi.mocked(communityApi.post).mockResolvedValue(post)
