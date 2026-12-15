@@ -6,12 +6,21 @@ declare const wx: { navigateToMiniProgram?: (options: {
   fail: (error: { errMsg?: string }) => void
 }) => void }
 
+export function executeMiniProgram(shortLink: string, done: (outcome: 'api_success' | 'cancel' | 'fail' | 'unavailable') => void) {
+  if (typeof wx === 'undefined' || !wx.navigateToMiniProgram) { done('unavailable'); return }
+  try {
+    wx.navigateToMiniProgram({
+      shortLink,
+      success: () => done('api_success'),
+      fail: error => done(error.errMsg?.toLowerCase().includes('cancel') ? 'cancel' : 'fail'),
+    })
+  } catch { done('fail') }
+}
+
 export function executeServiceChannel(channel: EffectiveChannel, qrPath: string | undefined, done: (outcome: ActionOutcome) => void) {
-  const failure = (error: { errMsg?: string }) => done(error.errMsg?.toLowerCase().includes('cancel') ? 'cancel' : 'fail')
   try { switch (channel.action.kind) {
     case 'mini_program':
-      if (typeof wx === 'undefined' || !wx.navigateToMiniProgram) { done('fail'); break }
-      wx.navigateToMiniProgram({ shortLink: channel.action.short_link, success: () => done('api_success'), fail: failure })
+      executeMiniProgram(channel.action.short_link, outcome => done(outcome === 'unavailable' ? 'fail' : outcome))
       break
     case 'copy_link':
       uni.setClipboardData({ data: channel.action.url, success: () => done('copy_success'), fail: () => done('fail') })

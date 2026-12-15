@@ -3,8 +3,8 @@ import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { operationsApi, type HomeEntryDisplay, type HomeEntryDisplayItem } from './api'
 import { executeBannerAction } from './banner-actions'
 import { schoolContext, scopeKey } from '../school-context/context'
-import { imagePath, releaseImages } from '../media/files'
-import { executeServiceChannel } from './service-actions'
+import { imagePath, invalidateImage, releaseImages } from '../media/files'
+import { executeMiniProgram } from './service-actions'
 import type { HomeOverlay } from './use-home-overlay'
 import ImagePreview from './ImagePreview.vue'
 import ServiceIcon from './ServiceIcon.vue'
@@ -13,26 +13,41 @@ const props = defineProps<{config?: HomeEntryDisplay; active: boolean; offset: n
 const emit = defineEmits<{ visibility: [visible: boolean] }>()
 const items = shallowRef<HomeEntryDisplayItem[]>([]), index = ref(0), touching = ref(false)
 const opened = shallowRef<HomeEntryDisplayItem>(), path = ref(''), enlarged = ref(false)
-const resolving = ref(false)
+const busy = ref(false), error = ref(''), canRetry = ref(true)
+const prepared = shallowRef<{ shortLink: string; expires: number }>()
 const pages = computed(() => Array.from({ length: Math.ceil(items.value.length / 3) }, (_, page) => items.value.slice(page * 3, page * 3 + 3)))
 const autoplay = computed(() => props.active && props.config?.carousel.autoplay === true && pages.value.length > 1 && !touching.value && !props.overlay.obscured.value)
-let deadline: ReturnType<typeof setTimeout> | undefined
+let deadline: ReturnType<typeof setTimeout> | undefined, linkTimer: ReturnType<typeof setTimeout> | undefined
 let origin: { clientX: number; clientY: number } | undefined, moved = false, turn = 0, revision = -1
 let owner: object | undefined
+let selection: { school: string; scope: string; revision: number } | undefined
+const LINK_TTL_MS = 15_000
+
+function clearLink() {
+  if (linkTimer) globalThis.clearTimeout(linkTimer)
+  linkTimer = undefined
+  prepared.value = undefined
+}
+
+function releaseImage() {
+  if (owner) releaseImages(owner)
+  owner = undefined
+}
 
 function close() {
   turn++
   if (opened.value) props.overlay.closeEntry(opened.value.id)
-  opened.value = undefined; path.value = ''; enlarged.value = false; resolving.value = false
-  if (owner) releaseImages(owner)
-  owner = undefined
+  opened.value = undefined; path.value = ''; enlarged.value = false; busy.value = false
+  error.value = ''; canRetry.value = true; selection = undefined
+  clearLink()
+  releaseImage()
 }
 function reconcile() {
   if (deadline) globalThis.clearTimeout(deadline)
   const now = Date.now() + props.offset
   const next = props.active ? (props.config?.items ?? []).filter(item => !item.ends_at || Date.parse(item.ends_at) > now) : []
   if (revision !== (props.config?.revision ?? -1)) { revision = props.config?.revision ?? -1; index.value = 0; close() }
-  if (opened.value && !next.some(item => item.id === opened.value?.id)) close()
+  if (opened.value && (!next.includes(opened.value) || selection?.scope !== scopeKey())) close()
   items.value = next
   emit('visibility', next.length > 0)
   index.value = Math.max(0, Math.min(index.value, Math.ceil(next.length / 3) - 1))
@@ -47,43 +62,88 @@ function move(event: Touch) {
 }
 function finish() { origin = undefined; touching.value = false }
 function changed(event: { detail: { current: number; source?: string } }) { index.value = event.detail.current; if (event.detail.source === 'touch') moved = true }
-function failure() { uni.showToast({ title: '入口暂不可用', icon: 'none' }) }
-
-async function open(item: HomeEntryDisplayItem) {
+function open(item: HomeEntryDisplayItem) {
   if (moved || !props.active || props.overlay.obscured.value || !pages.value[index.value]?.some(entry => entry.id === item.id)) return
-  if (item.action.kind === 'internal_page') { await executeBannerAction(item.action).catch(failure); return }
+  const school = schoolContext.id
+  if (item.ends_at && Date.parse(item.ends_at) <= Date.now() + props.offset) return
+  if (item.action.kind === 'internal_page') {
+    void executeBannerAction(item.action, school).catch(() => uni.showToast({ title: '帖子详情打开失败，请重试', icon: 'none' }))
+    return
+  }
   if (!props.overlay.openEntry(item.id)) return
-  const request = ++turn, school = schoolContext.id, scope = scopeKey(), selectedRevision = revision
-  const live = () => request === turn && props.active && scope === scopeKey() && school === schoolContext.id && revision === selectedRevision
-      && items.value.some(entry => entry.id === item.id && (!entry.ends_at || Date.parse(entry.ends_at) > Date.now() + props.offset))
+  selection = { school, scope: scopeKey(), revision }
   opened.value = item
+  void load()
+}
+
+function live(request: number, item: HomeEntryDisplayItem) {
+  return request === turn && opened.value === item && props.active && selection?.scope === scopeKey()
+    && selection.school === schoolContext.id && selection.revision === revision && items.value.includes(item)
+    && (!item.ends_at || Date.parse(item.ends_at) > Date.now() + props.offset)
+}
+
+function expireLink() {
+  clearLink()
+  error.value = '跳转准备已过期，请重试'
+}
+
+async function load() {
+  const item = opened.value, selected = selection
+  if (!item || !selected || busy.value || !canRetry.value || !live(turn, item)) return
+  const request = ++turn
+  error.value = ''; busy.value = true
   try {
     if (item.action.kind === 'image') {
       if (!item.action.image_url) throw new Error('image unavailable')
       const imageOwner = {}; owner = imageOwner
-      const local = await imagePath(school,item.action.image_url,imageOwner,undefined,'interaction')
-      if (live()) path.value = local
+      const local = await imagePath(selected.school, item.action.image_url, imageOwner, undefined, 'interaction')
+      if (live(request, item)) path.value = local
       else releaseImages(imageOwner)
+    } else if (item.action.kind === 'mini_program') {
+      const resolved = await operationsApi.resolveHomeEntry(selected.school, item.id, selected.revision)
+      if (!live(request, item)) return
+      if (resolved.id !== item.id || resolved.action.kind !== 'mini_program' || !resolved.action.short_link) throw new Error('destination unavailable')
+      prepared.value = { shortLink: resolved.action.short_link, expires: Date.now() + LINK_TTL_MS }
+      linkTimer = setTimeout(expireLink, LINK_TTL_MS)
     }
-  } catch { if (live()) { close(); failure() } }
+  } catch (cause) {
+    if (!live(request, item)) return
+    if (item.action.kind === 'image') {
+      releaseImage()
+      error.value = '图片加载失败，请重试'
+    } else {
+      const status = cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined
+      canRetry.value = status !== 403 && status !== 404 && status !== 409
+      error.value = canRetry.value ? '跳转准备失败，请重试' : '入口已变更或不可用，请刷新首页'
+    }
+  } finally {
+    if (live(request, item)) busy.value = false
+  }
 }
 
-async function confirmJump() {
+function imageFailed() {
   const item = opened.value
-  if (!item || item.action.kind !== 'mini_program' || resolving.value) return
-  resolving.value = true
-  const request = ++turn, school = schoolContext.id, scope = scopeKey(), selectedRevision = revision
-  const live = () => request === turn && props.active && scope === scopeKey() && school === schoolContext.id && revision === selectedRevision
-  try {
-    const resolved = await operationsApi.resolveHomeEntry(school,item.id,selectedRevision)
-    if (live()) executeServiceChannel({ key:item.id, label:resolved.action.target_title, action:resolved.action },undefined,outcome => {
-      if (!live()) return
-      close()
-      if (outcome === 'fail') failure()
-    })
-  } catch { if (live()) { close(); failure() } }
+  if (!item || item.action.kind !== 'image' || !path.value || !live(turn, item)) return
+  if (item.action.image_url && selection) invalidateImage(selection.school, item.action.image_url)
+  releaseImage()
+  path.value = ''; enlarged.value = false
+  error.value = '图片加载失败，请重试'
 }
-watch([() => props.config, () => props.active, () => props.offset], reconcile, { flush:'sync', immediate:true })
+
+function confirmJump() {
+  const item = opened.value, link = prepared.value, request = turn
+  if (!item || !link || busy.value || !live(request, item)) return
+  if (link.expires <= Date.now()) { expireLink(); return }
+  clearLink(); busy.value = true
+  executeMiniProgram(link.shortLink, outcome => {
+    if (!live(request, item)) return
+    if (outcome === 'api_success' || outcome === 'cancel') { close(); return }
+    busy.value = false
+    canRetry.value = outcome !== 'unavailable'
+    error.value = canRetry.value ? '微信小程序打开失败，请重试' : '当前微信环境不支持打开小程序'
+  })
+}
+watch([() => props.config, () => props.active, () => props.offset, scopeKey], reconcile, { flush:'sync', immediate:true })
 onUnmounted(() => { if (deadline) globalThis.clearTimeout(deadline); close() })
 </script>
 
@@ -107,13 +167,16 @@ onUnmounted(() => { if (deadline) globalThis.clearTimeout(deadline); close() })
       <view class="entry-dialog" role="dialog" aria-modal="true" :aria-label="opened.title" @tap.stop>
         <view class="entry-header"><text>{{ opened.title }}</text><button class="entry-close" size="mini" @tap="close">关闭</button></view>
         <template v-if="opened.action.kind === 'image'">
-          <image v-if="path" :src="path" class="entry-art" mode="aspectFit" @tap="enlarged = true" @error="close(); failure()" />
-          <text v-else>图片加载中…</text><text v-if="opened.action.description">{{ opened.action.description }}</text>
+          <image v-if="path" :src="path" class="entry-art" mode="aspectFit" @tap="enlarged = true" @error="imageFailed" />
+          <text v-else-if="busy">图片加载中…</text><text v-if="opened.action.description">{{ opened.action.description }}</text>
         </template>
         <template v-else-if="opened.action.kind === 'mini_program'">
           <text>即将打开「{{ opened.action.target_title }}」，服务由对方小程序提供。</text>
-          <button size="mini" :disabled="resolving" @tap="confirmJump">确认打开</button>
+          <text v-if="busy && !prepared">正在准备打开…</text>
+          <button size="mini" :disabled="busy || !prepared" @tap="confirmJump">确认打开</button>
         </template>
+        <text v-if="error">{{ error }}</text>
+        <button v-if="error && canRetry" size="mini" @tap="load">重试</button>
       </view>
     </view>
   </view>

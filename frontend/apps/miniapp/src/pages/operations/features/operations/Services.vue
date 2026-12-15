@@ -95,8 +95,9 @@ async function loaded(item: EffectiveService) {
 }
 function open(item: EffectiveService) {
   if (item.action.kind === 'internal_page') {
-    recordInternalServiceClick(schoolContext.id, item.id, cycle, offset, 'more_services', uuid())
-    void executeResourceAction(item.action).catch(() => uni.showToast({ title: '页面打开失败', icon: 'none' }))
+    const school = schoolContext.id
+    recordInternalServiceClick(school, item.id, cycle, offset, 'more_services', uuid())
+    void executeResourceAction(item.action, school).catch(() => uni.showToast({ title: '页面打开失败', icon: 'none' }))
     return
   }
   navigation.open(item)

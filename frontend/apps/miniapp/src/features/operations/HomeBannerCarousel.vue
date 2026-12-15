@@ -148,7 +148,7 @@ function details(v: OperationResource) {
   if (!live() || !current(v) || props.overlay.obscured.value || selectedBanner.value?.id !== v.id || v.action?.kind !== 'internal_page') return
   if (v.action_available === false) { uni.showToast({ title: '目标内容已不可用', icon: 'none' }); return }
   metric(v, 'click')
-  void executeBannerAction(v.action).catch(() => uni.showToast({ title: '站内页面不可用', icon: 'none' }))
+  void executeBannerAction(v.action, schoolContext.id).catch(() => uni.showToast({ title: '站内页面不可用', icon: 'none' }))
 }
 watch(() => props.overlay.state.value, loadNearby)
 watch([() => props.banners, () => props.active, () => props.entry, () => props.offset], reconcile, { immediate: true, flush: 'sync' })

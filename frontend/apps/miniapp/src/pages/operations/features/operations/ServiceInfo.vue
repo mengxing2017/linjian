@@ -39,7 +39,7 @@ async function access(channel?: EffectiveChannel) {
   if (!value || busy.value || !active) return
   if (Date.now() >= expires) { uni.showToast({ title: '配置已刷新，请再次点击', icon: 'none' }); void show(); return }
   if (!channel) {
-    if (value.action.kind === 'internal_page') { event(value, undefined); void executeResourceAction(value.action).catch(() => uni.showToast({ title: '页面打开失败', icon: 'none' })) }
+    if (value.action.kind === 'internal_page') { const school = schoolContext.id; event(value, undefined); void executeResourceAction(value.action, school).catch(() => uni.showToast({ title: '页面打开失败', icon: 'none' })) }
     return
   }
   const scope = scopeKey(), school = schoolContext.id, click = event(value, channel), turn = generation, clockOffset = offset
