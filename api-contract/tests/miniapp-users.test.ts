@@ -17,7 +17,7 @@ it('uses school-scoped user resources and independent profile/status action type
   const result = await api.detail('school-1', user.data.id)
   expect(result.nickname).toBe('校园用户')
   expect(result).not.toHaveProperty('username')
-  await api.status('school-1', result, 'banned', '违反学校规则')
+  await api.status('school-1', result, 'banned', '违反学校规则', { operation: 'ban', duration_seconds: 259_200 })
   expect(JSON.parse(transport.mock.calls[1][0].body)).toEqual(
     fixture('miniapp-user-status-input'),
   )
