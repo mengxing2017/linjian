@@ -11,10 +11,16 @@ import input from "../fixtures/post-seed-preview-input.json";
 import commit from "../fixtures/post-seed-commit-input.json";
 import revoke from "../fixtures/post-seed-revoke-input.json";
 import avatar from "../fixtures/post-seed-avatar.json";
+import item from "../fixtures/post-seed-item.json";
 import scheduledInput from "../fixtures/post-seed-scheduled-preview-input.json";
 import scheduledPreview from "../fixtures/post-seed-scheduled-preview.json";
 
 describe("simulation posts contract", () => {
+  it("exposes image URLs in batch post details", async () => {
+    const client = createClient(async () => ({ status: 200, headers: { "content-type": "application/vnd.api+json" }, body: { data: [item.data], meta: { page: { number: 1, size: 30, has_more: false } } } }));
+    const result = await createPostSeedClient(client).items("school", "batch");
+    expect(result.items[0].images).toEqual(item.data.attributes.images);
+  });
   it("preserves future display instants through the existing preview contract", async () => {
     const client = createClient(async (request) => {
       expect(JSON.parse(request.body as string)).toEqual(scheduledInput);
