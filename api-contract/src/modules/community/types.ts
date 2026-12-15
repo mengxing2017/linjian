@@ -113,6 +113,7 @@ export interface NotificationFilter {
 }
 export type Notification = Row & {
   payload?: SchoolChangeResult | null
+  follow_actor?: { id: string; nickname: string } | null
   kind: string
   object_id: string | null
   target_post_id: string | null

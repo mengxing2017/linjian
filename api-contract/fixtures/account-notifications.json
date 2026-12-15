@@ -23,6 +23,23 @@
         "target_post_id": null,
         "target_comment_id": null
       }
+    },
+    {
+      "type": "notifications",
+      "id": "00000000-0000-4000-8000-000000000021",
+      "attributes": {
+        "scope": "school",
+        "school_id": "00000000-0000-4000-8000-000000000001",
+        "account_id": "00000000-0000-4000-8000-000000000002",
+        "kind": "follow",
+        "object_id": "00000000-0000-4000-8000-000000000003",
+        "follow_actor": { "id": "00000000-0000-4000-8000-000000000003", "nickname": "小林" },
+        "payload": null,
+        "created_at": "2026-12-02T00:00:00Z",
+        "read_at": null,
+        "target_post_id": null,
+        "target_comment_id": null
+      }
     }
   ],
   "meta": {

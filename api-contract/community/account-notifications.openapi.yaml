@@ -164,9 +164,23 @@ components:
                     scope: { const: school }
                     school_id: { type: string, format: uuid }
                     payload: { type: 'null' }
+                    follow_actor:
+                      description: Current visible follower for a follow notification. The id matches object_id. Null means the follower is unavailable.
+                      type: [object, 'null']
+                      required: [id, nickname]
+                      properties:
+                        id: { type: string, format: uuid }
+                        nickname: { type: string, minLength: 1, pattern: '\S' }
+                  if:
+                    properties:
+                      kind: { not: { const: follow } }
+                  then:
+                    properties:
+                      follow_actor: false
                 - type: object
                   properties:
                     scope: { const: account }
+                    follow_actor: false
                     school_id: { type: 'null' }
                     kind: { const: school_change_result }
                     object_id: { type: string, format: uuid }

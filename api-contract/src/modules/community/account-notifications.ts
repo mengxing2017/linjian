@@ -19,6 +19,13 @@ export interface AccountNotificationSummary {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function readNotice(value: Notification): AccountNotification {
   readNotification(value)
+  const follower = value.follow_actor
+  if (follower !== undefined && (
+    value.scope !== 'school' || value.kind !== 'follow' ||
+    (follower !== null && (typeof follower !== 'object' || typeof follower.id !== 'string' ||
+      !uuid.test(follower.id) || follower.id !== value.object_id ||
+      typeof follower.nickname !== 'string' || !follower.nickname.trim()))
+  )) return invalidDocument()
   if (value.scope === 'school' && typeof value.school_id === 'string' && uuid.test(value.school_id) && value.payload === null) return value as AccountNotification
   const payload = value.payload
   if (value.scope !== 'account' || value.school_id !== null || value.kind !== 'school_change_result' || !payload || payload.version !== 1 ||
