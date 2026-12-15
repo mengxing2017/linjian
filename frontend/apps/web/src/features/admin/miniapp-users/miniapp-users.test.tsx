@@ -61,9 +61,12 @@ it('requires a reason and submits the user revision when banning within the scho
   const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: '封禁账号' })
   expect(confirm.disabled).toBe(true)
   fireEvent.change(screen.getByLabelText('操作原因'), { target: { value: '违反学校规则' } })
+  expect(confirm.disabled).toBe(true)
+  fireEvent.mouseDown(screen.getByLabelText('封禁时长'))
+  fireEvent.click(await screen.findByText('3 天'))
   fireEvent.click(confirm)
   await waitFor(() =>
-    expect(miniappUsers.status).toHaveBeenCalledWith('school-1', user, 'banned', '违反学校规则'),
+    expect(miniappUsers.status).toHaveBeenCalledWith('school-1', user, 'banned', '违反学校规则', { operation: 'ban', duration_seconds: 259_200 }),
   )
 })
 
