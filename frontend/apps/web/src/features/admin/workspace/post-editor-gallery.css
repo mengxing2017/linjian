@@ -1,0 +1,19 @@
+.post-gallery { padding: 16px; border: 1px solid #e7edf4; border-radius: 9px; background: #fbfcfe; }
+.post-gallery-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.post-gallery-heading span { color: #64758b; font-variant-numeric: tabular-nums; }
+.post-gallery-hint { margin: 8px 0 12px; color: #6f7e90; font-size: 12px; }
+.post-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 12px; }
+.post-gallery-card { position: relative; min-width: 0; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 7px; background: white; }
+.post-gallery-image { aspect-ratio: 1.18; background: #eef2f6; }
+.post-gallery-preview.ant-btn { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; overflow: hidden; }
+.post-gallery-preview .ant-image { display: block; width: 100%; height: 100%; }
+.post-gallery-preview .ant-image-img { width: 100%; height: 100%; object-fit: cover; }
+.post-gallery-placeholder { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; padding: 4px; text-align: center; color: #6f7e90; font-size: 12px; }
+.post-gallery-cover { position: absolute; top: 7px; left: 7px; padding: 2px 7px; border-radius: 4px; color: white; background: #1677ff; font-size: 11px; pointer-events: none; }
+.post-gallery-actions { display: flex; justify-content: space-between; gap: 2px; padding: 5px; }
+.post-gallery-actions .ant-btn { padding-inline: 3px; }
+.post-gallery-grid .ant-upload-wrapper, .post-gallery-grid .ant-upload { display: block; width: 100%; height: 100%; }
+.post-gallery-upload.ant-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 100%; height: 100%; min-height: 145px; border-style: dashed; color: #4472a5; }
+.post-gallery-plus { font-size: 24px; line-height: 1; }
+.post-gallery-preview:focus-visible, .post-gallery-upload:focus-visible, .post-gallery-actions .ant-btn:focus-visible { outline: 3px solid #91caff; outline-offset: -3px; }
+@media (max-width: 480px) { .post-gallery-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); } }

@@ -362,7 +362,7 @@ export function PostManagement({
       {editor !== undefined && (
         <PostEditor
           context={context}
-          key={editor}
+          key={`${school}:${editor}`}
           school={school}
           id={editor || undefined}
           close={() => setEditor(undefined)}

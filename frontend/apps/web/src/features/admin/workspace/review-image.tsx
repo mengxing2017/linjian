@@ -9,16 +9,19 @@ export function ReviewImage({
   index,
   report,
   attachmentLabel = '帖子附件',
+  editor = false,
 }: {
   school: string
   source: string
   index: number
   attachmentLabel?: string
+  editor?: boolean
   report?: (index: number, ready: boolean) => void
 }) {
   const [url, setUrl] = useState(''),
     [failed, setFailed] = useState(false),
     [attempt, setAttempt] = useState(0)
+  const [open, setOpen] = useState(false)
   const q = useQuery({
     queryKey: ['linjian', 'review-image', school, source, attempt],
     queryFn: ({ signal }) => {
@@ -41,6 +44,16 @@ export function ReviewImage({
     setUrl(object)
     return () => URL.revokeObjectURL(object)
   }, [q.data, index, report])
+  if (editor) return (
+    <div className="post-gallery-image">
+      {url && !failed ? <Image.PreviewGroup items={[url]} preview={{ open, onOpenChange: setOpen }}>
+        <Button type="text" className="post-gallery-preview" aria-label={`查看图片 ${index + 1}`} onClick={() => setOpen(true)}>
+          <Image src={url} alt={`${attachmentLabel} ${index + 1}`} preview={false} onError={() => setFailed(true)} />
+        </Button>
+      </Image.PreviewGroup> : (q.error || failed) ? <div className="post-gallery-placeholder" role="status">图片读取失败<Button size="small" onClick={() => setAttempt(value => value + 1)}>重试图片 {index + 1}</Button></div>
+        : <div className="post-gallery-placeholder" role="status">图片加载中…</div>}
+    </div>
+  )
   return (
     <div>
       {(q.error || failed) && (

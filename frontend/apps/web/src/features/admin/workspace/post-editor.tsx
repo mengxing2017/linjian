@@ -1,12 +1,13 @@
 import { EmojiTextarea } from '../../../shared/emoji/emoji-textarea'
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Button, Drawer, Form, Image, Input, Modal, Select, Space, Upload } from 'antd'
+import { Alert, Button, Drawer, Form, Input, Modal, Select, Space, Upload } from 'antd'
 import { workspace, browserClient, createHomeMenuClient, normalizePostContent, postFieldError, postImageAssetIds, type PostContentInput } from './api'
 import { ReviewImage } from './review-image'
 import { notifySuccess } from '../../../shared/notify'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
 import { useOperationScope } from '../../../shared/use-operation-scope'
+import './post-editor-gallery.css'
 
 type EditorContent = Omit<PostContentInput, 'image_asset_ids'> & { images: string[] }
 const homeMenu = createHomeMenuClient(browserClient)
@@ -42,10 +43,26 @@ function ContentForm({
   const uploadPending = useRef(false)
   const pending = useRef(false)
   const [written, setWritten] = useState(false)
+  const [imageError, setImageError] = useState('')
+  const galleryRef = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
     [error, setError] = useState(''),
     [conflict, setConflict] = useState(false)
+  const imageLocked = blocked || busy || uploading || conflict || written
+  function updateImages(next: string[]) {
+    form.setFieldValue('images', next)
+    onDirtyChange?.(true)
+  }
+  function removeImage(index: number) {
+    const next = images.filter((_, position) => position !== index)
+    updateImages(next)
+    requestAnimationFrame(() => {
+      const root = galleryRef.current
+      const target = root?.querySelectorAll<HTMLButtonElement>('[data-gallery-remove]')[Math.min(index, next.length - 1)]
+      ;(target ?? root?.querySelector<HTMLButtonElement>('[data-gallery-upload]'))?.focus()
+    })
+  }
   async function finish() {
     const active = capture()
     if (await refreshAfterWrite(saved, () => { if (active()) setError('帖子已保存，列表刷新失败，请重试刷新') }) && active()) close()
@@ -67,7 +84,7 @@ function ContentForm({
       const input = {
 
         ...normalizePostContent(values),
-        image_asset_ids: postImageAssetIds(school, images),
+        image_asset_ids: postImageAssetIds(school, form.getFieldValue('images') ?? []),
         tags: values.tags ?? [],
         ...(id ? { revision: initial.revision } : {}),
       }
@@ -130,65 +147,67 @@ function ContentForm({
       <Form.Item name="images" hidden>
         <Input />
       </Form.Item>
-      <p>主图为图集第一张，最多 9 张。调整主图会重新审核正文。</p>
-      <Image.PreviewGroup>
-        <Space wrap>
+      <section className="post-gallery" aria-label="帖子图片" ref={galleryRef}>
+        <div className="post-gallery-heading"><strong>图片（选填）</strong><span>{images.length} / 9</span></div>
+        <p className="post-gallery-hint">第一张为主图，可调整主图或移除图片。{id && '图片变更将按当前审核模式重新审核正文。'}</p>
+        <div className="post-gallery-grid">
           {images.map((source, i) => (
-            <div key={`${i}:${source}`}>
-              <ReviewImage school={school} source={source} index={i} />
+            <div className="post-gallery-card" key={source}>
+              <ReviewImage school={school} source={source} index={i} editor />
+              {i === 0 && <span className="post-gallery-cover">主图</span>}
+              <div className="post-gallery-actions">
               <Button
-                disabled={blocked || busy || uploading || i === 0}
-                onClick={() =>
-                  form.setFieldValue('images', [source, ...images.filter((_, j) => j !== i)])
-                }
+                type="link" size="small" aria-label={i === 0 ? '当前主图' : `将图片 ${i + 1} 设为主图`}
+                disabled={imageLocked || i === 0}
+                onClick={() => updateImages([source, ...images.filter((_, j) => j !== i)])}
               >
-                {i === 0 ? '主图' : '设为主图'}
+                {i === 0 ? '当前主图' : '设为主图'}
               </Button>
               <Button
-                danger
-                disabled={blocked || busy || uploading}
-                onClick={() =>
-                  form.setFieldValue(
-                    'images',
-                    images.filter((_, j) => j !== i),
-                  )
-                }
+                type="link" size="small" danger data-gallery-remove aria-label={`移除图片 ${i + 1}`}
+                disabled={imageLocked}
+                onClick={() => removeImage(i)}
               >
-                移除图片 {i + 1}
+                移除
               </Button>
+              </div>
             </div>
           ))}
-        </Space>
-      </Image.PreviewGroup>
+      {images.length < 9 && (
       <Upload
         accept="image/png,image/jpeg,image/gif,image/webp"
         showUploadList={false}
-        disabled={blocked || images.length >= 9 || busy || uploading}
+        disabled={imageLocked}
         beforeUpload={(file) => {
-          if (uploadPending.current || blocked || busy || images.length >= 9) return false
+          if (uploadPending.current || imageLocked || images.length >= 9) return false
           if (!file.size || file.size > 5 * 1024 * 1024) {
-            setError('图片须为非空文件且不能超过 5 MiB')
+            setImageError('图片须为非空文件且不能超过 5 MiB')
             return false
           }
           const active = capture()
           uploadPending.current = true
           setUploading(true)
-          setError('')
+          setImageError('')
           void workspace
             .upload(school, file)
             .then((result) => {
               if (!active()) return
-              form.setFieldValue('images', [...images, result.url])
+              updateImages([...(form.getFieldValue('images') ?? []), result.url])
               notifySuccess('图片已上传，提交帖子后生效')
             })
-            .catch((e: Error) => { if (active()) setError(e.message) })
+            .catch((e: Error) => { if (active()) setImageError(e.message) })
             .finally(() => { if (active()) { uploadPending.current = false; setUploading(false) } })
           return false
         }}
       >
-        <Button loading={uploading}>上传图片</Button>
+        <Button className="post-gallery-upload" data-gallery-upload loading={uploading} disabled={imageLocked} aria-label="上传图片"><span className="post-gallery-plus">＋</span>上传图片</Button>
       </Upload>
-      <p>上传单张最大 5 MiB，自动压缩为不超过 1 MiB 的静态 JPEG；动图转为静态，透明背景转为白色。</p>
+      )}
+        </div>
+        {images.length >= 9 && <p className="post-gallery-hint">已达到 9 张图片上限。</p>}
+        <p className="post-gallery-hint">支持 PNG、JPEG、GIF、WebP，单张最大 5 MiB。上传后转为不超过 1 MiB 的静态 JPEG；动图转为静态，透明背景转为白色。</p>
+        {imageError && <Alert type="error" title={imageError} />}
+      </section>
       <div className="form-actions form-actions-sticky">
         {error && <Alert type={written ? 'warning' : 'error'} title={error} />}
         {written && <Button loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button>}
@@ -264,7 +283,7 @@ export function PostEditor({
       {(!id || q.data) && (
         <ContentForm
           blocked={!!id && (q.isFetching || !!q.error)}
-          key={q.data?.revision ?? 'new'}
+          key={`${school}:${id ?? 'new'}:${q.data?.revision ?? 'new'}`}
           school={school}
           id={id}
           initial={
