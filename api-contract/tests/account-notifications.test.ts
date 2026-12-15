@@ -34,6 +34,14 @@ it('marks the whole visible inbox read with one bodyless POST and decodes comple
   expect(transport.mock.lastCall![0]).toMatchObject({ method: 'POST', path: '/api/v1/miniapp/notifications/read-all' })
   expect(transport.mock.lastCall![0].body).toBeUndefined()
 })
+it('deletes a notification with one bodyless DELETE', async () => {
+  const { api, transport } = setup(fixture('account-notifications-delete'))
+  const id = fixture().data[0].id
+  expect(await api.remove(id)).toBeNull()
+  expect(transport).toHaveBeenCalledOnce()
+  expect(transport.mock.lastCall![0]).toMatchObject({ method: 'DELETE', path: `/api/v1/miniapp/notifications/${id}` })
+  expect(transport.mock.lastCall![0].body).toBeUndefined()
+})
 it('does not retry a failed bulk write', async () => {
   const { api, transport } = setup()
   transport.mockRejectedValueOnce(new Error('offline'))
