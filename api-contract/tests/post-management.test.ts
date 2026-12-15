@@ -20,6 +20,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
   setCsrf("");
 });
+it("sends the management restriction independently of author audience", async () => {
+  const item = fixture("post-management");
+  item.data.attributes.admin_author_only = true;
+  const fetch = vi.fn().mockResolvedValue(response(item));
+  vi.stubGlobal("fetch", fetch);
+  await expect(workspace.postManagement.authorOnly("school", item.data.id, 2, true))
+    .resolves.toMatchObject({ admin_author_only: true });
+  const [url, request] = fetch.mock.calls[0];
+  expect(url).toContain(`/post-management/${item.data.id}/author-only`);
+  expect(request.method).toBe("PUT");
+  expect(JSON.parse(request.body)).toEqual({ data: {
+    type: "post-management", id: item.data.id,
+    attributes: { revision: 2, admin_author_only: true },
+  } });
+});
 it.each([
   "post-management",
   "post-management-hidden",
