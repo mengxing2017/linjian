@@ -56,6 +56,17 @@ it('keeps returning users on the login route and completes login without school 
   mounted.unmount()
 })
 
+it('shows the server expiry for a timed ban on the login page', async () => {
+  const { form, login, identity } = setup()
+  identity.onboarding.mockRejectedValueOnce(Object.assign(new Error('账号已封禁'), {
+    code: 'miniapp_user_banned', meta: { ban_expires_at: '2026-12-18T01:30:00+00:00' },
+  }))
+  const mounted = login()
+  await form.begin()
+  expect(text(mounted.root)).toContain('2026-12-18 09:30:00（北京时间）')
+  mounted.unmount()
+})
+
 it('routes only new users to the separate onboarding page', async () => {
   const { form, navigation, login } = setup({ ...pending, first_login: true, school_id: null, state: 'consent_required' })
   const mounted = login()
