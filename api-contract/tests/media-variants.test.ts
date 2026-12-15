@@ -60,3 +60,18 @@ it('carries download scheduling metadata without changing the authorized resourc
   await media.download(school, path, controller.signal, undefined, 'interaction')
   expect(transport).toHaveBeenCalledWith(expect.objectContaining({ path, signal: controller.signal, priority: 'interaction', binary: true }))
 })
+
+it('only downloads canonical revisioned home-entry images from the current school', async () => {
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: {}, body: new ArrayBuffer(1) })
+  const media = createMediaClient(createClient(transport))
+  const base = `/api/v1/schools/${school}/home-entries/50000000-0000-0000-0000-000000000001/image`
+  const path = `${base}?revision=2`
+  const { signal } = new AbortController()
+  await media.download(school, path, signal, 'feed', 'interaction')
+  expect(transport).toHaveBeenCalledWith(expect.objectContaining({ path, signal, priority: 'interaction', binary: true }))
+  for (const invalid of [base, `${base}?revision=0`, `${base}?revision=-1`, `${base}?revision=2&revision=3`, `${base}?revision=9223372036854775808`, `${path}\n`, path.replace('/image?', '/resolve?'), path.replace('50000000-', 'x0000000-')]) {
+    expect(() => media.download(school, invalid)).toThrow('快捷入口图片地址无效')
+  }
+  expect(() => media.download('other', path)).toThrow('图片必须属于当前学校')
+  expect(transport).toHaveBeenCalledOnce()
+})

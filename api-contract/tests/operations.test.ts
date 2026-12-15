@@ -2,15 +2,20 @@ import { expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createClient } from '../src/http/client'
 import { createOperationsClient } from '../src/modules/operations'
+import type { HomeEntryConfig } from '../src/modules/operations/home-entries'
 it('uses revisioned school shortcut publish, preview and resolve forms', async () => {
-  const outgoing = { revision: 2, carousel: { autoplay: false, interval_seconds: 6 }, items: [] }
+  const action = { kind: 'mini_program' as const, short_link: 'mp://FixtureToken' }
+  const entry = { id: 'entry', title: '合作小程序', icon_key: 'star', active: true, promoted: false, starts_at: null, ends_at: null, action }
+  const outgoing: HomeEntryConfig = { revision: 2, carousel: { autoplay: false, interval_seconds: 6 }, items: [entry] }
   const at = '2026-12-14T03:00:00Z'
   const body = { data: { type: 'home-entry-config', id: 'school', attributes: { config: outgoing } } }
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
   const api = createOperationsClient(createClient(transport))
   await expect(api.publishHomeEntries('school', outgoing)).resolves.toMatchObject({ config: outgoing })
   await api.previewHomeEntries('school', outgoing, at)
-  await api.resolveHomeEntry('school', 'entry', 2)
+  const resolved = { ...action, target_title: entry.title }
+  transport.mockResolvedValueOnce({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: { data: { type: 'home-entry-resolve', id: entry.id, attributes: { action: resolved } } } })
+  await expect(api.resolveHomeEntry('school', 'entry', 2)).resolves.toEqual({ id: entry.id, action: resolved })
   expect(transport.mock.calls.map(([request]) => [request.method, request.path, JSON.parse(request.body).data])).toEqual([
     ['PUT', '/api/v1/schools/school/home-entry-config', { type: 'home-entry-config', attributes: outgoing }],
     ['POST', '/api/v1/schools/school/home-entry-config/preview', { type: 'home-entry-preview', attributes: { config: outgoing, at } }],
@@ -89,6 +94,7 @@ it('reads a hidden display and sends metric IDs and revisioned deletions as JSON
   const display = await api.display('school')
   expect(display.customer.enabled).toBe(false)
   expect(display.home_entries?.items[0].icon_visual).toEqual({ version: 2, asset_key: 'megaphone', tone: 'scarlet' })
+  expect(display.home_entries.items[1].action).toEqual({ kind: 'mini_program', target_title: '合作小程序' })
   await api.deleteFeedback('school', 'feedback-id', 3)
   expect(JSON.parse(transport.mock.calls[1][0].body)).toEqual({ data: { type: 'feedback', attributes: { revision: 3 } } })
   const event = { event_id: 'event', resource_id: 'ad', event_type: 'view' as const, display_cycle: 'cycle', occurred_at: '2026-11-10T09:00:00Z' }
