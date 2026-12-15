@@ -55,6 +55,17 @@ it('gates new public actions without losing reply drafts or blocking private col
   expect(api.react).toHaveBeenCalledWith(school, id, 'collect', true)
   expect(gate).toHaveBeenCalledTimes(2)
 })
+it('clears loaded post, comment and share state when an administrator hides the post', async () => {
+  const { detail, api } = setup()
+  await detail.load()
+  expect(detail.canShare.value).toBe(true)
+  api.post.mockRejectedValueOnce(Object.assign(new Error('记录不存在'), { status: 404, code: 'post_admin_hidden' }))
+  await detail.resume()
+  expect(detail.error.value).toBe('该帖子已隐藏')
+  expect(detail.post.value).toBeUndefined()
+  expect(detail.threads.value).toEqual([])
+  expect(detail.canShare.value).toBe(false)
+})
 it('preserves a missing author title rather than copying the display label into it', async () => {
   const { api, detail } = setup()
   api.post.mockResolvedValue({ ...post, title: '', display_label: '正文' })
