@@ -41,6 +41,8 @@ it('keeps platform account and school management separate from school operators'
   expect(visibleNavigationKeys(false, 'operator', [...rolePermissions('operator'), 'operation.home_entry.read'])).toContain('home-entry-config')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).not.toContain('customer-config')
   expect(visibleNavigationKeys(true)).toContain('customer-config')
+  expect(visibleNavigationKeys(true)).toContain('home-shortcuts')
+  expect(visibleNavigationKeys(false, 'admin', [...rolePermissions('admin'), 'operation.shortcut.read'])).not.toContain('home-shortcuts')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).not.toContain('accounts')
   expect(visibleNavigationKeys(false, 'admin', rolePermissions('admin'))).toContain('members')
   expect(visibleNavigationKeys(false, 'admin', rolePermissions('admin'))).not.toContain('schools')
