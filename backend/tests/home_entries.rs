@@ -1,8 +1,11 @@
-use crate::{PgPool, Uuid, Value, bootstrap, database, isolated, json};
+use crate::{
+    PgPool, Uuid, Value, bootstrap, database, isolated, json,
+    member_permissions_fixture::SchoolFixtures,
+};
 use linjian_api::{
     business::{Error, SessionKind},
     operations::{
-        domain::home_entries::{Command as Home, Config},
+        domain::home_entries::{Command as Home, Config, Preview},
         south::port::{Command, MediaRequest},
     },
 };
@@ -15,7 +18,7 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         .unwrap();
     let schema = format!("home_entries_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &schema).await;
-    database::migrate(&pool).await.unwrap();
+    database::MIGRATOR.run_to(33, &pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let account = app
         .identity
@@ -46,6 +49,47 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
             .execute(&root, Some(school), Command::HomeEntries(command))
     };
     let school = schools[0];
+    let mut school_managers = Vec::new();
+    for role in ["admin", "operator"] {
+        let account = app
+            .identity
+            .bootstrap(
+                &format!("home-{role}"),
+                "学校账号",
+                "test-password-at-least-12",
+                false,
+            )
+            .await
+            .unwrap();
+        app.schools
+            .grant(&root, school, account, role)
+            .await
+            .unwrap();
+        let (_, manager) = app
+            .identity
+            .0
+            .session(
+                account,
+                SessionKind::AdminBrowser,
+                Some("http://localhost:5173"),
+            )
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO school_member_authorizations (school_id,account_id,revision,updated_by) VALUES ($1,$2,7,$3) ON CONFLICT (school_id,account_id) DO UPDATE SET revision=7")
+            .bind(school).bind(account).bind(root.id).execute(&pool).await.unwrap();
+        for (key, effect) in [
+            ("operation.home_entry.read", "allow"),
+            (
+                "operation.home_entry.publish",
+                if role == "admin" { "allow" } else { "deny" },
+            ),
+            ("operation.banner.create", "deny"),
+        ] {
+            sqlx::query("INSERT INTO school_member_permission_overrides (school_id,account_id,permission_key,effect,updated_by) VALUES ($1,$2,$3,$4,$5)")
+                .bind(school).bind(account).bind(key).bind(effect).bind(root.id).execute(&pool).await.unwrap();
+        }
+        school_managers.push(manager);
+    }
     assert_eq!(
         execute(school, Home::Read).await.unwrap()["config"]["revision"],
         0
@@ -62,11 +106,12 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     let artwork = linjian_api::schools::north::artwork::Service(
         linjian_api::schools::south::adapter::postgres::Repository(pool.clone()),
     );
+    let png = png.into_inner();
     let asset = artwork
         .upload_scoped(
             &root,
             Some(school),
-            png.into_inner(),
+            png.clone(),
             Default::default(),
             "operation.home_entry.publish",
         )
@@ -144,6 +189,198 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         .await
         .unwrap();
     assert_eq!(other["home_entries"]["items"], json!([]));
+
+    let post_options = || Command::PostOptions {
+        page: Default::default(),
+        context: "operation.home_entry.read".into(),
+    };
+    let preview = || {
+        Home::Preview(Preview {
+            at: chrono::Utc::now(),
+            config: input.clone(),
+        })
+    };
+    let asset_id = asset["id"].as_str().unwrap().parse().unwrap();
+    assert!(execute(school, Home::Icons).await.is_ok());
+    assert!(execute(school, preview()).await.is_ok());
+    assert!(
+        app.operations
+            .execute(&root, Some(school), post_options())
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        artwork
+            .list_scoped(
+                &root,
+                Some(school),
+                Default::default(),
+                "operation.home_entry.publish"
+            )
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        artwork
+            .media_scoped(
+                &root,
+                Some(school),
+                asset_id,
+                false,
+                Default::default(),
+                "operation.home_entry.read"
+            )
+            .await
+            .is_ok()
+    );
+    sqlx::query("UPDATE accounts SET platform_admin=false WHERE id=$1")
+        .bind(root.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for manager in school_managers.iter().chain(std::iter::once(&root)) {
+        for command in [
+            Command::HomeEntries(Home::Read),
+            Command::HomeEntries(Home::Icons),
+            Command::HomeEntries(preview()),
+            Command::HomeEntries(Home::Publish(Config {
+                revision: 1,
+                ..input.clone()
+            })),
+            post_options(),
+        ] {
+            assert!(matches!(
+                app.operations.execute(manager, Some(school), command).await,
+                Err(Error::Forbidden)
+            ));
+        }
+        assert!(matches!(
+            artwork
+                .upload_scoped(
+                    manager,
+                    Some(school),
+                    png.clone(),
+                    Default::default(),
+                    "operation.home_entry.publish"
+                )
+                .await,
+            Err(Error::Forbidden)
+        ));
+        for context in ["operation.home_entry.read", "operation.home_entry.publish"] {
+            assert!(matches!(
+                artwork
+                    .list_scoped(manager, Some(school), Default::default(), context)
+                    .await,
+                Err(Error::Forbidden)
+            ));
+            assert!(matches!(
+                artwork
+                    .media_scoped(
+                        manager,
+                        Some(school),
+                        asset_id,
+                        false,
+                        Default::default(),
+                        context
+                    )
+                    .await,
+                Err(Error::Forbidden)
+            ));
+        }
+    }
+    sqlx::query("UPDATE accounts SET platform_admin=true WHERE id=$1")
+        .bind(root.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let student = linjian_api::miniapp_users::north::local::register(
+        &linjian_api::miniapp_users::south::adapter::postgres::Repository(pool.clone()),
+        "home-app",
+        "home-student",
+    )
+    .await
+    .unwrap();
+    let (token, student) = app
+        .identity
+        .0
+        .session(student, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    app.schools.bind(&student, school).await.unwrap();
+    let student = app
+        .identity
+        .authenticate(&token, SessionKind::Miniapp)
+        .await
+        .unwrap();
+    assert!(matches!(
+        app.operations
+            .execute(&student, Some(school), Command::HomeEntries(Home::Read))
+            .await,
+        Err(Error::Forbidden)
+    ));
+    assert_eq!(
+        app.operations
+            .execute(&student, Some(school), Command::Display)
+            .await
+            .unwrap()["home_entries"],
+        display["home_entries"]
+    );
+    assert!(
+        app.operations
+            .download(
+                &student,
+                school,
+                MediaRequest::HomeEntry {
+                    id: image_id,
+                    revision: 1
+                }
+            )
+            .await
+            .is_ok()
+    );
+    assert!(
+        app.operations
+            .execute(
+                &student,
+                Some(school),
+                Command::HomeEntries(Home::Resolve {
+                    id: entry_id,
+                    revision: 1
+                })
+            )
+            .await
+            .is_ok()
+    );
+
+    database::migrate(&pool).await.unwrap();
+    let catalog: Value = sqlx::query_scalar("SELECT forum_permission_catalog()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        catalog,
+        json!(linjian_api::schools::domain::permissions::catalog())
+    );
+    for manager in &school_managers {
+        let revision: i64 = sqlx::query_scalar("SELECT revision FROM school_member_authorizations WHERE school_id=$1 AND account_id=$2").bind(school).bind(manager.id).fetch_one(&pool).await.unwrap();
+        assert_eq!(revision, 8);
+        let keys: Vec<String> = sqlx::query_scalar("SELECT permission_key FROM school_member_permission_overrides WHERE school_id=$1 AND account_id=$2").bind(school).bind(manager.id).fetch_all(&pool).await.unwrap();
+        assert_eq!(keys, ["operation.banner.create"]);
+        assert!(matches!(
+            app.operations
+                .execute(manager, Some(school), Command::HomeEntries(Home::Read))
+                .await,
+            Err(Error::Forbidden)
+        ));
+    }
+    assert_eq!(
+        execute(school, Home::Read).await.unwrap()["config"]["revision"],
+        1
+    );
+    assert!(download(school, 1).await.is_ok());
     input.revision = 1;
     input.items[0].icon_tone = None;
     let legacy = execute(school, Home::Publish(input.clone())).await.unwrap();
