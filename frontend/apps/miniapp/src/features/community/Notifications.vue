@@ -6,7 +6,7 @@ import { accountNotificationsApi } from './api'
 import type { Notification } from './api'
 import { openPage } from '../../app/navigation'
 import { credentials } from '../../app/credentials'
-import { notificationTarget } from './notification-target'
+import { followNotificationTarget, notificationTarget } from './notification-target'
 import { schoolChangeNotice } from './school-change-notice'
 import { schoolContext, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
@@ -91,13 +91,13 @@ const categoryIcons: Record<string, string> = {
 let preparation = 0, disposed = false
 let visible = false
 const preparing = ref(false)
-async function open(item: Notification) {
+async function open(item: Notification, follow = false) {
   const active = scope()
   if (!visible || disposed || opening.value || state.markingAll || !active || !current.value.items.includes(item)) return
-  if (item.kind !== 'like' && item.kind !== 'comment') return
-  const url = notificationTarget(item, active.school)
+  if (!follow && item.kind !== 'like' && item.kind !== 'comment') return
+  const url = follow ? followNotificationTarget(item, active.school) : notificationTarget(item, active.school)
   if (!url) {
-    uni.showToast({ title: '该消息暂无法打开对应帖子', icon: 'none' })
+    if (!follow) uni.showToast({ title: '该消息暂无法打开对应帖子', icon: 'none' })
     return
   }
   const turn = ++openingEpoch
@@ -149,7 +149,11 @@ defineExpose({
       <view class="notification-copy">
         <view class="notification-title-line">
           <view class="notification-state-slot" aria-hidden="true"><view v-if="!item.read_at" class="notification-unread-dot" /></view>
-          <text class="notification-title" :aria-label="`${item.read_at ? '已读' : '未读'}，${schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息'}`">{{ schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息' }}</text>
+          <view v-if="followNotificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-title notification-follow-title">
+            <button class="notification-open notification-follow-actor" :class="{ 'notification-disabled': opening || state.markingAll }" :disabled="opening || state.markingAll" hover-class="notification-action-pressed" :aria-label="`进入${item.follow_actor?.nickname}的个人主页`" @tap.stop="open(item, true)">{{ item.follow_actor?.nickname }}</button>
+            <text :aria-label="`${item.read_at ? '已读' : '未读'}，关注了你`">关注了你</text>
+          </view>
+          <text v-else class="notification-title" :aria-label="`${item.read_at ? '已读' : '未读'}，${schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息'}`">{{ schoolChangeNotice(item)?.title || labels[item.kind] || '校园消息' }}</text>
         </view>
         <text v-if="schoolChangeNotice(item)" class="notification-result">{{ schoolChangeNotice(item)?.body }}</text>
         <text class="notification-time">{{ formatNotificationTime(item.created_at) }}</text>
@@ -208,6 +212,8 @@ defineExpose({
 .notification-title-line { display: flex; align-items: flex-start; }
 .notification-state-slot { display: flex; align-items: center; width: 24rpx; height: 45rpx; flex-shrink: 0; }
 .notification-title { min-width: 0; font-size: var(--linjian-font-title); line-height: 1.5; font-weight: 400; }
+.notification-follow-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8rpx; }
+.notifications-page .notification-follow-actor { min-width: 0; padding: 0; font-size: inherit; font-weight: inherit; text-decoration: underline; }
 .notification-time { display: block; margin: 8rpx 0 0 24rpx; font-size: var(--linjian-font-meta); line-height: 1.5; color: #667085; }
 .notification-result { display: block; margin: 12rpx 0 0 24rpx; font-size: var(--linjian-font-body); line-height: 1.6; white-space: pre-wrap; }
 .notification-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8rpx; margin-left: 8rpx; }

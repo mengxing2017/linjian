@@ -1,5 +1,13 @@
 import type { Notification } from './api'
 import { validPostTarget } from '../identity/return-target'
+import { userHomePath } from './user-home-navigation'
+
+export function followNotificationTarget(item: Notification, school: string): string | undefined {
+  const follower = item.follow_actor
+  if (item.kind !== 'follow' || item.scope !== 'school' || item.school_id !== school ||
+      !follower?.nickname.trim() || follower.id !== item.object_id) return
+  return userHomePath(school, follower.id)
+}
 
 export function notificationTarget(item: Notification, school: string): string | undefined {
   if (item.kind !== 'like' && item.kind !== 'comment') return
