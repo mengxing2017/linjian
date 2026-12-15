@@ -6,6 +6,7 @@ import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { ApiError, operationsApi, type HomeEntryAction, type HomeEntryConfig, type HomeEntryDisplay, type HomeEntryIcon, type HomeEntryInput, type IconTone, type IconVisual } from './api'
 import { MediaPicker } from './media-picker'
 import { IconTonePicker, OperationIcon } from './operation-icon'
+import { shortLinkProblem } from './short-link'
 import './home-entries.css'
 
 const actions = { image:'查看图片', internal_page:'本小程序页面', mini_program:'其他小程序' }
@@ -14,7 +15,9 @@ const isoTime = (value: string) => value ? `${value}:00+08:00` : null
 const message = (error: unknown) => error instanceof Error ? error.message : '操作失败，请重试'
 const fresh = (): HomeEntryInput => ({ id:crypto.randomUUID(), title:'', icon_key:'star', promoted:false, active:true, starts_at:null, ends_at:null, action:{ kind:'image', asset_id:null, description:'' } })
 const initialAction = (kind: HomeEntryAction['kind']): HomeEntryAction => kind === 'image' ? { kind, asset_id:null, description:'' }
-  : kind === 'internal_page' ? { kind, page:'feed', object_id:null } : { kind, version_id:null }
+  : kind === 'internal_page' ? { kind, page:'post', object_id:null } : { kind, short_link:'' }
+const legacyHome = (item: HomeEntryInput) => item.action.kind === 'internal_page' && item.action.page === 'feed'
+const retireHome = (item: HomeEntryInput) => legacyHome(item) && item.active ? { ...item, active:false } : item
 
 function iconImage(icon?: HomeEntryIcon, tone?: IconTone | null, visual?: IconVisual) {
   const legacy = icon && <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={icon.svg_path} /></svg>
@@ -23,10 +26,10 @@ function iconImage(icon?: HomeEntryIcon, tone?: IconTone | null, visual?: IconVi
 function problem(item: HomeEntryInput) {
   if (!item.title.trim() || [...item.title.trim()].length > 8) return '名称须为 1–8 个字符'
   if (item.starts_at && item.ends_at && Date.parse(item.starts_at) >= Date.parse(item.ends_at)) return '结束时间必须晚于开始时间'
+  if (item.action.kind === 'mini_program') return shortLinkProblem(item.action.short_link, item.active)
   if (!item.active) return ''
   if (item.action.kind === 'image' && !item.action.asset_id) return '请上传展示图片'
   if (item.action.kind === 'internal_page' && item.action.page === 'post' && !item.action.object_id) return '请选择目标帖子'
-  if (item.action.kind === 'mini_program' && !item.action.version_id) return '请选择已审核小程序目标'
   return ''
 }
 
@@ -35,7 +38,9 @@ export function HomeEntryManagement({ school }: { school: string }) {
   const setDirty = useUnsavedChanges()
   const cache = useQueryClient()
   const configKey = ['linjian','home-entry-config',school]
-  const config = useQuery({ queryKey:configKey, queryFn:() => operationsApi.homeEntries(school) })
+  const config = useQuery({ queryKey:configKey, queryFn:() => operationsApi.homeEntries(school),
+    select: result => ({ ...result, config: { ...result.config, items: result.config.items.map(retireHome) } }),
+  })
   const catalog = useQuery({ queryKey:['linjian','home-entry-icons',school], queryFn:() => operationsApi.homeEntryIcons(school) })
   const [draft,setDraft] = useState<HomeEntryConfig>(), [editing,setEditing] = useState<HomeEntryInput>()
   const [at,setAt] = useState(''), [preview,setPreview] = useState<HomeEntryDisplay>(), [error,setError] = useState(''), [editorError,setEditorError] = useState('')
@@ -86,7 +91,10 @@ export function HomeEntryManagement({ school }: { school: string }) {
     if (!editing || !list || !writable || uploading) return
     const errorText = problem(editing)
     if (errorText) { setEditorError(errorText); return }
-    const item = { ...editing, title:editing.title.trim() }
+    const action = editing.action.kind === 'mini_program'
+      ? { ...editing.action, short_link: editing.action.short_link.trim() }
+      : editing.action
+    const item = { ...editing, title:editing.title.trim(), action }
     update({...list,items:list.items.some(value => value.id === item.id) ? list.items.map(value => value.id === item.id ? item : value) : [...list.items,item]})
     setEditing(undefined)
   }
@@ -103,7 +111,7 @@ export function HomeEntryManagement({ school }: { school: string }) {
         {!list.items.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无配置" /> : <ol className="home-entry-list">{list.items.map((item,index) =>
           <li key={item.id} draggable={writable && !busy} onDragStart={() => { dragging.current = index }} onDragOver={event => event.preventDefault()} onDragEnd={() => { dragging.current = undefined }} onDrop={event => { event.preventDefault(); if (dragging.current !== undefined) reorder(dragging.current,index); dragging.current = undefined }}>
             <Space size={7}>{iconImage(findIcon(item.icon_key), item.icon_tone)}<strong>{item.title}</strong>{item.promoted && <Tag color="gold">推广</Tag>}</Space>
-            <div><Tag>{actions[item.action.kind]}</Tag><Tag>{entryStatus(item,isoTime(previewAt) ?? new Date().toISOString())}</Tag></div>
+            <div><Tag>{actions[item.action.kind]}</Tag><Tag>{legacyHome(item) ? '首页目标已停用' : entryStatus(item,isoTime(previewAt) ?? new Date().toISOString())}</Tag></div>
             <small>{item.starts_at ? inputTime(item.starts_at).replace('T',' ') : '不限开始'} — {item.ends_at ? inputTime(item.ends_at).replace('T',' ') : '不限截止'}</small>
             {writable && <Space size={2}><Button size="small" disabled={busy || index === 0} aria-label={`上移 ${item.title}`} onClick={() => reorder(index,index-1)}>↑</Button><Button size="small" disabled={busy || index === list.items.length-1} aria-label={`下移 ${item.title}`} onClick={() => reorder(index,index+1)}>↓</Button><Button size="small" disabled={busy} onClick={() => edit(item)}>编辑</Button><Button size="small" danger disabled={busy} onClick={() => update({...list,items:list.items.filter(value => value.id !== item.id)})}>移除</Button></Space>}
           </li>)}</ol>}
@@ -132,11 +140,10 @@ function EntryEditor({ school, item, icons, onChange, onBusy }: { school:string;
   const [search,setSearch] = useState(''), [group,setGroup] = useState(''), [postSearch,setPostSearch] = useState('')
   const { action } = item
   const posts = useQuery({ queryKey:['linjian','home-entry-posts',school,postSearch], queryFn:({ signal }) => operationsApi.postOptions(school,'operation.home_entry.read',postSearch,signal), enabled:action.kind === 'internal_page' && action.page === 'post' })
-  const targets = useQuery({ queryKey:['linjian','home-entry-targets',school], queryFn:() => operationsApi.homeEntryTargets(school), enabled:action.kind === 'mini_program' })
   const patch = (value: Partial<HomeEntryInput>) => onChange({...item,...value})
   return <div className="home-entry-editor">
     <label>入口名称<Input maxLength={8} value={item.title} onChange={event => patch({title:event.target.value})} /></label>
-    <Space wrap><label>推广 <Switch aria-label="推广" checked={item.promoted} onChange={promoted => patch({promoted})} /></label><label>启用 <Switch aria-label="启用" checked={item.active} onChange={active => patch({active})} /></label></Space>
+    <Space wrap><label>推广 <Switch aria-label="推广" checked={item.promoted} onChange={promoted => patch({promoted})} /></label><label>启用 <Switch aria-label="启用" checked={item.active} disabled={legacyHome(item)} onChange={active => patch({active})} /></label></Space>
     <strong>预置图标</strong><Space><Input aria-label="搜索图标" value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索图标" /><Select aria-label="图标分类" value={group} style={{minWidth:120}} onChange={setGroup} options={[{value:'',label:'全部分类'},...[...new Set(icons.map(icon => icon.group))].map(value => ({value,label:value}))]} /></Space>
     <div className="home-entry-icons">{icons.filter(icon => (!group || icon.group === group) && `${icon.key} ${icon.label}`.includes(search.trim())).map(icon => <button type="button" key={icon.key} aria-pressed={item.icon_key === icon.key} onClick={() => patch({icon_key:icon.key})}>{iconImage(icon)}{icon.label}</button>)}</div>
     <IconTonePicker value={item.icon_tone} onChange={icon_tone => patch({ icon_tone })} />
@@ -147,9 +154,9 @@ function EntryEditor({ school, item, icons, onChange, onBusy }: { school:string;
     </div>
     <label>点击动作<Select aria-label="点击动作" value={action.kind} options={Object.entries(actions).map(([value,label]) => ({ value:value as HomeEntryAction['kind'],label }))} onChange={kind => patch({action:initialAction(kind)})} /></label>
     {action.kind === 'image' && <><MediaPicker school={school} context="operation.home_entry.publish" label="展示图片" value={action.asset_id} onChange={asset_id => patch({action:{...action,asset_id}})} onBusyChange={onBusy} /><label>图片说明<Input.TextArea maxLength={255} value={action.description} onChange={event => patch({action:{...action,description:event.target.value}})} /></label></>}
-    {action.kind === 'internal_page' && <><label>站内页面<Select aria-label="站内页面" value={action.page} options={[{value:'feed',label:'首页'},{value:'post',label:'帖子详情'}]} onChange={page => patch({action:{...action,page,object_id:null}})} /></label>
+    {action.kind === 'internal_page' && <><label>站内页面<Select aria-label="站内页面" value={action.page === 'post' ? 'post' : undefined} placeholder="首页目标已停用" options={[{value:'post',label:'帖子详情'}]} onChange={() => patch({action:initialAction('internal_page')})} /></label>
       {action.page === 'post' && <label>目标帖子<Select aria-label="目标帖子" showSearch filterOption={false} onSearch={setPostSearch} value={action.object_id ?? undefined} loading={posts.isFetching} options={(posts.data?.items ?? []).map(post => ({value:post.id,label:post.display_label}))} onChange={object_id => patch({action:{...action,object_id}})} /></label>}</>}
-    {action.kind === 'mini_program' && <label>已审核小程序目标<Select aria-label="已审核小程序目标" showSearch optionFilterProp="label" value={action.version_id || undefined} loading={targets.isFetching} options={(targets.data?.items ?? []).map(target => ({ value:target.id,label:target.title }))} onChange={version_id => patch({action:{...action,version_id}})} /></label>}
+    {action.kind === 'mini_program' && <label>微信小程序短链<Input aria-label="微信小程序短链" value={action.short_link} aria-required={item.active} onChange={event => patch({action:{...action,short_link:event.target.value}})} /><small>在目标小程序右上角「…」选择「复制链接」后粘贴。</small></label>}
     <label>开始时间（北京时间）<Input type="datetime-local" value={inputTime(item.starts_at)} onChange={event => patch({starts_at:isoTime(event.target.value)})} /></label>
     <label>结束时间（北京时间）<Input type="datetime-local" value={inputTime(item.ends_at)} onChange={event => patch({ends_at:isoTime(event.target.value)})} /></label>
   </div>

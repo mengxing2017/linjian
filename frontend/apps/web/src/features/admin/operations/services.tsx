@@ -12,6 +12,7 @@ import { useSchools } from '../../school-context'
 import { notifySuccess } from '../../../shared/notify'
 import { useOperationScope } from '../../../shared/use-operation-scope'
 import { refreshAfterWrite } from '../../../shared/refresh-after-write'
+import { shortLinkProblem } from './short-link'
 import './service-editor.css'
 import './service-list.css'
 type RecordValue = Record<string, unknown> & { id?: string; revision?: number }
@@ -163,10 +164,8 @@ function validateFields(form: RecordValue, school?: string) {
     else if (action.page === 'post' && !action.object_id) errors.post = '请选择目标帖子'
   }
   if (action.kind === 'external') {
-    const link = action.config.action.short_link?.trim() ?? ''
-    const nativeLink = /^#小程序:\/\/([\s\S]+)\/([A-Za-z0-9_-]+)$/.exec(link)
-    if (!link) errors.shortLink = '请粘贴微信小程序短链'
-    else if (Array.from(link).length > 4096 || /\p{Cc}/u.test(link) || !(/^mp:\/\/[A-Za-z0-9_-]+$/.test(link) || nativeLink?.[1].trim())) errors.shortLink = '请粘贴从微信小程序菜单复制的短链'
+    const error = shortLinkProblem(action.config.action.short_link ?? '', true)
+    if (error) errors.shortLink = error
   }
   return errors
 }
