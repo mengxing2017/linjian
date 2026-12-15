@@ -1,9 +1,15 @@
 use super::batches::setup;
-use crate::{SchoolFixtures, approve_post, phone_bindings_tests};
+use crate::{
+    Body, Request, SchoolFixtures, ServiceExt, StatusCode, approve_post, phone_bindings_tests,
+};
 use chrono::{Duration, Utc};
 use linjian_api::{
     business::{Error, Page, SessionKind},
-    community::domain::post_seed::{CommitInput, PreviewInput, RevokeInput},
+    community::domain::{
+        content_preference::ContentTarget,
+        post_seed::{CommitInput, PreviewInput, RevokeInput},
+        user_profile::ProfileList,
+    },
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -21,6 +27,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
             {"author_key":"one","title":"往期校园活动","content":"往期校园活动正文","tags":[],"display_published_at":past}
         ]
     })).unwrap();
+    let mut reuse = input.clone();
     let preview = app
         .post_seeds
         .preview(&manager, school, input)
@@ -28,6 +35,13 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
         .unwrap();
     assert_eq!(preview["preview_payload"]["errors"], json!([]));
     let batch: Uuid = preview["id"].as_str().unwrap().parse().unwrap();
+    let author: Uuid = preview["preview_payload"]["authors"][0]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    reuse.authors[0].existing_id = Some(author);
+    reuse.rows.remove(0);
     let commit = || CommitInput {
         revision: preview["revision"].as_i64().unwrap(),
         digest: preview["preview_digest"].as_str().unwrap().into(),
@@ -68,7 +82,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'读者') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile")
         .bind(member_id).execute(&pool).await.unwrap();
     phone_bindings_tests::verify_fixture_phone(&pool, member_id).await;
-    let (_, reader) = app
+    let (token, reader) = app
         .identity
         .0
         .session(member_id, SessionKind::Miniapp, None)
@@ -85,9 +99,98 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
         app.community.detail(&reader, school, due).await,
         Err(Error::NotFound)
     ));
-    for post in &posts {
-        approve_post(&pool, &manager, *post).await;
+    approve_post(&pool, &manager, scheduled).await;
+    assert!(matches!(
+        app.community.user_profile(&reader, school, author).await,
+        Err(Error::NotFound)
+    ));
+    approve_post(&pool, &manager, due).await;
+    let profile = app
+        .community
+        .user_profile(&reader, school, author)
+        .await
+        .unwrap();
+    assert_eq!(profile.id, author);
+    assert_eq!(profile.stats.post_count, 1);
+    assert!(!profile.viewer.can_follow);
+    let avatar_version = profile.avatar_version.as_deref().unwrap();
+    let profile_posts = app
+        .community
+        .user_profile_list(&reader, school, author, ProfileList::Posts, Page::default())
+        .await
+        .unwrap();
+    assert_eq!(profile_posts.len(), 1);
+    assert_eq!(profile_posts[0]["id"], due.to_string());
+    let router = linjian_api::http::app_router(app.clone());
+    let profile_path = format!("/api/v1/schools/{school}/community-users/{author}");
+    for path in [
+        profile_path.as_str(),
+        profile.avatar_url.as_deref().unwrap(),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::get(path)
+                    .header("Authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
     }
+    let response = router
+        .oneshot(Request::get(&profile_path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(matches!(
+        app.community.follow(&reader, school, author, true).await,
+        Err(Error::NotFound)
+    ));
+    let other_school: Uuid = app
+        .schools
+        .create(
+            &manager,
+            "其他仿真测试校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    app.schools
+        .grant(&manager, other_school, member_id, "member")
+        .await
+        .unwrap();
+    let (_, reader_with_other_membership) = app
+        .identity
+        .0
+        .session(member_id, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        app.community
+            .user_profile(&reader_with_other_membership, other_school, author)
+            .await,
+        Err(Error::NotFound)
+    ));
+    app.community
+        .set_content_preference(&reader, school, ContentTarget::Post, due, true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        app.community.user_profile(&reader, school, author).await,
+        Err(Error::NotFound)
+    ));
+    app.community
+        .set_content_preference(&reader, school, ContentTarget::Post, due, false)
+        .await
+        .unwrap();
     let visible = app
         .community
         .posts(&reader, school, Page::default())
@@ -240,6 +343,18 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     .await
     .unwrap();
     assert!(!revoked);
+    assert!(matches!(
+        app.community
+            .user_profile_list(&reader, school, author, ProfileList::Posts, Page::default())
+            .await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        app.community_avatars
+            .user_avatar(&reader, school, author, avatar_version)
+            .await,
+        Err(Error::NotFound)
+    ));
     assert!(
         app.community
             .posts(&reader, school, Page::default())
@@ -247,4 +362,39 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
             .unwrap()
             .is_empty()
     );
+    let reused = app
+        .post_seeds
+        .preview(&manager, school, reuse)
+        .await
+        .unwrap();
+    let reused_batch = reused["id"].as_str().unwrap().parse().unwrap();
+    app.post_seeds
+        .commit(
+            &manager,
+            school,
+            reused_batch,
+            CommitInput {
+                revision: reused["revision"].as_i64().unwrap(),
+                digest: reused["preview_digest"].as_str().unwrap().into(),
+                idempotency_key: reused_batch,
+            },
+        )
+        .await
+        .unwrap();
+    let reused_post: Uuid =
+        sqlx::query_scalar("SELECT id FROM posts WHERE seed_batch_id=$1 AND author_id=$2")
+            .bind(reused_batch)
+            .bind(author)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    approve_post(&pool, &manager, reused_post).await;
+    let reopened = app
+        .community
+        .user_profile(&reader, school, author)
+        .await
+        .unwrap();
+    assert_eq!(reopened.id, author);
+    assert_eq!(reopened.avatar_version, profile.avatar_version);
+    assert_eq!(reopened.stats.post_count, 1);
 }
