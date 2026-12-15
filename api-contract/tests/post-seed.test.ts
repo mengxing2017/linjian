@@ -72,6 +72,7 @@ describe("simulation posts contract", () => {
       input.data.attributes as SeedPreviewInput,
     );
     expect(result.preview_payload.authors[0].nickname).toBe("校园微风");
+    expect(result.preview_payload.rows[0].image_asset_ids).toEqual(["00000000-0000-4000-8000-000000000001"]);
     expect(requests[0].body).toEqual(input);
     await api.commit(school, result.id, commit.data.attributes);
     expect(requests[1].body).toEqual(commit);
