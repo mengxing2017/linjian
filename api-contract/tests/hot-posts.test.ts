@@ -1,15 +1,36 @@
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import { createClient } from '../src/http/client'
-import { createCommunityClient } from '../src/modules/community'
+import { createCommunityClient, createHotRankingAdminClient } from '../src/modules/community'
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/hot-posts.json', import.meta.url), 'utf8'))
 const empty = JSON.parse(readFileSync(new URL('../fixtures/hot-posts-empty.json', import.meta.url), 'utf8'))
+const month = JSON.parse(readFileSync(new URL('../fixtures/hot-ranking-month.json', import.meta.url), 'utf8'))
+const closed = JSON.parse(readFileSync(new URL('../fixtures/hot-ranking-closed.json', import.meta.url), 'utf8'))
 const school = fixture.data[0].attributes.school_id
 function setup(body: unknown = fixture) {
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
   return { transport, api: createCommunityClient(createClient(transport)) }
 }
+
+it('reads explicit month and closed boards while preserving the legacy week decoder', async () => {
+  const { api, transport } = setup(month)
+  expect((await api.hotRanking(school, 'default')).items[0].rank).toBe(3)
+  expect(transport).toHaveBeenCalledWith(expect.objectContaining({ path: `/api/v1/schools/${school}/hot-posts?period=default` }))
+  expect(await setup(closed).api.hotRanking(school, 'month')).toEqual({ items: [], meta: closed.meta })
+  await expect(api.hotPosts(school, { limit: 20 })).rejects.toMatchObject({ code: 'invalid_document' })
+  for (const patch of [{ effective_limit: 0 }, { window_start: fixture.meta.window_start }, { default_period: 'week' }, { enabled_periods: ['month', 'month'] }]) {
+    await expect(setup({ ...month, meta: { ...month.meta, ...patch } }).api.hotRanking(school, 'default')).rejects.toMatchObject({ code: 'invalid_document' })
+  }
+})
+
+it('uses the recommendation JSON:API resource on writes and preserves conflict details', async () => {
+  const transport = vi.fn().mockResolvedValue({ status: 409, headers: {}, body: { errors: [{ code: 'hot_ranking_capacity_conflict', detail: '推荐时间重叠' }] } })
+  const api = createHotRankingAdminClient(createClient(transport))
+  const id = fixture.data[0].id
+  await expect(api.withdraw(school, id, 2)).rejects.toMatchObject({ status: 409, code: 'hot_ranking_capacity_conflict' })
+  expect(JSON.parse(transport.mock.calls[0][0].body)).toEqual({ data: { type: 'hot-ranking-recommendations', attributes: { revision: 2 } } })
+})
 it('reads typed hot summaries and mandatory metadata, and forwards cancellation without a write document', async () => {
   const { api, transport } = setup()
   const signal = new AbortController().signal

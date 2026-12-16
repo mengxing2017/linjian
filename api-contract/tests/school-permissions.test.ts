@@ -7,20 +7,23 @@ const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/$
 it('provides all current leaves with valid dependencies and separate role defaults', () => {
   const catalog = fixture('school-permission-catalog').data.attributes
   const keys = new Set(catalog.permissions.map((item: { key: string }) => item.key))
-  expect(keys.size).toBe(52)
+  expect(keys.size).toBe(54)
   expect([...keys].filter((key) => String(key).startsWith('operation.shortcut.'))).toEqual([])
   expect([...keys]).not.toContain('operation.marketing.read')
   expect([...keys]).not.toContain('operation.marketing.update')
   expect([...keys]).not.toContain('operation.home_entry.read')
   expect([...keys]).not.toContain('operation.home_entry.publish')
   for (const definition of catalog.permissions) {
-    expect(definition.default_by_role.admin).toBe(definition.key !== 'operation.report.export' && !definition.key.startsWith('operation.banner.') && !definition.key.startsWith('operation.popup.'))
+    expect(definition.default_by_role.admin).toBe(definition.key !== 'operation.report.export' && !definition.key.startsWith('operation.banner.') && !definition.key.startsWith('operation.popup.') && !definition.key.startsWith('operation.hot-ranking.'))
     for (const dependency of definition.requires) expect(keys.has(dependency)).toBe(true)
   }
   expect(catalog.permissions.find((item: { id: string }) => item.id === 'P43').applicable_roles).toEqual(['admin'])
   const simulation = catalog.permissions.find((item: { key: string }) => item.key === 'content.simulation.manage')
   expect(simulation.applicable_roles).toEqual(['admin', 'operator'])
   expect(simulation.default_by_role).toEqual({ admin: true, operator: true })
+  expect(catalog.permissions.find((item: { key: string }) => item.key === 'operation.hot-ranking.manage')).toMatchObject({
+    default_by_role: { admin: false, operator: false }, requires: ['operation.hot-ranking.read'],
+  })
   expect(fixture('school-member-permissions').data.attributes.effective_permissions).toContain('content.simulation.manage')
 })
 it('sends versioned full replacements and preserves revision strings without numeric rounding', async () => {
