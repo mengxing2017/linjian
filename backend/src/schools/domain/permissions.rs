@@ -215,7 +215,7 @@ mod tests {
     }
     #[test]
     fn catalog_is_complete_unique_and_dependencies_are_known() {
-        assert_eq!(catalog().len(), 48);
+        assert_eq!(catalog().len(), 54);
         assert!(catalog().iter().all(|definition| !matches!(
             definition.key.as_str(),
             "audit.school.read"
@@ -226,7 +226,7 @@ mod tests {
                 | HOME_ENTRY_ARTWORK_CONTEXT
         )));
         let keys: BTreeSet<_> = catalog().iter().map(|definition| &definition.key).collect();
-        assert_eq!(keys.len(), 48);
+        assert_eq!(keys.len(), catalog().len(), "duplicate permission key");
         for definition in catalog() {
             assert!(
                 definition
