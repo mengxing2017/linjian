@@ -3,12 +3,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { OperationResources } from './resources'
+import { HomePopups } from './home-popups'
 import { OperationFeedback } from './feedback'
 import { operationsApi as api, type OperationResource } from './api'
 import { bannerTiming, nextBannerBoundary } from './home-banner-state'
 import type { ComponentProps } from 'react'
 import type { MediaPicker } from './media-picker'
-vi.mock('./api', async importOriginal => ({ ...await importOriginal<object>(), operationsApi: { list: vi.fn(), get: vi.fn(), save: vi.fn(), remove: vi.fn(), postOptions: vi.fn(), feedback: vi.fn(), feedbackDetail: vi.fn(), deleteFeedback: vi.fn() }, workspace: { list: vi.fn() } }))
+vi.mock('./api', async importOriginal => ({ ...await importOriginal<object>(), operationsApi: { list: vi.fn(), get: vi.fn(), save: vi.fn(), remove: vi.fn(), postOptions: vi.fn(), feedback: vi.fn(), feedbackDetail: vi.fn(), deleteFeedback: vi.fn(), homePopups: vi.fn(), saveHomePopup: vi.fn(), publishHomePopup: vi.fn() }, workspace: { list: vi.fn() } }))
 vi.mock('./media-picker', () => ({ MediaPicker: ({ value, onChange, renderPreview }: ComponentProps<typeof MediaPicker>) => <div>
   <button type="button" onClick={() => onChange('image')}>选择示例图片</button>
   {value && renderPreview?.({ id: value, url: '/test-image.png', width: 600, height: 400, size_bytes: 2048 })}
@@ -37,6 +38,30 @@ it('keeps advanced feedback filters when folded and clears them without resettin
 })
 const bannerGrants = ['operation.banner.read', 'operation.banner.create', 'operation.banner.update', 'operation.banner.delete']
 function show(node: React.ReactNode, role = 'admin', grants: string[] = bannerGrants) { render(<PermissionFixture role={role} grants={grants}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider></PermissionFixture>) }
+
+it('saves a manual announcement draft before publishing it with the returned revision', async () => {
+  const configuration = { style: 'text' as const, title: '停水通知', content: '今晚检修', image_asset_id: null,
+    alt: '', action_label: '', action: { kind: 'none' as const }, priority: 0, sort_order: 0,
+    starts_at: null, ends_at: null, strategy: 'manual' as const, interval_days: 1 }
+  const draft = { id: 'notice', school_id: 'school', revision: 1, active: false, publication: null,
+    needs_repair: false, configuration: null, draft: configuration }
+  vi.mocked(api.homePopups).mockResolvedValue({ items: [] })
+  vi.mocked(api.saveHomePopup).mockResolvedValue(draft)
+  vi.mocked(api.publishHomePopup).mockResolvedValue({ ...draft, active: true, publication: 1, draft: null, configuration })
+  show(<HomePopups school="school" platformAdmin={false} />, 'operator', ['operation.popup.read', 'operation.popup.create', 'operation.popup.update'])
+  fireEvent.click(screen.getByRole('button', { name: '新建弹窗' }))
+  const editor = within(await screen.findByRole('dialog'))
+  fireEvent.change(editor.getByLabelText('标题'), { target: { value: configuration.title } })
+  fireEvent.change(editor.getByLabelText('正文'), { target: { value: configuration.content } })
+  fireEvent.click(editor.getByRole('button', { name: '保存草稿' }))
+  await editor.findByText('草稿已保存')
+  expect(api.saveHomePopup).toHaveBeenCalledWith('school', 0, configuration, undefined)
+  expect(api.publishHomePopup).not.toHaveBeenCalled()
+  fireEvent.click(editor.getByRole('button', { name: /^发\s*布$/ }))
+  await screen.findAllByText('发布「停水通知」？')
+  fireEvent.click(screen.getByRole('button', { name: /^确\s*认$/ }))
+  await waitFor(() => expect(api.publishHomePopup).toHaveBeenCalledWith('school', 'notice', 1, false))
+})
 it('shows all banner business columns with only explicitly granted read permission', async () => {
   show(<OperationResources school="school" platformAdmin={false} schoolAdmin={false} module="home-banners" />, 'operator', ['operation.banner.read'])
   await screen.findByText('校内广告')
