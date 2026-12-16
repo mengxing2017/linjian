@@ -25,7 +25,7 @@ from assess import validate_fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = ('read-5000', 'write-300', 'write-posts-300', 'write-comments-300',
-             'mixed-5300', 'read-burst', 'write-burst', 'read-single-school',
+             'mixed-5300', 'read-burst', 'read-first-page-burst', 'write-burst', 'read-single-school',
              'write-single-school', 'write-hotspot', 'soak', 'overload', 'recovery',
              'image-100', 'image-single-school')
 
@@ -114,7 +114,12 @@ def make_config(scenario, mode, duration, read_vus, write_vus):
     scenarios = {}
     metadata = {}
     thresholds = {}
-    variant = 'posts' if scenario == 'write-posts-300' else 'comments' if scenario in ('write-comments-300', 'write-hotspot') else ''
+    variant = {
+        'read-first-page-burst': 'first-page',
+        'write-posts-300': 'posts',
+        'write-comments-300': 'comments',
+        'write-hotspot': 'comments',
+    }.get(scenario, '')
     for kind in kinds:
         vus = read_vus if kind == 'read' else write_vus
         plateau_start = 0
@@ -142,7 +147,7 @@ def make_config(scenario, mode, duration, read_vus, write_vus):
         metadata[kind] = {'plateau_start_ms': plateau_start*1000, 'plateau_seconds': plateau_seconds,
                           'target_vus': 500 if scenario == 'recovery' and mode == 'acceptance' else vus}
         p95, p99 = (1000, 2000) if kind == 'read' else (1500, 3000)
-        operations = ['summaries', 'detail', 'threads', 'interaction'] if kind == 'read' else ['post'] if variant == 'posts' else ['comment'] if variant == 'comments' else ['post', 'comment']
+        operations = ['summaries'] if variant == 'first-page' else ['summaries', 'detail', 'threads', 'interaction'] if kind == 'read' else ['post'] if variant == 'posts' else ['comment'] if variant == 'comments' else ['post', 'comment']
         phases = ['wave-1', 'wave-2', 'wave-3'] if burst else ['plateau']
         for phase in phases:
             selectors = [f'kind:{kind},phase:{phase}'] + [f'operation:{operation},phase:{phase}' for operation in operations]
@@ -274,7 +279,7 @@ def main():
     if args.arrival_rate is not None:
         configure_arrival_rate(config, args.arrival_rate)
     config.update({'image_count': args.image_count, 'image_sample': args.image_sample})
-    if args.scenario.endswith('single-school'):
+    if args.scenario.endswith('single-school') or args.scenario == 'read-first-page-burst':
         largest = max(target['samples'], key=lambda school: sum(user['school_id'] == school for user in credentials['users']))
         credentials['users'] = [user for user in credentials['users'] if user['school_id'] == largest]
     required = sum(scenario_vus(value) for value in config['scenarios'].values())

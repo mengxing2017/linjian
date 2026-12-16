@@ -32,6 +32,8 @@ def main():
     parser.add_argument('--nofile', type=int)
     parser.add_argument('--admission-mode', choices=('bounded', 'immediate', 'legacy'), default='bounded')
     parser.add_argument('--admission-trace', action='store_true')
+    parser.add_argument('--post-cache-mode', choices=('off', 'memory', 'hybrid'), default='off')
+    parser.add_argument('--post-cache-detail', action='store_true')
     parser.add_argument('--write-active', type=int, default=16)
     parser.add_argument('--write-queue-capacity', type=int, default=284)
     parser.add_argument('--write-queue-wait-ms', type=int, default=1500)
@@ -68,12 +70,17 @@ def main():
                             'LINJIAN_MEDIA_ROOT': str(temporary/'media'), 'RUST_LOG': 'warn',
                             'LINJIAN_HTTP_ADMISSION_MODE': args.admission_mode,
                             'LINJIAN_PERF_SERVER_ADMISSION_MODE': args.admission_mode,
-                            'LINJIAN_IDENTITY_FINGERPRINT_KEYS': secrets.token_hex(32)})
+                            'LINJIAN_IDENTITY_FINGERPRINT_KEYS': secrets.token_hex(32),
+                            'LINJIAN_POST_CACHE_MODE': args.post_cache_mode,
+                            'LINJIAN_POST_CACHE_DETAIL': str(args.post_cache_detail).lower(),
+                            'LINJIAN_POST_CACHE_DIR': str(temporary/'post-cache'),
+                            'LINJIAN_POST_CACHE_NAMESPACE': 'linjian-perf-local'})
         if args.admission_trace:
             environment['RUST_LOG'] = 'warn,linjian_api::http::admission=debug'
         settings = {'write_active': args.write_active, 'write_queue_capacity': args.write_queue_capacity,
                     'write_queue_wait_ms': args.write_queue_wait_ms, 'database_max_connections': args.database_max_connections,
-                    'database_acquire_timeout_ms': args.database_acquire_timeout_ms}
+                    'database_acquire_timeout_ms': args.database_acquire_timeout_ms,
+                    'post_cache_mode': args.post_cache_mode, 'post_cache_detail': args.post_cache_detail}
         for suffix, value in [('ACTIVE', args.write_active), ('QUEUE_CAPACITY', args.write_queue_capacity), ('QUEUE_WAIT_MS', args.write_queue_wait_ms)]:
             environment[f'LINJIAN_HTTP_WRITE_{suffix}'] = str(value)
         environment['LINJIAN_PERF_SERVER_SETTINGS'] = json.dumps(settings)

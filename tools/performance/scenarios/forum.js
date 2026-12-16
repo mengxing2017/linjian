@@ -76,7 +76,7 @@ function perform(kind, data) {
   }
   let sample = ownSample
   if (config.hotspot) sample = { ...sample, post_ids: sample.post_ids.slice(0, 1) }
-  const request = requestFor(operation, user, sample, sequence, content)
+  const request = requestFor(operation, user, sample, sequence, content, config.variant)
   const token = session(user)
   let barrier
   let phase = Date.now() - exec.scenario.startTime >= scenario.plateau_start_ms ? 'plateau' : 'ramp'

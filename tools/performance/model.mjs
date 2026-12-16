@@ -4,6 +4,7 @@ export const writeOperations = ['post', 'comment']
 export function chooseOperation(kind, sequence, variant = '') {
   const bucket = sequence % 100
   if (kind === 'read') {
+    if (variant === 'first-page') return 'summaries'
     return bucket < 50 ? 'summaries' : bucket < 80 ? 'detail' : bucket < 95 ? 'threads' : 'interaction'
   }
   if (variant === 'posts') return 'post'
@@ -25,13 +26,14 @@ export function utf8Size(value) {
   return encodeURIComponent(value).replace(/%[A-F\d]{2}/gi, 'x').length
 }
 
-export function requestFor(operation, user, sample, sequence, content) {
+export function requestFor(operation, user, sample, sequence, content, variant = '') {
   const prefix = `/api/v1/schools/${user.school_id}`
   const ids = sample.post_ids
   const index = sequence % 10 < 8 ? sequence % Math.min(10, ids.length) : sequence % ids.length
   const post = ids[index]
   const page = sequence % 10 < 7 ? 1 : sequence % 2 ? Math.min(10, sample.max_page) : sample.max_page
   const request = { operation, school: user.school_id, actor: user.account_id, post, method: 'GET' }
+  if (operation === 'summaries' && variant === 'first-page') return { ...request, path: `${prefix}/post-summaries?page[number]=1&page[size]=10` }
   if (operation === 'summaries') return { ...request, path: `${prefix}/post-summaries?page[number]=${page}&page[size]=20` }
   if (operation === 'detail') return { ...request, path: `${prefix}/posts/${post}` }
   if (operation === 'threads') return { ...request, path: `${prefix}/posts/${post}/comment-threads?page[number]=1&page[size]=20` }

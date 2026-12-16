@@ -162,6 +162,7 @@ LINJIAN_PERF_ENABLED=1 python3 tools/performance/fd_probe.py \
 | `write-posts-300` / `write-comments-300` | 全部发帖 / 全部评论 |
 | `mixed-5300` | 5000 读 + 300 写，账号独立，正式平台期对齐 |
 | `read-burst` / `write-burst` | 5000 读 / 300 写，统一屏障后连续三波，每波独立指标；发出偏差超过 1 秒不满足同步突发要求 |
+| `read-first-page-burst` | 5000 个同校账号读取相同的 10 条摘要首屏。分别以 `off`、`memory`、`hybrid` 运行并采集 `linjian_post_cache_reads_total`。本地夹具使用 `--school-distribution single` 和 `--post-cache-mode`。 |
 | `read-single-school` / `write-single-school` | 过滤同一学校账号，账号不足立即拒绝，不重复账号凑并发 |
 | `write-hotspot` | 评论集中到各校一个热点帖 |
 | `soak` | 混合目标负载平台期两小时，保持会话刷新 |
