@@ -1,7 +1,7 @@
 export { createOperationsClient } from './client'
 export type { HomePopupStyle, HomePopupStrategy, HomePopupConfiguration, HomePopupRecord, HomePopupCandidate, HomePopupPreview, HomePopupEvent, HomePopupEntry, HomePopupStatistics } from './types'
 export type { IconTone, IconVisual } from './home-entries'
-export type { HomeEntryAction, HomeEntryInput, HomeEntryCarousel, HomeEntryConfig, HomeEntryManagement, HomeEntryIcon, HomeEntryDisplay, HomeEntryDisplayItem, HomeEntryResolved } from './home-entries'
+export type { HomeEntryAction, HomeEntryInput, HomeEntryCarousel, HomeEntryConfig, HomeEntryManagement, HomeEntryIcon, HomeEntryDisplay, HomeEntryDisplayItem, HomeEntryDisplayStatus, HomeEntryResolved } from './home-entries'
 export { operationsQuery } from './query'
 export { createServiceOperationsClient, serviceQuery } from './services'
 export type {

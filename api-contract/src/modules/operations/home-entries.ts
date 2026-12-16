@@ -25,7 +25,13 @@ export interface HomeEntryInput {
 
 export interface HomeEntryCarousel { autoplay: boolean; interval_seconds: number }
 export interface HomeEntryConfig { revision: number; carousel: HomeEntryCarousel; items: HomeEntryInput[] }
-export interface HomeEntryManagement { id: string; server_time: string; config: HomeEntryConfig }
+export type HomeEntryDisplayStatus = 'not_displayed' | 'scheduled' | 'displaying' | 'unavailable' | 'ended'
+export interface HomeEntryManagement {
+  id: string
+  server_time: string
+  config: HomeEntryConfig
+  display_statuses: Record<string, HomeEntryDisplayStatus>
+}
 export interface HomeEntryIcon { key: string; label: string; group: string; svg_path: string; icon_visual?: IconVisual }
 
 export type HomeEntryDisplayAction =

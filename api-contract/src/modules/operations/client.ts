@@ -1,6 +1,6 @@
 import type { Cancellation, Client } from '../../http/client'
 import { operationsQuery } from './query'
-import type { HomeEntryConfig, HomeEntryDisplay, HomeEntryIcon, HomeEntryManagement, HomeEntryResolved } from './home-entries'
+import type { HomeEntryCarousel, HomeEntryConfig, HomeEntryDisplay, HomeEntryIcon, HomeEntryInput, HomeEntryManagement, HomeEntryResolved } from './home-entries'
 import type {
   CustomerConfig,
   CustomerInput,
@@ -21,6 +21,10 @@ import type {
 export function createOperationsClient(c: Client) {
   const root = (s?: string) => (s ? `/api/v1/schools/${encodeURIComponent(s)}` : '/api/v1/platform')
   const popups = (school?: string, id?: string) => `${root(school)}/home-popups${id ? `/${encodeURIComponent(id)}` : ''}`
+  const entries = (school: string) => `${root(school)}/home-entry-config`
+  const entry = (school: string, id: string) => `${entries(school)}/items/${encodeURIComponent(id)}`
+  const changeEntry = (path: string, method: string, attributes: object) =>
+    c.requestResource<HomeEntryManagement>(path, method, attributes)
   return {
     postOptions: (
       school: string,
@@ -71,9 +75,15 @@ export function createOperationsClient(c: Client) {
     previewHomePopups: (school: string, at: string) => c.requestResource<HomePopupPreview>(`${root(school)}/home-popup-preview?at=${encodeURIComponent(at)}`),
     homePopupEvent: (school: string, event: HomePopupEvent) =>
       c.requestResource<{ id: string; accepted: boolean }>(`${root(school)}/home-popup-events`, 'POST', event),
-    homeEntries: (school: string) => c.requestResource<HomeEntryManagement>(`${root(school)}/home-entry-config`),
+    homeEntries: (school: string, signal?: Cancellation) => c.requestResource<HomeEntryManagement>(entries(school), 'GET', undefined, signal),
     publishHomeEntries: (school: string, config: HomeEntryConfig) => c.requestResource<HomeEntryManagement>(`${root(school)}/home-entry-config`, 'PUT', config),
-    previewHomeEntries: (school: string, config: HomeEntryConfig, at: string) => c.requestResource<HomeEntryDisplay>(`${root(school)}/home-entry-config/preview`, 'POST', { config, at }),
+    createHomeEntry: (school: string, revision: number, item: HomeEntryInput) => changeEntry(`${entries(school)}/items`, 'POST', { revision, item }),
+    editHomeEntry: (school: string, revision: number, item: HomeEntryInput) => changeEntry(entry(school, item.id), 'PATCH', { revision, item }),
+    setHomeEntryStatus: (school: string, id: string, revision: number, active: boolean) => changeEntry(`${entry(school, id)}/status`, 'POST', { revision, active }),
+    deleteHomeEntry: (school: string, id: string, revision: number) => changeEntry(entry(school, id), 'DELETE', { revision }),
+    orderHomeEntries: (school: string, revision: number, item_ids: string[]) => changeEntry(`${entries(school)}/order`, 'PUT', { revision, item_ids }),
+    saveHomeEntryCarousel: (school: string, revision: number, carousel: HomeEntryCarousel) => changeEntry(`${entries(school)}/carousel`, 'PATCH', { revision, ...carousel }),
+    previewHomeEntries: (school: string, config: HomeEntryConfig, at: string, signal?: Cancellation) => c.requestResource<HomeEntryDisplay>(`${entries(school)}/preview`, 'POST', { config, at }, signal),
     homeEntryIcons: (school: string) => c.requestResource<{ id: string; items: HomeEntryIcon[] }>(`${root(school)}/home-entry-icons`),
     resolveHomeEntry: (school: string, id: string, revision: number) => c.requestResource<HomeEntryResolved>(`${root(school)}/home-entries/${encodeURIComponent(id)}/resolve`, 'POST', { revision }),
     event: (
