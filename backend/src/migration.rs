@@ -57,7 +57,6 @@ pub const TABLES: &[&str] = &[
     "operational_media",
     "operation_resource_publications",
     "customer_config",
-    "school_shortcut_overrides",
     "operation_config_revisions",
     "operation_metric_events",
     "operation_action_events",
@@ -153,8 +152,15 @@ pub async fn import(
     require(
         snapshot
             .tables
+            .get("school_shortcut_overrides")
+            .is_none_or(Vec::is_empty),
+        "快照含历史服务入口显隐记录",
+    )?;
+    require(
+        snapshot
+            .tables
             .keys()
-            .all(|table| TABLES.contains(&table.as_str()))
+            .all(|table| table == "school_shortcut_overrides" || TABLES.contains(&table.as_str()))
             && TABLES.iter().all(|table| {
                 *table == "operation_service_tags" || snapshot.tables.contains_key(*table)
             }),
@@ -223,7 +229,6 @@ pub async fn import(
         "posts",
         "cases",
         "operation_resources",
-        "school_shortcut_overrides",
         "operation_entry_versions",
         "operation_resource_publications",
         "forum_publication_snapshots",
@@ -297,7 +302,6 @@ pub async fn import(
         "posts",
         "cases",
         "operation_resources",
-        "school_shortcut_overrides",
         "operation_entry_versions",
         "operation_resource_publications",
         "forum_publication_snapshots",

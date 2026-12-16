@@ -189,15 +189,9 @@ pub(super) async fn save(
                 value.active = false;
                 value.featured = false;
             }
-            validate_shortcut(tx, scope, &value).await?;
+            validate_shortcut(tx, scope, &value.action).await?;
             write_shortcut(tx, actor, scope, object, &value).await?;
-            let snapshot: Value = sqlx::query_scalar(
-                "SELECT to_jsonb(r)-'note' FROM operation_resources r WHERE id=$1",
-            )
-            .bind(object)
-            .fetch_one(&mut **tx)
-            .await?;
-            sqlx::query("INSERT INTO operation_resource_publications(id,resource_id,school_id,actor_id,snapshot) VALUES($1,$2,$3,$4,$5)").bind(Uuid::now_v7()).bind(object).bind(scope).bind(actor.id).bind(snapshot).execute(&mut **tx).await?;
+            publish_snapshot(tx, actor, scope, object).await?;
         }
         _ => return Err(Error::NotFound),
     }
@@ -212,6 +206,64 @@ pub(super) async fn save(
     )
     .await?;
     get_manage(tx, scope, &entity, object).await
+}
+
+async fn publish_snapshot(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &Actor,
+    scope: Option<Uuid>,
+    id: Uuid,
+) -> Result<()> {
+    sqlx::query("INSERT INTO operation_resource_publications(id,resource_id,school_id,actor_id,snapshot) SELECT $1,r.id,$2,$3,to_jsonb(r)-'note' FROM operation_resources r WHERE r.id=$4")
+        .bind(Uuid::now_v7()).bind(scope).bind(actor.id).bind(id).execute(&mut **tx).await?;
+    Ok(())
+}
+
+pub(super) async fn set_status(
+    context: CommandContext<'_, '_>,
+    id: Uuid,
+    input: ShortcutStatusInput,
+) -> Result<Value> {
+    let CommandContext { tx, actor, scope } = context;
+    manage_auth(tx, actor, scope, true).await?;
+    revision(tx, None, true).await?;
+    if scope.is_some() {
+        revision(tx, scope, true).await?;
+    }
+    let current = get_manage(tx, scope, "home-shortcuts", id).await?;
+    if current["revision"] != input.revision {
+        return Err(Error::Conflict);
+    }
+    if input.active {
+        let action = if current["action"]["kind"] == "external" {
+            let config: Value = sqlx::query_scalar("SELECT v.config FROM operation_entry_versions v JOIN operation_resources r ON r.target_version_id=v.id AND v.entry_id=r.id WHERE r.id=$1 AND v.state='ready' FOR SHARE OF v")
+                .bind(id).fetch_optional(&mut **tx).await?
+                .ok_or_else(|| Error::Invalid("第三方小程序目标不可用".into()))?;
+            ShortcutAction::External {
+                config: Box::new(decode(&config)?),
+            }
+        } else {
+            decode(&current["action"])?
+        };
+        validate_shortcut(tx, scope, &action).await?;
+    }
+    sqlx::query("UPDATE operation_resources SET active=$2,revision=revision+1 WHERE id=$1")
+        .bind(id)
+        .bind(input.active)
+        .execute(&mut **tx)
+        .await?;
+    publish_snapshot(tx, actor, scope, id).await?;
+    bump(tx, scope).await?;
+    audit(
+        tx,
+        actor,
+        scope,
+        "operation.shortcut.status",
+        id,
+        json!({"active":input.active,"revision":input.revision+1}),
+    )
+    .await?;
+    get_manage(tx, scope, "home-shortcuts", id).await
 }
 
 pub(super) async fn delete(
@@ -232,25 +284,8 @@ pub(super) async fn delete(
     if current["revision"] != expected {
         return Err(Error::Conflict);
     }
-    {
-        // All service commands hold the global revision first. Lock affected school
-        // revisions in a stable order before removing their inherited presentation.
-        let schools: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT school_id FROM school_shortcut_overrides WHERE resource_id=$1 ORDER BY school_id")
-            .bind(id).fetch_all(&mut **tx).await?;
-        for school in &schools {
-            revision(tx, Some(*school), true).await?;
-        }
-        sqlx::query("UPDATE operation_resources SET deleted_at=now(),active=false,revision=revision+1 WHERE id=$1").bind(id).execute(&mut **tx).await?;
-        // The existing override DELETE trigger releases its live artwork references.
-        // Immutable publication snapshots continue to retain their own references.
-        sqlx::query("DELETE FROM school_shortcut_overrides WHERE resource_id=$1")
-            .bind(id)
-            .execute(&mut **tx)
-            .await?;
-        for school in schools {
-            bump(tx, Some(school)).await?;
-        }
-    }
+    sqlx::query("UPDATE operation_resources SET deleted_at=now(),active=false,revision=revision+1 WHERE id=$1")
+        .bind(id).execute(&mut **tx).await?;
     bump(tx, scope).await?;
     audit(
         tx,

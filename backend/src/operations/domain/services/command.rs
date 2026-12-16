@@ -30,11 +30,10 @@ pub enum ServiceCommand {
     },
     Catalog(CatalogQuery),
     Detail(Uuid),
-    SetVisibility {
+    SetShortcutStatus {
         id: Uuid,
-        input: VisibilityInput,
+        input: ShortcutStatusInput,
     },
-    ListVisibility(CatalogQuery),
     Metric(MetricInput),
     Outcome(OutcomeInput),
     Report(ReportInput),
@@ -72,7 +71,7 @@ impl ServiceCommand {
             Self::PostOptions { search, .. } => {
                 text(search, 0, 100)?;
             }
-            Self::Catalog(query) | Self::ListVisibility(query) | Self::ManageList { query, .. } => {
+            Self::Catalog(query) | Self::ManageList { query, .. } => {
                 require(query.at.is_none(), "服务入口不接受预览时间")?;
                 query.page().bounds()?;
                 if let Some(value) = &query.search {
@@ -124,7 +123,7 @@ impl ServiceCommand {
                     "动作阶段无效",
                 )?;
             }
-            Self::SetVisibility { input, .. } => require(input.revision >= 0, "版本无效")?,
+            Self::SetShortcutStatus { input, .. } => require(input.revision >= 0, "版本无效")?,
             Self::ReadReport { page, .. } => {
                 page.bounds()?;
             }

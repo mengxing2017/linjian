@@ -56,9 +56,8 @@ pub struct ShortcutInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct VisibilityInput {
+pub struct ShortcutStatusInput {
     pub revision: i64,
-    pub token: String,
     pub active: bool,
 }
 impl ShortcutInput {
@@ -76,12 +75,17 @@ impl ShortcutInput {
                 .is_none_or(|(start, end)| start < end),
             "时间范围无效",
         )?;
-        match &self.action {
-            ShortcutAction::InternalPage { page, object_id } => ResourceAction::InternalPage {
-                page: page.clone(),
-                object_id: *object_id,
+        self.action.validate_target()
+    }
+}
+
+impl ShortcutAction {
+    pub fn validate_target(&self) -> Result<()> {
+        match self {
+            ShortcutAction::InternalPage { page, object_id } => {
+                require(page == "post", "请选择新的服务入口跳转目标")?;
+                require(object_id.is_some(), "请选择目标帖子")
             }
-            .validate(),
             ShortcutAction::External { config } => {
                 require(
                     matches!(config.action, ChannelAction::MiniProgram { .. }),

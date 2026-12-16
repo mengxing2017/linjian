@@ -1,38 +1,20 @@
 use super::*;
 
-const KIND: &str = "home-shortcut-visibility";
-
-pub(super) async fn list_visibility(
+pub(super) async fn set_status(
     State(app): State<Application>,
     actor: Actor,
-    Path(school): Path<Uuid>,
-    Params(query): Params<CatalogQuery>,
-) -> Result<ApiResponse> {
-    run(
-        app,
-        actor,
-        Some(school),
-        ServiceCommand::ListVisibility(query),
-        KIND,
-    )
-    .await
-}
-
-pub(super) async fn set_visibility(
-    State(app): State<Application>,
-    actor: Actor,
-    Path((school, id)): Path<(Uuid, Uuid)>,
+    Path(keys): Keys,
     input: Input,
 ) -> Result<ApiResponse> {
     run(
         app,
         actor,
-        Some(school),
-        ServiceCommand::SetVisibility {
-            id,
-            input: input.decode(KIND)?,
+        scope(&keys)?,
+        ServiceCommand::SetShortcutStatus {
+            id: key(&keys, "id")?,
+            input: input.decode("home-shortcuts")?,
         },
-        KIND,
+        "home-shortcuts",
     )
     .await
 }

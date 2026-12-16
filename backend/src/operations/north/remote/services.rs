@@ -17,7 +17,7 @@ use metrics::{metric, outcome};
 use reports::{
     export, platform_export, platform_read_report, platform_report, read_report, report,
 };
-use shortcut::{list_visibility, set_visibility};
+use shortcut::set_status;
 
 fn entity(uri: &axum::http::Uri) -> Result<&str> {
     uri.path()
@@ -48,6 +48,10 @@ pub(super) fn router() -> Router<Application> {
             .route(
                 &format!("{root}/{entity}/{{id}}"),
                 get(manage_detail).patch(save).delete(remove),
+            )
+            .route(
+                &format!("{root}/{entity}/{{id}}/status"),
+                axum::routing::patch(set_status),
             );
     }
     router
@@ -87,14 +91,6 @@ pub(super) fn router() -> Router<Application> {
         .route(
             "/api/v1/schools/{school}/operation-services/{id}/media/{asset}",
             get(media),
-        )
-        .route(
-            "/api/v1/schools/{school}/home-shortcut-visibility",
-            get(list_visibility),
-        )
-        .route(
-            "/api/v1/schools/{school}/home-shortcut-visibility/{id}",
-            axum::routing::patch(set_visibility),
         )
         .route("/api/v1/schools/{school}/operation-events", post(metric))
         .route(

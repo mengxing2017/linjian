@@ -1,4 +1,3 @@
-use super::ResourceAction;
 use crate::business::{Page, Result, require, text};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -8,7 +7,7 @@ mod target;
 pub(super) use target::valid_short_link;
 pub use target::{ChannelAction, TargetInput};
 mod shortcut;
-pub use shortcut::{ShortcutAction, ShortcutIcon, ShortcutInput, VisibilityInput};
+pub use shortcut::{ShortcutAction, ShortcutIcon, ShortcutInput, ShortcutStatusInput};
 mod catalog;
 pub mod icons;
 pub use catalog::CatalogQuery;

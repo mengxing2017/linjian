@@ -3,21 +3,14 @@ use super::*;
 pub(super) async fn validate_shortcut(
     tx: &mut Transaction<'_, Postgres>,
     scope: Option<Uuid>,
-    input: &ShortcutInput,
+    action: &ShortcutAction,
 ) -> Result<()> {
-    match &input.action {
-        ShortcutAction::InternalPage { page, object_id } => {
-            check_action(
-                tx,
-                scope,
-                &ResourceAction::InternalPage {
-                    page: page.clone(),
-                    object_id: *object_id,
-                },
-            )
-            .await?
-        }
-        ShortcutAction::External { .. } | ShortcutAction::None => {}
+    action.validate_target()?;
+    if let ShortcutAction::InternalPage { object_id, .. } = action {
+        let school = scope.ok_or_else(|| Error::Invalid("平台服务入口不能引用学校帖子".into()))?;
+        let post = sqlx::query("SELECT id FROM posts WHERE id=$1 AND school_id=$2 AND linjian_post_public(posts) FOR SHARE")
+            .bind(object_id).bind(school).fetch_optional(&mut **tx).await?;
+        require(post.is_some(), "请选择本校公开帖子")?;
     }
     Ok(())
 }
@@ -70,47 +63,4 @@ pub(super) async fn write_shortcut(
             .await?;
     }
     Ok(())
-}
-
-pub(super) async fn set_visibility(
-    context: CommandContext<'_, '_>,
-    id: Uuid,
-    input: VisibilityInput,
-) -> Result<Value> {
-    let CommandContext {
-        tx, actor, scope, ..
-    } = context;
-    let scope = school(scope)?;
-    manage_auth(tx, actor, Some(scope), true).await?;
-    revision(tx, None, true).await?;
-    revision(tx, Some(scope), true).await?;
-    if token(tx, Some(scope)).await? != input.token {
-        return Err(Error::Conflict);
-    }
-    let row = select(tx, scope, Utc::now(), true)
-        .await?
-        .into_iter()
-        .find(|row| row["school_id"].is_null() && row["id"] == json!(id))
-        .ok_or(Error::NotFound)?;
-    if row["override_revision"] != input.revision {
-        return Err(Error::Conflict);
-    }
-    let visibility = catalog::visibility_row(&row);
-    require(
-        visibility["can_change"] == true,
-        "此平台入口不允许调整本校可见性",
-    )?;
-    sqlx::query("INSERT INTO school_shortcut_overrides(id,school_id,resource_id,presentation) VALUES($1,$2,$3,jsonb_build_object('active',$4::boolean)) ON CONFLICT(school_id,resource_id) DO UPDATE SET presentation=excluded.presentation,revision=school_shortcut_overrides.revision+1")
-        .bind(Uuid::now_v7()).bind(scope).bind(id).bind(input.active).execute(&mut **tx).await?;
-    bump(tx, Some(scope)).await?;
-    audit(
-        tx,
-        actor,
-        Some(scope),
-        "operation.shortcut.visibility",
-        id,
-        json!({"active":input.active,"revision":input.revision+1}),
-    )
-    .await?;
-    Ok(json!({"id":id,"token":token(tx,Some(scope)).await?}))
 }

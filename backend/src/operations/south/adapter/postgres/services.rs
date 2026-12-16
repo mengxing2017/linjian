@@ -11,7 +11,7 @@ mod shortcut;
 mod tags;
 
 pub(super) use catalog::home_catalog;
-use catalog::{select, selected};
+use catalog::selected;
 use shared::*;
 use shortcut::*;
 
@@ -29,7 +29,6 @@ pub(super) fn read_command(command: &ServiceCommand) -> bool {
             | ServiceCommand::ManageList { .. }
             | ServiceCommand::Catalog(_)
             | ServiceCommand::Detail(_)
-            | ServiceCommand::ListVisibility(_)
             | ServiceCommand::ReadReport { .. }
     )
 }
@@ -101,10 +100,9 @@ pub(super) async fn execute(
             revision: expected,
         } => management::delete(context, entity, id, expected).await,
         ServiceCommand::Catalog(query) => catalog::catalog(context, query).await,
-        ServiceCommand::ListVisibility(query) => catalog::list_visibility(context, query).await,
         ServiceCommand::Detail(id) => catalog::detail(context, id).await,
-        ServiceCommand::SetVisibility { id, input } => {
-            shortcut::set_visibility(context, id, input).await
+        ServiceCommand::SetShortcutStatus { id, input } => {
+            management::set_status(context, id, input).await
         }
         ServiceCommand::Metric(value) => metrics::record_metric(context, value).await,
         ServiceCommand::Outcome(value) => metrics::record_outcome(context, value).await,
