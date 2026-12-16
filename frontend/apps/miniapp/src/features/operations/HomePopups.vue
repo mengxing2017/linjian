@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { operationsApi, type Display, type HomePopupCandidate, type HomePopupEntry, type HomePopupEvent } from './api'
+import { operationsApi, type Display, type HomePopupCandidate, type HomePopupEvent } from './api'
 import { automaticHomePopups, isPopupCurrent, popupAutomaticKey, popupHistoryKey, readPopupHistory, sortHomePopups } from './home-popup-policy'
 import { popupKey, uuid } from './policy'
 import { schoolContext, scopeKey } from '../school-context/context'
@@ -17,7 +17,6 @@ const overlayId = 'home-operation-popups'
 const owner = {}
 const contacts = shallowRef<InstanceType<typeof HomeContactActions>>()
 const selected = shallowRef<HomePopupCandidate>()
-const list = ref<'announcement' | 'school_group'>()
 const source = ref(''), error = ref(''), loading = ref(false), rendered = ref(false)
 const clock = ref(0)
 const now = () => Date.now() + props.offset
@@ -27,21 +26,18 @@ const rows = computed(() => {
   void clock.value
   return sortHomePopups((props.snapshot.home_popups ?? []).filter(popup => isPopupCurrent(popup, now())))
 })
-const groups = computed(() => rows.value.filter(popup => popup.style === 'qrcode'))
-const listed = computed(() => list.value === 'school_group' ? groups.value : rows.value)
 let generation = 0, opportunityUsed = false, choosing = false, attempt = ''
 const loadTurn = ref(0)
-let placement: HomePopupEntry = 'auto'
 let expiry: ReturnType<typeof setTimeout> | undefined
 const skipped = new Set<string>()
 const retryTimers = new Set<ReturnType<typeof setTimeout>>()
 let entryCandidates: Set<string> | undefined
 const version = (popup: HomePopupCandidate) => `${popup.id}:${popup.publication}`
 
-function send(popup: HomePopupCandidate, event_type: HomePopupEvent['event_type'], attempt_id = attempt, entry = placement) {
+function send(popup: HomePopupCandidate, event_type: HomePopupEvent['event_type'], attempt_id = attempt) {
   const school = schoolContext.id, scope = scopeKey(), user = session.user?.id
   if (!school || !user) return
-  const event = { event_id: uuid(), resource_id: popup.id, publication: popup.publication, event_type, attempt_id, entry }
+  const event = { event_id: uuid(), resource_id: popup.id, publication: popup.publication, event_type, attempt_id, entry: 'auto' as const }
   void operationsApi.homePopupEvent(school, event).catch(() => {
     if (scope !== scopeKey() || user !== session.user?.id) return
     const timer = setTimeout(() => {
@@ -63,7 +59,7 @@ function shown(turn: number) {
   const stamp = now()
   uni.setStorageSync(popupHistoryKey(user, school, popup), stamp)
   if (popup.style === 'qrcode' && popup.reminder === 1) uni.setStorageSync(popupKey(user, school, popup.id), stamp)
-  if (placement === 'auto') uni.setStorageSync(popupAutomaticKey(user, school), stamp)
+  uni.setStorageSync(popupAutomaticKey(user, school), stamp)
   send(popup, 'view')
 }
 
@@ -75,7 +71,7 @@ function resetDetail() {
 
 function close() {
   if (selected.value) send(selected.value, 'close')
-  resetDetail(); list.value = undefined
+  resetDetail()
   props.overlay.cancelQr(overlayId)
 }
 
@@ -106,20 +102,12 @@ function imageTurn(event: unknown) {
   return Number((event as { currentTarget?: { dataset?: { turn?: number | string } } } | null)?.currentTarget?.dataset?.turn)
 }
 
-function start(popup: HomePopupCandidate, entry: HomePopupEntry, token = uuid(), path = '') {
+function start(popup: HomePopupCandidate, token: string, path: string) {
   loadTurn.value++
-  selected.value = popup; placement = entry; attempt = token
+  selected.value = popup; attempt = token
   source.value = path; error.value = ''; rendered.value = false; loading.value = false
   if (popup.style === 'text') { const turn = loadTurn.value; void nextTick(() => shown(turn)) }
   else if (!path) void load()
-}
-
-function showList(kind: 'announcement' | 'school_group') {
-  if (!props.active || props.overlay.state.value.kind !== 'none' || !(kind === 'school_group' ? groups.value : rows.value).length) return
-  props.overlay.requestQr({ id: overlayId, valid: () => props.active, opened: () => {
-    list.value = kind
-    if (kind === 'school_group' && groups.value.length === 1) start(groups.value[0], kind)
-  } })
 }
 
 function eligible() {
@@ -147,14 +135,14 @@ async function automatic() {
       } catch {
         if (turn !== generation) return
         skipped.add(version(popup))
-        if (current(popup)) send(popup, 'asset_failure', token, 'auto')
+        if (current(popup)) send(popup, 'asset_failure', token)
         continue
       }
       if (turn !== generation || props.overlay.state.value.kind !== 'none') return
       if (!current(popup) || !eligible().some(row => row.id === popup.id && row.publication === popup.publication)) continue
       props.overlay.requestQr({ id: overlayId, valid: () => turn === generation && current(popup), opened: () => {
         opportunityUsed = true
-        start(popup, 'auto', token, path)
+        start(popup, token, path)
       } })
       return
     }
@@ -174,7 +162,7 @@ function reset() {
   entryCandidates = undefined
   for (const timer of retryTimers) clearTimeout(timer)
   retryTimers.clear(); clearTimeout(expiry)
-  resetDetail(); list.value = undefined; props.overlay.cancelQr(overlayId)
+  resetDetail(); props.overlay.cancelQr(overlayId)
 }
 
 watch(() => props.entry, reset, { flush: 'sync' })
@@ -185,7 +173,7 @@ watch([() => props.active, () => props.snapshot], ([active]) => {
 watch([() => props.snapshot, () => props.active, () => props.offset, clock], () => {
   clearTimeout(expiry)
   if (!props.active) return
-  if (selected.value && !current(selected.value) || list.value && !listed.value.length) close()
+  if (selected.value && !current(selected.value)) close()
   const stamp = now()
   const end = Math.min(...(props.snapshot.home_popups ?? []).map(row => row.ends_at ? Date.parse(row.ends_at) : Infinity).filter(time => time > stamp))
   if (Number.isFinite(end)) expiry = setTimeout(() => { clock.value++; emit('refresh') }, Math.min(end - stamp + 1, 2147483647))
@@ -197,21 +185,16 @@ onUnmounted(reset)
 
 <template>
   <view>
-    <HomeContactActions ref="contacts" :group-available="groups.length > 0" :overlay="overlay" @group="showList('school_group')" />
-    <button v-if="rows.length" class="popup-announcement lj-button--plain" @tap="showList('announcement')">校园公告</button>
-    <view v-if="visible" class="popup-mask" @touchmove.stop.prevent @tap="close">
-      <view class="popup-dialog" role="dialog" aria-modal="true" :aria-label="selected?.title || (list === 'school_group' ? '校内互助群' : '校园公告')" @tap.stop>
-        <view class="popup-heading"><text>{{ selected?.title || (list === 'school_group' ? '校内互助群' : '校园公告') }}</text><button class="lj-button--plain" @tap="close">关闭</button></view>
+    <HomeContactActions ref="contacts" :overlay="overlay" />
+    <view v-if="visible && selected" class="popup-mask" @touchmove.stop.prevent @tap="close">
+      <view class="popup-dialog" role="dialog" aria-modal="true" :aria-label="selected.title" @tap.stop>
+        <view class="popup-heading"><text>{{ selected.title }}</text><button class="lj-button--plain" @tap="close">关闭</button></view>
         <scroll-view scroll-y class="popup-content">
-          <template v-if="selected">
-            <text class="popup-body">{{ selected.content }}</text>
-            <text v-if="loading">图片加载中…</text>
-            <button v-if="error" @tap="load">{{ error }}，点击重试</button>
-            <image v-if="source" :key="loadTurn" :src="source" :data-turn="loadTurn" :aria-label="selected.alt || selected.title" :show-menu-by-longpress="selected.style === 'qrcode'" mode="aspectFit" @load="shown(imageTurn($event))" @error="failImage(imageTurn($event))" @tap="rendered && overlay.previewQr(overlayId)" />
-            <button v-if="selected.action.kind !== 'none'" :disabled="!selected.action_available" @tap="action">{{ selected.action_available ? selected.action_label || '查看详情' : '详情暂不可用' }}</button>
-            <button v-if="list && listed.length > 1" @tap="send(selected, 'close'); resetDetail()">返回列表</button>
-          </template>
-          <button v-for="popup in selected ? [] : listed" :key="popup.id" class="popup-row lj-button--plain" @tap="start(popup, list || 'announcement')">{{ popup.title }}</button>
+          <text class="popup-body">{{ selected.content }}</text>
+          <text v-if="loading">图片加载中…</text>
+          <button v-if="error" @tap="load">{{ error }}，点击重试</button>
+          <image v-if="source" :key="loadTurn" :src="source" :data-turn="loadTurn" :aria-label="selected.alt || selected.title" :show-menu-by-longpress="selected.style === 'qrcode'" mode="aspectFit" @load="shown(imageTurn($event))" @error="failImage(imageTurn($event))" @tap="rendered && overlay.previewQr(overlayId)" />
+          <button v-if="selected.action.kind !== 'none'" :disabled="!selected.action_available" @tap="action">{{ selected.action_available ? selected.action_label || '查看详情' : '详情暂不可用' }}</button>
         </scroll-view>
       </view>
     </view>
@@ -227,6 +210,5 @@ onUnmounted(reset)
 .popup-content { max-height: 65vh; }
 .popup-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .popup-content image { display: block; width: 100%; height: 440rpx; }
-.popup-content button, .popup-announcement { margin: 8rpx 0; }
-.popup-row { display: block; width: 100%; text-align: left; }
+.popup-content button { margin: 8rpx 0; }
 </style>
