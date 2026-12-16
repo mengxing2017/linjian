@@ -61,6 +61,8 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const operations = component(new URL('../src/features/operations/HomeOperations.vue', import.meta.url), {
     ...common, './use-home-display': { useHomeDisplay }, './use-home-overlay': { useHomeOverlay },
     './HomeBannerCarousel.vue': { default: bannersComponent }, './SchoolGroupQr.vue': { default: observedQr },
+    './HomePopups.vue': { default: defineComponent({ render: () => null }) },
+    '../../app/home-foreground': { homeForeground: { backgroundCount: 0 } },
     './HomeEntries.vue': { default: homeEntries },
     './HomeShortcuts.vue': { default: defineComponent({ setup(_, { expose }) {
       expose({ show: vi.fn(), hide: vi.fn(), refresh: vi.fn() })

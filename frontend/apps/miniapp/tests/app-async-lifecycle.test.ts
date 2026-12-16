@@ -14,14 +14,16 @@ it('cancels initialization and badge work on hide, including a late session rest
   const read = vi.fn().mockReturnValue(new Promise(() => {}))
   const summary = createNotificationSummary({ scope: () => ({ key: 'account', school: '' }), read, failure: vi.fn() })
   let app: object | undefined
+  const homeForeground = { backgroundCount: 0 }
   vi.stubGlobal('getApp', () => app)
-  vi.stubGlobal('getCurrentPages', () => [])
+  vi.stubGlobal('getCurrentPages', () => [{ route: 'pages/tabs/home' }])
   const installTabbar = vi.fn()
   const directSummary = { resume: vi.fn(), pause: vi.fn() }, directPoll = { start: vi.fn(), stop: vi.fn() }
   const application = component(new URL('../src/App.vue', import.meta.url), {
     '@dcloudio/uni-app': { onLaunch: (fn: () => void) => { launch = fn }, onShow: (fn: () => void) => { show = fn }, onHide: (fn: () => void) => { hide = fn } },
     './features/site/state': { siteState: { restore: vi.fn(), settings: ref() }, showSiteSettings: vi.fn(), hideSiteSettings: vi.fn() },
     './app/credentials': { credentials: { restore: vi.fn() } },
+    './app/home-foreground': { homeForeground },
     './app/tabbar': { installTabbar },
     './app/tabbar-bootstrap': { createTabbarBootstrap },
     './app/telemetry': { telemetryQueue: { snapshot: vi.fn() } },
@@ -37,6 +39,7 @@ it('cancels initialization and badge work on hide, including a late session rest
     launch(); show()
     expect(vi.getTimerCount()).toBe(1)
     hide()
+    expect(homeForeground.backgroundCount).toBe(1)
     expect(vi.getTimerCount()).toBe(0)
     finishRestore()
     await vi.advanceTimersByTimeAsync(0)
