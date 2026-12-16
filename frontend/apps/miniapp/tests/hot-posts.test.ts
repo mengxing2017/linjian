@@ -17,6 +17,34 @@ function setup(reducedMotion = false) {
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
 
+it('ignores an earlier period response after switching and returns to the default when a period closes', async () => {
+  const { board, env } = setup()
+  const week = result()
+  week.meta.enabled_periods = ['week', 'month']
+  week.meta.period = 'week'
+  week.meta.default_period = 'week'
+  env.read.mockResolvedValueOnce(week)
+  await board.show()
+  let resolveOld: (value: HotPostsResult) => void = () => undefined
+  env.read.mockImplementationOnce(() => new Promise<HotPostsResult>(resolve => { resolveOld = resolve }))
+  const stale = board.refresh()
+  await Promise.resolve()
+  const month = { ...result('school', 0), meta: { ...week.meta, period: 'month' } }
+  env.read.mockResolvedValueOnce(month)
+  await board.select('month')
+  resolveOld(week)
+  await stale
+  expect(board.period.value).toBe('month')
+  expect(board.items.value).toEqual([])
+  const weekOnly = { ...week, meta: { ...week.meta, enabled_periods: ['week'] } }
+  env.read.mockResolvedValueOnce({ ...month, meta: { ...month.meta, enabled_periods: ['week'] } }).mockResolvedValueOnce(weekOnly)
+  await board.refresh()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(env.read).toHaveBeenLastCalledWith('school', 'default', expect.anything())
+  expect(board.period.value).toBe('week')
+  board.dispose()
+})
+
 it('uses one compact row on home and keeps every rank reachable when expanded', async () => {
   expect(isHotPostsHome(true, false, 'feed', '', '')).toBe(true)
   for (const [home, searchPage, mode, search, tag] of [
