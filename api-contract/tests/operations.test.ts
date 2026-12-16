@@ -39,6 +39,32 @@ it('uses revisioned school shortcut publish, preview and resolve forms', async (
     ['POST', '/api/v1/schools/school/home-entries/entry/resolve', { type: 'home-entry-resolve', attributes: { revision: 2 } }],
   ])
 })
+it('writes each home entry management operation with a revisioned JSON:API request', async () => {
+  const body = JSON.parse(readFileSync(new URL('../fixtures/home-entry-management.json', import.meta.url), 'utf8'))
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
+  const api = createOperationsClient(createClient(transport))
+  const item = body.data.attributes.config.items[0]
+  const settings = { autoplay: false, interval_seconds: 6 }
+  await expect(api.homeEntries('school')).resolves.toMatchObject({ display_statuses: { entry: 'not_displayed' } })
+  await api.createHomeEntry('school', 2, item)
+  await api.editHomeEntry('school', 2, item)
+  await api.setHomeEntryStatus('school', 'entry', 2, true)
+  await api.deleteHomeEntry('school', 'entry', 2)
+  await api.orderHomeEntries('school', 2, ['entry'])
+  await api.saveHomeEntryCarousel('school', 2, settings)
+  expect(transport.mock.calls.slice(1).map(([request]) => [
+    request.method,
+    request.path.replace('/api/v1/schools/school/home-entry-config', ''),
+    JSON.parse(request.body).data,
+  ])).toEqual([
+    ['POST', '/items', { type: 'home-entry-change', attributes: { revision: 2, item } }],
+    ['PATCH', '/items/entry', { type: 'home-entry-change', attributes: { revision: 2, item } }],
+    ['POST', '/items/entry/status', { type: 'home-entry-change', attributes: { revision: 2, active: true } }],
+    ['DELETE', '/items/entry', { type: 'home-entry-change', attributes: { revision: 2 } }],
+    ['PUT', '/order', { type: 'home-entry-change', attributes: { revision: 2, item_ids: ['entry'] } }],
+    ['PATCH', '/carousel', { type: 'home-entry-change', attributes: { revision: 2, ...settings } }],
+  ])
+})
 it.each(['enabled', 'empty'])('preserves enabled customer paths and null entries from the %s fixture', async state => {
   const body = JSON.parse(readFileSync(new URL(`../fixtures/operations-display-customer-${state}.json`, import.meta.url), 'utf8'))
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
