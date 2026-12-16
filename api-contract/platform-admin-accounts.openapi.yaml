@@ -1,0 +1,106 @@
+openapi: 3.1.0
+info:
+  title: Linjian 平台管理员账号
+  version: 1.0.0
+security:
+  - AdminSession: []
+paths:
+  /api/v1/accounts:
+    get:
+      description: 查询全平台后台账号。平台管理员行返回当前操作者的删除资格，提示值可能随并发写入变化。
+      responses:
+        '200':
+          description: 账号资源集合
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Account' } }
+        '401': { description: 会话无效 }
+        '403': { description: 缺少平台管理员权限 }
+  /api/v1/platform-admins:
+    post:
+      description: 使用有效平台管理员的后台会话新增平台管理员。
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: accounts }
+                    attributes:
+                      type: object
+                      required: [username, display_name, password]
+                      properties:
+                        username: { type: string, minLength: 1, maxLength: 100 }
+                        display_name: { type: string, minLength: 1, maxLength: 100 }
+                        password: { type: string, writeOnly: true, description: UTF-8 编码后为 12 至 128 字节 }
+      responses:
+        '201':
+          description: 已创建平台管理员
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Account' }
+        '401': { description: 会话无效 }
+        '403': { description: 权限不足或 Origin、CSRF 校验失败 }
+        '409': { description: 用户名已被占用，错误码为 account_username_conflict }
+  /api/v1/platform-admins/{id}:
+    delete:
+      description: 逻辑删除另一位平台管理员并撤销其会话。平台须保留至少一位有效管理员。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: 已删除
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: 'null' }
+        '401': { description: 会话无效 }
+        '403': { description: 删除本人返回 cannot_delete_self。权限不足或 Origin、CSRF 校验失败返回 forbidden。 }
+        '404': { description: 目标不存在、已删除或属于普通账号 }
+        '409': { description: 有效平台管理员少于两位，错误码为 last_platform_admin }
+components:
+  securitySchemes:
+    AdminSession: { type: apiKey, in: cookie, name: linjian_session }
+  parameters:
+    Origin: { name: Origin, in: header, required: true, schema: { type: string } }
+    Csrf: { name: X-CSRF-Token, in: header, required: true, schema: { type: string } }
+  schemas:
+    Account:
+      type: object
+      required: [type, id, attributes]
+      properties:
+        type: { const: accounts }
+        id: { type: string, format: uuid }
+        attributes:
+          type: object
+          required: [username, display_name, active, platform_admin, bound_school_id]
+          properties:
+            username: { type: string }
+            display_name: { type: string }
+            active: { type: boolean }
+            platform_admin: { type: boolean }
+            bound_school_id: { type: [string, 'null'], format: uuid }
+            can_delete: { type: boolean }
+            delete_disabled_reason: { enum: [cannot_delete_self, last_platform_admin, null] }

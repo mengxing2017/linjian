@@ -13,6 +13,7 @@ export type {
   BlockedWordInput,
 } from './blocked-words'
 export { identity } from './identity-client'
+export type { ManagedAccount } from './identity-client'
 export { scope } from './paths'
 export { postManagement } from './post-management'
 export type {

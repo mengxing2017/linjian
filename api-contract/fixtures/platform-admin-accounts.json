@@ -1,0 +1,29 @@
+{
+  "create": {
+    "data": {
+      "type": "accounts",
+      "attributes": {
+        "username": "second-admin",
+        "display_name": "第二位管理员",
+        "password": "test-password-at-least-12"
+      }
+    }
+  },
+  "created": {
+    "data": {
+      "type": "accounts",
+      "id": "018fffff-aaaa-7aaa-8aaa-aaaaaaaaaaaa",
+      "attributes": {
+        "username": "second-admin",
+        "display_name": "第二位管理员",
+        "active": true,
+        "platform_admin": true,
+        "bound_school_id": null
+      }
+    }
+  },
+  "deleted": { "data": null },
+  "last_admin": {
+    "errors": [{ "status": "409", "code": "last_platform_admin", "title": "Conflict", "detail": "平台至少需要保留一位有效管理员" }]
+  }
+}
