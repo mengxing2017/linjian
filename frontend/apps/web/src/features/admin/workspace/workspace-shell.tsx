@@ -10,6 +10,7 @@ import { StatisticsPage } from '../statistics'
 import { MiniappAccountGovernance, MiniappUsers } from '../miniapp-users'
 import { OfficialWorkbench } from '../direct-messages'
 import { SchoolChanges } from '../school-changes'
+import { VerificationQueue } from '../verifications'
 import { PlatformMessageAdvertisementReviews } from '../message-advertisements'
 import { SourceBindings, SourceConnections } from '../source-access'
 import { Accounts, Schools } from './platform'
@@ -139,6 +140,8 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
               next.delete('school-change-account')
               return next
             }))} />
+        case 'verifications':
+          return <VerificationQueue key={user.id} reviewer={user.id} schools={q.data ?? []} />
         case 'accounts':
           return <Accounts key={tab} administrators={false} user={user} schools={q.data ?? []} />
         case 'administrators':
