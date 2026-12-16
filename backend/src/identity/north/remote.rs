@@ -7,9 +7,9 @@ use crate::{
 use axum::{
     Router,
     extract::{ConnectInfo, FromRequestParts, Path, State},
-    http::{HeaderMap, header, request::Parts},
+    http::{HeaderMap, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -296,6 +296,23 @@ async fn create(
     let v = input_document.decode::<NewAccount>("accounts")?;
     Ok(resource("accounts", a.identity.create(&actor, v).await?))
 }
+async fn create_platform_admin(
+    State(app): State<Application>,
+    actor: Actor,
+    input: Input,
+) -> Result<impl IntoResponse> {
+    let input = input.decode::<NewAccount>("accounts")?;
+    let created = app.identity.create_platform_admin(&actor, input).await?;
+    Ok((StatusCode::CREATED, resource("accounts", created)))
+}
+async fn delete_platform_admin(
+    State(app): State<Application>,
+    actor: Actor,
+    Path(target): Path<Uuid>,
+) -> Result<ApiResponse> {
+    app.identity.delete_platform_admin(&actor, target).await?;
+    Ok(completed())
+}
 async fn update(
     State(a): State<Application>,
     actor: Actor,
@@ -358,6 +375,11 @@ pub fn router() -> Router<Application> {
         )
         .route("/api/v1/auth/session", get(session).delete(logout))
         .route("/api/v1/accounts", get(list).post(create))
+        .route("/api/v1/platform-admins", post(create_platform_admin))
+        .route(
+            "/api/v1/platform-admins/{id}",
+            delete(delete_platform_admin),
+        )
         .route("/api/v1/accounts/{id}", put(update))
         .route("/api/v1/accounts/{id}/password", post(reset))
         .route("/api/v1/profile", put(profile))

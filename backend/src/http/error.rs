@@ -243,6 +243,21 @@ impl IntoResponse for Error {
                 "conflict",
                 "内容已变化，请刷新后重试".into(),
             ),
+            Self::CannotDeleteSelf => (
+                StatusCode::FORBIDDEN,
+                "cannot_delete_self",
+                "不能删除自己的管理员账号".into(),
+            ),
+            Self::LastPlatformAdmin => (
+                StatusCode::CONFLICT,
+                "last_platform_admin",
+                "平台至少需要保留一位有效管理员".into(),
+            ),
+            Self::AccountUsernameConflict => (
+                StatusCode::CONFLICT,
+                "account_username_conflict",
+                "该账号名已被占用".into(),
+            ),
             Self::BannerLimitExceeded => (
                 StatusCode::CONFLICT,
                 "banner_limit_exceeded",

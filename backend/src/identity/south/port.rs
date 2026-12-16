@@ -48,16 +48,30 @@ pub trait Store: Clone + Send + Sync + 'static {
         password: &str,
         admin: bool,
     ) -> impl std::future::Future<Output = Result<Uuid>> + Send;
-    fn list(&self) -> impl std::future::Future<Output = Result<Vec<Value>>> + Send;
+    fn create_managed(
+        &self,
+        actor: &Actor,
+        username: &str,
+        name: &str,
+        password: &str,
+        platform_admin: bool,
+    ) -> impl std::future::Future<Output = Result<Value>> + Send;
+    fn delete_platform_admin(
+        &self,
+        actor: &Actor,
+        id: Uuid,
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
+    fn list(&self, actor: Uuid) -> impl std::future::Future<Output = Result<Vec<Value>>> + Send;
     fn update(
         &self,
-        actor: Uuid,
+        actor: &Actor,
         id: Uuid,
         name: &str,
         active: bool,
     ) -> impl std::future::Future<Output = Result<()>> + Send;
     fn reset_password(
         &self,
+        actor: &Actor,
         id: Uuid,
         password: &str,
     ) -> impl std::future::Future<Output = Result<()>> + Send;

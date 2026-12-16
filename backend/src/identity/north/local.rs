@@ -161,11 +161,30 @@ impl<
         .await
     }
     pub async fn create(&self, actor: &Actor, input: NewAccount) -> Result<Value> {
+        let created = self.create_managed(actor, input, false).await?;
+        Ok(json!({"id": created["id"]}))
+    }
+    pub async fn create_platform_admin(&self, actor: &Actor, input: NewAccount) -> Result<Value> {
+        self.create_managed(actor, input, true).await
+    }
+    async fn create_managed(
+        &self,
+        actor: &Actor,
+        input: NewAccount,
+        platform_admin: bool,
+    ) -> Result<Value> {
         actor.platform()?;
-        let id = self
-            .bootstrap(&input.username, &input.display_name, &input.password, false)
-            .await?;
-        Ok(json!({"id":id}))
+        let username = text(&input.username, 1, 100)?;
+        let display_name = text(&input.display_name, 1, 100)?;
+        domain::password::validate(&input.password)?;
+        let hash = self.1.hash(&input.password).await?;
+        self.0
+            .create_managed(actor, &username, &display_name, &hash, platform_admin)
+            .await
+    }
+    pub async fn delete_platform_admin(&self, actor: &Actor, target: Uuid) -> Result<()> {
+        actor.platform()?;
+        self.0.delete_platform_admin(actor, target).await
     }
     pub async fn bootstrap(
         &self,
@@ -182,19 +201,19 @@ impl<
     }
     pub async fn list(&self, a: &Actor) -> Result<Vec<Value>> {
         a.platform()?;
-        self.0.list().await
+        self.0.list(a.id).await
     }
     pub async fn update(&self, a: &Actor, id: Uuid, input: AccountUpdate) -> Result<()> {
         a.platform()?;
         require(a.id != id, "不能通过管理接口禁用自身")?;
         self.0
-            .update(a.id, id, &text(&input.display_name, 1, 100)?, input.active)
+            .update(a, id, &text(&input.display_name, 1, 100)?, input.active)
             .await
     }
     pub async fn reset(&self, a: &Actor, id: Uuid, p: &str) -> Result<()> {
         a.platform()?;
         domain::password::validate(p)?;
-        self.0.reset_password(id, &self.1.hash(p).await?).await
+        self.0.reset_password(a, id, &self.1.hash(p).await?).await
     }
 }
 

@@ -2,6 +2,7 @@ use crate::business::{Actor, Error, Grant, Result, SessionKind, hash, secret};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
+mod managed_accounts;
 mod persistent_sessions;
 #[derive(Clone)]
 pub struct Repository(pub PgPool);
@@ -170,11 +171,8 @@ impl Repository {
         sqlx::query("INSERT INTO accounts(id,username,display_name,password_hash,platform_admin) VALUES($1,$2,$3,$4,$5)").bind(id).bind(username).bind(name).bind(password).bind(admin).execute(&self.0).await?;
         Ok(id)
     }
-    pub async fn list(&self) -> Result<Vec<Value>> {
-        Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'username',username,'display_name',display_name,'active',active,'platform_admin',platform_admin,'bound_school_id',bound_school_id) FROM accounts WHERE password_hash IS NOT NULL OR platform_admin ORDER BY created_at DESC,id").fetch_all(&self.0).await?)
-    }
-    pub async fn update(&self, actor: Uuid, id: Uuid, name: &str, active: bool) -> Result<()> {
-        let mut tx = self.0.begin().await?;
+    pub async fn update(&self, actor: &Actor, id: Uuid, name: &str, active: bool) -> Result<()> {
+        let mut tx = self.managed_account_transaction(actor).await?;
         let n = sqlx::query(
             "UPDATE accounts SET display_name=$2,active=$3 WHERE id=$1 AND NOT platform_admin AND (password_hash IS NOT NULL)",
         )
@@ -192,12 +190,12 @@ impl Repository {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO audit_events(id,actor_id,action,object_id) VALUES($1,$2,'account.update',$3)").bind(Uuid::now_v7()).bind(actor).bind(id).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO audit_events(id,actor_id,action,object_id) VALUES($1,$2,'account.update',$3)").bind(Uuid::now_v7()).bind(actor.id).bind(id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }
-    pub async fn reset_password(&self, id: Uuid, password: &str) -> Result<()> {
-        let mut tx = self.0.begin().await?;
+    pub async fn reset_password(&self, actor: &Actor, id: Uuid, password: &str) -> Result<()> {
+        let mut tx = self.managed_account_transaction(actor).await?;
         let changed=sqlx::query("UPDATE accounts SET password_hash=$2 WHERE id=$1 AND (password_hash IS NOT NULL OR platform_admin)")
             .bind(id)
             .bind(password)
@@ -280,14 +278,27 @@ impl crate::identity::south::port::Store for Repository {
     ) -> Result<Uuid> {
         Repository::create(self, username, name, password, admin).await
     }
-    async fn list(&self) -> Result<Vec<Value>> {
-        Repository::list(self).await
+    async fn create_managed(
+        &self,
+        actor: &Actor,
+        username: &str,
+        name: &str,
+        password: &str,
+        platform_admin: bool,
+    ) -> Result<Value> {
+        Repository::create_managed(self, actor, username, name, password, platform_admin).await
     }
-    async fn update(&self, actor: Uuid, id: Uuid, name: &str, active: bool) -> Result<()> {
+    async fn delete_platform_admin(&self, actor: &Actor, id: Uuid) -> Result<()> {
+        Repository::delete_platform_admin(self, actor, id).await
+    }
+    async fn list(&self, actor: Uuid) -> Result<Vec<Value>> {
+        Repository::list(self, actor).await
+    }
+    async fn update(&self, actor: &Actor, id: Uuid, name: &str, active: bool) -> Result<()> {
         Repository::update(self, actor, id, name, active).await
     }
-    async fn reset_password(&self, id: Uuid, password: &str) -> Result<()> {
-        Repository::reset_password(self, id, password).await
+    async fn reset_password(&self, actor: &Actor, id: Uuid, password: &str) -> Result<()> {
+        Repository::reset_password(self, actor, id, password).await
     }
     async fn profile(&self, id: Uuid, name: &str) -> Result<Value> {
         Repository::profile(self, id, name).await
