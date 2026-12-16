@@ -3,6 +3,23 @@ import { readFileSync } from 'node:fs'
 import { createClient } from '../src/http/client'
 import { createOperationsClient } from '../src/modules/operations'
 import type { HomeEntryConfig } from '../src/modules/operations/home-entries'
+import type { HomePopupEvent } from '../src/modules/operations'
+
+it('reads popup candidates alongside the legacy QR and sends popup events as JSON:API', async () => {
+  const body = JSON.parse(readFileSync(new URL('../fixtures/operations-display-home-popups.json', import.meta.url), 'utf8'))
+  const headers = { 'content-type': 'application/vnd.api+json' }
+  const transport = vi.fn().mockResolvedValueOnce({ status: 200, headers, body })
+    .mockResolvedValueOnce({ status: 200, headers, body: { data: { type: 'home-popup-events', id: 'event', attributes: { accepted: true } } } })
+  const api = createOperationsClient(createClient(transport))
+  const display = await api.display('school')
+  expect(display.home_popups?.[0]).toMatchObject({ id: 'notice', style: 'text', publication: 2, reminder: 1 })
+  expect(display.qrcode?.id).toBe('qr')
+  const event: HomePopupEvent = { event_id: 'event', resource_id: 'notice', publication: 2, attempt_id: 'attempt', entry: 'auto', event_type: 'view' }
+  await expect(api.homePopupEvent('school', event)).resolves.toEqual({ id: 'event', accepted: true })
+  const request = transport.mock.calls[1][0]
+  expect(request.path).toBe('/api/v1/schools/school/home-popup-events')
+  expect(JSON.parse(request.body).data).toEqual({ type: 'home-popup-events', attributes: event })
+})
 it('uses revisioned school shortcut publish, preview and resolve forms', async () => {
   const action = { kind: 'mini_program' as const, short_link: 'mp://FixtureToken' }
   const entry = { id: 'entry', title: '合作小程序', icon_key: 'star', active: true, promoted: false, starts_at: null, ends_at: null, action }
