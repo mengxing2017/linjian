@@ -6,7 +6,7 @@ import { selectOption } from '../../../test/select-option'
 import { OperationServices } from './services'
 import { SchoolPermissionsContext } from '../workspace/permissions-context'
 import { serviceApi } from './api'
-vi.mock('./api',()=>({serviceApi:{list:vi.fn(),icons:vi.fn(),postOptions:vi.fn(),listVisibility:vi.fn(),setVisibility:vi.fn(),save:vi.fn(),tags:vi.fn(),saveTag:vi.fn()}}))
+vi.mock('./api',()=>({serviceApi:{list:vi.fn(),icons:vi.fn(),postOptions:vi.fn(),setStatus:vi.fn(),save:vi.fn(),tags:vi.fn(),saveTag:vi.fn()}}))
 vi.mock('./media-picker',()=>({MediaPicker:({onBusyChange}:{onBusyChange?:(busy:boolean)=>void})=> <div>本校服务素材<button onClick={()=>onBusyChange?.(true)}>模拟图片上传</button></div>}))
 vi.mock('../../school-context',()=>({useSchools:()=>({data:[{id:'school',name:'学校'}]})}))
 class Resize { observe(){} unobserve(){} disconnect(){} }
@@ -15,20 +15,21 @@ Object.defineProperty(window,'matchMedia',{writable:true,value:()=>({matches:fal
 beforeEach(()=>{
   vi.clearAllMocks()
   vi.mocked(serviceApi.tags).mockResolvedValue({ id: 'current', items: [{ id: 'category', name: '学习工具', sort_order: 10, archived: false, revision: 0 }] })
+  vi.mocked(serviceApi.postOptions).mockResolvedValue({ id: 'current', items: [] })
   vi.mocked(serviceApi.icons).mockResolvedValue({ id: 'v1', items: [{ name: 'service', label: '通用服务', group: '通用功能' }, { name: 'school', label: '校园', group: '教育就业' }] })
   vi.mocked(serviceApi.list).mockResolvedValue({id:'current',token:'1:0',items:[{id:'entry',revision:1,title:'校园图书服务',subtitle:'查询图书',badge:'',image_ref:{kind:'builtin',name:'service'},note:null,action:{kind:'none'},active:true,featured:true,sort_order:0,starts_at:null,ends_at:null,school_id:null,target_version_id:null}]})
-  vi.mocked(serviceApi.listVisibility).mockResolvedValue({id:'current',token:'1:0',items:[],has_more:false})
 })
 afterEach(cleanup)
 afterEach(() => vi.restoreAllMocks())
 
 it('lets the platform rename, reorder and archive a category tag', async () => {
   vi.mocked(serviceApi.saveTag).mockResolvedValue({ id: 'category', name: '校园活动', sort_order: 10, archived: true, revision: 1 })
-  show(<OperationServices />)
-  fireEvent.click(screen.getByRole('button', { name: '服务分类标签' }))
-  const drawer = within(await screen.findByRole('dialog'))
-  await drawer.findByText('学习工具')
-  fireEvent.click(drawer.getByRole('button', { name: /编\s*辑/ }))
+  show(<OperationServices school="school" />)
+  fireEvent.click(screen.getByRole('tab', { name: '服务分类标签' }))
+  await screen.findByText('学习工具')
+  const panel = within(screen.getByRole('tabpanel', { name: '服务分类标签' }))
+  fireEvent.click(panel.getByRole('button', { name: /编\s*辑/ }))
+  const drawer = within(await screen.findByRole('dialog', { name: '编辑分类标签' }))
   fireEvent.change(drawer.getByLabelText('标签名称'), { target: { value: '校园活动' } })
   fireEvent.click(drawer.getByRole('switch', { name: '归档标签' }))
   fireEvent.click(drawer.getByRole('button', { name: '保存标签' }))
@@ -38,7 +39,7 @@ it('lets the platform rename, reorder and archive a category tag', async () => {
 it('creates and selects a typed category from a school service editor for platform admins', async () => {
   vi.mocked(serviceApi.saveTag).mockResolvedValue({ id: 'new-category', name: '校园活动', sort_order: 0, archived: false, revision: 0 })
   show(<SchoolPermissionsContext.Provider value={{ platform: true, effective: [] }}><OperationServices school="school" /></SchoolPermissionsContext.Provider>)
-  expect(screen.getByRole('button', { name: '服务分类标签' })).toHaveProperty('disabled', false)
+  expect(screen.getByRole('tab', { name: '服务分类标签' })).toBeTruthy()
   await openNewService()
   const drawer = await fillEntry()
   fireEvent.click(drawer.getByRole('button', { name: '新增分类' }))
@@ -62,20 +63,31 @@ it('enables a third-party service directly from the list', async () => {
   const baseline = await serviceApi.list(undefined, 'home-shortcuts')
   const entry = { ...baseline.items[0], active: false, action: { kind: 'external', config: { action: { kind: 'mini_program', short_link: 'mp://FixtureToken' } } } } as const
   vi.mocked(serviceApi.list).mockResolvedValue({ ...baseline, items: [entry] })
+  vi.mocked(serviceApi.setStatus).mockImplementation(async (_school, _id, revision, active) => {
+    const saved = { ...entry, revision: revision + 1, active }
+    vi.mocked(serviceApi.list).mockResolvedValue({ ...baseline, items: [saved] })
+    return saved
+  })
   show(<OperationServices />)
   expect(await screen.findByText('第三方小程序')).toBeTruthy()
   expect(screen.queryByText('审核状态')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: /更\s*多/ }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '启用' }))
-  await waitFor(() => expect(serviceApi.save).toHaveBeenCalledOnce())
-  expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ active: true }), entry.id)
+  const toggle = screen.getByRole('switch', { name: `${entry.title}启用状态` })
+  fireEvent.click(toggle)
+  expect(serviceApi.setStatus).toHaveBeenLastCalledWith(undefined, entry.id, entry.revision, true)
+  await waitFor(() => expect(toggle).toHaveProperty('disabled', false))
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(toggle)
+  expect(serviceApi.setStatus).toHaveBeenLastCalledWith(undefined, entry.id, entry.revision + 1, false)
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'))
+  expect(serviceApi.save).not.toHaveBeenCalled()
 })
 
 function show(node: React.ReactNode) { render(<SchoolPermissionsContext.Provider value={{ platform: true, effective: [] }}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider></SchoolPermissionsContext.Provider>) }
 async function fillEntry(name = '校园入口') {
   const drawer = within(await screen.findByRole('dialog'))
   fireEvent.change(drawer.getByLabelText('入口名称'), { target: { value: name } })
-  fireEvent.click(drawer.getByRole('radio', { name: '站内页面' }))
+  fireEvent.click(drawer.getByRole('radio', { name: '第三方小程序' }))
+  fireEvent.change(drawer.getByLabelText('微信小程序短链'), { target: { value: 'mp://FixtureToken' } })
   return drawer
 }
 it.each(['operator', 'admin'])('blocks school %s accounts even with a stale service grant', (role) => {
@@ -84,7 +96,7 @@ it.each(['operator', 'admin'])('blocks school %s accounts even with a stale serv
   </PermissionFixture>)
   expect(screen.getByText('服务入口仅限平台管理员管理')).toBeTruthy()
   expect(serviceApi.list).not.toHaveBeenCalled()
-  expect(serviceApi.listVisibility).not.toHaveBeenCalled()
+  expect(serviceApi.setStatus).not.toHaveBeenCalled()
 })
 it('confirms a newly created service entry and closes its editor', async () => {
   vi.mocked(serviceApi.list).mockResolvedValue({ id: 'current', token: '1:0', items: [] })
@@ -174,7 +186,8 @@ it('selects a built-in icon without offering an image upload', async () => {
 it('saves a pasted short link under the current school without extra fields', async () => {
   show(<OperationServices school="school" />)
   await openNewService()
-  const drawer = await fillEntry()
+  const drawer = within(await screen.findByRole('dialog'))
+  fireEvent.change(drawer.getByLabelText('入口名称'), { target: { value: '校园入口' } })
   fireEvent.click(drawer.getByRole('radio', { name: '第三方小程序' }))
   fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
   const field = drawer.getByLabelText('微信小程序短链')
@@ -185,7 +198,7 @@ it('saves a pasted short link under the current school without extra fields', as
   fireEvent.change(field, { target: { value: 'https://example.com' } })
   expect(drawer.getByText('请粘贴从微信小程序菜单复制的短链')).toBeTruthy()
   expect(serviceApi.save).not.toHaveBeenCalled()
-  fireEvent.click(drawer.getByRole('radio', { name: '站内页面' }))
+  fireEvent.click(drawer.getByRole('radio', { name: '帖子详情' }))
   expect(drawer.queryByLabelText('微信小程序短链')).toBeNull()
   fireEvent.click(drawer.getByRole('radio', { name: '第三方小程序' }))
   expect((drawer.getByLabelText('微信小程序短链') as HTMLInputElement).value).toBe('')
@@ -219,128 +232,58 @@ it('shows the selected post label instead of its ID, and searches by content', a
   await waitFor(() => expect(serviceApi.save).toHaveBeenCalledWith('school', 'home-shortcuts', expect.objectContaining({ action: { kind: 'internal_page', page: 'post', object_id: 'post-two' } }), entry.id))
 })
 
-it('changes only the current school visibility of a platform entry', async () => {
-  const row = { id: 'platform-entry', title: '平台入口', visible: true, revision: 0, hidden_reason: null, can_change: true }
-  vi.mocked(serviceApi.listVisibility)
-    .mockResolvedValueOnce({ id: 'current', token: '1:0', items: [row], has_more: false })
-    .mockResolvedValue({ id: 'current', token: '1:1', items: [{ ...row, visible: false, revision: 1, hidden_reason: '入口已停用' }], has_more: false })
-  vi.mocked(serviceApi.setVisibility).mockResolvedValue({ id: row.id, token: '1:1' })
+it('opens the tag list in its own tab and adds tags in a drawer', async () => {
   show(<OperationServices school="school" />)
-  fireEvent.click(screen.getByRole('tab', { name: '平台入口显隐' }))
-  fireEvent.click(await screen.findByRole('button', { name: '在本校隐藏' }))
-  expect(serviceApi.setVisibility).toHaveBeenCalledWith('school', row.id, 0, '1:0', false)
-  expect(await screen.findByRole('button', { name: '在本校显示' })).toBeTruthy()
-  expect(serviceApi.list).toHaveBeenCalledTimes(1)
-  expect(serviceApi.save).not.toHaveBeenCalled()
-})
-
-const visiblePlatformEntry = { id: 'platform', title: '平台图书服务', revision: 0, visible: true, hidden_reason: null, can_change: true }
-const visibilityResult = { id: 'current', token: '1:0', items: [visiblePlatformEntry], has_more: true }
-
-it('loads only the selected list, preserves independent criteria and resets them on school change', async () => {
-  const baseline = await serviceApi.list('school', 'home-shortcuts')
-  vi.mocked(serviceApi.list).mockImplementation(async (school) => ({ ...baseline, items: Array.from({ length: 21 }, (_, index) => ({ ...baseline.items[0], id: `entry-${index}`, title: `${school} 入口 ${index}` })) }))
-  vi.mocked(serviceApi.listVisibility).mockResolvedValue(visibilityResult)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const view = (school: string) => <SchoolPermissionsContext.Provider value={{ platform: true, effective: [] }}><QueryClientProvider client={client}><OperationServices school={school} /></QueryClientProvider></SchoolPermissionsContext.Provider>
-  const { rerender } = render(view('school'))
-  await screen.findByText('school 入口 0')
-  expect(serviceApi.listVisibility).not.toHaveBeenCalled()
-  fireEvent.change(screen.getByRole('textbox', { name: '搜索本校入口' }), { target: { value: '图书' } })
-  await waitFor(() => expect(screen.getByRole('button', { name: '下一页' })).toHaveProperty('disabled', false))
-  fireEvent.click(screen.getByRole('button', { name: '下一页' }))
-  await waitFor(() => expect(serviceApi.list).toHaveBeenLastCalledWith('school', 'home-shortcuts', { page: 2, size: 20, search: '图书' }, expect.any(AbortSignal)))
-
-  fireEvent.click(screen.getByRole('tab', { name: '平台入口显隐' }))
-  await screen.findByText('平台图书服务')
-  expect(screen.getAllByRole('table')).toHaveLength(1)
-  expect(screen.queryByRole('button', { name: '新增服务入口' })).toBeNull()
-  fireEvent.change(screen.getByRole('textbox', { name: '搜索平台入口名称' }), { target: { value: '教务' } })
-  await waitFor(() => expect(screen.getByRole('button', { name: '下一页' })).toHaveProperty('disabled', false))
-  fireEvent.click(screen.getByRole('button', { name: '下一页' }))
-  await waitFor(() => expect(serviceApi.listVisibility).toHaveBeenLastCalledWith('school', { page: 2, size: 20, search: '教务' }))
-  fireEvent.click(screen.getByRole('tab', { name: '本校入口' }))
-  expect(screen.getByRole('textbox', { name: '搜索本校入口' })).toHaveProperty('value', '图书')
-  expect(within(screen.getByRole('tabpanel', { name: '本校入口' })).getByText('第 2 页')).toBeTruthy()
-  fireEvent.click(screen.getByRole('tab', { name: '平台入口显隐' }))
-  expect(screen.getByRole('textbox', { name: '搜索平台入口名称' })).toHaveProperty('value', '教务')
-  expect(within(screen.getByRole('tabpanel', { name: '平台入口显隐' })).getByText('第 2 页')).toBeTruthy()
-
-  rerender(view('another-school'))
-  await screen.findByText('another-school 入口 0')
-  expect(screen.getByRole('tab', { name: '本校入口' }).getAttribute('aria-selected')).toBe('true')
-  expect(screen.getByRole('textbox', { name: '搜索本校入口' })).toHaveProperty('value', '')
-  expect(screen.getByText('第 1 页')).toBeTruthy()
-  expect(vi.mocked(serviceApi.listVisibility).mock.calls.every(([school]) => school === 'school')).toBe(true)
-})
-
-it('moves focus between tabs using the keyboard and activates only on Enter', async () => {
-  show(<OperationServices school="school" />)
+  expect(screen.getByRole('tab', { name: '本校入口', selected: true })).toBeTruthy()
+  expect(screen.queryByRole('tab', { name: '平台入口显隐' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '服务分类标签' })).toBeNull()
+  expect(serviceApi.tags).not.toHaveBeenCalled()
   const owned = screen.getByRole('tab', { name: '本校入口' })
-  const visibility = screen.getByRole('tab', { name: '平台入口显隐' })
+  const tags = screen.getByRole('tab', { name: '服务分类标签' })
   act(() => owned.focus())
   fireEvent.keyDown(owned, { code: 'ArrowRight', key: 'ArrowRight' })
-  expect(document.activeElement).toBe(visibility)
-  expect(serviceApi.listVisibility).not.toHaveBeenCalled()
-  fireEvent.keyDown(visibility, { code: 'Enter', key: 'Enter' })
-  await screen.findByText('暂无平台入口')
-  expect(visibility.getAttribute('aria-selected')).toBe('true')
+  expect(document.activeElement).toBe(tags)
+  fireEvent.keyDown(tags, { code: 'Enter', key: 'Enter' })
+  await screen.findByText('学习工具')
+  fireEvent.click(screen.getByRole('button', { name: '新增分类标签' }))
+  const drawer = within(await screen.findByRole('dialog', { name: '新增分类标签' }))
+  fireEvent.click(drawer.getByRole('button', { name: /取\s*消/ }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('returns to the previous page when refreshing an empty last page', async () => {
-  const lastEntry = { ...visiblePlatformEntry, id: 'last', title: '末页入口' }
-  let lastPage = [lastEntry]
-  vi.mocked(serviceApi.listVisibility).mockImplementation(async (_school, filters) => filters?.page === 2
-    ? { ...visibilityResult, items: lastPage, has_more: false } : visibilityResult)
+it('requires a replacement for an existing forum home target', async () => {
+  const listing = await serviceApi.list('school', 'home-shortcuts')
+  const entry = { ...listing.items[0], action: { kind: 'internal_page', page: 'feed', object_id: null } } as const
+  vi.mocked(serviceApi.list).mockResolvedValue({ ...listing, items: [entry] })
   show(<OperationServices school="school" />)
-  fireEvent.click(screen.getByRole('tab', { name: '平台入口显隐' }))
-  await screen.findByText('平台图书服务')
-  fireEvent.click(screen.getByRole('button', { name: '下一页' }))
-  await screen.findByText('末页入口')
-  lastPage = []
+  await screen.findByText('论坛首页（历史目标）')
+  fireEvent.click(screen.getByRole('button', { name: /编\s*辑/ }))
+  const drawer = within(await screen.findByRole('dialog'))
+  expect(drawer.getByText('此入口使用历史跳转目标，请选择新目标后保存。')).toBeTruthy()
+  fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
+  expect(serviceApi.save).not.toHaveBeenCalled()
+  fireEvent.click(drawer.getByRole('radio', { name: '帖子详情' }))
+  expect(drawer.getByLabelText('目标帖子')).toBeTruthy()
+  expect(drawer.queryByLabelText('目标页面')).toBeNull()
+})
+
+it.each(['conflict', 'refresh'] as const)('requires a refresh after a status %s and retains confirmed status', async failure => {
+  const listing = await serviceApi.list('school', 'home-shortcuts')
+  const entry = listing.items[0]
+  const saved = { ...entry, revision: entry.revision + 1, active: false }
+  if (failure === 'conflict') vi.mocked(serviceApi.setStatus).mockRejectedValueOnce(Object.assign(new Error('conflict'), { status: 409 }))
+  else vi.mocked(serviceApi.setStatus).mockResolvedValueOnce(saved)
+  show(<OperationServices school="school" />)
+  const toggle = await screen.findByRole('switch', { name: `${entry.title}启用状态` })
+  if (failure === 'refresh') vi.mocked(serviceApi.list).mockRejectedValueOnce(new Error('offline'))
+  fireEvent.click(toggle)
+  await screen.findByText(failure === 'conflict' ? '记录已变更，请刷新列表后重试' : '服务入口已停用，列表刷新失败，请刷新查看')
+  expect(toggle.getAttribute('aria-checked')).toBe(String(failure === 'conflict'))
+  expect(toggle).toHaveProperty('disabled', true)
+  fireEvent.click(toggle)
+  expect(serviceApi.setStatus).toHaveBeenCalledTimes(1)
+  vi.mocked(serviceApi.list).mockResolvedValue({ ...listing, items: [saved] })
   fireEvent.click(screen.getByRole('button', { name: /刷\s*新/ }))
-  await screen.findByText('平台图书服务')
-  expect(within(screen.getByRole('tabpanel', { name: '平台入口显隐' })).getByText('第 1 页')).toBeTruthy()
-})
-
-it('keeps school visibility controls out of the platform-wide workspace', async () => {
-  show(<OperationServices />)
-  await screen.findByText('校园图书服务')
-  expect(screen.queryByRole('tab')).toBeNull()
-  expect(screen.getByLabelText('搜索平台入口')).toBeTruthy()
-  expect(serviceApi.listVisibility).not.toHaveBeenCalled()
-})
-
-it('shows visibility states and allows the platform to manage eligible entries', async () => {
-  vi.mocked(serviceApi.listVisibility).mockResolvedValue({ ...visibilityResult, items: [
-    visiblePlatformEntry,
-    { ...visiblePlatformEntry, id: 'hidden', title: '学籍查询', visible: false, hidden_reason: '入口已停用' },
-    { ...visiblePlatformEntry, id: 'unavailable', title: '就业服务', visible: false, hidden_reason: '平台入口已停用', can_change: false },
-  ] })
-  show(<OperationServices school="school" />)
-  fireEvent.click(screen.getByRole('tab', { name: '平台入口显隐' }))
-  await screen.findByText('本校可见')
-  expect(screen.getByText('本校已隐藏')).toBeTruthy()
-  expect(screen.getByText('不可显示')).toBeTruthy()
-  expect(screen.getByText('平台入口已停用')).toBeTruthy()
-  expect(screen.getAllByRole('button', { name: /在本校/ })).toHaveLength(2)
-})
-
-it.each(['conflict', 'refresh'] as const)('blocks another visibility write after %s until a successful refresh', async (failure) => {
-  vi.mocked(serviceApi.listVisibility).mockResolvedValueOnce(visibilityResult).mockResolvedValue({ ...visibilityResult, token: '1:1' })
-  if (failure === 'conflict') vi.mocked(serviceApi.setVisibility).mockRejectedValueOnce(Object.assign(new Error('conflict'), { status: 409 }))
-  else vi.mocked(serviceApi.listVisibility).mockRejectedValueOnce(new Error('offline'))
-  vi.mocked(serviceApi.setVisibility).mockResolvedValue({ id: 'platform', token: '1:2' })
-  show(<OperationServices school="school" />)
-  fireEvent.click(screen.getByRole('tab', { name: '平台入口显隐' }))
-  fireEvent.click(await screen.findByRole('button', { name: '在本校隐藏' }))
-  await screen.findByText(failure === 'conflict' ? '记录已变更，请刷新列表后重试' : '本校显示状态已更新，列表刷新失败，请刷新查看')
-  const action = screen.getByRole('button', { name: '在本校隐藏' })
-  expect(action).toHaveProperty('disabled', true)
-  fireEvent.click(action)
-  expect(serviceApi.setVisibility).toHaveBeenCalledTimes(1)
-  fireEvent.click(screen.getByRole('button', { name: /刷\s*新/ }))
-  await waitFor(() => expect(action).toHaveProperty('disabled', false))
-  fireEvent.click(action)
-  expect(serviceApi.setVisibility).toHaveBeenLastCalledWith('school', 'platform', 0, '1:1', false)
+  await waitFor(() => expect(toggle).toHaveProperty('disabled', false))
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
 })
