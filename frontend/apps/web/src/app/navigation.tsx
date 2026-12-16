@@ -83,7 +83,7 @@ export const navigation: NavigationItem[] = [
   },
   { key: 'blocked-words', icon: <StopOutlined />, label: '学校屏蔽词管理', description: '维护本校屏蔽词，查看对本校生效的平台规则。', domain: 'forum', scope: 'school', capability: 'school.read' },
   { key: 'platform-blocked-words', icon: <GlobalOutlined />, label: '平台屏蔽词管理', description: '管理所有学校共用的屏蔽词。', domain: 'forum', scope: 'global', capability: 'global.manage' },
-  { key: 'group-qrcodes', label: '群二维码', description: '管理群二维码及展示时机。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <QrcodeOutlined /> },
+  { key: 'group-qrcodes', label: '首页运营弹窗', description: '管理公告、海报及二维码弹窗。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <QrcodeOutlined /> },
   { key: 'home-entry-config', label: '首页快捷入口', description: '管理小程序首页单行快捷入口。', domain: 'operations', scope: 'school', capability: 'global.manage', icon: <CompassOutlined /> },
   { key: 'home-banners', label: '首页广告位', description: '管理首页广告及曝光点击统计。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <SlidersOutlined /> },
   { key: 'home-shortcuts', label: '服务入口', description: '首页宫格、更多服务及学校覆盖。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <CompassOutlined /> },
@@ -213,7 +213,7 @@ export const navigation: NavigationItem[] = [
 const navigationPermissions: Record<string, readonly string[]> = {
   posts: ['content.post.read', 'content.comment.read'],
   'home-menu': ['school.home_menu.read'], cases: ['content.case.read'],
-  'blocked-words': ['school.blocked_word.read'], 'group-qrcodes': ['operation.qrcode.read'],
+  'blocked-words': ['school.blocked_word.read'], 'group-qrcodes': ['operation.popup.read', 'operation.qrcode.read'],
   'home-banners': ['operation.banner.read'], feedback: ['operation.feedback.read'],
   'operation-reports': ['operation.report.read'],
   'message-advertisements': ['school.message_advertisement.read'],

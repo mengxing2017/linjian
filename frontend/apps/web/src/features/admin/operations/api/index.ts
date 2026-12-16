@@ -24,6 +24,7 @@ export type {
 export { ApiError, product, workspace } from '@linjian/api-contract/business'
 export type { ImageRef } from '@linjian/api-contract/business'
 export { serviceApi, operationsApi } from './client'
+export type { HomePopupConfiguration, HomePopupRecord, HomePopupPreview, HomePopupStyle, HomePopupStatistics } from '@linjian/api-contract/operations'
 export type { HomeEntryAction, HomeEntryConfig, HomeEntryDisplay, HomeEntryIcon, HomeEntryInput } from '@linjian/api-contract/operations'
 export type { IconTone, IconVisual } from '@linjian/api-contract/operations'
 
