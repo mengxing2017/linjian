@@ -12,6 +12,7 @@ import { restoreSession } from './features/identity/session'
 import { performanceSnapshot } from './shared/performance'
 import { imageCacheSnapshot } from './features/media/files'
 import { pagePerformanceSnapshot } from './shared/page-performance'
+import { homeForeground } from './app/home-foreground'
 const resourceSnapshot = () => ({ stages: performanceSnapshot(), images: imageCacheSnapshot(), telemetry: telemetryQueue.snapshot() })
 let lastRestore = 0
 let visible = false
@@ -47,6 +48,8 @@ onShow(() => {
 })
 onHide(() => {
   visible = false
+  const pages = getCurrentPages()
+  if (pages[pages.length - 1]?.route === 'pages/tabs/home') homeForeground.backgroundCount++
   hideSiteSettings()
   notificationSummary.pause()
   directMessageSummary.pause()

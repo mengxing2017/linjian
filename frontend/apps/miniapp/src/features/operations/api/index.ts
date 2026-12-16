@@ -1,4 +1,5 @@
 export type { BannerAction } from '@linjian/api-contract/operations'
+export type { HomePopupCandidate, HomePopupEntry, HomePopupEvent } from '@linjian/api-contract/operations'
 export type { IconVisual } from '@linjian/api-contract/operations'
 export type { HomeEntryDisplay, HomeEntryDisplayItem } from '@linjian/api-contract/operations'
 export type {

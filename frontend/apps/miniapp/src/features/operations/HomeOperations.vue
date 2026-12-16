@@ -7,6 +7,8 @@ import { schoolContext, scopeKey, onScopeChange } from '../school-context/contex
 import { session } from '../identity/session'
 import HomeBannerCarousel from './HomeBannerCarousel.vue'
 import SchoolGroupQr from './SchoolGroupQr.vue'
+import HomePopups from './HomePopups.vue'
+import { homeForeground } from '../../app/home-foreground'
 import HomeEntries from './HomeEntries.vue'
 import HomeShortcuts from './HomeShortcuts.vue'
 const overlay = useHomeOverlay()
@@ -19,8 +21,14 @@ const { active, entry, offset, snapshot, error, show: showDisplay, hide: hideDis
 const banners = computed(() => snapshot.value?.banners ?? [])
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const entriesVisible = ref(false), servicesVisible = ref(false)
+const autoEnabled = ref(true)
+let lastBackground = homeForeground.backgroundCount
 function show() {
-  if (!active.value) void shortcuts.value?.show()
+  if (!active.value) {
+    autoEnabled.value = lastBackground === homeForeground.backgroundCount
+    lastBackground = homeForeground.backgroundCount
+    void shortcuts.value?.show()
+  }
   return showDisplay(!active.value)
 }
 function refresh() {
@@ -37,7 +45,8 @@ defineExpose({ show, hide, refresh, obscured: overlay.obscured })
 <template>
   <view>
     <HomeBannerCarousel :banners="banners" :active="active" :entry="entry" :offset="offset" :overlay="overlay" />
-    <SchoolGroupQr :qrcode="snapshot?.qrcode ?? null" :snapshot-ready="!!snapshot" :active="active" :entry="entry" :offset="offset" :overlay="overlay" />
+    <HomePopups v-if="snapshot?.home_popups !== undefined" :snapshot="snapshot" :active="active" :auto-enabled="autoEnabled" :entry="entry" :offset="offset" :overlay="overlay" @refresh="refresh" />
+    <SchoolGroupQr v-else :qrcode="snapshot?.qrcode ?? null" :snapshot-ready="!!snapshot" :active="active" :entry="entry" :offset="offset" :overlay="overlay" />
     <view :class="{ 'home-entry-card': entriesVisible || servicesVisible }">
       <HomeEntries :config="snapshot?.home_entries" :active="active" :offset="offset" :overlay="overlay" @visibility="entriesVisible = $event" />
       <view v-if="entriesVisible && servicesVisible" class="home-entry-divider" />
