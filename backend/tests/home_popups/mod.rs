@@ -1,8 +1,104 @@
-use crate::{PgPool, Uuid, bootstrap, database, isolated, json};
+use crate::{
+    Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
+    json, to_bytes,
+};
 use linjian_api::{
     business::{Error, SessionKind},
     operations::{domain::home_popups::Command as Popup, south::port::Command},
 };
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn home_popup_artwork_upload_accepts_create_and_update_contexts_after_migration() {
+    let admin = PgPool::connect(&std::env::var("LINJIAN_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let schema = format!("popup_artwork_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &schema).await;
+    database::MIGRATOR.run_to(37, &pool).await.unwrap();
+    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
+    let account = app
+        .identity
+        .bootstrap("root", "管理员", "test-password-at-least-12", true)
+        .await
+        .unwrap();
+    let origin = "http://localhost:5173";
+    let (token, root) = app
+        .identity
+        .0
+        .session(account, SessionKind::AdminBrowser, Some(origin))
+        .await
+        .unwrap();
+    let school = app
+        .schools
+        .create(
+            &root,
+            "弹窗素材学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
+        .await
+        .unwrap();
+    let school_id = school["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let qr = qrcode::QrCode::new(b"Linjian popup artwork fixture").unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    qr.render::<image::Luma<u8>>()
+        .min_dimensions(288, 288)
+        .build()
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let bytes = png.into_inner();
+    let router = linjian_api::http::app_router(app);
+    let upload = |context| {
+        router.clone().oneshot(
+            Request::post(format!(
+                "/api/v1/schools/{school_id}/resource-artwork?context={context}&usage=qr_code"
+            ))
+            .header("Content-Type", "application/octet-stream")
+            .header("Cookie", format!("linjian_session={token}"))
+            .header("Origin", origin)
+            .header("X-CSRF-Token", &root.csrf)
+            .body(Body::from(bytes.clone()))
+            .unwrap(),
+        )
+    };
+    assert_eq!(
+        upload("operation.popup.create").await.unwrap().status(),
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    database::migrate(&pool).await.unwrap();
+    for context in [
+        "operation.popup.create",
+        "operation.popup.update",
+        "operation.qrcode.create",
+    ] {
+        let response = upload(context).await.unwrap();
+        let status = response.status();
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(status, StatusCode::OK, "{context}: {body}");
+        let asset = body["data"]["id"]
+            .as_str()
+            .unwrap()
+            .parse::<Uuid>()
+            .unwrap();
+        let stored: (String, String) = sqlx::query_as(
+            "SELECT artwork_permission, state FROM file_assets WHERE id=$1 AND school_id=$2",
+        )
+        .bind(asset)
+        .bind(school_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, (context.into(), "ready".into()));
+    }
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&admin)
+        .await
+        .unwrap();
+}
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
