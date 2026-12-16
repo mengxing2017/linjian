@@ -131,23 +131,6 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         (first, second),
         (Ok(_), Err(Error::Conflict)) | (Err(Error::Conflict), Ok(_))
     ));
-    let display = app
-        .operations
-        .execute(&root, Some(school), Command::Display)
-        .await
-        .unwrap();
-    assert_eq!(
-        display["home_entries"]["items"][0]["id"],
-        entry_id.to_string()
-    );
-    assert_eq!(
-        display["home_entries"]["items"][0]["icon_visual"],
-        json!({"version":2,"asset_key":"star","tone":"rose"})
-    );
-    assert_eq!(
-        display["home_entries"]["items"][0]["action"],
-        json!({"kind":"mini_program","target_title":"校内活动"})
-    );
     let resolve = |school, revision| {
         execute(
             school,
@@ -162,12 +145,6 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         json!({"kind":"mini_program","target_title":"校内活动","short_link":"#小程序://校内活动/FixtureToken"})
     );
     assert!(matches!(resolve(schools[1], 1).await, Err(Error::NotFound)));
-    assert!(
-        display["home_entries"]["items"][1]["action"]["image_url"]
-            .as_str()
-            .unwrap()
-            .ends_with(&format!("/{image_id}/image?revision=1"))
-    );
     let download = |school, revision| {
         app.operations.download(
             &root,
@@ -183,12 +160,6 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         download(schools[1], 1).await,
         Err(Error::NotFound)
     ));
-    let other = app
-        .operations
-        .execute(&root, Some(schools[1]), Command::Display)
-        .await
-        .unwrap();
-    assert_eq!(other["home_entries"]["items"], json!([]));
 
     let post_options = || Command::PostOptions {
         page: Default::default(),
@@ -321,13 +292,6 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
             .await,
         Err(Error::Forbidden)
     ));
-    assert_eq!(
-        app.operations
-            .execute(&student, Some(school), Command::Display)
-            .await
-            .unwrap()["home_entries"],
-        display["home_entries"]
-    );
     assert!(
         app.operations
             .download(
@@ -356,6 +320,32 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     );
 
     database::migrate(&pool).await.unwrap();
+    let display = |actor, scope| app.operations.execute(actor, Some(scope), Command::Display);
+    let root_display = display(&root, school).await.unwrap();
+    assert!(
+        root_display["home_entries"]["items"][1]["action"]["image_url"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("/{image_id}/image?revision=1"))
+    );
+    let entry = &root_display["home_entries"]["items"][0];
+    assert_eq!(entry["id"], entry_id.to_string());
+    assert_eq!(
+        entry["icon_visual"],
+        json!({"version":2,"asset_key":"star","tone":"rose"})
+    );
+    assert_eq!(
+        entry["action"],
+        json!({"kind":"mini_program","target_title":"校内活动"})
+    );
+    assert_eq!(
+        display(&root, schools[1]).await.unwrap()["home_entries"]["items"],
+        json!([])
+    );
+    assert_eq!(
+        display(&student, school).await.unwrap()["home_entries"],
+        root_display["home_entries"]
+    );
     let catalog: Value = sqlx::query_scalar("SELECT forum_permission_catalog()")
         .fetch_one(&pool)
         .await
