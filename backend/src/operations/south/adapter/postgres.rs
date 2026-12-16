@@ -80,7 +80,7 @@ fn read_command(command: &Command) -> bool {
             | Command::FeedbackList(_)
             | Command::FeedbackGet(_)
             | Command::Display
-    ) || matches!(command, Command::HomeEntries(command) if !matches!(command, crate::operations::domain::home_entries::Command::Publish(_)))
+    ) || matches!(command, Command::HomeEntries(command) if command.is_read())
         || matches!(command, Command::Services(command) if services::read_command(command))
         || matches!(command, Command::HomePopups(command) if command.is_read())
 }

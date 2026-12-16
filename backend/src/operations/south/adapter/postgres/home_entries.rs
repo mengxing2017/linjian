@@ -1,6 +1,6 @@
 use super::*;
 use crate::operations::domain::{
-    home_entries::{Action, Carousel, Command, Config, Entry, icons},
+    home_entries::{Action, Carousel, Change, Command, Config, Entry, icons},
     operation_icons,
     services::decode,
 };
@@ -104,6 +104,213 @@ pub(super) async fn display(
     Ok(json!({"id":school,"revision":config.revision,"carousel":config.carousel,"items":items}))
 }
 
+async fn management(
+    tx: &mut Transaction<'_, Postgres>,
+    school: Uuid,
+    config: Config,
+) -> Result<Value> {
+    let at = Utc::now();
+    let mut statuses = serde_json::Map::new();
+    for entry in &config.items {
+        let status = if !entry.active {
+            "not_displayed"
+        } else if entry.ends_at.is_some_and(|end| end <= at) {
+            "ended"
+        } else if entry.starts_at.is_some_and(|start| at < start) {
+            "scheduled"
+        } else if destination(tx, school, entry, false).await?.is_some() {
+            "displaying"
+        } else {
+            "unavailable"
+        };
+        statuses.insert(entry.id.to_string(), json!(status));
+    }
+    Ok(json!({"id":school,"server_time":at,"config":config,"display_statuses":statuses}))
+}
+
+async fn advance(
+    tx: &mut Transaction<'_, Postgres>,
+    school: Uuid,
+    actor: &Actor,
+    revision: i64,
+    carousel: &Carousel,
+) -> Result<()> {
+    let next = revision.checked_add(1).ok_or(Error::Conflict)?;
+    let updated = sqlx::query("INSERT INTO operation_home_entry_configs(school_id,revision,autoplay,interval_seconds,edited_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT(school_id) DO UPDATE SET revision=excluded.revision,autoplay=excluded.autoplay,interval_seconds=excluded.interval_seconds,edited_by=excluded.edited_by,updated_at=now() WHERE operation_home_entry_configs.revision=$6")
+        .bind(school).bind(next).bind(carousel.autoplay).bind(i16::from(carousel.interval_seconds)).bind(actor.id).bind(revision).execute(&mut **tx).await?;
+    if updated.rows_affected() != 1 {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}
+
+async fn validate_entry(
+    tx: &mut Transaction<'_, Postgres>,
+    school: Uuid,
+    entry: &mut Entry,
+) -> Result<()> {
+    entry.validate()?;
+    if entry.active && destination(tx, school, entry, true).await?.is_none() {
+        return Err(Error::Invalid(format!(
+            "入口「{}」的目标不可用",
+            entry.title
+        )));
+    }
+    Ok(())
+}
+
+async fn update_entry(
+    tx: &mut Transaction<'_, Postgres>,
+    school: Uuid,
+    entry: &Entry,
+) -> Result<()> {
+    sqlx::query("UPDATE operation_home_entry_items SET item=$3 WHERE school_id=$1 AND id=$2")
+        .bind(school)
+        .bind(entry.id)
+        .bind(json!(entry))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn change_config(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &Actor,
+    school: Uuid,
+    revision: i64,
+    change: Change,
+) -> Result<Value> {
+    preview::platform_school_write(tx, actor, school).await?;
+    require(revision >= 0, "版本无效")?;
+    let current: Option<i64> = sqlx::query_scalar(
+        "SELECT revision FROM operation_home_entry_configs WHERE school_id=$1 FOR UPDATE",
+    )
+    .bind(school)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let before = config(tx, school).await?;
+    if current.unwrap_or_default() != revision || before.revision != revision {
+        return Err(Error::Conflict);
+    }
+    let find = |id| {
+        before
+            .items
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or(Error::NotFound)
+    };
+    if let Change::Status(id, active) = &change {
+        if find(*id)?.active == *active {
+            return management(tx, school, before).await;
+        }
+    }
+    let carousel = if let Change::Carousel(ref carousel) = change {
+        carousel
+    } else {
+        &before.carousel
+    };
+    carousel.validate()?;
+    advance(tx, school, actor, revision, carousel).await?;
+    let (action, object, detail) = match change {
+        Change::Create(mut entry) => {
+            require(before.items.len() < 100, "快捷入口数量不能超过 100 条")?;
+            require(find(entry.id).is_err(), "入口编号重复")?;
+            entry.active = false;
+            entry.validate()?;
+            sqlx::query("INSERT INTO operation_home_entry_items(school_id,id,sort_order,item) SELECT $1,$2,COALESCE(MAX(sort_order)+1,0),$3 FROM operation_home_entry_items WHERE school_id=$1")
+                .bind(school).bind(entry.id).bind(json!(entry)).execute(&mut **tx).await?;
+            (
+                "operation.home_entry.create",
+                entry.id,
+                json!({"after":entry}),
+            )
+        }
+        Change::Edit(id, mut entry) => {
+            let previous = find(id)?;
+            require(entry.id == id, "入口编号与请求路径不一致")?;
+            entry.active = previous.active;
+            entry.icon_tone = entry.icon_tone.or(previous.icon_tone);
+            validate_entry(tx, school, &mut entry).await?;
+            update_entry(tx, school, &entry).await?;
+            (
+                "operation.home_entry.edit",
+                id,
+                json!({"before":previous,"after":entry}),
+            )
+        }
+        Change::Status(id, active) => {
+            let previous = find(id)?;
+            let mut entry = previous.clone();
+            entry.active = active;
+            if active {
+                require(
+                    entry.ends_at.is_none_or(|end| end > Utc::now()),
+                    "请先更新已结束的展示时间",
+                )?;
+                validate_entry(tx, school, &mut entry).await?;
+            }
+            update_entry(tx, school, &entry).await?;
+            (
+                if active {
+                    "operation.home_entry.enable"
+                } else {
+                    "operation.home_entry.stop"
+                },
+                id,
+                json!({"before":previous.active,"after":active}),
+            )
+        }
+        Change::Delete(id) => {
+            let previous = find(id)?;
+            require(!previous.active, "请先停止入口再删除")?;
+            sqlx::query("DELETE FROM operation_home_entry_items WHERE school_id=$1 AND id=$2")
+                .bind(school)
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+            (
+                "operation.home_entry.delete",
+                id,
+                json!({"before":previous}),
+            )
+        }
+        Change::Order(ids) => {
+            let previous: Vec<_> = before.items.iter().map(|entry| entry.id).collect();
+            require(
+                ids.len() == previous.len()
+                    && ids.iter().collect::<std::collections::HashSet<_>>()
+                        == previous.iter().collect(),
+                "排序必须包含当前学校的全部入口，且不能重复",
+            )?;
+            sqlx::query("UPDATE operation_home_entry_items SET sort_order=sort_order+(SELECT COALESCE(MAX(sort_order)+1,0) FROM operation_home_entry_items WHERE school_id=$1) WHERE school_id=$1")
+                .bind(school).execute(&mut **tx).await?;
+            sqlx::query("UPDATE operation_home_entry_items AS item SET sort_order=(ordered.position-1)::integer FROM unnest($2::uuid[]) WITH ORDINALITY AS ordered(id,position) WHERE item.school_id=$1 AND item.id=ordered.id")
+                .bind(school).bind(&ids).execute(&mut **tx).await?;
+            (
+                "operation.home_entry.order",
+                school,
+                json!({"before":previous,"after":ids}),
+            )
+        }
+        Change::Carousel(carousel) => (
+            "operation.home_entry.carousel",
+            school,
+            json!({"before":before.carousel,"after":carousel}),
+        ),
+    };
+    let after = config(tx, school).await?;
+    audit(
+        tx,
+        actor,
+        Some(school),
+        action,
+        object,
+        json!({"revision":after.revision,"change":detail}),
+    )
+    .await?;
+    management(tx, school, after).await
+}
+
 async fn current_entry(
     tx: &mut Transaction<'_, Postgres>,
     school: Uuid,
@@ -151,7 +358,11 @@ pub(super) async fn execute(
     match command {
         Command::Read => {
             preview::platform_school_read(tx, actor, school).await?;
-            Ok(json!({"id":school,"server_time":Utc::now(),"config":config(tx,school).await?}))
+            let current = config(tx, school).await?;
+            management(tx, school, current).await
+        }
+        Command::Change { revision, change } => {
+            change_config(tx, actor, school, revision, change).await
         }
         Command::Publish(mut input) => {
             preview::platform_school_write(tx, actor, school).await?;
@@ -169,11 +380,7 @@ pub(super) async fn execute(
                 }
             }
             let revision = input.revision.checked_add(1).ok_or(Error::Conflict)?;
-            let updated = sqlx::query("INSERT INTO operation_home_entry_configs(school_id,revision,autoplay,interval_seconds,edited_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT(school_id) DO UPDATE SET revision=excluded.revision,autoplay=excluded.autoplay,interval_seconds=excluded.interval_seconds,edited_by=excluded.edited_by,updated_at=now() WHERE operation_home_entry_configs.revision=$6")
-                .bind(school).bind(revision).bind(input.carousel.autoplay).bind(i16::from(input.carousel.interval_seconds)).bind(actor.id).bind(input.revision).execute(&mut **tx).await?;
-            if updated.rows_affected() != 1 {
-                return Err(Error::Conflict);
-            }
+            advance(tx, school, actor, input.revision, &input.carousel).await?;
             sqlx::query("DELETE FROM operation_home_entry_items WHERE school_id=$1")
                 .bind(school)
                 .execute(&mut **tx)
@@ -192,7 +399,7 @@ pub(super) async fn execute(
                 json!({"before":before,"after":published}),
             )
             .await?;
-            Ok(json!({"id":school,"server_time":Utc::now(),"config":published}))
+            management(tx, school, published).await
         }
         Command::Preview(mut preview) => {
             super::preview::platform_school_read(tx, actor, school).await?;

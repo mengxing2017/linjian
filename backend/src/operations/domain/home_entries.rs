@@ -76,9 +76,25 @@ pub struct Preview {
 pub enum Command {
     Read,
     Publish(Config),
+    Change { revision: i64, change: Change },
     Preview(Preview),
     Icons,
     Resolve { id: Uuid, revision: i64 },
+}
+
+pub enum Change {
+    Create(Entry),
+    Edit(Uuid, Entry),
+    Status(Uuid, bool),
+    Delete(Uuid),
+    Order(Vec<Uuid>),
+    Carousel(Carousel),
+}
+
+impl Command {
+    pub fn is_read(&self) -> bool {
+        !matches!(self, Self::Publish(_) | Self::Change { .. })
+    }
 }
 
 impl Entry {
@@ -87,65 +103,75 @@ impl Entry {
             && self.starts_at.is_none_or(|start| start <= at)
             && self.ends_at.is_none_or(|end| end > at)
     }
+
+    pub fn validate(&mut self) -> Result<()> {
+        let entry = self;
+        require(!entry.id.is_nil(), "入口编号无效")?;
+        require(
+            !entry.title.chars().any(char::is_control),
+            "名称不能含控制字符",
+        )?;
+        entry.title = text(&entry.title, 1, 8)?;
+        require(
+            icons().any(|icon| icon.key == entry.icon_key),
+            "图标不在预置目录中",
+        )?;
+        require(
+            entry
+                .starts_at
+                .zip(entry.ends_at)
+                .is_none_or(|(start, end)| start < end),
+            "结束时间必须晚于开始时间",
+        )?;
+        match &mut entry.action {
+            Action::Image {
+                asset_id,
+                description,
+            } => {
+                require(
+                    !entry.active || asset_id.is_some(),
+                    "启用入口前请上传展示图片",
+                )?;
+                *description = text(description, 0, 255)?;
+            }
+            Action::InternalPage {
+                page,
+                object_id: None,
+            } if !entry.active && matches!(page.as_str(), "feed" | "post") => {}
+            Action::InternalPage { page, object_id } => require(
+                page == "post" && object_id.is_some_and(|id| !id.is_nil()),
+                "请选择目标帖子，首页目标已停用",
+            )?,
+            Action::MiniProgram { short_link } => {
+                *short_link = short_link.trim().to_owned();
+                require(
+                    (!entry.active && short_link.is_empty()) || valid_short_link(short_link),
+                    "请填写有效的微信小程序短链",
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Carousel {
+    pub fn validate(&self) -> Result<()> {
+        require(
+            (3..=15).contains(&self.interval_seconds),
+            "轮播间隔须为 3–15 秒",
+        )
+    }
 }
 
 impl Config {
     pub fn validate(&mut self) -> Result<()> {
         require(self.revision >= 0, "版本无效")?;
-        require(
-            (3..=15).contains(&self.carousel.interval_seconds),
-            "轮播间隔须为 3–15 秒",
-        )?;
+        self.carousel.validate()?;
         require(self.items.len() <= 100, "快捷入口数量不能超过 100 条")?;
         let mut ids = HashSet::new();
         for entry in &mut self.items {
-            require(
-                !entry.id.is_nil() && ids.insert(entry.id),
-                "入口编号重复或无效",
-            )?;
-            require(
-                !entry.title.chars().any(char::is_control),
-                "名称不能含控制字符",
-            )?;
-            entry.title = text(&entry.title, 1, 8)?;
-            require(
-                icons().any(|icon| icon.key == entry.icon_key),
-                "图标不在预置目录中",
-            )?;
-            require(
-                entry
-                    .starts_at
-                    .zip(entry.ends_at)
-                    .is_none_or(|(start, end)| start < end),
-                "结束时间必须晚于开始时间",
-            )?;
-            match &mut entry.action {
-                Action::Image {
-                    asset_id,
-                    description,
-                } => {
-                    require(
-                        !entry.active || asset_id.is_some(),
-                        "启用入口前请上传展示图片",
-                    )?;
-                    *description = text(description, 0, 255)?;
-                }
-                Action::InternalPage {
-                    page,
-                    object_id: None,
-                } if !entry.active && matches!(page.as_str(), "feed" | "post") => {}
-                Action::InternalPage { page, object_id } => require(
-                    page == "post" && object_id.is_some_and(|id| !id.is_nil()),
-                    "请选择目标帖子，首页目标已停用",
-                )?,
-                Action::MiniProgram { short_link } => {
-                    *short_link = short_link.trim().to_owned();
-                    require(
-                        (!entry.active && short_link.is_empty()) || valid_short_link(short_link),
-                        "请填写有效的微信小程序短链",
-                    )?;
-                }
-            }
+            require(ids.insert(entry.id), "入口编号重复")?;
+            entry.validate()?;
         }
         Ok(())
     }
