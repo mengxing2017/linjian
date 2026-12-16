@@ -96,6 +96,12 @@ async fn serve_inner(
             crate::config::http_admission::Mode::from_env().map_err(std::io::Error::other)?;
         options.http_queues =
             crate::config::http_admission::Queues::from_env().map_err(std::io::Error::other)?;
+        options.post_read_cache =
+            crate::community::south::adapter::postgres::PostReadCacheSettings::from_env(
+                &options.files.config.storage.filesystem_root,
+                options.files.store_id,
+            )
+            .map_err(std::io::Error::other)?;
         options
     } else {
         bootstrap::Options::from_env_with_files(local, files).map_err(std::io::Error::other)?

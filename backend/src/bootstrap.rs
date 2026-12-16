@@ -10,6 +10,7 @@ pub struct Options {
     pub statistics: crate::statistics::config::Config,
     pub files: crate::media::south::adapter::filesystem::Files,
     pub school_changes: crate::school_changes::south::adapter::postgres::Settings,
+    pub post_read_cache: crate::community::south::adapter::postgres::PostReadCacheSettings,
 }
 impl Options {
     pub fn from_env(local: bool) -> Result<Self, String> {
@@ -30,6 +31,11 @@ impl Options {
             endpoints: crate::config::origins::PublicEndpoints::from_env(local)?,
             insecure_local_auth: local,
             statistics: crate::statistics::config::Config::from_env()?,
+            post_read_cache:
+                crate::community::south::adapter::postgres::PostReadCacheSettings::from_env(
+                    &files.config.storage.filesystem_root,
+                    files.store_id,
+                )?,
             school_changes: crate::school_changes::south::adapter::postgres::Settings::from_env(
                 &files,
             )
@@ -57,6 +63,7 @@ impl Options {
             endpoints: crate::config::origins::PublicEndpoints::local_admin(),
             insecure_local_auth: true,
             statistics: Default::default(),
+            post_read_cache: Default::default(),
             school_changes,
             files,
         }
@@ -109,6 +116,7 @@ pub struct Application {
     pub media: crate::media::north::local::Service,
 }
 pub fn build_application(pool: PgPool, options: Options) -> Application {
+    let post_read_cache = options.post_read_cache.clone();
     let files = options.files.clone();
     let admin_captcha = options.admin_captcha.clone();
     Application {
@@ -194,7 +202,10 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
             ),
         ),
         community: crate::community::north::local::Service(
-            crate::community::south::adapter::postgres::Repository::new(pool.clone()),
+            crate::community::south::adapter::postgres::Repository::with_post_cache(
+                pool.clone(),
+                post_read_cache,
+            ),
         ),
         integrations: crate::integrations::north::local::Service::new(pool.clone()),
         media: crate::media::north::local::Service(

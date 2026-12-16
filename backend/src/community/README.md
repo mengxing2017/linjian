@@ -20,6 +20,16 @@
 
 小程序首页学校标题旁进入 `/pages/index/search` 的独立搜索页，空输入不请求列表；`view=mine`、`view=collect` 仍进入个人列表。搜索结果只保存在页面内，分页及重试使用已提交关键词，切换学校或账号时使旧结果失效。`backend/tests/post_search/search.rs` 覆盖字面匹配、权限、JSON:API 分页、排序与只读边界。
 
+## 帖子读取缓存
+
+`LINJIAN_POST_CACHE_MODE` 默认 `hybrid`，依次尝试内存、本地硬盘和 PostgreSQL。可设为 `memory` 仅启用内存，或设为 `off` 关闭缓存。首页缓存覆盖默认 10 条摘要首屏。`LINJIAN_POST_CACHE_DETAIL=true` 单独启用公开帖子详情缓存。开关由 API 实例启动时读取。
+
+`hybrid` 默认使用本地媒体存储根下的私有 `.post-cache` 目录，默认命名空间为媒体存储卷标识。多实例部署时，可以在各实例分别用 `LINJIAN_POST_CACHE_DIR` 指定独占的本地持久卷绝对路径。恢复数据库或替换数据集时，清理缓存目录或用 `LINJIAN_POST_CACHE_NAMESPACE` 轮换命名空间。磁盘目录不可用时使用内存缓存并记录错误。实例重启后按当前版本和有效期读取硬盘缓存。
+
+学校版本随影响公开帖子投影的写事务更新。读取时核对当前授权与学校版本，再组装观看者的个人状态。Moka 合并同键回源并短暂缓存回源错误。同机硬盘使用 Tokio 文件接口写入带校验的 JSON 条目。详情浏览计数沿用原有有界更新。
+
+使用 `linjian_post_cache_reads_total` 按读取类型和来源比较命中与回源，结合 `linjian_post_cache_access_seconds`、`linjian_post_cache_origin_rejected_total`、`linjian_post_cache_disk_bytes` 和 `linjian_post_cache_disk_errors_total` 观察鉴权、并发及磁盘预算。首页专项压测使用 `read-first-page-burst`。
+
 ## 通知未读汇总
 
 `GET /api/v1/schools/{school}/notification-summary` 返回当前认证账号在指定学校可访问通知的未读总数，JSON:API 类型为 `notification-summaries`，资源 ID 与 `school_id` 均为学校 UUID，`unread_count` 为非负整数。该响应是个人汇总而非学校公共数据，使用 `private, no-store`。

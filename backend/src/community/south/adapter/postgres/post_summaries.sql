@@ -4,14 +4,14 @@ ELSE jsonb_build_object(
  '_summary_content',p.content,'tags',p.tags,'audit_status',p.audit_status,
  'visibility',p.visibility,'audience',p.audience,'admin_author_only',p.admin_author_only,'browse',p.browse,'is_top',p.is_top,
  'revision',p.revision,'display_published_at',p.display_published_at,
- 'author_name',(SELECT coalesce(u.nickname,a.display_name) FROM accounts a LEFT JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=p.author_id),
+ 'author_name',CASE WHEN $3 IS NOT NULL THEN (SELECT coalesce(u.nickname,a.display_name) FROM accounts a LEFT JOIN miniapp_users u ON u.account_id=a.id WHERE a.id=p.author_id) END,
  'like_count',(SELECT count(*) FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND kind='like'),
  'collect_count',(SELECT count(*) FROM post_reactions WHERE school_id=p.school_id AND post_id=p.id AND kind='collect'),
  'comment_count',(SELECT count(*) FROM comments WHERE school_id=p.school_id AND post_id=p.id AND audit_status='approved' AND visibility='visible' AND NOT deleted),
  'image_previews',linjian_post_image_items(p.id),
  'image_count',(SELECT count(*) FROM post_images WHERE post_id=p.id),
  'cover',(SELECT '/api/v1/schools/'||i.school_id||'/media/'||i.asset_id FROM post_images i WHERE i.post_id=p.id ORDER BY i.position LIMIT 1)
-) || linjian_author_avatar(p.author_id,p.school_id,'posts',p.id) END
+) || CASE WHEN $3 IS NULL THEN '{}'::jsonb ELSE linjian_author_avatar(p.author_id,p.school_id,'posts',p.id) END END
 FROM (
  SELECT p.*
  FROM posts p JOIN accounts a ON a.id=p.author_id

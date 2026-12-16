@@ -1,12 +1,15 @@
 use super::*;
 
-enum PostListProjection {
+pub(super) enum PostListProjection {
     Full,
     Summary,
 }
 
 impl crate::community::south::port::PostQueries for Repository {
     async fn post_summaries(&self, actor: &Actor, school: Uuid, page: Page) -> Result<Vec<Value>> {
+        if let Some(rows) = self.cached_first_page(actor, school, &page).await? {
+            return Ok(rows);
+        }
         self.post_list(actor, school, page, PostListProjection::Summary)
             .await
     }
@@ -32,7 +35,7 @@ impl Repository {
         self.post_list(a, s, p, PostListProjection::Full).await
     }
 
-    async fn post_list(
+    pub(super) async fn post_list(
         &self,
         a: &Actor,
         s: Uuid,
@@ -103,6 +106,13 @@ impl Repository {
             .collect()
     }
     pub async fn detail(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<Value> {
+        if let Some(row) = self.cached_public_detail(a, s, id).await? {
+            return Ok(row);
+        }
+        self.uncached_detail(a, s, id).await
+    }
+
+    pub(super) async fn uncached_detail(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<Value> {
         crate::schools::south::adapter::postgres::Repository(self.0.clone())
             .require_active(s)
             .await?;
@@ -118,7 +128,17 @@ impl Repository {
                 id,
             ));
         }
-        let mut v = crate::community::domain::public_post::project(v)?;
+        let v = crate::community::domain::public_post::project(v)?;
+        Ok(self.with_browse_count(a, s, id, v).await)
+    }
+
+    pub(super) async fn with_browse_count(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        mut v: Value,
+    ) -> Value {
         // Reading content must not queue behind a moderation/edit transaction.
         // View statistics are best effort; no background task or retry is spawned.
         let counted = tokio::time::timeout(std::time::Duration::from_millis(250), async {
@@ -138,6 +158,6 @@ impl Repository {
         if let Ok(Ok(Some(browse))) = counted {
             v["browse"] = json!(browse);
         }
-        Ok(v)
+        v
     }
 }

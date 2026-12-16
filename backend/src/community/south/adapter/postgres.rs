@@ -7,12 +7,14 @@ mod hot_posts;
 mod hot_ranking_admin;
 mod interaction;
 mod notifications;
+mod post_cached_reads;
 mod post_commands;
 mod post_content;
 mod post_import;
 mod post_management;
 mod post_order;
 mod post_queries;
+mod post_read_cache;
 mod post_recommendation;
 mod post_search;
 pub mod post_seed;
@@ -23,11 +25,25 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 #[derive(Clone)]
-pub struct Repository(pub PgPool, hot_posts::RankingCache);
+pub struct Repository(
+    pub PgPool,
+    hot_posts::RankingCache,
+    Option<post_read_cache::Cache>,
+);
+
+pub use post_read_cache::Settings as PostReadCacheSettings;
 
 impl Repository {
     pub fn new(pool: PgPool) -> Self {
-        Self(pool, hot_posts::ranking_cache())
+        Self::with_post_cache(pool, PostReadCacheSettings::Off)
+    }
+
+    pub fn with_post_cache(pool: PgPool, settings: PostReadCacheSettings) -> Self {
+        Self(
+            pool,
+            hot_posts::ranking_cache(),
+            post_read_cache::Cache::new(settings),
+        )
     }
 }
 
