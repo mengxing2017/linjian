@@ -23,6 +23,8 @@ pub struct AccountNotificationQuery {
     pub size: Option<String>,
     pub kind: Option<String>,
     pub category: Option<String>,
+    #[serde(default)]
+    pub verification_results: bool,
 }
 impl AccountNotificationQuery {
     pub fn page(&self) -> Result<Page> {
@@ -49,7 +51,12 @@ impl AccountNotificationQuery {
             (None, Some("system")) => Ok(Some("system")),
             (
                 Some(
-                    kind @ ("comment" | "like" | "follow" | "moderation" | "school_change_result"),
+                    kind @ ("comment"
+                    | "like"
+                    | "follow"
+                    | "moderation"
+                    | "school_change_result"
+                    | "verification_result"),
                 ),
                 None,
             ) => Ok(Some(kind)),

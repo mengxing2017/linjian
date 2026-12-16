@@ -1,5 +1,6 @@
 SELECT jsonb_build_object(
  'id',a.id,'school_id',s.id,'nickname',u.nickname,'school_name',s.name,'calculated_at',transaction_timestamp(),
+ 'verification_badges',linjian_verification_badges($2,$1),
  'preference_revision',CASE WHEN $2=$3 THEN coalesce(pref.revision,0) END,
  'write_allowed',EXISTS(SELECT 1 FROM miniapp_users vu WHERE vu.account_id=$3 AND linjian_miniapp_status(vu.status,vu.ban_expires_at,statement_timestamp())='normal'),
  'viewer',jsonb_build_object(

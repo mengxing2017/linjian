@@ -10,7 +10,7 @@ WITH school_access AS MATERIALIZED (
     FROM notifications n
     WHERE n.account_id=$2 AND n.read_at IS NULL AND n.deleted_at IS NULL
       AND (
-          (n.scope='account' AND n.kind='school_change_result')
+          (n.scope='account' AND n.kind IN ('school_change_result','verification_result'))
           OR (n.scope='school' AND n.school_id=$1
               AND n.kind NOT IN ('comment','moderation')
               AND (SELECT allowed FROM school_access))
@@ -36,7 +36,7 @@ SELECT count(*) AS total,
        count(*) FILTER(WHERE kind='comment') AS comment,
        count(*) FILTER(WHERE kind='like') AS likes,
        count(*) FILTER(WHERE kind='follow') AS follow,
-       count(*) FILTER(WHERE kind IN ('moderation','school_change_result')) AS system
+       count(*) FILTER(WHERE kind IN ('moderation','school_change_result','verification_result')) AS system
 FROM visible n
 WHERE NOT EXISTS (
     SELECT 1 FROM posts hidden_post

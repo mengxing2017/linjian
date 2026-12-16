@@ -15,8 +15,8 @@ async fn profile(
 ) -> Result<ApiResponse> {
     let profile = app.community.user_profile(&actor, school, user).await?;
     let calculated_at = profile.calculated_at;
-    Ok(resource("community-user-profiles", profile)
-        .meta(serde_json::json!({"calculated_at":calculated_at})))
+    let meta = serde_json::json!({"calculated_at":calculated_at,"verification_badges":profile.verification_badges});
+    Ok(resource("community-user-profiles", profile).meta(meta))
 }
 async fn list(
     State(app): State<Application>,

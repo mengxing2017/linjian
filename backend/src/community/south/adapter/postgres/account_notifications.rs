@@ -57,7 +57,7 @@ async fn account_scope(
 }
 fn visibility() -> String {
     format!(
-        "n.account_id=$2 AND ((n.scope='account' AND n.kind='school_change_result' AND n.deleted_at IS NULL) OR (n.scope='school' AND ({}) AND EXISTS(SELECT 1 FROM schools s JOIN school_memberships m ON m.school_id=s.id WHERE s.id=$1 AND s.active AND m.account_id=$2 AND m.role<>'revoked')))",
+        "n.account_id=$2 AND ((n.scope='account' AND n.kind IN ('school_change_result','verification_result') AND n.deleted_at IS NULL) OR (n.scope='school' AND ({}) AND EXISTS(SELECT 1 FROM schools s JOIN school_memberships m ON m.school_id=s.id WHERE s.id=$1 AND s.active AND m.account_id=$2 AND m.role<>'revoked')))",
         include_str!("notification_visibility.sql")
     )
 }
@@ -98,7 +98,7 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
                    AND linjian_community_user(n.school_id,$2)
                    AND linjian_community_user(n.school_id,follower.account_id)
              )) ELSE '{{}}'::jsonb END
-             FROM notifications n WHERE ({}) AND ($5::text IS NULL OR n.kind=$5 OR ($5='system' AND n.kind IN ('moderation','school_change_result'))) ORDER BY n.created_at DESC,n.id DESC LIMIT $3 OFFSET $4",
+             FROM notifications n WHERE ({}) AND (n.kind<>'verification_result' OR $7 OR $5='verification_result') AND ($5::text IS NULL OR n.kind=$5 OR ($5='system' AND n.kind IN ('moderation','school_change_result','verification_result'))) ORDER BY n.created_at DESC,n.id DESC LIMIT $3 OFFSET $4",
             include_str!("notification_target.sql"),
             visibility()
         );
@@ -109,6 +109,7 @@ impl crate::community::south::port::AccountNotificationStore for Repository {
             .bind(offset)
             .bind(filter)
             .bind(false)
+            .bind(query.verification_results)
             .fetch_all(&mut *tx)
             .await?;
         tx.commit().await?;

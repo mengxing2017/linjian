@@ -46,6 +46,8 @@ pub struct UserProfile {
     pub school_name: String,
     pub avatar_url: Option<String>,
     pub avatar_version: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub verification_badges: Vec<String>,
     pub stats: ProfileStats,
     pub viewer: ProfileViewer,
     #[serde(skip_serializing_if = "Option::is_none")]

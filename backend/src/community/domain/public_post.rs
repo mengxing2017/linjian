@@ -85,6 +85,7 @@ fn project_fields(value: Value, summary: bool) -> Result<Value> {
         "author_name",
         "author_avatar_url",
         "author_avatar_version",
+        "verification_badges",
         "like_count",
         "collect_count",
         "comment_count",
