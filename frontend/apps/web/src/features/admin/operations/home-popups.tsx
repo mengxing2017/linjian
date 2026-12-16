@@ -180,8 +180,9 @@ function Editor({ school, item, generic, canEdit, canPublish, onChange }: {
       </Form.Item>}
       {config.style === 'poster' && <Form.Item label="替代文字" required><Input aria-label="替代文字" maxLength={255} value={config.alt} onChange={event => update({ alt: event.target.value })} /></Form.Item>}
       <Form.Item label="站内动作"><Select aria-label="站内动作" value={action} disabled={!generic || !canEdit}
-        options={[{ value: 'none', label: '无' }, { value: 'feed', label: '打开首页' }, ...(school ? [{ value: 'post', label: '打开本校公开帖子' }] : [])]}
-        onChange={value => update({ action: value === 'none' ? { kind: 'none' } : { kind: 'internal_page', page: value === 'post' ? 'post' : 'feed' } })} /></Form.Item>
+        options={[{ value: 'none', label: '无' }, ...(school ? [{ value: 'post', label: '打开本校公开帖子' }] : [])]}
+        labelRender={({ value, label }) => value === 'feed' ? '旧配置（首页）' : label}
+        onChange={value => update({ action: value === 'post' ? { kind: 'internal_page', page: 'post' } : { kind: 'none' } })} /></Form.Item>
       {action === 'post' && <Form.Item label="公开帖子" required><Select aria-label="公开帖子" showSearch filterOption={false} onSearch={setPostSearch} value={postId ?? undefined}
         options={(posts.data?.items ?? []).map(post => ({ value: post.id, label: post.display_label }))}
         onChange={object_id => update({ action: { kind: 'internal_page', page: 'post', object_id } })} /></Form.Item>}
