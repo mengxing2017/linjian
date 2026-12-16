@@ -13,20 +13,26 @@ impl Repository {
         let mut tx = read_transaction(&self.0).await?;
         let pool_wait_ms = started.elapsed().as_millis() as u64;
         let asset: Uuid = match request {
+            MediaRequest::HomePopup { id, revision } => {
+                home_popups::image(&mut tx, actor, scope, *id, Some(*revision)).await?
+            }
             MediaRequest::HomeEntry { id, revision } => {
                 home_entries::image(&mut tx, actor, scope, *id, *revision).await?
             }
             MediaRequest::Published(id) => {
                 auth_read(&mut tx, actor, Some(scope), "member").await?;
                 let resources = effective_resources_with(&mut *tx, scope).await?;
-                let resource = resources
+                if let Some(resource) = resources
                     .iter()
                     .find(|value| value["id"].as_str() == Some(&id.to_string()))
-                    .ok_or(Error::NotFound)?;
-                let reference: ImageRef = serde_json::from_value(resource["image_ref"].clone())
-                    .map_err(|_| Error::NotFound)?;
-                let ImageRef::Asset { id } = reference;
-                id
+                {
+                    let reference: ImageRef = serde_json::from_value(resource["image_ref"].clone())
+                        .map_err(|_| Error::NotFound)?;
+                    let ImageRef::Asset { id } = reference;
+                    id
+                } else {
+                    home_popups::image(&mut tx, actor, scope, *id, None).await?
+                }
             }
             MediaRequest::Customer(kind) => {
                 auth_read(&mut tx, actor, Some(scope), "member").await?;
@@ -55,13 +61,18 @@ impl Repository {
             }
             MediaRequest::Resource(id) => {
                 let kind: String = sqlx::query_scalar(
-                    "SELECT kind FROM operation_resources WHERE id=$1 AND school_id=$2",
+                    "SELECT CASE WHEN kind='home_popup' AND popup_style='qrcode' AND action->>'kind'='none'
+                        AND popup_strategy IN ('always','daily','interval') THEN 'qrcode' ELSE kind END
+                     FROM operation_resources WHERE id=$1 AND school_id=$2",
                 )
                 .bind(id)
                 .bind(scope)
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or(Error::NotFound)?;
+                if kind == "home_popup" {
+                    return Err(Error::NotFound);
+                }
                 auth_read(
                     &mut tx,
                     actor,

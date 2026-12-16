@@ -22,6 +22,13 @@ impl<R: Store> Service<R> {
                 preview,
             )) => preview.config.validate()?,
             Command::Services(command) => command.validate()?,
+            Command::HomePopups(crate::operations::domain::home_popups::Command::Draft(
+                _,
+                draft,
+            )) => draft.configuration.validate()?,
+            Command::HomePopups(crate::operations::domain::home_popups::Command::List(query)) => {
+                query.validate()?
+            }
             Command::List { q, .. } | Command::FeedbackList(q) => q.validate()?,
             Command::Save { kind, input, .. } => input.validate(kind)?,
             Command::SaveCustomer(v) => v.validate()?,

@@ -56,6 +56,8 @@ pub const TABLES: &[&str] = &[
     "media_assets",
     "operational_media",
     "operation_resource_publications",
+    "operation_home_popup_drafts",
+    "operation_home_popup_events",
     "customer_config",
     "operation_config_revisions",
     "operation_metric_events",
@@ -133,7 +135,7 @@ pub async fn export(
     tx.commit().await?;
     lock.release().await?;
     Ok(Snapshot {
-        schema_version: 17,
+        schema_version: 18,
         digest: digest(&tables),
         tables,
         files: payloads,
@@ -146,7 +148,7 @@ pub async fn import(
     files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<Value> {
     require(
-        matches!(snapshot.schema_version, 16 | 17) && snapshot.digest == digest(&snapshot.tables),
+        matches!(snapshot.schema_version, 16..=18) && snapshot.digest == digest(&snapshot.tables),
         "快照版本或摘要不匹配",
     )?;
     require(
@@ -162,7 +164,13 @@ pub async fn import(
             .keys()
             .all(|table| table == "school_shortcut_overrides" || TABLES.contains(&table.as_str()))
             && TABLES.iter().all(|table| {
-                *table == "operation_service_tags" || snapshot.tables.contains_key(*table)
+                *table == "operation_service_tags"
+                    || snapshot.tables.contains_key(*table)
+                    || (snapshot.schema_version < 18
+                        && matches!(
+                            *table,
+                            "operation_home_popup_drafts" | "operation_home_popup_events"
+                        ))
             }),
         "快照表清单不完整",
     )?;
@@ -231,6 +239,7 @@ pub async fn import(
         "operation_resources",
         "operation_entry_versions",
         "operation_resource_publications",
+        "operation_home_popup_drafts",
         "forum_publication_snapshots",
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -273,8 +282,20 @@ pub async fn import(
             if *table == "file_assets" {
                 row["store_id"] = json!(files.store_id);
             }
+            if *table == "operation_resources" && snapshot.schema_version < 18 {
+                row["popup_priority"] = json!(0);
+                row["popup_alt"] = json!("");
+                row["popup_action_label"] = json!("");
+                row["popup_reminder"] = json!(1);
+                row["popup_needs_repair"] = json!(false);
+            }
             sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table}({quoted}) SELECT {quoted} FROM jsonb_populate_record(NULL::{table},$1)"))).bind(&row).execute(&mut *tx).await?;
         }
+    }
+    if snapshot.schema_version < 18 {
+        sqlx::raw_sql(include_str!("database/home_popup_cutover.sql"))
+            .execute(&mut *tx)
+            .await?;
     }
     // Validate the restored cyclic references before altering trigger configuration.
     sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
@@ -304,6 +325,7 @@ pub async fn import(
         "operation_resources",
         "operation_entry_versions",
         "operation_resource_publications",
+        "operation_home_popup_drafts",
         "forum_publication_snapshots",
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!(

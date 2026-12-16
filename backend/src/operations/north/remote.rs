@@ -15,6 +15,7 @@ use std::{collections::HashMap, net::SocketAddr};
 use uuid::Uuid;
 type Keys = Path<HashMap<String, String>>;
 mod home_entries;
+mod home_popups;
 mod services;
 fn key(p: &HashMap<String, String>, k: &str) -> Result<Uuid> {
     p.get(k).and_then(|v| v.parse().ok()).ok_or(Error::NotFound)
@@ -79,6 +80,9 @@ async fn save(
     input: Input,
 ) -> Result<ApiResponse> {
     let (k, t) = kind(&uri)?;
+    if k == "qrcode" {
+        return Err(Error::Invalid("请升级后台后在首页运营弹窗中编辑".into()));
+    }
     Ok(resource(
         t,
         a.operations
@@ -102,6 +106,9 @@ async fn delete(
     input: Input,
 ) -> Result<ApiResponse> {
     let (k, t) = kind(&uri)?;
+    if k == "qrcode" {
+        return Err(Error::Invalid("请升级后台后在首页运营弹窗中删除".into()));
+    }
     a.operations
         .execute(
             &actor,
@@ -349,6 +356,7 @@ pub fn router() -> Router<Application> {
         .route("/api/v1/schools/{school}/operations-display", get(display))
         .merge(services::router())
         .merge(home_entries::router())
+        .merge(home_popups::router())
         .route(
             "/api/v1/schools/{school}/customer-images/{kind}",
             get(customer_media),

@@ -8,6 +8,7 @@ use uuid::Uuid;
 mod action;
 pub use action::ResourceAction;
 pub mod home_entries;
+pub mod home_popups;
 pub mod operation_icons;
 pub mod services;
 
@@ -58,7 +59,14 @@ impl Query {
             self.status.as_deref().is_none_or(|s| {
                 matches!(
                     s,
-                    "" | "normal" | "hidden" | "open" | "resolved" | "dismissed"
+                    "" | "normal"
+                        | "hidden"
+                        | "open"
+                        | "resolved"
+                        | "dismissed"
+                        | "draft"
+                        | "scheduled"
+                        | "expired"
                 )
             }),
             "状态无效",

@@ -6,6 +6,7 @@ use serde_json::Value;
 use uuid::Uuid;
 pub enum Command {
     HomeEntries(home_entries::Command),
+    HomePopups(home_popups::Command),
     Services(crate::operations::domain::services::ServiceCommand),
     PostOptions {
         page: crate::business::Page,
@@ -45,6 +46,10 @@ pub enum Command {
 }
 #[derive(Clone)]
 pub enum MediaRequest {
+    HomePopup {
+        id: Uuid,
+        revision: i64,
+    },
     HomeEntry {
         id: Uuid,
         revision: i64,

@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 mod home_entries;
+mod home_popups;
 mod media;
 mod services;
 impl Repository {
@@ -81,6 +82,7 @@ fn read_command(command: &Command) -> bool {
             | Command::Display
     ) || matches!(command, Command::HomeEntries(command) if !matches!(command, crate::operations::domain::home_entries::Command::Publish(_)))
         || matches!(command, Command::Services(command) if services::read_command(command))
+        || matches!(command, Command::HomePopups(command) if command.is_read())
 }
 async fn auth(
     tx: &mut Transaction<'_, Postgres>,
@@ -135,7 +137,7 @@ async fn resource_get(
     kind: &str,
     id: Uuid,
 ) -> Result<Value> {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND r.kind=$2 AND r.id=$3 AND r.deleted_at IS NULL"))).bind(s).bind(kind).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND (r.kind=$2 OR ($2='qrcode' AND r.kind='home_popup' AND r.popup_style='qrcode' AND r.popup_publication IS NOT NULL AND r.popup_strategy IN ('always','daily','interval'))) AND r.id=$3 AND r.deleted_at IS NULL"))).bind(s).bind(kind).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)
 }
 async fn check_image(tx: &mut Transaction<'_, Postgres>, s: Option<Uuid>, id: Uuid) -> Result<()> {
     sqlx::query("SELECT id FROM operational_media WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 FOR SHARE").bind(id).bind(s).fetch_optional(&mut **tx).await?.ok_or(Error::Forbidden)?;
@@ -292,6 +294,9 @@ impl Store for Repository {
         };
         let result = match c {
             Command::HomeEntries(command) => home_entries::execute(&mut tx, a, s, command).await?,
+            Command::HomePopups(command) => {
+                home_popups::execute(&mut tx, &self.1, a, s, command).await?
+            }
             Command::Services(command) => services::execute(&mut tx, a, s, command).await?,
             Command::PostOptions { page, context } => {
                 let school = school(s)?;
@@ -299,7 +304,10 @@ impl Store for Repository {
                     crate::schools::domain::permissions::HOME_ENTRY_READ_CONTEXT => {
                         preview::platform_school_read(&mut tx, a, school).await?;
                     }
-                    "operation.banner.create" | "operation.banner.update" => {
+                    "operation.banner.create"
+                    | "operation.banner.update"
+                    | "operation.popup.create"
+                    | "operation.popup.update" => {
                         auth_read(&mut tx, a, s, &context).await?;
                     }
                     _ => return Err(Error::Forbidden),
@@ -328,8 +336,11 @@ impl Store for Repository {
                 .await?;
                 let scope = if q.defaults { None } else { s };
                 let (limit, offset) = q.page().fetch_bounds()?;
-                let mut rows:Vec<Value>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND r.kind=$2 AND r.deleted_at IS NULL AND r.title ILIKE '%'||$3||'%' AND ($4='' OR r.active=($4='normal')) AND ($5='' OR r.popup_strategy=$5) AND ($6='' OR r.action->>'kind'=$6) AND ($7::timestamptz IS NULL OR r.starts_at>=$7) AND ($8::timestamptz IS NULL OR r.ends_at<=$8) ORDER BY r.sort_order DESC,r.id ASC LIMIT $9 OFFSET $10"))).bind(scope).bind(kind).bind(needle(q.search.as_deref())).bind(q.status.unwrap_or_default()).bind(q.strategy.unwrap_or_default()).bind(q.action.unwrap_or_default()).bind(q.starts_at).bind(q.ends_at).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
+                let mut rows:Vec<Value>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND (r.kind=$2 OR ($2='qrcode' AND r.kind='home_popup' AND r.popup_style='qrcode' AND r.popup_publication IS NOT NULL AND r.popup_strategy IN ('always','daily','interval'))) AND r.deleted_at IS NULL AND r.title ILIKE '%'||$3||'%' AND ($4='' OR r.active=($4='normal')) AND ($5='' OR r.popup_strategy=$5) AND ($6='' OR r.action->>'kind'=$6) AND ($7::timestamptz IS NULL OR r.starts_at>=$7) AND ($8::timestamptz IS NULL OR r.ends_at<=$8) ORDER BY r.sort_order DESC,r.id ASC LIMIT $9 OFFSET $10"))).bind(scope).bind(&kind).bind(needle(q.search.as_deref())).bind(q.status.unwrap_or_default()).bind(q.strategy.unwrap_or_default()).bind(q.action.unwrap_or_default()).bind(q.starts_at).bind(q.ends_at).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
                 for row in &mut rows {
+                    if kind == "qrcode" {
+                        home_popups::legacy_row(row);
+                    }
                     if row["image_ref"].is_object()
                         && let Some(s) = s
                     {
@@ -352,7 +363,11 @@ impl Store for Repository {
                     ),
                 )
                 .await?;
-                resource_get(&mut tx, s, &kind, id).await?
+                let mut row = resource_get(&mut tx, s, &kind, id).await?;
+                if kind == "qrcode" {
+                    home_popups::legacy_row(&mut row);
+                }
+                row
             }
             Command::Save { kind, id, input: v } => {
                 auth(
@@ -601,9 +616,13 @@ impl Store for Repository {
                 }
                 let home = services::home_catalog(&mut tx, s).await?;
                 let now = chrono::Utc::now();
+                let popups = home_popups::candidates(&mut tx, s, now).await?;
+                let qrcode = home_popups::legacy_projection(&mut tx, s, &popups)
+                    .await?
+                    .or_else(|| rows.iter().find(|row| row["kind"] == "qrcode").cloned());
                 let config = home_entries::config(&mut tx, s).await?;
                 let entries = home_entries::display(&mut tx, s, &config, now, false).await?;
-                json!({"id":"current","server_time":now,"home_entries":entries,"shortcuts":home["shortcuts"],"config_token":home["token"],"qrcode":rows.iter().find(|r|r["kind"]=="qrcode"),"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
+                json!({"id":"current","server_time":now,"home_entries":entries,"home_popups":popups,"shortcuts":home["shortcuts"],"config_token":home["token"],"qrcode":qrcode,"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
             }
         };
         tx.commit().await?;

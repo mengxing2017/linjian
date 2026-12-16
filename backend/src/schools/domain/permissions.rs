@@ -5,7 +5,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const CATALOG_VERSION: &str = "2026-12-15.2";
+pub const CATALOG_VERSION: &str = "2026-12-16.1";
 pub(crate) const HOME_ENTRY_READ_CONTEXT: &str = "operation.home_entry.read";
 pub(crate) const HOME_ENTRY_ARTWORK_CONTEXT: &str = "operation.home_entry.publish";
 
@@ -13,11 +13,13 @@ pub fn artwork_context(permission: &str, writing: bool) -> Result<&'static str> 
     match permission {
         "school.profile.update" => Ok("school.profile."),
         "operation.qrcode.create" | "operation.qrcode.update" => Ok("operation.qrcode."),
+        "operation.popup.create" | "operation.popup.update" => Ok("operation.popup."),
         "operation.banner.create" | "operation.banner.update" => Ok("operation.banner."),
         HOME_ENTRY_ARTWORK_CONTEXT => Ok("operation.home_entry."),
         HOME_ENTRY_READ_CONTEXT if !writing => Ok("operation.home_entry."),
         "school.profile.read" if !writing => Ok("school.profile."),
         "operation.qrcode.read" if !writing => Ok("operation.qrcode."),
+        "operation.popup.read" if !writing => Ok("operation.popup."),
         "operation.banner.read" if !writing => Ok("operation.banner."),
         _ => Err(Error::Forbidden),
     }
