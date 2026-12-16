@@ -1,8 +1,8 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Alert, Button, Drawer, Dropdown, Input, Radio, Select, Space, Switch, Table, Tag, Typography, type MenuProps } from 'antd'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, Button, Drawer, Dropdown, Input, Radio, Select, Space, Switch, Table, Typography, type MenuProps } from 'antd'
 import { AdminPageTabs } from '../admin-page-tabs'
-import { serviceApi, type ShortcutInput, type SchoolServiceVisibility } from './api'
+import { serviceApi, type ShortcutInput } from './api'
 import { ServiceIconPicker } from './service-icon-picker'
 import { IconTonePicker } from './operation-icon'
 import { ServiceTagManager, useCreateServiceTag, useServiceTags } from './service-tags'
@@ -29,12 +29,14 @@ function ServiceLists({ school }: { school?: string }) {
   const [tab, setTab] = useState('owned')
   const [tagsOpen, setTagsOpen] = useState(false)
   return <section>
-    <Button onClick={() => setTagsOpen(true)}>服务分类标签</Button>
-    {tagsOpen && <ServiceTagManager close={() => setTagsOpen(false)} />}
     {school ? <AdminPageTabs activeKey={tab} onChange={setTab} items={[
       { key: 'owned', label: '本校入口', children: <OwnedServices school={school} active={tab === 'owned'} /> },
-      { key: 'visibility', label: '平台入口显隐', children: <SchoolServices school={school} active={tab === 'visibility'} /> },
-    ]} /> : <OwnedServices school={school} active />}
+      { key: 'tags', label: '服务分类标签', children: <ServiceTagManager /> },
+    ]} /> : <>
+      <Button onClick={() => setTagsOpen(true)}>服务分类标签</Button>
+      {tagsOpen && <Drawer title="服务分类标签" open onClose={() => setTagsOpen(false)}><ServiceTagManager /></Drawer>}
+      <OwnedServices active />
+    </>}
   </section>
 }
 
@@ -67,14 +69,14 @@ function useServiceListWrites(scope: string, refetch: () => Promise<unknown>) {
     if (current() && refreshed) setNeedsRefresh(false)
   }
 
-  async function run(write?: () => Promise<unknown>, success?: string) {
+  async function run(write?: (current: () => boolean) => Promise<unknown>, success?: string) {
     if (pending.current || needsRefresh) return
     const current = capture()
     pending.current = true
     setBusy(true)
     setError('')
     try {
-      await write?.()
+      await write?.(current)
       if (!current()) return
       if (success) notifySuccess(success)
       await refreshAfterWrite(refetch, () => {
@@ -100,15 +102,29 @@ function useServiceListWrites(scope: string, refetch: () => Promise<unknown>) {
 
 function OwnedServices({ school, active }: { school?: string; active: boolean }) {
   const [page, setPage] = useState(1), [search, setSearch] = useState(''), [editing, setEditing] = useState<RecordValue>(), [open, setOpen] = useState(false)
-  const query = useQuery({ queryKey: ['linjian', 'operation-services', school, entity, page, search], enabled: active, queryFn: ({ signal }) => serviceApi.list(school, entity, { page, size: pageSize, search }, signal) })
+  const cache = useQueryClient()
+  const listKey = ['linjian', 'operation-services', school, entity] as const
+  const query = useQuery({ queryKey: [...listKey, page, search], enabled: active, queryFn: ({ signal }) => serviceApi.list(school, entity, { page, size: pageSize, search }, signal) })
   const rows = (query.data?.items ?? []) as unknown as RecordValue[]
   const writes = useServiceListWrites(`${school}:${entity}`, query.refetch)
   const writeDisabled = writes.busy || writes.needsRefresh || query.isFetching || query.isError
   useServicePagination(active, query.isSuccess && !query.isFetching && rows.length === 0, page, setPage)
 
-  async function setDisplay(row: RecordValue, field: 'active' | 'featured') {
+  async function setFeatured(row: RecordValue) {
     if (!row.id || writeDisabled) return
-    await writes.run(() => serviceApi.save(school, entity, { ...initial(row), [field]: !row[field] } as unknown as ShortcutInput, row.id))
+    await writes.run(() => serviceApi.save(school, entity, { ...initial(row), featured: !row.featured } as unknown as ShortcutInput, row.id))
+  }
+
+  async function setStatus(row: RecordValue, active: boolean) {
+    const { id, revision } = row
+    if (!id || revision === undefined || writeDisabled) return
+    await writes.run(async current => {
+      const saved = await serviceApi.setStatus(school, id, revision, active)
+      if (!current()) return
+      cache.setQueriesData<NonNullable<typeof query.data>>({ queryKey: listKey }, list => list && ({
+        ...list, items: list.items.map(item => item.id === id && item.revision <= saved.revision ? saved : item),
+      }))
+    }, active ? '服务入口已启用' : '服务入口已停用')
   }
   const name = school ? '本校入口' : '平台入口'
   return <section className="service-list-panel">
@@ -122,15 +138,17 @@ function OwnedServices({ school, active }: { school?: string; active: boolean })
       columns={[
       { title: '入口名称', render: (_, row) => String(row.title ?? row.name ?? '') },
       { title: '跳转类型', render: (_, row) => {
-        const kind = (row.action as ShortcutInput['action'] | undefined)?.kind
-        return kind === 'internal_page' ? '站内页面' : kind === 'external' ? '第三方小程序' : '—'
+        const action = row.action as ShortcutInput['action'] | undefined
+        if (action?.kind === 'internal_page') return action.page === 'post' ? '帖子详情' : '论坛首页（历史目标）'
+        return action?.kind === 'external' ? '第三方小程序' : '—'
       } },
-      { title: '启用状态', render: (_, row) => <Tag color={row.active ? 'success' : undefined}>{row.active ? '已启用' : '已停用'}</Tag> },
-      { title: '首页精选', render: (_, row) => <Switch aria-label={`${row.title}首页精选`} disabled={writeDisabled} checked={Boolean(row.featured)} onChange={() => void setDisplay(row, 'featured')} /> },
+      { title: '启用状态', render: (_, row) => <Space>
+        <Switch aria-label={`${row.title}启用状态`} disabled={writeDisabled} checked={Boolean(row.active)} onChange={active => void setStatus(row, active)} />
+        <span>{row.active ? '已启用' : '已停用'}</span>
+      </Space> },
+      { title: '首页精选', render: (_, row) => <Switch aria-label={`${row.title}首页精选`} disabled={writeDisabled} checked={Boolean(row.featured)} onChange={() => void setFeatured(row)} /> },
       { title: '操作', render: (_, row) => {
-        const menu: NonNullable<MenuProps['items']> = [
-          { key: 'active', label: row.active ? '停用' : '启用', onClick: () => void setDisplay(row, 'active') },
-        ]
+        const menu: NonNullable<MenuProps['items']> = []
         const { id, revision } = row
         if (id && revision !== undefined) menu.push({ key: 'delete', label: '删除', danger: true, onClick: () => {
           if (!writeDisabled && globalThis.confirm('确认删除此配置？')) void writes.run(() => serviceApi.remove(school, entity, id, revision), '服务入口已删除')
@@ -145,11 +163,13 @@ function OwnedServices({ school, active }: { school?: string; active: boolean })
     {open && <ServiceEditor key={editing?.id ?? 'new'} school={school} item={editing} close={() => setOpen(false)} saved={async () => { setOpen(false); await writes.run() }} />}
   </section>
 }
-function initial(item?: RecordValue): RecordValue {
+const externalAction = (): ShortcutInput['action'] => ({ kind: 'external', config: { action: { kind: 'mini_program', short_link: '' } } })
+
+function initial(item?: RecordValue, school?: string): RecordValue {
   if (item) return Object.fromEntries(['revision','title','subtitle','badge','image_ref','icon_tone','note','action','active','featured','sort_order','starts_at','ends_at','category_tag_id'].map(key => [key, item[key]]))
-  return { revision: 0, title: '', subtitle: '', badge: '', image_ref: { kind: 'builtin', name: 'service' }, note: null, action: { kind: 'none' }, active: false, featured: false, sort_order: 0, starts_at: null, ends_at: null }
+  return { revision: 0, title: '', subtitle: '', badge: '', image_ref: { kind: 'builtin', name: 'service' }, note: null, action: school ? { kind: 'internal_page', page: 'post', object_id: null } : externalAction(), active: false, featured: false, sort_order: 0, starts_at: null, ends_at: null }
 }
-type Field = 'title' | 'icon' | 'action' | 'page' | 'post' | 'shortLink'
+type Field = 'title' | 'icon' | 'action' | 'post' | 'shortLink'
 
 function validateFields(form: RecordValue, school?: string) {
   const errors: Partial<Record<Field, string>> = {}
@@ -160,8 +180,8 @@ function validateFields(form: RecordValue, school?: string) {
   const action = form.action as ShortcutInput['action']
   if (action.kind === 'none') errors.action = '请选择点击后打开的去向'
   if (action.kind === 'internal_page') {
-    if (action.page !== 'feed' && !(school && action.page === 'post')) errors.page = '请选择目标页面'
-    else if (action.page === 'post' && !action.object_id) errors.post = '请选择目标帖子'
+    if (!school || action.page !== 'post') errors.action = '请选择新的服务入口跳转目标'
+    else if (!action.object_id) errors.post = '请选择目标帖子'
   }
   if (action.kind === 'external') {
     const error = shortLinkProblem(action.config.action.short_link ?? '', true)
@@ -182,7 +202,7 @@ function ServiceEditor({ school, item, saved, close }: { school?: string; item?:
   const schools = useSchools()
   const tags = useServiceTags()
   const createServiceTag = useCreateServiceTag()
-  const [form, setForm] = useState<RecordValue>(() => initial(item)), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [form, setForm] = useState<RecordValue>(() => initial(item, school)), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [submitCount, setSubmitCount] = useState(0)
   const [tagName, setTagName] = useState<string>()
   const [tagBusy, setTagBusy] = useState(false)
@@ -316,54 +336,23 @@ const required = (label: string) => <span className="service-editor-label">{labe
 function ShortcutActionEditor({ action, school, disabled, prefix, feedback, change }: { action: ShortcutInput['action']; school?: string; disabled: boolean; prefix: string; feedback: ReturnType<typeof fieldFeedback>; change: (action: ShortcutInput['action']) => void }) {
   const destination = action.kind === 'external' ? action.config.action : undefined
   const [postSearch, setPostSearch] = useState('')
-  const selectingPost = action.kind === 'internal_page' && action.page === 'post'
-  const selectedPost = selectingPost ? action.object_id : null
+  const postAction = school && action.kind === 'internal_page' && action.page === 'post' ? action : undefined
+  const selectedPost = postAction?.object_id ?? null
+  const legacy = action.kind === 'internal_page' && !postAction
   const keyword = postSearch.trim()
-  const posts = useQuery({ queryKey: ['linjian', 'service-post-options', school, keyword, selectedPost], enabled: !!school && selectingPost, placeholderData: keepPreviousData, queryFn: () => serviceApi.postOptions(school!, keyword, selectedPost) })
+  const posts = useQuery({ queryKey: ['linjian', 'service-post-options', school, keyword, selectedPost], enabled: Boolean(postAction), placeholderData: keepPreviousData, queryFn: () => serviceApi.postOptions(school!, keyword, selectedPost) })
   const selectedLabel = posts.data?.items.find(post => post.id === selectedPost)?.display_label
   return <>
     <h3 id={`${prefix}-action`}>{required('点击后打开')}</h3>
-    <Radio.Group role="radiogroup" aria-labelledby={`${prefix}-action`} aria-required {...feedback.aria('action')} name={`${prefix}-destination`} className="service-editor-choices" disabled={disabled} value={action.kind === 'none' ? undefined : action.kind}
-      onChange={event => { setPostSearch(''); change(event.target.value === 'internal_page' ? { kind: 'internal_page', page: 'feed', object_id: null } : { kind: 'external', config: { action: { kind: 'mini_program', short_link: '' } } }) }}>
-      <Radio value="internal_page">站内页面</Radio><Radio value="external">第三方小程序</Radio>
+    {legacy && <Alert type="warning" title="此入口使用历史跳转目标，请选择新目标后保存。" />}
+    <Radio.Group role="radiogroup" aria-labelledby={`${prefix}-action`} aria-required {...feedback.aria('action')} name={`${prefix}-destination`} className="service-editor-choices" disabled={disabled} value={legacy || action.kind === 'none' ? undefined : action.kind}
+      onChange={event => { setPostSearch(''); change(event.target.value === 'internal_page' ? { kind: 'internal_page', page: 'post', object_id: null } : externalAction()) }}>
+      {school && <Radio value="internal_page">帖子详情</Radio>}<Radio value="external">第三方小程序</Radio>
     </Radio.Group>{feedback.hint('action')}
-    {action.kind === 'internal_page' && <label className="service-editor-field">{required('目标页面')}<Select aria-label="目标页面" aria-required disabled={disabled} {...feedback.props('page')} value={action.page}
-      options={[{ value: 'feed', label: '论坛首页' }, ...(school ? [{ value: 'post', label: '帖子详情' }] : [])]}
-      onChange={page => { setPostSearch(''); change({ ...action, page, object_id: null }) }} />{feedback.hint('page')}</label>}
-    {selectingPost && <label className="service-editor-field">{required('目标帖子')}<Select aria-label="目标帖子" aria-required disabled={disabled} {...feedback.props('post')} showSearch filterOption={false} searchValue={postSearch} onSearch={setPostSearch} loading={posts.isFetching} value={selectedPost ?? undefined}
+    {postAction && <label className="service-editor-field">{required('目标帖子')}<Select aria-label="目标帖子" aria-required disabled={disabled} {...feedback.props('post')} showSearch filterOption={false} searchValue={postSearch} onSearch={setPostSearch} loading={posts.isFetching} value={selectedPost ?? undefined}
       placeholder="搜索帖子标题或正文" labelRender={() => selectedLabel || (posts.isFetching ? '正在加载帖子…' : posts.isError ? '帖子加载失败' : '原目标帖子已不可选')}
       notFoundContent={posts.isFetching ? '正在搜索…' : posts.isError ? '帖子加载失败' : '没有可选帖子'} options={posts.isPlaceholderData ? [] : posts.data?.items.map(post => ({ value: post.id, label: post.display_label }))}
-      onChange={object_id => { setPostSearch(''); change({ ...action, object_id }) }} />{feedback.hint('post')}</label>}
+      onChange={object_id => { setPostSearch(''); change({ ...postAction, object_id }) }} />{feedback.hint('post')}</label>}
     {destination && <label className="service-editor-field">{required('微信小程序短链')}<Input aria-label="微信小程序短链" required {...feedback.props('shortLink', `${prefix}-short-link-help`)} value={destination.short_link ?? ''} onChange={event => change({ kind: 'external', config: { action: { kind: 'mini_program', short_link: event.target.value } } })} />{feedback.hint('shortLink')}<Typography.Text id={`${prefix}-short-link-help`} type="secondary">在目标小程序右上角「…」选择「复制链接」后粘贴。</Typography.Text></label>}
   </>
-}
-function SchoolServices({ school, active }: { school: string; active: boolean }) {
-  const [page, setPage] = useState(1), [search, setSearch] = useState('')
-  const query = useQuery({ queryKey: ['linjian', 'school-service-visibility', school, page, search], enabled: active, queryFn: () => serviceApi.listVisibility(school, { page, size: pageSize, search }) })
-  const rows = query.data?.items ?? []
-  const writes = useServiceListWrites(`visibility:${school}`, query.refetch)
-  const writeDisabled = writes.busy || writes.needsRefresh || query.isFetching || query.isError
-  useServicePagination(active, query.isSuccess && !query.isFetching && rows.length === 0, page, setPage)
-  async function change(row: SchoolServiceVisibility) {
-    const token = query.data?.token
-    if (writeDisabled || !row.can_change || !token) return
-    await writes.run(() => serviceApi.setVisibility(school, row.id, row.revision, token, !row.visible), '本校显示状态已更新')
-  }
-  return <section className="service-list-panel">
-    <Space wrap><Input aria-label="搜索平台入口名称" placeholder="搜索平台入口名称" value={search} disabled={writes.busy} onChange={event => { setSearch(event.target.value); setPage(1) }} />
-      <Button disabled={writes.busy || query.isFetching} onClick={() => void writes.reload()}>刷新</Button>
-    </Space>
-    {(writes.error || query.error) && <Alert type="error" title={writes.error || query.error?.message} />}
-    <Table<SchoolServiceVisibility> rowKey="id" dataSource={rows} loading={query.isFetching} pagination={false} scroll={{ x: 500 }}
-      locale={{ emptyText: query.isFetching || query.isError ? null : search.trim() ? '没有匹配的平台入口，请调整关键词。' : '暂无平台入口' }} columns={[
-      { title: '平台入口名称', dataIndex: 'title' },
-      { title: '本校显示状态', render: (_, row) => <Space wrap>
-        <Tag color={row.visible ? 'success' : undefined}>{row.visible ? '本校可见' : row.can_change ? '本校已隐藏' : '不可显示'}</Tag>
-        {!row.visible && !row.can_change && row.hidden_reason && <Typography.Text type="secondary">{row.hidden_reason}</Typography.Text>}
-      </Space> },
-      { title: '操作（仅本校）', render: (_, row) => row.can_change
-        ? <Button disabled={writeDisabled} onClick={() => void change(row)}>{row.visible ? '在本校隐藏' : '在本校显示'}</Button> : '—' },
-    ]} />
-    <ServicePagination page={page} setPage={setPage} disabled={writes.busy || query.isFetching} hasMore={!!query.data?.has_more} />
-  </section>
 }

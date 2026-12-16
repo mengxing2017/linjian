@@ -7,7 +7,6 @@ export type {
   ShortcutInput,
   ShortcutIconName,
   EffectiveService,
-  SchoolServiceVisibility,
   OperationReport,
   ServiceCatalog,
   ServiceTag,
