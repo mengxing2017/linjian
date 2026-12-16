@@ -1,12 +1,13 @@
 import { navigationPagination } from '../../../shared/navigation'
 import { ListPanel } from '../../../shared/list-panel'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Descriptions, Drawer, Input, Select, Space, Table, Tag } from 'antd'
-import { identity, workspace, type Row, type School, type User } from './api'
+import { Alert, Button, Descriptions, Drawer, Input, Modal, Select, Space, Table, Tag } from 'antd'
+import { ApiError, identity, workspace, type ManagedAccount, type Row, type School, type User } from './api'
 import { Editor } from './editor'
 import { schoolRoleLabel } from '../../../app/shell'
 import { actionColumn, RowActions } from '../../../shared/row-actions'
+import { notifySuccess } from '../../../shared/notify'
 
 const statusOptions = [
   { value: '', label: '全部状态' },
@@ -14,6 +15,15 @@ const statusOptions = [
   { value: 'false', label: '停用' },
 ]
 const value = (row: Row, key: string) => String(row[key] ?? '')
+
+function deleteBlock(account: ManagedAccount, currentId: string) {
+  if (account.id === currentId || account.delete_disabled_reason === 'cannot_delete_self') {
+    return '不能删除自己的管理员账号'
+  }
+  if (account.delete_disabled_reason === 'last_platform_admin') return '平台至少需要保留一位有效管理员'
+  if (account.can_delete !== true) return '当前账号不可删除'
+  return ''
+}
 
 export {Schools} from './school-profile'
 
@@ -77,6 +87,10 @@ export function Accounts({
   const [creating, setCreating] = useState(false),
     [selected, setSelected] = useState<string>(),
     [action, setAction] = useState<'details' | 'edit' | 'password'>('details')
+  const [deleteTarget, setDeleteTarget] = useState<ManagedAccount>()
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const deletePending = useRef(false)
   const refresh = () => cache.invalidateQueries({ queryKey: ['accounts'] })
   const records = q.data?.filter((a) => Boolean(a.platform_admin) === administrators) ?? []
   const rows = records.filter(
@@ -87,6 +101,29 @@ export function Accounts({
       (!status || String(a.active) === status),
   )
   const account = records.find((a) => a.id === selected)
+  const accountLabel = administrators ? '平台管理员' : '后台账号'
+  const createAccount = administrators ? identity.createPlatformAdmin : identity.create
+  const confirmDelete = async () => {
+    if (!deleteTarget || deletePending.current) return
+    deletePending.current = true
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await identity.deletePlatformAdmin(deleteTarget.id)
+      notifySuccess('平台管理员已删除')
+      await refresh()
+      setDeleteTarget(undefined)
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : '删除失败，请重试')
+      if (error instanceof ApiError && [403, 404, 409].includes(error.status)) {
+        await refresh()
+        setDeleteTarget(undefined)
+      }
+    } finally {
+      deletePending.current = false
+      setDeleting(false)
+    }
+  }
   const open = (a: Row, next: typeof action) => {
     setSelected(a.id)
     setAction(next)
@@ -96,17 +133,15 @@ export function Accounts({
     <ListPanel
       title={administrators ? '平台管理员列表' : '后台账号列表'}
       actions={
-        !administrators && (
-          <Button
-            type="primary"
-            onClick={() => {
-              setCreating(true)
-              setSelected(undefined)
-            }}
-          >
-            新建
-          </Button>
-        )
+        <Button
+          type="primary"
+          onClick={() => {
+            setCreating(true)
+            setSelected(undefined)
+          }}
+        >
+          {administrators ? '新增平台管理员' : '新建'}
+        </Button>
       }
       filters={
         <>
@@ -135,6 +170,7 @@ export function Accounts({
         </>
       }
     >
+      {deleteError && !deleteTarget && <Alert type="error" title={deleteError} />}
       {q.error && (
         <Alert
           type="error"
@@ -143,7 +179,7 @@ export function Accounts({
         />
       )}
 
-      <Table<Row>
+      <Table<ManagedAccount>
 
         className="linjian-data-table"
 
@@ -153,7 +189,7 @@ export function Accounts({
         dataSource={rows}
         scroll={{ x: 800 }}
         pagination={{ ...navigationPagination,
-          current: page,
+          current: Math.min(page, Math.max(1, Math.ceil(rows.length / 10))),
           pageSize: 10,
           onChange: setPage,
           showSizeChanger: false,
@@ -170,21 +206,40 @@ export function Accounts({
               <Tag color={a.active ? 'success' : 'default'}>{a.active ? '启用' : '停用'}</Tag>
             ),
           },
-          actionColumn<Row>({
+          actionColumn<ManagedAccount>({
             width: 240,
-            render: (a) => (
-              <RowActions
-                label={value(a, 'display_name') || value(a, 'username')}
-                primaryCount={1}
-                actions={[
-                  { key: 'details', label: '详情', onClick: () => open(a, 'details') },
-                  ...(!administrators && a.id !== user.id
-                    ? [{ key: 'edit', label: '编辑', onClick: () => open(a, 'edit') }]
-                    : []),
-                  { key: 'password', label: '重置密码', onClick: () => open(a, 'password') },
-                ]}
-              />
-            ),
+            render: (a) => {
+              const reason = administrators ? deleteBlock(a, user.id) : ''
+              return (
+              <Space orientation="vertical" size={0}>
+                <Space size={4}>
+                  <RowActions
+                    label={value(a, 'display_name') || value(a, 'username')}
+                    primaryCount={1}
+                    actions={[
+                      { key: 'details', label: '详情', onClick: () => open(a, 'details') },
+                      ...(!administrators && a.id !== user.id
+                        ? [{ key: 'edit', label: '编辑', onClick: () => open(a, 'edit') }]
+                        : []),
+                      { key: 'password', label: '重置密码', onClick: () => open(a, 'password') },
+                    ]}
+                  />
+                  {administrators && (
+                    <Button
+                      type="link"
+                      danger
+                      aria-label={`删除 ${value(a, 'username')}`}
+                      disabled={Boolean(reason) || q.isFetching || deleting}
+                      onClick={() => { setDeleteError(''); setDeleteTarget(a) }}
+                    >
+                      删除
+                    </Button>
+                  )}
+                </Space>
+                {reason && <Tag>{reason}</Tag>}
+              </Space>
+              )
+            },
           }),
         ]}
       />
@@ -192,7 +247,7 @@ export function Accounts({
         <Drawer
           open
           size="large"
-          title="新建后台账号"
+          title={`新建${accountLabel}`}
           onClose={() => setCreating(false)}
           destroyOnHidden
         >
@@ -203,10 +258,10 @@ export function Accounts({
               { name: 'display_name', title: '昵称' },
               { name: 'password', title: '初始密码（至少12个字符）', type: 'password', wide: true },
             ]}
-            submit="创建后台账号"
-            success="后台账号已创建"
+            submit={`创建${accountLabel}`}
+            success={`${accountLabel}已创建`}
             onSave={async (v) => {
-              await identity.create({
+              await createAccount({
                 username: v.username,
                 display_name: v.display_name,
                 password: v.password,
@@ -216,6 +271,23 @@ export function Accounts({
           />
         </Drawer>
       )}
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={deleteTarget ? `删除平台管理员「${value(deleteTarget, 'username')}」？` : '删除平台管理员'}
+        okText="确认删除"
+        cancelText="取消"
+        okButtonProps={{ danger: true }}
+        confirmLoading={deleting}
+        cancelButtonProps={{ disabled: deleting }}
+        closable={!deleting}
+        keyboard={!deleting}
+        mask={{ closable: false }}
+        onCancel={() => { if (!deletePending.current) { setDeleteTarget(undefined); setDeleteError('') } }}
+        onOk={() => void confirmDelete()}
+      >
+        <p>删除后该账号将无法登录，历史操作记录会保留。</p>
+        {deleteError && <Alert type="error" title={deleteError} />}
+      </Modal>
       {account && (
         <Drawer
           open
