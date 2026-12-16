@@ -39,10 +39,10 @@ it('keeps advanced feedback filters when folded and clears them without resettin
 const bannerGrants = ['operation.banner.read', 'operation.banner.create', 'operation.banner.update', 'operation.banner.delete']
 function show(node: React.ReactNode, role = 'admin', grants: string[] = bannerGrants) { render(<PermissionFixture role={role} grants={grants}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider></PermissionFixture>) }
 
-it('saves a manual announcement draft before publishing it with the returned revision', async () => {
+it('defaults to daily, offers only automatic frequencies, and publishes with the saved revision', async () => {
   const configuration = { style: 'text' as const, title: '停水通知', content: '今晚检修', image_asset_id: null,
     alt: '', action_label: '', action: { kind: 'none' as const }, priority: 0, sort_order: 0,
-    starts_at: null, ends_at: null, strategy: 'manual' as const, interval_days: 1 }
+    starts_at: null, ends_at: null, strategy: 'daily' as const, interval_days: 1 }
   const draft = { id: 'notice', school_id: 'school', revision: 1, active: false, publication: null,
     needs_repair: false, configuration: null, draft: configuration }
   vi.mocked(api.homePopups).mockResolvedValue({ items: [] })
@@ -51,7 +51,14 @@ it('saves a manual announcement draft before publishing it with the returned rev
   show(<HomePopups school="school" platformAdmin={false} />, 'operator', ['operation.popup.read', 'operation.popup.create', 'operation.popup.update'])
   fireEvent.click(screen.getByRole('button', { name: '新建弹窗' }))
   const editor = within(await screen.findByRole('dialog'))
-  fireEvent.change(editor.getByLabelText('标题'), { target: { value: configuration.title } })
+  const frequency = editor.getByRole('combobox', { name: '展示频率' })
+  expect(editor.getByText('每天首次')).toBeTruthy()
+  fireEvent.mouseDown(frequency)
+  await screen.findByText('本次发布仅一次')
+  expect(screen.queryByText('仅手动查看')).toBeNull()
+  const title = editor.getByLabelText('标题')
+  fireEvent.mouseDown(title)
+  fireEvent.change(title, { target: { value: configuration.title } })
   fireEvent.change(editor.getByLabelText('正文'), { target: { value: configuration.content } })
   fireEvent.click(editor.getByRole('button', { name: '保存草稿' }))
   await editor.findByText('草稿已保存')
