@@ -121,7 +121,7 @@ watch(selected, value => { if (!value && !opening.value) props.overlay?.closeCon
 function prepare() { closeContact(); contacts.prepare() }
 function show(context: ContactContext, snapshot?: Display) { closeContact(); return contacts.show(context, snapshot) }
 function hide() { closeContact(); contacts.hide() }
-defineExpose({ prepare, show, hide, open, retry, obscured: computed(() => opening.value || !!selected.value || previewing.value) })
+defineExpose({ prepare, show, hide, open, retry, state, error, serviceAvailable: computed(() => !!config.value?.service), obscured: computed(() => opening.value || !!selected.value || previewing.value) })
 </script>
 <template>
   <view>
