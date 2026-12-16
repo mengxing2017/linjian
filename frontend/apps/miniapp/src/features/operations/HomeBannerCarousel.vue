@@ -7,6 +7,7 @@ import { mapConcurrent } from '../../shared/concurrency'
 import { executeBannerAction } from './banner-actions'
 import { schoolContext, scopeKey } from '../school-context/context'
 import { session } from '../identity/session'
+import { validPostTarget } from '../identity/return-target'
 import type { HomeOverlay } from './use-home-overlay'
 import BannerPreview from './BannerPreview.vue'
 const props = defineProps<{ banners: OperationResource[]; active: boolean; entry: number; offset: number; overlay: HomeOverlay }>()
@@ -17,6 +18,7 @@ const exposed = new Set<string>(), owners = new Map<string, object>()
 let generation = 0, lastEntry = -1, cycle = '', timer: ReturnType<typeof globalThis.setTimeout> | undefined
 let boundScope = '', boundUser: string | undefined
 let swiped = false, touchOrigin: { x: number; y: number } | undefined
+let navigating = false
 const reducedMotion = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches
 const selectedBanner = computed(() => items.value[index.value])
 const previewBanner = computed(() => { const layer = props.overlay.state.value; return layer.kind === 'bannerPreview' ? items.value.find(item => item.id === layer.id) : undefined })
@@ -33,6 +35,7 @@ function reset() {
   if (layer.kind === 'bannerPreview') props.overlay.closeBanner(layer.id)
   items.value = []; paths.value = {}; bannerStates.value = {}; bannerAttempts.value = {}; index.value = 0
   touching.value = false; swiped = false; exposed.clear()
+  navigating = false
   for (const value of owners.values()) releaseImages(value)
   owners.clear()
 }
@@ -140,15 +143,24 @@ function expire() {
     reconcile();
   }, Math.min(Math.min(...deadlines) - now() + 10, 2147483647))
 }
-function click(v: OperationResource) {
-  if (!live() || !current(v) || props.overlay.obscured.value || swiped || selectedBanner.value?.id !== v.id || bannerStates.value[v.id] !== 'ready' || !paths.value[v.id]) return
-  if (props.overlay.openBanner(v.id)) metric(v, 'click')
-}
-function details(v: OperationResource) {
-  if (!live() || !current(v) || props.overlay.obscured.value || selectedBanner.value?.id !== v.id || v.action?.kind !== 'internal_page') return
+function click(v: OperationResource, fromImage = true) {
+  if (!live() || !current(v) || props.overlay.obscured.value || (fromImage && swiped) || selectedBanner.value?.id !== v.id || bannerStates.value[v.id] !== 'ready' || !paths.value[v.id]) return
+  const action = v.action
+  if (action?.kind === 'none' || (action?.kind === 'internal_page' && action.page === 'feed')) {
+    if (props.overlay.openBanner(v.id)) metric(v, 'click')
+    return
+  }
+  if (action?.kind !== 'internal_page' || action.page !== 'post' || typeof action.object_id !== 'string' || !validPostTarget(schoolContext.id, action.object_id)) {
+    uni.showToast({ title: '广告入口不可用', icon: 'none' }); return
+  }
   if (v.action_available === false) { uni.showToast({ title: '目标内容已不可用', icon: 'none' }); return }
+  if (navigating) return
+  navigating = true
+  const turn = generation, scope = scopeKey(), user = session.user?.id
   metric(v, 'click')
-  void executeBannerAction(v.action, schoolContext.id).catch(() => uni.showToast({ title: '站内页面不可用', icon: 'none' }))
+  void executeBannerAction(action, schoolContext.id)
+    .catch(() => { if (turn === generation && scope === scopeKey() && user === session.user?.id && live()) uni.showToast({ title: '帖子详情打开失败，请重试', icon: 'none' }) })
+    .finally(() => { if (turn === generation) navigating = false })
 }
 watch(() => props.overlay.state.value, loadNearby)
 watch([() => props.banners, () => props.active, () => props.entry, () => props.offset], reconcile, { immediate: true, flush: 'sync' })
@@ -162,8 +174,8 @@ onUnmounted(reset)
         <view v-else class="banner-placeholder"><text>{{ bannerStates[v.id] === 'failed' ? '广告图片加载失败' : '广告图片加载中…' }}</text><button v-if="bannerStates[v.id] === 'failed'" size="mini" @tap.stop="retryBanner(v)">重试广告图片</button></view>
       </swiper-item>
     </swiper>
-    <view v-if="selectedBanner && selectedBanner.action?.kind === 'internal_page'" class="banner-action">
-      <text class="action-text">{{ selectedBanner.title }}</text><button class="action-button lj-button--multiline" size="mini" :disabled="selectedBanner.action_available === false" @tap.stop="details(selectedBanner)">{{ selectedBanner.action_available === false ? '目标内容已不可用' : '查看详情' }}</button>
+    <view v-if="selectedBanner && selectedBanner.action?.kind === 'internal_page' && selectedBanner.action.page === 'post'" class="banner-action">
+      <text class="action-text">{{ selectedBanner.title }}</text><button class="action-button lj-button--multiline" size="mini" :disabled="selectedBanner.action_available === false" @tap.stop="click(selectedBanner, false)">{{ selectedBanner.action_available === false ? '目标内容已不可用' : '查看详情' }}</button>
     </view>
     <BannerPreview v-if="previewBanner && paths[previewBanner.id]" :key="previewBanner.id" :source="paths[previewBanner.id]" :title="previewBanner.title" @close="props.overlay.closeBanner(previewBanner.id)" />
   </view>
