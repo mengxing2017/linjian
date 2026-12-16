@@ -30,3 +30,5 @@ export type { IconTone, IconVisual } from '@linjian/api-contract/operations'
 
 export type { BannerAction } from '@linjian/api-contract/operations'
 export { HOME_BANNER_RATIO, HOME_BANNER_HINT, homeBannerWarnings } from '@linjian/api-contract/operations'
+export { hotRankingApi } from './client'
+export type { HotRankingSettings, HotRankingRecommendation, HotRankingRecommendationInput, HotRankingStatus, HotRankingPeriod, HotRankingPreview, HotRankingCandidate } from '@linjian/api-contract/community'
