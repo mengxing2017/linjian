@@ -14,7 +14,7 @@ const hasServices = ref(false), error = ref('')
 const emit = defineEmits<{ visibility: [visible: boolean] }>()
 watch([hasServices, error], ([available, failure]) => emit('visibility', available || !!failure))
 const instance = getCurrentInstance()
-let active = false, generation = 0, cycle = '', offset = 0
+let active = false, generation = 0, cycle = '', offset = 0, loadedScope = ''
 const observers = new Map<string, ReturnType<typeof uni.createIntersectionObserver>>()
 const impressions = new Set<string>()
 const navigation = createServiceNavigation('home_shortcut', () => cycle, () => { void show() })
@@ -24,7 +24,7 @@ function disconnect() {
   observers.clear()
 }
 function hide() {
-  active = false; error.value = ''; generation++; navigation.reset()
+  active = false; loadedScope = ''; error.value = ''; generation++; navigation.reset()
   items.value = []; hasServices.value = false; disconnect(); impressions.clear()
 }
 const stop = onScopeChange(hide)
@@ -39,6 +39,7 @@ async function show() {
   try {
     const data = await serviceApi.catalog(school)
     if (!active || scope !== scopeKey() || turn !== generation) return
+    loadedScope = scope
     const timestamp = Date.parse(data.server_time)
     if (Number.isFinite(timestamp)) offset = timestamp - Date.now()
     items.value = data.featured.filter(valid).slice(0, 3)
@@ -70,6 +71,7 @@ async function observe(item: EffectiveService) {
   })
 }
 function open(item: EffectiveService) {
+  if (!active || loadedScope !== scopeKey() || !items.value.includes(item)) return
   if (!valid(item)) { void show(); return }
   if (item.action.kind === 'internal_page') {
     const school = schoolContext.id

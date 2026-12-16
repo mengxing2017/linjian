@@ -23,7 +23,7 @@ export function createServiceNavigation(placement: Placement, getCycle: () => st
 
   function key(item: EffectiveService) {
     return item.action.kind === 'external'
-      ? `${scopeKey()}:${item.id}:${item.action.version_id}:${item.revision}:${item.override_revision}`
+      ? `${scopeKey()}:${item.id}:${item.action.version_id}:${item.revision}`
       : undefined
   }
 
@@ -36,7 +36,7 @@ export function createServiceNavigation(placement: Placement, getCycle: () => st
       const action = value.action
       if (key(item) !== cacheKey || expected.kind !== 'external' || value.id !== item.id ||
         action.kind !== 'external' || action.version_id !== expected.version_id || action.channel !== expected.channel ||
-        value.revision !== item.revision || value.override_revision !== item.override_revision ||
+        value.revision !== item.revision ||
         value.destination?.key !== action.channel || value.destination.action.kind !== 'mini_program') {
         throw new ApiError(404, 'NOT_FOUND', '服务暂不可用')
       }

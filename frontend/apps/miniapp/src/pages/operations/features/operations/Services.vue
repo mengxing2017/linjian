@@ -94,6 +94,7 @@ async function loaded(item: EffectiveService) {
   })
 }
 function open(item: EffectiveService) {
+  if (!active || loadedScope !== scopeKey() || !items.value.includes(item)) return
   if (item.action.kind === 'internal_page') {
     const school = schoolContext.id
     recordInternalServiceClick(school, item.id, cycle, offset, 'more_services', uuid())
