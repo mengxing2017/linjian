@@ -21,6 +21,8 @@ export type {
   HotPostSummary,
   HotPostsMeta,
   HotPostsResult,
+  HotRankingPeriod,
+  HotRankingRequest,
 } from '@linjian/api-contract/community'
 export type { Cancellation } from '../../identity/api'
 export type { HomeMenu, HomeMenuTag } from '@linjian/api-contract/home-menu'

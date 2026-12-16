@@ -1,6 +1,6 @@
 import { filterVisiblePosts } from './post-invalidations'
 import { computed, ref, shallowRef } from 'vue'
-import type { Cancellation, HotPostSummary, HotPostsMeta, HotPostsResult } from './api'
+import type { Cancellation, HotPostSummary, HotPostsMeta, HotPostsResult, HotRankingPeriod, HotRankingRequest } from './api'
 
 interface Scope {
   key: string
@@ -8,7 +8,7 @@ interface Scope {
 }
 interface Environment {
   scope: () => Scope | undefined
-  read: (school: string, query: { limit: number }, signal: Cancellation) => Promise<HotPostsResult>
+  read: (school: string, period: HotRankingRequest, signal: Cancellation) => Promise<HotPostsResult>
   failure: (cause: unknown) => void
   navigate: (school: string, post: string) => void
   reducedMotion?: boolean
@@ -40,6 +40,11 @@ export function createHotPosts(env: Environment) {
   const items = shallowRef<HotPostSummary[]>([])
   const meta = shallowRef<HotPostsMeta>()
   const loading = ref(false)
+  const failed = ref(false)
+  const selected = ref<HotRankingRequest>('default')
+  const enabledPeriods = computed(() => meta.value?.enabled_periods ?? [])
+  const period = computed(() => meta.value?.period ?? (selected.value === 'default' ? undefined : selected.value))
+  const closed = computed(() => meta.value?.enabled_periods?.length === 0)
   const visible = ref(false)
   const touching = ref(false)
   const page = ref(0)
@@ -75,6 +80,8 @@ export function createHotPosts(env: Environment) {
     queued = false
     clearTimers()
     loading.value = false
+    failed.value = false
+    selected.value = 'default'
     touching.value = false
     items.value = []
     meta.value = undefined
@@ -95,11 +102,16 @@ export function createHotPosts(env: Environment) {
     controller = requestController
     const current = () => turn === generation && !!currentScope()
     loading.value = true
+    failed.value = false
     const task = Promise.resolve().then(async () => {
       if (!current()) return
       try {
-        const result = await env.read(scope.school, { limit: 10 }, requestController.signal)
+        const result = await env.read(scope.school, selected.value, requestController.signal)
         if (!current()) return
+        if (selected.value !== 'default' && result.meta.enabled_periods && !result.meta.enabled_periods.includes(selected.value)) {
+          selected.value = 'default'
+          queued = true
+        }
         const anchor = pages.value[page.value]?.[0]?.id
         items.value = filterVisiblePosts(scope.key, scope.school, result.items)
         meta.value = result.meta
@@ -108,7 +120,7 @@ export function createHotPosts(env: Environment) {
       } catch (cause) {
         if (!current()) return
         items.value = []
-        meta.value = undefined
+        failed.value = true
         page.value = 0
         if (cause && typeof cause === 'object' && (('status' in cause && [401, 403].includes(Number(cause.status))) || ('code' in cause && cause.code === 'school_unavailable'))) {
           suspended = true
@@ -131,6 +143,19 @@ export function createHotPosts(env: Environment) {
     })
     inFlight = task
     return task
+  }
+  function select(period: HotRankingPeriod): Promise<void> {
+    if (!enabledPeriods.value.includes(period) || period === selected.value) return Promise.resolve()
+    generation++
+    controller?.abort()
+    inFlight = undefined
+    queued = false
+    items.value = []
+    page.value = 0
+    rowsPerPage.value = 1
+    touching.value = false
+    selected.value = period
+    return refresh()
   }
   function show(revalidate = false): Promise<void> {
     if (revalidate) suspended = false
@@ -168,5 +193,5 @@ export function createHotPosts(env: Environment) {
     hide()
     disposed = true
   }
-  return { items, meta, loading, visible, touching, page, pages, rowsPerPage, setRowsPerPage, autoplay, show, hide, refresh, invalidate, open, changePage, dispose }
+  return { items, meta, loading, failed, selected, enabledPeriods, period, closed, visible, touching, page, pages, rowsPerPage, setRowsPerPage, autoplay, show, hide, refresh, select, invalidate, open, changePage, dispose }
 }
