@@ -39,19 +39,18 @@ it('reads scoped category options and writes tags under the platform JSON:API ty
   expect(transport.mock.calls[1][0]).toMatchObject({ method: 'PATCH', path: `/api/v1/platform/operation-service-tags/${id}` })
   expect(JSON.parse(transport.mock.calls[1][0].body).data).toMatchObject({ type: 'operation-service-tags', attributes: tag })
 })
-it('uses strict JSON:API types for school visibility and keeps report tags scoped', async () => {
-  const transport=vi.fn().mockResolvedValue({status:200,headers:{'content-type':'application/vnd.api+json'},body:{data:null}})
+it('updates status with only the expected revision and active flag in both scopes', async () => {
+  const body = JSON.parse(readFileSync(new URL('../fixtures/home-shortcut-status.json', import.meta.url), 'utf8'))
+  const transport=vi.fn().mockResolvedValue({status:200,headers:{'content-type':'application/vnd.api+json'},body})
   const api=createServiceOperationsClient(createClient(transport))
-  await api.reportTags('school')
-  await api.listVisibility('school')
-  await api.setVisibility('school','resource',0,'4:1',false)
-  const documents=transport.mock.calls.map(([request])=>request.body ? JSON.parse(request.body).data : {type:resourceType(request.path)})
-  expect(documents.map(value=>value.type)).toEqual(['operation-service-tags','home-shortcut-visibility','home-shortcut-visibility'])
-  expect(transport.mock.calls[1][0]).toMatchObject({method:'GET',path:'/api/v1/schools/school/home-shortcut-visibility'})
-  expect(transport.mock.calls[2][0]).toMatchObject({method:'PATCH',path:'/api/v1/schools/school/home-shortcut-visibility/resource'})
-  expect(documents[2].attributes).toEqual({revision:0,token:'4:1',active:false})
-  expect(resourceType('/api/v1/schools/school/operation-action-events')).toBe('operation-action-events')
-  expect(transport.mock.calls[0][0].path).toBe('/api/v1/schools/school/operation-service-tags')
+  for (const school of [undefined, 'school']) {
+    expect(await api.setStatus(school, 'resource', 1, false)).toMatchObject({ id: 'resource', revision: 2, active: false })
+    const request = transport.mock.lastCall![0]
+    const root = school ? `/api/v1/schools/${school}` : '/api/v1/platform'
+    expect(request).toMatchObject({ method: 'PATCH', path: `${root}/home-shortcuts/resource/status` })
+    expect(JSON.parse(request.body).data).toMatchObject({ type: 'home-shortcuts', attributes: { revision: 1, active: false } })
+    expect(Object.keys(JSON.parse(request.body).data.attributes).sort()).toEqual(['active', 'revision'])
+  }
 })
 it('serializes service phase results as action events', async () => {
   const transport=vi.fn().mockResolvedValue({status:200,headers:{'content-type':'application/vnd.api+json'},body:{data:null}})
