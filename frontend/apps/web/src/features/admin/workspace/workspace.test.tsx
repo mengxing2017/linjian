@@ -24,7 +24,7 @@ vi.mock('../../school-context/api', async () => ({ schoolsApi: (await import('./
 vi.mock('../../identity/api', async importOriginal => ({ ...await importOriginal<typeof import('../../identity/api')>(), identity: { ...(await import('./api')).identity, adminLoginCaptcha: async () => ({ id: 'challenge', image_data_url: 'data:image/png;base64,cG5n', expires_at: new Date(Date.now() + 120000).toISOString() }) }, subscribeUnauthorized: () => () => {} }))
 const permissions = vi.hoisted(() => ({ mine: vi.fn(), catalog: vi.fn(), members: vi.fn(), candidates: vi.fn(), detail: vi.fn(), save: vi.fn(), action: vi.fn(), recommendation: vi.fn() }))
 const blockedWords = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), remove: vi.fn(), order: vi.fn(), commitImport: vi.fn() }))
-vi.mock('./api', async original => ({ ...await original<typeof import('./api')>(), browserClient: {}, createSchoolPermissionsClient: () => permissions, createBlockedWordsClient: () => blockedWords, requestMultipart: vi.fn(), identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
+vi.mock('./api', async original => ({ ...await original<typeof import('./api')>(), browserClient: {}, createSchoolPermissionsClient: () => permissions, createBlockedWordsClient: () => blockedWords, requestMultipart: vi.fn(), identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), createPlatformAdmin: vi.fn(), deletePlatformAdmin: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
 class TestResizeObserver { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal('ResizeObserver', TestResizeObserver)
 configure({ asyncUtilTimeout: 5000 })
@@ -182,6 +182,47 @@ it('requires a new session after resetting the current platform administrator pa
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name:'确认重置密码'}))
   await waitFor(() => expect(identity.reset).toHaveBeenCalledWith('u','changed-password'))
   expect(await screen.findByText('登录工作空间', {selector:'h1'})).toBeTruthy()
+})
+
+it('creates a second administrator through the platform-only action', async () => {
+  showManagement('administrators')
+  fireEvent.click(await screen.findByRole('button', { name: '新增平台管理员' }))
+  const form = within(await screen.findByRole('dialog'))
+  fireEvent.change(form.getByLabelText('账号'), { target: { value: 'second-admin' } })
+  fireEvent.change(form.getByLabelText('昵称'), { target: { value: '第二位管理员' } })
+  fireEvent.change(form.getByLabelText('初始密码（至少12个字符）'), { target: { value: 'test-password-at-least-12' } })
+  vi.mocked(identity.createPlatformAdmin).mockResolvedValue({ id: 'second', platform_admin: true })
+  fireEvent.click(form.getByRole('button', { name: '创建平台管理员' }))
+  await waitFor(() => expect(identity.createPlatformAdmin).toHaveBeenCalledWith({
+    username: 'second-admin', display_name: '第二位管理员', password: 'test-password-at-least-12',
+  }))
+  expect(identity.create).not.toHaveBeenCalled()
+})
+
+it('blocks self deletion and refreshes server eligibility after a concurrent change', async () => {
+  showManagement('administrators')
+  const current = { id: 'u', username: 'root', platform_admin: true, active: true, can_delete: false }
+  const second = { id: 'second', username: 'second-admin', platform_admin: true, active: true, can_delete: true }
+  vi.mocked(identity.accounts).mockResolvedValue([current, second])
+  expect(await screen.findByText('不能删除自己的管理员账号')).toBeTruthy()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '删除 root' }).disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('搜索账号或昵称'), { target: { value: 'second-admin' } })
+  const remove = screen.getByRole<HTMLButtonElement>('button', { name: '删除 second-admin' })
+  await waitFor(() => expect(remove.disabled).toBe(false))
+  fireEvent.click(remove)
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText('删除平台管理员「second-admin」？')).toBeTruthy()
+  expect(identity.deletePlatformAdmin).not.toHaveBeenCalled()
+  vi.mocked(identity.deletePlatformAdmin).mockImplementation(async () => {
+    vi.mocked(identity.accounts).mockResolvedValue([
+      current, { ...second, can_delete: false, delete_disabled_reason: 'last_platform_admin' },
+    ])
+    throw new ApiError(409, 'last_platform_admin', '有效管理员人数已变化')
+  })
+  fireEvent.click(dialog.getByRole('button', { name: '确认删除' }))
+  expect(await screen.findByText('平台至少需要保留一位有效管理员')).toBeTruthy()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '删除 second-admin' }).disabled).toBe(true)
+  expect(identity.deletePlatformAdmin).toHaveBeenCalledOnce()
 })
 
 it('rejects a school administrator opening school management directly', async () => {
