@@ -22,7 +22,7 @@ const dependencies = {
   './AuthorAvatar.vue': { default: blank },
   '../../shared/AppIcon.vue': { default: blank },
 }
-const card = component(new URL('../src/features/community/post-presentation/PostCard.vue', import.meta.url), {
+const card = component(new URL('../src/features/community/post-presentation/post-card/PostCard.vue', import.meta.url), {
   ...dependencies, '../post-feed-card': feedCopy, './PostActions.vue': { default: blank }, '../../media/PostGallery.vue': { default: gallery },
 })
 const comment = component(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), {
