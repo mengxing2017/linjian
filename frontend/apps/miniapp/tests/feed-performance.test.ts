@@ -25,10 +25,15 @@ const personalViews = [
 ] as const
 
 function setup(schoolContext = reactive({ id: 'school', generation: 0, school: { id: 'school', name: '学校' } as { id: string; name: string } | undefined, loaded: true }), props: Record<string, unknown> = { homePage: true }) {
-  const auxiliaryShow = vi.fn()
+  const operationsShow = vi.fn()
+  const hotPostsShow = vi.fn()
   const obscured = ref(false)
   const blank = defineComponent({ setup: (_, { expose }) => {
-    expose({ show: auxiliaryShow, hide: vi.fn(), refresh: vi.fn(), close: vi.fn() })
+    expose({ close: vi.fn() })
+    return () => h('view')
+  } })
+  const hotPosts = defineComponent({ setup: (_, { expose }) => {
+    expose({ show: hotPostsShow, hide: vi.fn(), refresh: vi.fn() })
     return () => h('view')
   } })
   const manual = vi.fn()
@@ -37,7 +42,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     emits: ['qrcodeAvailable'],
     setup: (_, { emit, expose }) => {
       announceQrcode = available => emit('qrcodeAvailable', available)
-      expose({ show: auxiliaryShow, hide: () => announceQrcode(false), refresh: vi.fn(), manual, obscured })
+      expose({ show: operationsShow, hide: () => announceQrcode(false), refresh: vi.fn(), manual, obscured })
       return () => h('view')
     },
   })
@@ -62,8 +67,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     '../../shared/performance': { recordPerformance: vi.fn() },
     '../statistics/activity': { recordPage: vi.fn() },
     '../operations/HomeOperations.vue': { default: operations },
-    '../operations/HomeShortcuts.vue': { default: blank },
-    './HotPosts.vue': { default: blank },
+    './HotPosts.vue': { default: hotPosts },
     './use-hot-posts': { isHotPostsHome: () => true },
     './api': { isContentHidden, communityApi: { postSummaries: posts, interactionState }, homeMenuApi: { public: homeMenu } },
     '../school-context/context': { requireSchool, schoolContext, scopeKey: () => 'scope' },
@@ -86,7 +90,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   })
   invalidations.clearPostInvalidations()
   const mounted = mount(screen, props)
-  return { mounted, requireSchool, posts, homeMenu, interactionState, auxiliaryShow, manual, announceQrcode, navigate, obscured }
+  return { mounted, requireSchool, posts, homeMenu, interactionState, operationsShow, hotPostsShow, manual, announceQrcode, navigate, obscured }
 }
 
 function positionQuery() {
@@ -222,25 +226,30 @@ it('delegates contact entry rendering to home operations without duplicate feed 
 })
 
 it('starts auxiliary regions independently of a slow list and ignores hidden-page completion', async () => {
-  const { mounted, posts, auxiliaryShow } = setup()
+  const { mounted, posts, operationsShow, hotPostsShow } = setup()
   let finish!: (value: Awaited<ReturnType<typeof posts>>) => void
   posts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   const showing = mounted.exposed.value.show()
-  await vi.waitFor(() => expect(posts).toHaveBeenCalledOnce())
-  expect(auxiliaryShow).toHaveBeenCalledTimes(3)
+  await vi.waitFor(() => {
+    expect(posts).toHaveBeenCalledOnce()
+    expect(operationsShow).toHaveBeenCalledOnce()
+    expect(hotPostsShow).toHaveBeenCalledOnce()
+  })
   mounted.exposed.value.hide()
   finish({ items: [], page: { has_more: false } })
   await showing
-  expect(auxiliaryShow).toHaveBeenCalledTimes(3)
+  expect(operationsShow).toHaveBeenCalledOnce()
+  expect(hotPostsShow).toHaveBeenCalledOnce()
   mounted.unmount()
 })
 
 it('keeps auxiliary regions available when the main list fails', async () => {
-  const { mounted, posts, auxiliaryShow } = setup()
+  const { mounted, posts, operationsShow, hotPostsShow } = setup()
   posts.mockRejectedValueOnce(new Error('帖子暂不可用'))
   await mounted.exposed.value.show(); await nextTick()
   expect(text(mounted.root)).toContain('帖子暂不可用')
-  expect(auxiliaryShow).toHaveBeenCalledTimes(3)
+  expect(operationsShow).toHaveBeenCalledOnce()
+  expect(hotPostsShow).toHaveBeenCalledOnce()
   mounted.unmount()
 })
 
@@ -442,13 +451,14 @@ it('removes an uncollected post when returning to my collections without switchi
 })
 
 it('loads only following content once on overlapping shows and keeps submitted search scoped', async () => {
-  const { mounted, posts, homeMenu, auxiliaryShow, navigate } = setup(undefined, { initial: 'following', lockedMode: true })
+  const { mounted, posts, homeMenu, operationsShow, hotPostsShow, navigate } = setup(undefined, { initial: 'following', lockedMode: true })
   await Promise.all([mounted.exposed.value.show(), mounted.exposed.value.show()])
   await nextTick()
   expect(posts).toHaveBeenCalledOnce()
   expect(posts).toHaveBeenLastCalledWith('school', expect.objectContaining({ kind: 'following', mine: false, tag: '' }), expect.any(Object))
   expect(homeMenu).not.toHaveBeenCalled()
-  expect(auxiliaryShow).not.toHaveBeenCalled()
+  expect(operationsShow).not.toHaveBeenCalled()
+  expect(hotPostsShow).not.toHaveBeenCalled()
   const input = findAll(mounted.root, target => target.type === 'input')[0]
   expect(input.props.placeholder).toBe('搜索关注内容')
   ;(input.props.onInput as (event: unknown) => void)({ detail: { value: '  作者内容  ' } })
