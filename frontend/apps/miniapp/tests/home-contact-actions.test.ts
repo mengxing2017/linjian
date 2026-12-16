@@ -18,19 +18,13 @@ function deferred<Value>() {
   const promise = new Promise<Value>(finish => { resolve = finish })
   return { promise, resolve }
 }
-function setup(options: { width?: number; font?: number; group?: boolean } = {}) {
+function setup() {
   const load = vi.fn().mockResolvedValue(display())
   const imagePath = vi.fn().mockResolvedValue('/local')
   const releaseImages = vi.fn(), showToast = vi.fn()
   const previewImage = vi.fn((options: { success: () => void }) => options.success())
-  let width = options.width ?? 375
-  const resizeListeners = new Set<() => void>()
-  const offWindowResize = vi.fn()
   vi.stubGlobal('uni', {
-    getWindowInfo: () => ({ windowWidth: width, windowHeight: 720 }),
-    getAppBaseInfo: () => ({ hostFontSizeSetting: options.font ?? 16 }),
-    onWindowResize: (callback: () => void) => { resizeListeners.add(callback) },
-    offWindowResize: offWindowResize.mockImplementation((callback: () => void) => resizeListeners.delete(callback)),
+    getWindowInfo: () => ({ windowWidth: 375, windowHeight: 720 }),
     showToast, previewImage,
   })
   let scope = 'school:1'
@@ -46,8 +40,7 @@ function setup(options: { width?: number; font?: number; group?: boolean } = {})
     '../school-context/context': context, '../../shared/AppIcon.vue': { default: { template: '<view />' } },
   })
   const overlay = useHomeOverlay()
-  const group = vi.fn()
-  const mounted = mount(actions, { groupAvailable: options.group ?? true, overlay, onGroup: group })
+  const mounted = mount(actions, { overlay })
   cleanup.push(mounted.unmount)
   const find = (name: string) => findAll(mounted.root, node => String(node.props.class).split(' ').includes(name))
   const entry = (name: string) => findAll(mounted.root, node => node.type === 'button' && node.props['aria-label'] === `查看${name}二维码`)[0]
@@ -57,37 +50,17 @@ function setup(options: { width?: number; font?: number; group?: boolean } = {})
     const image = find('contact-image')[0]
     ;(image.props.onLoad as (event: unknown) => void)({ currentTarget: { dataset: { path: image.props['data-path'], generation: image.props['data-generation'] } } })
   }
-  return { mounted, overlay, group, load, imagePath, releaseImages, showToast, previewImage, offWindowResize, show, open, rendered, find, entry,
-    resize: async (next: number) => { width = next; resizeListeners.forEach(callback => callback()); await settle() },
+  return { mounted, overlay, load, imagePath, releaseImages, showToast, previewImage, show, open, rendered, find, entry,
     change: () => { scope = 'school:2'; scopeListeners.forEach(callback => callback()) },
   }
 }
 
-it('orders all three compact buttons and delegates only the school group without downloading contact images', async () => {
+it('shows only platform contact buttons without downloading their images', async () => {
   const env = setup()
   await env.show()
-  expect(env.find('home-contact').map(text)).toEqual(['校内互助群', '平台客服', '商务合作'])
-  expect(env.find('home-contacts')[0].props.class).not.toContain('home-contacts--narrow')
-  tap(env.entry('校内互助群'))
-  expect(env.group).toHaveBeenCalledOnce()
+  expect(env.find('home-contact').map(text)).toEqual(['平台客服', '商务合作'])
   expect(env.load).not.toHaveBeenCalled()
   expect(env.imagePath).not.toHaveBeenCalled()
-})
-
-it.each([320, 375, 430])('adapts the layout at width %s and responds to window resizing', async width => {
-  const env = setup({ width })
-  await env.show()
-  expect(env.find('home-contacts')[0].props.class.includes('home-contacts--narrow')).toBe(width < 360)
-  await env.resize(width < 360 ? 430 : 320)
-  expect(env.find('home-contacts')[0].props.class.includes('home-contacts--narrow')).toBe(width >= 360)
-  expect(env.find('home-contact').map(text)).toContain('校内互助群')
-})
-
-it('uses the narrow layout for enlarged system fonts without truncating entry titles', async () => {
-  const env = setup({ font: 20 })
-  await env.show()
-  expect(env.find('home-contacts')[0].props.class).toContain('home-contacts--narrow')
-  expect(text(env.entry('校内互助群'))).toBe('校内互助群')
 })
 
 it('keeps a 32px visible pill inside a 44px target without shadows or empty status spacing', () => {
@@ -99,39 +72,23 @@ it('keeps a 32px visible pill inside a 44px target without shadows or empty stat
   expect(source).not.toContain('box-shadow')
 })
 
-it('uses the same neutral pill styling for the school group and platform contacts', () => {
-  const source = readFileSync(new URL('../src/features/operations/HomeContactActions.vue', import.meta.url), 'utf8')
-  expect(source).not.toMatch(/\.home-contact--group\s+\.home-contact-pill/)
-  expect(source).not.toContain('校内万人互助群')
-  expect(source).toContain('hover-class="home-contact--pressed"')
-  expect(source).toContain('<AppIcon name="school-group" :size="28" />')
-  expect(source).not.toContain('<AppIcon name="join"')
-})
-
-it('reflows absent groups and disabled platform contacts and collapses the unavailable region', async () => {
-  const env = setup({ group: false })
+it('collapses the region when platform contacts are disabled', async () => {
+  const env = setup()
   await env.show()
   expect(env.find('home-contact').map(text)).toEqual(['平台客服', '商务合作'])
-  expect(env.find('home-contacts')[0].props.class).toContain('home-contacts--pair')
-  env.mounted.props.groupAvailable = true
   await env.show(display({ enabled: false }))
-  expect(env.find('home-contact').map(text)).toEqual(['校内互助群'])
-  expect(env.find('home-contacts')[0].props.class).toContain('home-contacts--single')
-  env.mounted.props.groupAvailable = false
-  await settle()
   expect(env.find('home-contact-region')).toHaveLength(0)
 })
 
-it('disables initial contact placeholders without blocking the known group and supports local retry', async () => {
+it('disables initial contact placeholders and supports local retry', async () => {
   const env = setup()
   env.mounted.exposed.value.prepare(); await settle()
   expect(env.entry('平台客服').props.disabled).toBe(true)
-  expect(env.entry('校内互助群').props.disabled).toBeUndefined()
   await env.mounted.exposed.value.show({ state: 'error', cause: new Error('offline') }); await settle()
-  expect(env.find('home-contact').map(text)).toEqual(['校内互助群'])
+  expect(env.find('home-contact')).toHaveLength(0)
   tap(env.find('home-contact-retry')[0]); await settle()
   expect(env.load).toHaveBeenCalledOnce()
-  expect(env.find('home-contact')).toHaveLength(3)
+  expect(env.find('home-contact')).toHaveLength(2)
 })
 
 it('keeps fallback identities and uses the correct contact image without exposing join', async () => {
@@ -192,7 +149,6 @@ it.each(['hide', 'scope', 'unmount'])('drops a pending contact download after %s
   expect(env.find('contact-image')).toHaveLength(0)
   expect(env.overlay.obscured.value).toBe(false)
   expect(env.releaseImages).toHaveBeenCalled()
-  if (action === 'unmount') expect(env.offWindowResize).toHaveBeenCalled()
 })
 
 it('refuses contact entry while an existing group or banner occupies the overlay', async () => {

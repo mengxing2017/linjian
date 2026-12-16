@@ -5,7 +5,9 @@ import * as concurrency from '../src/shared/concurrency'
 import { useHomeDisplay } from '../src/features/operations/use-home-display'
 import { useHomeOverlay } from '../src/features/operations/use-home-overlay'
 import * as policy from '../src/features/operations/policy'
+import * as homePopupPolicy from '../src/features/operations/home-popup-policy'
 import { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION } from '../src/features/operations/api'
+import type { HomePopupCandidate } from '../src/features/operations/api'
 import { component, findAll, mount, tap, text, type TestNode } from './support/vue-component'
 
 const cleanup: (() => void)[] = []
@@ -20,11 +22,11 @@ it('enables native mode for home shortcut impression observers', () => {
   expect(source).toContain('createObserver(instance.proxy, { nativeMode: true })')
 })
 
-function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<string, unknown>[] = [], entries: Record<string, unknown>[] = []) {
+function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<string, unknown>[] = [], entries: Record<string, unknown>[] = [], home_popups?: HomePopupCandidate[]) {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-30T04:00:00Z'))
   const available = vi.fn(), display = vi.fn().mockResolvedValue({
-    server_time: new Date().toISOString(), banners, customer: { enabled: true, service: '/service', business: '/business' },
+    server_time: new Date().toISOString(), banners, home_popups, customer: { enabled: true, service: '/service', business: '/business' },
     home_entries: { id: 'school', revision: 1, carousel: { autoplay: true, interval_seconds: 5 }, items: entries },
     qrcode: qrcode && { id: 'qr', title: '本校交流群', content: '扫码查看', active: true, image_url: '/qr-image', starts_at: null, ends_at: null, popup_strategy: 'daily', popup_interval_days: 1, ...qrcode },
   })
@@ -32,6 +34,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const releaseImages = vi.fn(), setStorageSync = vi.fn(), showToast = vi.fn(), previewImage = vi.fn()
   const getStorageSync = vi.fn().mockReturnValue(Date.now())
   const event = vi.fn().mockResolvedValue(undefined), executeBannerAction = vi.fn().mockResolvedValue(undefined)
+  const homePopupEvent = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('uni', { getStorageSync, setStorageSync, showToast, previewImage })
   let scope = 'scope'
   const scopeListeners = new Set<() => void>()
@@ -39,7 +42,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const context = { schoolContext: { id: 'school' }, scopeKey: () => scope, onScopeChange: (callback: () => void) => { scopeListeners.add(callback); return () => scopeListeners.delete(callback) } }
   const resolveHomeEntry = vi.fn(async (_school: string, id: string, _revision: number) => ({ id, action: { kind: 'mini_program', target_title: '校友小程序', short_link: 'mp://FixtureToken' } }))
   const executeMiniProgram = vi.fn((_link, done) => done('api_success'))
-  const api = { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, operationsApi: { display, event, resolveHomeEntry } }
+  const api = { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, operationsApi: { display, event, homePopupEvent, resolveHomeEntry } }
   const media = { imagePath, releaseImages, invalidateImage: vi.fn() }
   const imagePreview = component(new URL('../src/features/operations/ImagePreview.vue', import.meta.url))
   const bannerPreview = component(new URL('../src/features/operations/BannerPreview.vue', import.meta.url), { './ImagePreview.vue': { default: imagePreview } })
@@ -58,10 +61,17 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   })
   let qr: { manual: () => void } | undefined
   const observedQr = defineComponent({ setup: (_, { attrs }) => () => h(qrComponent, { ...attrs, onAvailable: available, ref: (exposed: unknown) => { qr = exposed as typeof qr } }) })
+  const popupComponent = component(new URL('../src/features/operations/HomePopups.vue', import.meta.url), {
+    ...common, './home-popup-policy': homePopupPolicy, './banner-actions': { executeBannerAction },
+    './ImagePreview.vue': { default: imagePreview }, './HomeContactActions.vue': { default: defineComponent({ setup(_, { expose }) {
+      expose({ show: vi.fn(), hide: vi.fn() })
+      return () => null
+    } }) },
+  })
   const operations = component(new URL('../src/features/operations/HomeOperations.vue', import.meta.url), {
     ...common, './use-home-display': { useHomeDisplay }, './use-home-overlay': { useHomeOverlay },
     './HomeBannerCarousel.vue': { default: bannersComponent }, './SchoolGroupQr.vue': { default: observedQr },
-    './HomePopups.vue': { default: defineComponent({ render: () => null }) },
+    './HomePopups.vue': { default: popupComponent },
     '../../app/home-foreground': { homeForeground: { backgroundCount: 0 } },
     './HomeEntries.vue': { default: homeEntries },
     './HomeShortcuts.vue': { default: defineComponent({ setup(_, { expose }) {
@@ -72,7 +82,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const mounted = mount(operations)
   cleanup.push(mounted.unmount)
   const change = () => { scope += ':next'; session.user = { id: 'next-user' }; scopeListeners.forEach(callback => callback()) }
-  return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, executeBannerAction, resolveHomeEntry, executeMiniProgram, manualQr: () => qr?.manual() }
+  return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, homePopupEvent, executeBannerAction, resolveHomeEntry, executeMiniProgram, manualQr: () => qr?.manual() }
 }
 
 function deferred<T>() {
@@ -81,6 +91,31 @@ function deferred<T>() {
   return { promise, resolve }
 }
 async function settle() { await vi.advanceTimersByTimeAsync(0) }
+
+it('loads and previews the published popup QR without leaving permanent homepage entries', async () => {
+  const id = '50000000-0000-0000-0000-000000000001'
+  const image_url = `/api/v1/schools/school/home-popup-images/${id}?revision=2`
+  const popup: HomePopupCandidate = {
+    id, school_id: 'school', image_url, style: 'qrcode', title: '迎新活动', content: '扫码加入',
+    publication: 2, reminder: 1, priority: 0, sort_order: 0, starts_at: null, ends_at: null,
+    strategy: 'daily', interval_days: 1, alt: '', action_label: '', action: { kind: 'none' }, action_available: true,
+  }
+  const env = setup(null, [], [], [popup])
+  env.getStorageSync.mockReturnValue(0)
+  await env.mounted.exposed.value.show(); await settle()
+  expect(text(env.mounted.root)).toContain(popup.title)
+  expect(env.imagePath).toHaveBeenCalledWith('school', image_url, expect.any(Object), undefined, 'visible')
+  const image = findAll(env.mounted.root, node => node.type === 'image' && node.props.src === '/local-qr')[0]
+  expect(image.props['show-menu-by-longpress']).toBe(true)
+  expect(env.homePopupEvent).not.toHaveBeenCalled()
+  ;(image.props.onLoad as (event: unknown) => void)({ currentTarget: { dataset: { turn: image.props['data-turn'] } } })
+  expect(env.homePopupEvent).toHaveBeenCalledWith('school', expect.objectContaining({ resource_id: id, publication: 2, entry: 'auto', event_type: 'view' }))
+  tap(image); await settle()
+  expect(text(env.mounted.root)).toContain('返回弹窗')
+  tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '返回弹窗')[0]); await settle()
+  tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '关闭')[0]); await settle()
+  expect(text(env.mounted.root)).not.toMatch(/校园公告|校内互助群|迎新活动/)
+})
 function imageEvent(image: TestNode, type: 'onLoad' | 'onError') {
   const handler = image.props[type] as (event: unknown) => void
   handler({ currentTarget: { dataset: { generation: image.props['data-generation'], resource: image.props['data-resource'], attempt: image.props['data-attempt'] } } })
