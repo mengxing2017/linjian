@@ -14,6 +14,7 @@ import { provideContentClock } from '../../../../shared/use-content-clock'
 const contentClock = provideContentClock()
 const now = contentClock.now
 import CommunityUserAvatar from '../../../../features/community/CommunityUserAvatar.vue'
+import VerificationBadges from '../../../../features/community/VerificationBadges.vue'
 import PostCard from '../../../../features/community/post-presentation/post-card/PostCard.vue'
 import PageStatus from '../../../../shared/PageStatus.vue'
 import PageWindow from '../../../../shared/PageWindow.vue'
@@ -119,7 +120,7 @@ defineExpose({ show: () => show(), hide: () => { contentClock.stop(); home.hide(
         <view class="identity">
           <button v-if="profile.viewer.is_self" class="avatar-button lj-button--plain" aria-label="编辑我的头像" @tap="navigate('/pages/user/userInfo')"><CommunityUserAvatar :source="profile.avatar_url" /></button>
           <CommunityUserAvatar v-else :source="profile.avatar_url" />
-          <view class="identity-copy"><text class="profile-name">{{ profile.nickname || '校园成员' }}</text><text class="muted school-name">{{ profile.school_name }} · 本校社区</text></view>
+          <view class="identity-copy"><text class="profile-name">{{ profile.nickname || '校园成员' }}</text><VerificationBadges :badges="profile.verification_badges" /><text class="muted school-name">{{ profile.school_name }} · 本校社区</text></view>
           <button v-if="profile.viewer.is_self" class="relationship-button lj-button--plain" @tap="navigate('/pages/user/userInfo')">编辑资料</button>
           <button v-else class="relationship-button lj-button--plain" :class="{ followed: profile.viewer.following }" :disabled="relationshipBusy || !profile.viewer.can_follow" @tap="follow">{{ profile.viewer.following ? (profile.viewer.followed_by ? '互相关注' : '已关注') : '＋ 关注' }}</button>
         </view>

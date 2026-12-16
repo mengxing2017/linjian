@@ -92,7 +92,7 @@ const labels: Record<string, string> = {
   like: '收到点赞', comment: '收到评论', follow: '有人关注了你', moderation: '审核结果',
 }
 const categoryIcons: Record<string, string> = {
-  like: 'like', comment: 'comment', follow: 'person', moderation: 'messages', school_change_result: 'school-change',
+  like: 'like', comment: 'comment', follow: 'person', moderation: 'messages', school_change_result: 'school-change', verification_result: 'messages',
 }
 let preparation = 0, disposed = false
 let visible = false

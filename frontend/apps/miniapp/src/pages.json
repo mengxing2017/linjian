@@ -77,6 +77,7 @@
           "style": { "navigationBarTitleText": "关注与粉丝", "enablePullDownRefresh": true }
         },
         { "path": "accountSecurity", "style": { "navigationBarTitleText": "账号与安全" } },
+        { "path": "verification", "style": { "navigationBarTitleText": "认证中心" } },
         { "path": "cancellationResult", "style": { "navigationBarTitleText": "注销处理结果" } },
         { "path": "cancellation", "style": { "navigationBarTitleText": "永久注销账号" } },
         {

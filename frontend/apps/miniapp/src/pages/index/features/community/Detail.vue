@@ -11,6 +11,7 @@ import PageWindow from '../../../../shared/PageWindow.vue'
 import PostActions from '../../../../features/community/post-presentation/post-actions/PostActions.vue'
 import CommentItem from './CommentItem.vue'
 import AuthorAvatar from '../../../../features/community/AuthorAvatar.vue'
+import VerificationBadges from '../../../../features/community/VerificationBadges.vue'
 import { openUserHome } from '../../../../features/community/user-home-navigation'
 import { onUnmounted, ref, watch, nextTick } from 'vue'
 import { recordPage } from '../../../../features/statistics/activity'
@@ -307,6 +308,7 @@ defineExpose({
         <view class="post-author-row">
           <button class="author-home-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(post.author_id)"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
           <button class="post-author-name muted author-home-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openUserHome(post.author_id)">{{ post.author_name || '校园成员' }}</button>
+          <VerificationBadges :badges="post.verification_badges" />
           <text class="post-date muted" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ formatContentTime(post.display_published_at, new Date(now)) }}</text>
           <button class="post-more-button mini-button lj-button--plain" size="mini" aria-label="更多操作" :disabled="busy || auxiliaryBusy" @tap="openMore"><text aria-hidden="true">⋯</text></button>
         </view>

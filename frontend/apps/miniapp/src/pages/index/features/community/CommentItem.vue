@@ -3,6 +3,7 @@ import EmojiText from '../../../../shared/emoji/EmojiText.vue'
 import { computed, ref } from 'vue'
 import { isPersonallyHidden, type Comment, type CommentListItem } from '../../../../features/community/api'
 import AuthorAvatar from '../../../../features/community/AuthorAvatar.vue'
+import VerificationBadges from '../../../../features/community/VerificationBadges.vue'
 import AppIcon from '../../../../shared/AppIcon.vue'
 import { openUserHome } from '../../../../features/community/user-home-navigation'
 import { formatContentTime, formatContentTimestamp } from '../../../../shared/content-date'
@@ -35,6 +36,7 @@ async function openMore() {
     <view class="comment-main">
       <view class="comment-heading">
         <button class="comment-name author-home-button lj-button--plain" :disabled="!item.author_id || item.account_state === 'cancelled'" @tap.stop="openUserHome(item.author_id)">{{ item.author_name || '校园成员' }}</button>
+        <VerificationBadges v-if="!isPersonallyHidden(item) && item.account_state !== 'cancelled'" :badges="item.verification_badges" />
         <button v-if="item.parent_id && available" class="reply-target" :aria-label="`回复 ${item.reply_context?.state === 'available' ? item.reply_context.author_name : ''}，查看引用`" :aria-expanded="quoteOpen" @tap="quoteOpen = !quoteOpen"><text aria-hidden="true">▸</text><text>{{ item.reply_context?.state === 'available' ? item.reply_context.author_name : '' }}</text></button>
         <text v-else-if="item.parent_id" class="comment-context-state">{{ item.reply_context?.state === 'personally_hidden' ? '回复对象已被你屏蔽' : '回复的评论已不可用' }}</text>
         <button class="comment-more" aria-label="更多评论操作" :disabled="busy" @tap="openMore">⋯</button>

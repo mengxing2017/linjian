@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AuthorAvatar from '../../AuthorAvatar.vue'
+import VerificationBadges from '../../VerificationBadges.vue'
 import EmojiText from '../../../../shared/emoji/EmojiText.vue'
 import { computed } from 'vue'
 import { formatContentTime, formatContentTimestamp } from '../../../../shared/content-date'
@@ -38,6 +39,7 @@ async function openMore() {
       <button class="author-avatar-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openAuthor"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
       <view class="feed-byline">
         <button class="feed-author author-name-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openAuthor">{{ post.author_name || '校园成员' }}</button>
+        <VerificationBadges v-if="!isPersonallyHidden(post)" :badges="post.verification_badges" />
         <text class="feed-time" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ publishedDate }}</text>
       </view>
       <button v-if="!mine && post.author_id !== userId" class="feed-more lj-button--plain" aria-label="更多操作" :disabled="busy" @tap.stop="openMore">⋯</button>
