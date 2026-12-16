@@ -9,7 +9,8 @@ import { operationsApi as api, type HomePopupConfiguration, type HomePopupPrevie
 import { MediaPicker } from './media-picker'
 
 const styles = { text: '文字', poster: '海报', qrcode: '二维码' }
-const strategies = { manual: '仅手动查看', once: '本次发布仅一次', daily: '每天首次', interval: '每隔 N 天', always: '每次进入均有资格' }
+const strategies = { once: '本次发布仅一次', daily: '每天首次', interval: '每隔 N 天', always: '每次进入均有资格' }
+const strategyLabels = { ...strategies, manual: '旧配置（不自动弹出）' }
 const statuses = { draft: '草稿', hidden: '已停用', scheduled: '待生效', expired: '已过期', normal: '展示中' }
 const exclusions: Record<string, string> = { ...statuses, repair: '待修复', asset_unavailable: '素材不可用' }
 const eventLabels = { view: '成功展示', action_click: '动作点击', close: '关闭', asset_failure: '素材失败' }
@@ -79,7 +80,10 @@ export function HomePopups({ school, platformAdmin }: { school?: string; platfor
       { title: '名称', render: (_, item) => title(item) },
       { title: '样式', render: (_, item) => styles[(item.draft ?? item.configuration)?.style ?? 'text'] },
       { title: '状态', render: (_, item) => <Space><Tag>{item.needs_repair ? '待修复' : statuses[status(item)]}</Tag>{item.publication && item.draft ? <Tag>有待发布草稿</Tag> : null}</Space> },
-      { title: '展示频率', render: (_, item) => strategies[(item.configuration ?? item.draft)?.strategy ?? 'manual'] },
+      { title: '展示频率', render: (_, item) => {
+        const strategy = (item.configuration ?? item.draft)?.strategy
+        return strategy ? strategyLabels[strategy] : '—'
+      } },
       { title: '操作', render: (_, item) => <Space wrap>
         <Button type="link" onClick={() => setEditing(item)}>{allowed('update', item) ? '编辑' : '查看'}</Button>
         {item.publication && !readOnly && <Button type="link" disabled={busy} onClick={() => {
@@ -106,7 +110,7 @@ export function HomePopups({ school, platformAdmin }: { school?: string; platfor
     <Modal open={!!preview} title="校园公告候选" onCancel={() => setPreview(undefined)} footer={null}>
       <p>按无展示历史预览，实际自动弹出还取决于设备上的频率记录。</p>
       {preview && <>
-        <ol>{preview.items.map(item => <li key={item.id}>{item.title} · {item.school_id ? '本校' : '平台默认'} · {strategies[item.strategy]}</li>)}</ol>
+        <ol>{preview.items.map(item => <li key={item.id}>{item.title} · {item.school_id ? '本校' : '平台默认'} · {strategyLabels[item.strategy]}</li>)}</ol>
         {preview.items.length > 1 && <Alert type="info" title="同期有多条有效记录，每次进入最多自动弹出一条。" />}
         {preview.excluded.length > 0 && <ul>{preview.excluded.map(item => <li key={item.id}>{item.title} · {exclusions[item.reason] ?? item.reason}</li>)}</ul>}
       </>}
@@ -130,7 +134,7 @@ function Editor({ school, item, generic, canEdit, canPublish, onChange }: {
   const [record, setRecord] = useState(item)
   const [config, setConfig] = useState<HomePopupConfiguration>(() => item?.draft ?? item?.configuration ?? {
     style: generic ? 'text' : 'qrcode', title: '', content: '', image_asset_id: null, alt: '', action_label: '', action: { kind: 'none' },
-    priority: 0, sort_order: 0, starts_at: null, ends_at: null, strategy: 'manual', interval_days: 1,
+    priority: 0, sort_order: 0, starts_at: null, ends_at: null, strategy: 'daily', interval_days: 1,
   })
   const [dirty, setDirty] = useState(!item), [uploading, setUploading] = useState(false), [busy, setBusy] = useState(false)
   const [remind, setRemind] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('')
@@ -183,7 +187,11 @@ function Editor({ school, item, generic, canEdit, canPublish, onChange }: {
         onChange={object_id => update({ action: { kind: 'internal_page', page: 'post', object_id } })} /></Form.Item>}
       {action !== 'none' && <Form.Item label="按钮文字"><Input aria-label="按钮文字" maxLength={32} value={config.action_label} onChange={event => update({ action_label: event.target.value })} /></Form.Item>}
       <Space wrap align="start">
-        <Form.Item label="展示频率"><Select aria-label="展示频率" style={{ width: 180 }} value={config.strategy} options={options(strategies)} onChange={strategy => update({ strategy })} /></Form.Item>
+        <Form.Item label="展示频率">
+          <Select aria-label="展示频率" style={{ width: 180 }} value={config.strategy} options={options(strategies)}
+            labelRender={({ value, label }) => value === 'manual' ? strategyLabels.manual : label}
+            onChange={strategy => update({ strategy })} />
+        </Form.Item>
         {config.strategy === 'interval' && <Form.Item label="间隔天数"><InputNumber aria-label="间隔天数" min={1} max={365} precision={0} value={config.interval_days} onChange={value => update({ interval_days: value ?? 1 })} /></Form.Item>}
         <Form.Item label="优先级"><InputNumber aria-label="优先级" precision={0} value={config.priority} onChange={value => update({ priority: value ?? 0 })} /></Form.Item>
         <Form.Item label="排序值"><InputNumber aria-label="排序值" precision={0} value={config.sort_order} onChange={value => update({ sort_order: value ?? 0 })} /></Form.Item>
