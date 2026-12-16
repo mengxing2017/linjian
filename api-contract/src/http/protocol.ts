@@ -183,6 +183,9 @@ export function resourceType(path: string): string {
   const kind=parts[2]==='platform'?parts[3]:parts[2]==='schools'?parts[4]:undefined;
   if(kind==='home-shortcuts' && parts[5]==='post-options')return 'home-shortcut-post-options';
   if(kind==='operation-services')return 'operation-services';
+  if(kind==='home-popup-preview')return 'home-popup-previews';
+  if(kind==='home-popups' && parts[parts.length - 1]==='statistics')return 'home-popup-statistics';
+  if(kind==='home-popups' || kind==='home-popup-events')return kind;
   if(kind==='operation-service-tags')return 'operation-service-tags';
   if(kind && ['group-qrcodes','home-banners','customer-config','feedback','home-shortcuts','operation-events','operation-action-events','operation-reports'].includes(kind))return kind;
   if(kind==='blocked-words')return 'blocked-words';

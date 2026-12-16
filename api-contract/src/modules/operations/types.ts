@@ -1,6 +1,67 @@
 import type { ImageRef } from '../product-workflows/client'
 import type { BannerAction, EffectiveService } from './services'
 import type { HomeEntryDisplay } from './home-entries'
+export type HomePopupStyle = 'text' | 'poster' | 'qrcode'
+export type HomePopupStrategy = 'always' | 'daily' | 'interval' | 'once' | 'manual'
+export type HomePopupEntry = 'auto' | 'announcement' | 'school_group'
+
+export interface HomePopupStatistics {
+  id: string
+  started_at: string | null
+  items: { publication: number; school_id: string; entry: HomePopupEntry; event_type: HomePopupEvent['event_type']; total: number }[]
+}
+
+export interface HomePopupConfiguration {
+  style: HomePopupStyle
+  title: string
+  content: string
+  image_asset_id: string | null
+  alt: string
+  action_label: string
+  action: BannerAction
+  priority: number
+  sort_order: number
+  starts_at: string | null
+  ends_at: string | null
+  strategy: HomePopupStrategy
+  interval_days: number
+}
+
+export interface HomePopupRecord {
+  id: string
+  school_id: string | null
+  revision: number
+  active: boolean
+  publication: number | null
+  needs_repair: boolean
+  configuration: HomePopupConfiguration | null
+  draft: HomePopupConfiguration | null
+}
+
+export interface HomePopupCandidate extends Omit<HomePopupConfiguration, 'image_asset_id'> {
+  id: string
+  school_id: string | null
+  publication: number
+  reminder: number
+  image_url: string | null
+  action_available: boolean
+}
+
+export interface HomePopupPreview {
+  id: string
+  at: string
+  items: HomePopupCandidate[]
+  excluded: { id: string; title: string; reason: string }[]
+}
+
+export interface HomePopupEvent {
+  event_id: string
+  resource_id: string
+  publication: number
+  attempt_id: string
+  entry: HomePopupEntry
+  event_type: 'view' | 'action_click' | 'close' | 'asset_failure'
+}
 export type Module = 'group-qrcodes' | 'home-banners'
 export type FeedbackType = 'product_suggestion' | 'bug_report' | 'other'
 export interface OperationInput {
@@ -67,6 +128,7 @@ export interface Display {
   server_time: string
   home_entries: HomeEntryDisplay
   qrcode: OperationResource | null
+  home_popups?: HomePopupCandidate[]
   banners: OperationResource[]
   shortcuts: EffectiveService[]
   config_token: string

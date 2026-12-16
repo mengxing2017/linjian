@@ -1,0 +1,21 @@
+{
+  "data": {
+    "type": "operations-display",
+    "id": "current",
+    "attributes": {
+      "server_time": "2026-12-16T00:00:00Z",
+      "banners": [],
+      "shortcuts": [],
+      "customer": { "enabled": false },
+      "qrcode": { "id": "qr", "kind": "qrcode", "title": "校园群", "active": true, "popup_strategy": "daily", "popup_interval_days": 1 },
+      "home_popups": [
+        {
+          "id": "notice", "school_id": "school", "style": "text", "title": "活动公告", "content": "报名开始",
+          "alt": "", "action_label": "", "action": { "kind": "none" }, "priority": 10, "sort_order": 0,
+          "starts_at": null, "ends_at": null, "strategy": "daily", "interval_days": 1,
+          "publication": 2, "reminder": 1, "image_url": null, "action_available": true
+        }
+      ]
+    }
+  }
+}

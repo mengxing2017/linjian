@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-15.2",
+      "catalog_version": "2026-12-16.1",
       "permissions": [
         {
           "id": "P01",
@@ -888,6 +888,26 @@
             "school.message_advertisement.read"
           ],
           "high_risk": false
+        },
+        {
+          "id": "P62", "key": "operation.popup.read", "name": "查看首页运营弹窗", "description": "查看首页运营弹窗（本校）",
+          "group": "运营展示", "applicable_roles": ["admin", "operator"],
+          "default_by_role": {"admin": false, "operator": false}, "requires": [], "high_risk": false
+        },
+        {
+          "id": "P63", "key": "operation.popup.create", "name": "新增首页运营弹窗", "description": "新增首页运营弹窗（本校）",
+          "group": "运营展示", "applicable_roles": ["admin", "operator"],
+          "default_by_role": {"admin": false, "operator": false}, "requires": ["operation.popup.read"], "high_risk": false
+        },
+        {
+          "id": "P64", "key": "operation.popup.update", "name": "编辑首页运营弹窗", "description": "编辑首页运营弹窗（本校）",
+          "group": "运营展示", "applicable_roles": ["admin", "operator"],
+          "default_by_role": {"admin": false, "operator": false}, "requires": ["operation.popup.read"], "high_risk": false
+        },
+        {
+          "id": "P65", "key": "operation.popup.delete", "name": "删除首页运营弹窗", "description": "删除首页运营弹窗（本校）",
+          "group": "运营展示", "applicable_roles": ["admin", "operator"],
+          "default_by_role": {"admin": false, "operator": false}, "requires": ["operation.popup.read"], "high_risk": false
         }
       ]
     }

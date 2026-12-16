@@ -1,0 +1,148 @@
+openapi: 3.1.0
+info: { title: Linjian 首页运营弹窗, version: 1.0.0 }
+paths:
+  /api/v1/platform/home-popups: &collection
+    get:
+      description: 查询管理范围内的弹窗，支持分页、标题和状态筛选。
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { enum: [draft, hidden, scheduled, expired, normal] } }
+        - { name: defaults, in: query, schema: { type: boolean } }
+      responses: { '200': { description: JSON API home-popups 资源集合 } }
+    post:
+      requestBody: { $ref: '#/components/requestBodies/Draft' }
+      responses: { '200': { description: 已保存的草稿资源 } }
+  /api/v1/schools/{school}/home-popups:
+    <<: *collection
+    parameters: [{ $ref: '#/components/parameters/School' }]
+  /api/v1/platform/home-popups/{id}: &record
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      responses: { '200': { description: 现行配置和独立草稿 } }
+    patch:
+      requestBody: { $ref: '#/components/requestBodies/Draft' }
+      responses: { '200': { description: 已修改的草稿 }, '409': { description: 修订号冲突 } }
+    delete:
+      description: 使用 JSON API 资源属性 revision 指定预期编辑修订号。
+      responses: { '204': { description: 已逻辑删除 }, '409': { description: 修订号冲突 } }
+  /api/v1/schools/{school}/home-popups/{id}:
+    <<: *record
+    parameters: [{ $ref: '#/components/parameters/School' }, { $ref: '#/components/parameters/Id' }]
+  /api/v1/platform/home-popups/{id}/publish: &publish
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      description: JSON API home-popups 属性包含 revision 和 remind_again。
+      responses: { '200': { description: 已发布的现行配置 }, '409': { description: 修订号冲突或缺少草稿 } }
+  /api/v1/schools/{school}/home-popups/{id}/publish:
+    <<: *publish
+    parameters: [{ $ref: '#/components/parameters/School' }, { $ref: '#/components/parameters/Id' }]
+  /api/v1/platform/home-popups/{id}/visibility: &visibility
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      description: JSON API home-popups 属性包含 revision 和 active。
+      responses: { '200': { description: 更新后的配置 }, '409': { description: 修订号冲突 } }
+  /api/v1/schools/{school}/home-popups/{id}/visibility:
+    <<: *visibility
+    parameters: [{ $ref: '#/components/parameters/School' }, { $ref: '#/components/parameters/Id' }]
+  /api/v1/platform/home-popups/{id}/statistics: &statistics
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      responses: { '200': { description: 按发布版本、观看学校、入口和事件类型汇总的新口径统计 } }
+  /api/v1/schools/{school}/home-popups/{id}/statistics:
+    <<: *statistics
+    parameters: [{ $ref: '#/components/parameters/School' }, { $ref: '#/components/parameters/Id' }]
+  /api/v1/schools/{school}/home-popup-preview:
+    parameters: [{ $ref: '#/components/parameters/School' }]
+    get:
+      parameters: [{ name: at, in: query, required: true, schema: { type: string, format: date-time } }]
+      responses: { '200': { description: 按指定时间返回排序后的候选和排除原因 } }
+  /api/v1/schools/{school}/operations-display:
+    parameters: [{ $ref: '#/components/parameters/School' }]
+    get:
+      responses: { '200': { description: 返回统一的 server_time、home_popups 候选数组和旧版 qrcode 投影 } }
+  /api/v1/schools/{school}/home-popup-images/{id}:
+    parameters: [{ $ref: '#/components/parameters/School' }, { $ref: '#/components/parameters/Id' }]
+    get:
+      parameters: [{ name: revision, in: query, required: true, description: 发布版本, schema: { type: integer, minimum: 1 } }]
+      responses: { '200': { description: 通过学校和发布版本校验的私有图片 }, '404': { description: 该版本素材不可用 } }
+  /api/v1/schools/{school}/home-popup-events:
+    parameters: [{ $ref: '#/components/parameters/School' }]
+    post:
+      description: 以 event_id 幂等写入。资源版本失效或事件已提交时返回 accepted 为 false。
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: home-popup-events }
+                    attributes:
+                      type: object
+                      required: [event_id, resource_id, publication, attempt_id, entry, event_type]
+                      properties:
+                        event_id: { $ref: '#/components/schemas/Id' }
+                        resource_id: { $ref: '#/components/schemas/Id' }
+                        attempt_id: { $ref: '#/components/schemas/Id' }
+                        publication: { type: integer, minimum: 1 }
+                        entry: { enum: [auto, announcement, school_group] }
+                        event_type: { enum: [view, action_click, close, asset_failure] }
+      responses: { '200': { description: 事件接收结果 } }
+components:
+  parameters:
+    School: { name: school, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    Id: { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+  schemas:
+    Id: { type: string, format: uuid }
+    Configuration:
+      type: object
+      required: [style, title, content, alt, action_label, action, priority, sort_order, strategy, interval_days]
+      properties:
+        style: { enum: [text, poster, qrcode] }
+        title: { type: string, minLength: 1, maxLength: 100 }
+        content: { type: string, maxLength: 2000 }
+        image_asset_id: { type: [string, 'null'], format: uuid }
+        alt: { type: string, maxLength: 255 }
+        action_label: { type: string, maxLength: 32 }
+        action:
+          oneOf:
+            - { type: object, required: [kind], properties: { kind: { const: none } } }
+            - type: object
+              required: [kind, page]
+              properties:
+                kind: { const: internal_page }
+                page: { enum: [feed, post] }
+                object_id: { $ref: '#/components/schemas/Id' }
+        priority: { type: integer }
+        sort_order: { type: integer }
+        starts_at: { type: [string, 'null'], format: date-time }
+        ends_at: { type: [string, 'null'], format: date-time }
+        strategy: { enum: [always, daily, interval, once, manual] }
+        interval_days: { type: integer, minimum: 1, maximum: 365 }
+  requestBodies:
+    Draft:
+      required: true
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [type, attributes]
+                properties:
+                  type: { const: home-popups }
+                  attributes:
+                    type: object
+                    required: [revision, configuration]
+                    properties:
+                      revision: { type: integer, minimum: 0 }
+                      configuration: { $ref: '#/components/schemas/Configuration' }

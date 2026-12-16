@@ -8,6 +8,11 @@ import type {
   Feedback,
   FeedbackInput,
   Filters,
+  HomePopupConfiguration,
+  HomePopupEvent,
+  HomePopupPreview,
+  HomePopupRecord,
+  HomePopupStatistics,
   Module,
   OperationInput,
   OperationResource,
@@ -15,10 +20,11 @@ import type {
 
 export function createOperationsClient(c: Client) {
   const root = (s?: string) => (s ? `/api/v1/schools/${encodeURIComponent(s)}` : '/api/v1/platform')
+  const popups = (school?: string, id?: string) => `${root(school)}/home-popups${id ? `/${encodeURIComponent(id)}` : ''}`
   return {
     postOptions: (
       school: string,
-      context: 'operation.banner.create' | 'operation.banner.update' | 'operation.home_entry.read',
+      context: 'operation.banner.create' | 'operation.banner.update' | 'operation.home_entry.read' | 'operation.popup.create' | 'operation.popup.update',
       search = '',
       signal?: Cancellation,
     ) =>
@@ -52,6 +58,19 @@ export function createOperationsClient(c: Client) {
     submit: (s: string, v: FeedbackInput) =>
       c.requestResource<{ id: string; submitted: boolean }>(`${root(s)}/feedback`, 'POST', v),
     display: (s: string) => c.requestResource<Display>(`${root(s)}/operations-display`),
+    homePopups: (school?: string, query: Filters = {}, signal?: Cancellation) => c.requestCollection<HomePopupRecord>(`${popups(school)}${operationsQuery(query)}`, signal),
+    homePopupStatistics: (school: string | undefined, id: string) => c.requestResource<HomePopupStatistics>(`${popups(school, id)}/statistics`),
+    saveHomePopup: (school: string | undefined, revision: number, configuration: HomePopupConfiguration, id?: string) =>
+      c.requestResource<HomePopupRecord>(popups(school, id), id ? 'PATCH' : 'POST', { revision, configuration }),
+    publishHomePopup: (school: string | undefined, id: string, revision: number, remind_again: boolean) =>
+      c.requestResource<HomePopupRecord>(`${popups(school, id)}/publish`, 'POST', { revision, remind_again }),
+    setHomePopupVisibility: (school: string | undefined, id: string, revision: number, active: boolean) =>
+      c.requestResource<HomePopupRecord>(`${popups(school, id)}/visibility`, 'POST', { revision, active }),
+    deleteHomePopup: (school: string | undefined, id: string, revision: number) =>
+      c.requestResource<null>(popups(school, id), 'DELETE', { revision }),
+    previewHomePopups: (school: string, at: string) => c.requestResource<HomePopupPreview>(`${root(school)}/home-popup-preview?at=${encodeURIComponent(at)}`),
+    homePopupEvent: (school: string, event: HomePopupEvent) =>
+      c.requestResource<{ id: string; accepted: boolean }>(`${root(school)}/home-popup-events`, 'POST', event),
     homeEntries: (school: string) => c.requestResource<HomeEntryManagement>(`${root(school)}/home-entry-config`),
     publishHomeEntries: (school: string, config: HomeEntryConfig) => c.requestResource<HomeEntryManagement>(`${root(school)}/home-entry-config`, 'PUT', config),
     previewHomeEntries: (school: string, config: HomeEntryConfig, at: string) => c.requestResource<HomeEntryDisplay>(`${root(school)}/home-entry-config/preview`, 'POST', { config, at }),
