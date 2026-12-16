@@ -40,7 +40,7 @@ pub(super) async fn captcha(pool: &PgPool, origin: &str) -> String {
     token
 }
 
-async fn login(
+pub(super) async fn login(
     router: &axum::Router,
     pool: &PgPool,
     username: &str,

@@ -43,6 +43,7 @@ mod operation_services_tests;
 mod persistent_sessions_tests;
 #[path = "phone_bindings/mod.rs"]
 mod phone_bindings_tests;
+mod platform_admin_accounts;
 #[path = "post_content/mod.rs"]
 mod post_content_tests;
 #[path = "post_deletion/mod.rs"]
@@ -5767,15 +5768,7 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     app.identity
-        .0
-        .reset_password(
-            id,
-            &linjian_api::identity::south::port::PasswordEngine::hash(
-                &linjian_api::identity::south::adapter::password::Argon2Passwords,
-                "new-password-at-least-12",
-            )
-            .unwrap(),
-        )
+        .reset(&actor, id, "new-password-at-least-12")
         .await
         .unwrap();
     assert!(
