@@ -36,6 +36,15 @@ test('pure text commands use JSON:API and stay inside current text limits', () =
   }
 })
 
+test('first page burst targets the same ten-item summary page across sequences', () => {
+  for (const sequence of [0, 57, 99]) {
+    const operation = chooseOperation('read', sequence, 'first-page')
+    assert.equal(operation, 'summaries')
+    assert.equal(requestFor(operation, user, sample, sequence, undefined, 'first-page').path,
+      `/api/v1/schools/${school}/post-summaries?page[number]=1&page[size]=10`)
+  }
+})
+
 test('response assertions use existing API contract fixtures and reject wrong schools/IDs/errors', () => {
   const detail = requestFor('detail', user, sample, 0)
   assert.equal(validDocument(detail, 200, fixture('post-community')), true)
