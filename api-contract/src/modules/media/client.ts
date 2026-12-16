@@ -22,11 +22,14 @@ export function createMediaClient(client: Client) {
       ),
     download(school: string, path: string, signal?: Cancellation, variant?: 'feed', priority?: TransportRequest['priority']) {
       const entryPrefix = `${schoolPath(school)}/home-entries/`
-      if (path.startsWith(entryPrefix)) {
-        const match = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/image\?revision=([1-9][0-9]{0,18})$/i.exec(path.slice(entryPrefix.length))
-        const revision = match?.[1]
-        if (!revision || match?.[0] !== path.slice(entryPrefix.length) || (revision.length === 19 && revision > '9223372036854775807')) {
-          throw new Error('快捷入口图片地址无效')
+      const popupPrefix = `${schoolPath(school)}/home-popup-images/`
+      const isEntry = path.startsWith(entryPrefix)
+      if (isEntry || path.startsWith(popupPrefix)) {
+        const relative = path.slice((isEntry ? entryPrefix : popupPrefix).length)
+        const match = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/image)?\?revision=([1-9][0-9]{0,18})$/i.exec(relative)
+        const revision = match?.[3]
+        if (!revision || match?.[0] !== relative || Boolean(match?.[2]) !== isEntry || (revision.length === 19 && revision > '9223372036854775807')) {
+          throw new Error(isEntry ? '快捷入口图片地址无效' : '弹窗图片地址无效')
         }
         return client.requestBinary(path, signal, priority)
       }
