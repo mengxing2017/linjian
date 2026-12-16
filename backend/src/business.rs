@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Error {
     SessionExpired,
     SessionRevoked,
@@ -25,6 +25,8 @@ pub enum Error {
     PostAdminHidden,
     Conflict,
     BannerLimitExceeded,
+    HotRankingConflict(Vec<Uuid>),
+    HotRankingPostUnavailable,
     RateLimited,
     ResourceLimited,
     DirectMessage(&'static str),

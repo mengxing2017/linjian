@@ -5,7 +5,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const CATALOG_VERSION: &str = "2026-12-16.1";
+pub const CATALOG_VERSION: &str = "2026-12-16.2";
 pub(crate) const HOME_ENTRY_READ_CONTEXT: &str = "operation.home_entry.read";
 pub(crate) const HOME_ENTRY_ARTWORK_CONTEXT: &str = "operation.home_entry.publish";
 

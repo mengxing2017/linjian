@@ -1,9 +1,14 @@
-WITH candidates AS MATERIALIZED (
-    SELECT id, school_id, title, display_published_at
+WITH eligible AS (
+    SELECT id, school_id, display_published_at, NULL::integer AS manual_order
     FROM posts
-    WHERE school_id=$1 AND linjian_post_public(posts)
-      AND display_published_at BETWEEN $2 AND $3
-    ORDER BY id
+    WHERE school_id=$1 AND linjian_post_public_at(posts, $12)
+      AND display_published_at BETWEEN $2 AND $3 AND id<>ALL($10::uuid[])
+    UNION ALL
+    SELECT id, school_id, display_published_at, array_position($10::uuid[], id)
+    FROM posts
+    WHERE school_id=$1 AND id=ANY($10::uuid[]) AND linjian_post_public_at(posts, $12)
+), candidates AS MATERIALIZED (
+    SELECT * FROM eligible
 ), likes AS (
     SELECT reaction.post_id, count(*) AS like_count
     FROM post_reactions reaction
@@ -25,13 +30,30 @@ WITH candidates AS MATERIALIZED (
     LEFT JOIN replies ON replies.post_id=candidate.id
 ), scored AS (
     SELECT *, (like_count + $4 * comment_count)::double precision /
-        power(EXTRACT(EPOCH FROM ($3 - display_published_at))::double precision / 3600.0 + $5, $6) AS score
+        power(greatest(0, date_part('epoch', $3 - display_published_at) / 3600.0) + $5, $6) AS score
     FROM counted
-    WHERE like_count + $4 * comment_count >= $7
+    WHERE manual_order IS NOT NULL OR like_count + $4 * comment_count >= $7
+), recent AS MATERIALIZED (
+    SELECT id FROM scored WHERE manual_order IS NULL AND display_published_at >= $3 - interval '48 hours'
+    ORDER BY score DESC, display_published_at DESC, id ASC
+    LIMIT greatest(0, least(2, $11::bigint - (SELECT count(*) FROM scored WHERE manual_order IS NOT NULL)))
+), automatic AS MATERIALIZED (
+    SELECT id FROM scored WHERE manual_order IS NULL AND id NOT IN (SELECT id FROM recent)
+    ORDER BY score DESC, display_published_at DESC, id ASC
+    LIMIT greatest(0, $11::bigint - (SELECT count(*) FROM scored WHERE manual_order IS NOT NULL) - (SELECT count(*) FROM recent))
+), ordered AS (
+    SELECT *, id IN (SELECT id FROM recent UNION ALL SELECT id FROM automatic) AS in_top FROM scored
+), disliked AS MATERIALIZED (
+    SELECT post_id FROM post_content_preferences WHERE school_id=$1 AND account_id=$9::uuid
+), shortlist AS (
+    SELECT * FROM ordered
+    ORDER BY manual_order NULLS LAST, in_top DESC, score DESC, display_published_at DESC, id ASC
+    LIMIT $8 + (SELECT count(*) FROM disliked)
 ), ranked AS (
-    SELECT *, row_number() OVER (ORDER BY score DESC, display_published_at DESC, id ASC) AS rank FROM scored
+    SELECT *, row_number() OVER (ORDER BY manual_order NULLS LAST, in_top DESC,
+        score DESC, display_published_at DESC, id ASC) AS rank FROM shortlist
 ), selected AS MATERIALIZED (
-    SELECT * FROM ranked WHERE NOT linjian_post_disliked(school_id,id,$9)
+    SELECT * FROM ranked WHERE id NOT IN (SELECT post_id FROM disliked)
     ORDER BY rank LIMIT $8
 )
 SELECT selected.id, selected.school_id,

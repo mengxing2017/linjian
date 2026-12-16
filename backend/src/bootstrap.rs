@@ -194,7 +194,7 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
             ),
         ),
         community: crate::community::north::local::Service(
-            crate::community::south::adapter::postgres::Repository(pool.clone()),
+            crate::community::south::adapter::postgres::Repository::new(pool.clone()),
         ),
         integrations: crate::integrations::north::local::Service::new(pool.clone()),
         media: crate::media::north::local::Service(

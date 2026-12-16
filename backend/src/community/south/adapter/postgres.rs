@@ -4,6 +4,7 @@ mod comments;
 mod content_policy;
 mod decisions;
 mod hot_posts;
+mod hot_ranking_admin;
 mod interaction;
 mod notifications;
 mod post_commands;
@@ -22,7 +23,13 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 #[derive(Clone)]
-pub struct Repository(pub PgPool);
+pub struct Repository(pub PgPool, hot_posts::RankingCache);
+
+impl Repository {
+    pub fn new(pool: PgPool) -> Self {
+        Self(pool, hot_posts::ranking_cache())
+    }
+}
 
 mod account_notifications;
 

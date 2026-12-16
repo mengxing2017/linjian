@@ -46,13 +46,13 @@
 
 ## 本校热榜
 
-`GET /api/v1/schools/{school}/hot-posts?limit=10` 是独立只读 JSON:API 集合，默认 10 条，允许 1–20 条，不分页、不接受筛选或自定义排序。每次检查学校授权和可用性，仅查询审核通过、可见且展示发布时间在最近连续 7 天内的本校帖子；作者和管理员不能绕过公开资格。
+`GET /api/v1/schools/{school}/hot-posts` 缺省周期时沿用旧版 7 天周榜契约。显式 `period=default`、`period=week` 或 `period=month` 返回学校启用状态和默认周期。自然候选使用最近 7 天或 30 天内发布的本校公开帖子。详见 [本校热榜契约](../../../api-contract/community/hot-ranking.md)。
 
-排名使用当前有效点赞 `L` 和有效评论条数 `C`，`E=L+2*C`，最低 `E>=3`，分数为 `E/(age_hours+2)^0.6`。时间统一使用 `display_published_at`，不是入库时间；这是近期发布帖的累计互动榜，不是近期发生互动榜。分数相同时按展示时间降序、帖子 ID 升序；置顶、人工顺序、浏览和收藏不加权。
+自然排名使用当前有效点赞 `L` 和有效评论条数 `C`，`E=L+2*C`，最低 `E>=3`，分数为 `E/(age_hours+2)^0.6`。发布时间取 `display_published_at`。自动席位为最近 48 小时发布且达标的帖子预留最多两席。人工推荐按运营配置的顺序排在前部，至少保留一个自动席位。推荐和自然候选去重，个人点踩过滤后按公共排序补位。
 
-查询在短时只读可重复读事务中完成，语句超时为 1500ms。`ranked_at`、`validated_at`、`window_end` 均为同一数据库事务时点，计数和资格来自同一读取快照。响应使用 `private, no-store`，不保存排名缓存或快照，不增加浏览、通知或 Outbox。并发下架以读取快照为界，下架提交后新读取不再返回；已打开首页通过重新显示、下拉及前台 60 秒刷新复核。
+查询在短时只读可重复读事务中完成，语句超时为 1500ms。API 使用 Moka 在进程内缓存公共候选顺序，有效期为 60 秒，最多 512 个缓存条目，每个条目最多 64 个候选 ID。缓存键包含学校、周期、配置版本和当前生效推荐。每次请求按当前读取快照校验帖子可见性、资格和个人点踩，并读取最新计数。`ranked_at`、`validated_at`、`window_end` 沿用同一值，表示排序使用的数据库时点。响应使用 `private, no-store`，读取热榜不增加浏览、通知或 Outbox。已打开首页通过重新显示、下拉及前台 60 秒刷新复核。
 
-`backend/tests/hot_posts/ranking.rs` 覆盖固定时间窗口、聚合、排序、权限、协议及无副作用。专用容量测试使用合成的 3 万帖子（热点学校 1 万候选）、10 万点赞及 11 万评论，输出查询计划与 20 并发下的 HTTP 延迟；仅在明确配置的隔离测试库中执行：
+`backend/tests/hot_posts/ranking.rs` 覆盖固定时间窗口、排名、权限及推荐生命周期。容量测试合成 3 万帖子、13 万点赞及 11 万评论，热点学校有 1 万周榜候选和 2 万月榜候选。测试输出查询计划及 20 并发下的 HTTP 延迟，并使用 `LINJIAN_TEST_DATABASE_URL` 指定的隔离库。
 
 ```sh
 devbox run -- cargo test --locked --manifest-path backend/Cargo.toml --test hot_posts_performance -- --ignored --nocapture

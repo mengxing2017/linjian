@@ -248,6 +248,22 @@ impl IntoResponse for Error {
                 "banner_limit_exceeded",
                 "当前范围最多配置 9 条首页广告，请先删除不再使用的广告".into(),
             ),
+            Self::HotRankingConflict(ids) => (
+                StatusCode::CONFLICT,
+                "hot_ranking_capacity_conflict",
+                format!(
+                    "推荐时间重叠或超出名额，冲突记录：{}",
+                    ids.iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("、")
+                ),
+            ),
+            Self::HotRankingPostUnavailable => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "hot_ranking_post_unavailable",
+                "帖子当前不符合本校公开推荐条件".into(),
+            ),
             Self::Phone(code) => (
                 match code {
                     "phone_verification_required" => StatusCode::FORBIDDEN,

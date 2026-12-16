@@ -33,3 +33,22 @@ mod author_avatars;
 pub use author_avatars::AuthorAvatarStore;
 mod user_profiles;
 pub use user_profiles::{UserAvatarStore, UserProfileStore};
+
+pub trait HotRankingStore {
+    fn display_hot_posts(
+        &self,
+        actor: &crate::business::Actor,
+        school: uuid::Uuid,
+        period: crate::community::domain::hot_posts::PeriodRequest,
+        limit: Option<u8>,
+    ) -> impl Future<
+        Output = crate::business::Result<crate::community::domain::hot_posts::HotPostsResult>,
+    > + Send;
+
+    fn manage_hot_ranking(
+        &self,
+        actor: &crate::business::Actor,
+        school: uuid::Uuid,
+        command: crate::community::domain::hot_posts::AdminCommand,
+    ) -> impl Future<Output = crate::business::Result<serde_json::Value>> + Send;
+}
