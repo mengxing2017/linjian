@@ -266,6 +266,7 @@ async fn browser_login_and_miniapp_login_have_distinct_source_rules() {
             insecure_local_auth: false,
             statistics: Default::default(),
             school_changes: Default::default(),
+            post_read_cache: Default::default(),
             files: Default::default(),
         },
     ));

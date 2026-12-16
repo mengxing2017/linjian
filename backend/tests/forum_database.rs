@@ -3,6 +3,7 @@ mod content_preferences;
 mod direct_messages;
 mod pool_governance;
 mod post_audience;
+mod post_read_cache;
 mod user_profiles;
 mod write_locking;
 use axum::{
