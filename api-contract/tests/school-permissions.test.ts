@@ -30,10 +30,13 @@ it('sends versioned full replacements and preserves revision strings without num
   const transport = vi.fn().mockResolvedValue({status:200,headers:{'content-type':'application/vnd.api+json'},body:fixture('school-member-permissions')})
   const api = createSchoolPermissionsClient(createClient(transport))
   const input = fixture('school-member-authorization-input')
+  const version = fixture('school-permission-catalog').data.attributes.catalog_version
+  expect(input.data.attributes.catalog_version).toBe(version)
   const result = await api.save('school-id','operator-id',input.data.attributes)
   expect(transport.mock.calls[0][0].path).toBe('/api/v1/schools/school-id/members/operator-id/authorization')
   expect(JSON.parse(transport.mock.calls[0][0].body)).toEqual(input)
   expect(result.revision).toBe('9007199254740994')
+  expect(result.catalog_version).toBe(version)
 })
 it('separates management members from global candidates and sends server filters', async () => {
   const transport = vi.fn().mockResolvedValue({status:200,headers:{'content-type':'application/vnd.api+json'},body:{data:[],meta:{page:{number:2,size:30,has_more:false}}}})
