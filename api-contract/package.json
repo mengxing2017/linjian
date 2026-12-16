@@ -10,6 +10,7 @@
     "./legal-documents": "./src/modules/legal-documents/index.ts",
     "./message-advertisements": "./src/modules/message-advertisements/index.ts",
     "./school-changes": "./src/modules/school-changes/index.ts",
+    "./verifications": "./src/modules/verifications/index.ts",
     "./http": "./src/http/index.ts",
     "./system": "./src/modules/system/index.ts",
     "./health": "./src/modules/health/index.ts",

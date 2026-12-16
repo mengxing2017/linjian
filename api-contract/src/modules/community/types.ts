@@ -10,7 +10,7 @@ export type CommunityPost = Post & {
   author_name: string
 }
 export interface PostSummary extends Pick<CommunityPost,
-  'id' | 'school_id' | 'author_id' | 'author_name' | 'author_avatar_url' | 'author_avatar_version' | 'title' | 'display_label' |
+  'id' | 'school_id' | 'author_id' | 'author_name' | 'author_avatar_url' | 'author_avatar_version' | 'verification_badges' | 'title' | 'display_label' |
   'audience' | 'tags' | 'audit_status' | 'visibility' | 'is_top' | 'revision' | 'display_published_at' |
   'published_at_text' | 'like_count' | 'comment_count'> {
   excerpt: string
@@ -56,6 +56,7 @@ export type Comment = Row & {
   author_name: string
   author_avatar_url?: string | null
   author_avatar_version?: string | null
+  verification_badges?: ('student' | 'merchant')[]
   content: string
   revision: number
   parent_id: string | null
@@ -112,7 +113,7 @@ export interface NotificationFilter {
   category?: 'system'
 }
 export type Notification = Row & {
-  payload?: SchoolChangeResult | null
+  payload?: SchoolChangeResult | VerificationResult | null
   follow_actor?: { id: string; nickname: string } | null
   kind: string
   object_id: string | null
@@ -137,5 +138,13 @@ export type SchoolChangeResult = {
   reason_code: string
   to_school_id: string
   to_school_name: string
+  closed_at: string
+}
+
+export type VerificationResult = {
+  version: 1
+  request_id: string
+  status: 'approved' | 'rejected'
+  verification_kind: 'student' | 'merchant'
   closed_at: string
 }

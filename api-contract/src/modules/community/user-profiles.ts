@@ -34,6 +34,7 @@ export interface UserProfile {
   school_name: string
   avatar_url: string | null
   avatar_version: string | null
+  verification_badges?: ('student' | 'merchant')[]
   stats: UserProfileStats
   viewer: {
     is_self: boolean
@@ -132,7 +133,12 @@ export function createUserProfilesClient(client: Client) {
   }
   return {
     async userProfile(school: string, user: string, signal?: Cancellation) {
-      return readUserProfile((await client.requestDocument(base(school, user), 'GET', undefined, signal)).data, school, user)
+      const document = await client.requestDocument(base(school, user), 'GET', undefined, signal)
+      const profile = readUserProfile(document.data, school, user)
+      const badges = document.meta?.verification_badges
+      if (badges === undefined) return profile
+      if (!Array.isArray(badges) || !badges.every(value => value === 'student' || value === 'merchant')) return invalidDocument()
+      return { ...profile, verification_badges: badges as ('student' | 'merchant')[] }
     },
     userPosts: (school: string, user: string, page = 1, signal?: Cancellation) => posts(school, user, 'posts', page, signal),
     userLikedPosts: (school: string, user: string, page = 1, signal?: Cancellation) => posts(school, user, 'liked-posts', page, signal),

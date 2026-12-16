@@ -12,8 +12,9 @@ paths:
       parameters:
         - { name: 'page[number]', in: query, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
         - { name: 'page[size]', in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
-        - { name: kind, in: query, schema: { type: string, enum: [comment, like, follow, moderation, school_change_result] } }
+        - { name: kind, in: query, schema: { type: string, enum: [comment, like, follow, moderation, school_change_result, verification_result] } }
         - { name: category, in: query, schema: { type: string, enum: [system] } }
+        - { name: verification_results, in: query, schema: { type: boolean, default: false }, description: Include verification result notifications in lists. }
       responses:
         '200':
           description: Unified paginated inbox
@@ -158,6 +159,16 @@ components:
         to_school_id: { type: string, format: uuid }
         to_school_name: { type: string }
         closed_at: { type: string, format: date-time }
+    VerificationResult:
+      type: object
+      additionalProperties: false
+      required: [version, request_id, status, verification_kind, closed_at]
+      properties:
+        version: { const: 1 }
+        request_id: { type: string, format: uuid }
+        status: { type: string, enum: [approved, rejected] }
+        verification_kind: { type: string, enum: [student, merchant] }
+        closed_at: { type: string, format: date-time }
     Notification:
       type: object
       required: [type, id, attributes]
@@ -205,3 +216,13 @@ components:
                     target_post_id: { type: 'null' }
                     target_comment_id: { type: 'null' }
                     payload: { $ref: '#/components/schemas/SchoolChangeResult' }
+                - type: object
+                  properties:
+                    scope: { const: account }
+                    follow_actor: false
+                    school_id: { type: 'null' }
+                    kind: { const: verification_result }
+                    object_id: { type: string, format: uuid }
+                    target_post_id: { type: 'null' }
+                    target_comment_id: { type: 'null' }
+                    payload: { $ref: '#/components/schemas/VerificationResult' }

@@ -1,0 +1,178 @@
+openapi: 3.1.0
+info: { title: Linjian school verifications, version: 1.0.0 }
+security: [{ miniapp: [] }]
+paths:
+  /api/v1/miniapp/verifications/policy:
+    get:
+      responses: { '200': { description: Material upload limits } }
+  /api/v1/miniapp/verification-materials:
+    post:
+      parameters:
+        - { name: purpose, in: query, required: true, schema: { $ref: '#/components/schemas/Purpose' } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses: { '200': { description: Short-lived verification-materials resource }, '422': { $ref: '#/components/responses/Error' } }
+  /api/v1/miniapp/verification-applications:
+    get:
+      parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Kind' }, { $ref: '#/components/parameters/Status' }]
+      responses: { '200': { $ref: '#/components/responses/List' } }
+    post:
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [id, type, attributes]
+                  properties:
+                    id: { type: string, format: uuid, description: Client-generated submission key }
+                    type: { const: verification-applications }
+                    attributes:
+                      type: object
+                      required: [kind, materials]
+                      properties:
+                        kind: { $ref: '#/components/schemas/Kind' }
+                        materials: { type: array, minItems: 1, maxItems: 3, items: { type: string, format: uuid } }
+                        student_number: { type: string }
+                        business: { $ref: '#/components/schemas/Business' }
+      responses: { '200': { $ref: '#/components/responses/Application' }, '409': { $ref: '#/components/responses/Error' }, '422': { $ref: '#/components/responses/Error' } }
+  /api/v1/miniapp/verification-applications/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      responses: { '200': { $ref: '#/components/responses/Application' }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/miniapp/verification-applications/{id}/withdrawals:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      description: A verification-withdrawals resource with the current revision.
+      responses: { '200': { $ref: '#/components/responses/Application' }, '409': { $ref: '#/components/responses/Error' } }
+  /api/v1/miniapp/merchant-verifications/{id}/cancellations:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      responses: { '200': { description: Qualification cancelled }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/miniapp/verification-materials/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      responses: { '200': { $ref: '#/components/responses/Image' }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/platform/verification-applications:
+    get:
+      security: [{ browser: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Kind' }
+        - { $ref: '#/components/parameters/Status' }
+        - { name: school_id, in: query, schema: { type: string, format: uuid } }
+      responses: { '200': { $ref: '#/components/responses/List' }, '403': { $ref: '#/components/responses/Error' } }
+  /api/v1/platform/verification-applications/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      security: [{ browser: [] }]
+      responses: { '200': { $ref: '#/components/responses/Application' }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/platform/verification-applications/{id}/decisions:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      security: [{ browser: [], csrf: [] }]
+      description: A verification-decisions resource with revision, decision (approved or rejected), and reason for rejection.
+      responses: { '200': { $ref: '#/components/responses/Application' }, '409': { $ref: '#/components/responses/Error' }, '422': { $ref: '#/components/responses/Error' } }
+  /api/v1/platform/verification-applications/{id}/student-number:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      security: [{ browser: [] }]
+      responses: { '200': { description: Audited verification-student-numbers resource with student_number and private no-store cache control }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/platform/verification-qualifications/{id}/revocations:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      security: [{ browser: [], csrf: [] }]
+      description: A verification-revocations resource with a reason.
+      responses: { '200': { description: Qualification revoked }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/platform/verification-materials/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      security: [{ browser: [] }]
+      responses: { '200': { $ref: '#/components/responses/Image' }, '404': { $ref: '#/components/responses/Error' } }
+components:
+  securitySchemes:
+    miniapp: { type: http, scheme: bearer }
+    browser: { type: apiKey, in: cookie, name: linjian_session }
+    csrf: { type: apiKey, in: header, name: X-CSRF-Token }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Page: { name: 'page[number]', in: query, schema: { type: integer, minimum: 1 } }
+    Kind: { name: kind, in: query, schema: { $ref: '#/components/schemas/Kind' } }
+    Status: { name: status, in: query, schema: { $ref: '#/components/schemas/Status' } }
+  responses:
+    Error: { description: JSON API error document }
+    Image:
+      description: Authorized temporary image
+      headers:
+        Cache-Control: { schema: { const: 'private, no-store' } }
+      content:
+        image/png: { schema: { type: string, format: binary } }
+    Application:
+      description: Own or platform-authorized application
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/Application' }
+    List:
+      description: Applications with pagination and, for the applicant, current qualifications in meta
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { type: array, items: { $ref: '#/components/schemas/Application' } }
+              meta: { type: object }
+  schemas:
+    Kind: { type: string, enum: [student, merchant] }
+    Status: { type: string, enum: [pending, approved, rejected, withdrawn] }
+    Purpose: { type: string, enum: [student, license, portrait, emblem] }
+    Business:
+      type: object
+      required: [subject, name, tax_number, address, scope]
+      properties:
+        subject: { type: string, enum: [enterprise, individual] }
+        name: { type: string }
+        tax_number: { type: string }
+        address: { type: string }
+        scope: { type: string }
+    Application:
+      type: object
+      required: [type, id, attributes]
+      properties:
+        type: { const: verification-applications }
+        id: { type: string, format: uuid }
+        attributes:
+          type: object
+          required: [kind, status, revision, school_id, school_name, account_id, applicant, submitted_at, deadline, reason, business, qualification_id, expires_at, materials]
+          properties:
+            kind: { $ref: '#/components/schemas/Kind' }
+            status: { $ref: '#/components/schemas/Status' }
+            revision: { type: integer, minimum: 1 }
+            school_id: { type: string, format: uuid }
+            school_name: { type: string }
+            account_id: { type: string, format: uuid }
+            applicant: { type: string }
+            submitted_at: { type: string, format: date-time }
+            deadline: { type: string, format: date-time }
+            reason: { type: [string, 'null'] }
+            business: { oneOf: [{ $ref: '#/components/schemas/Business' }, { type: 'null' }] }
+            qualification_id: { type: [string, 'null'], format: uuid }
+            expires_at: { type: [string, 'null'], format: date-time }
+            materials:
+              type: array
+              items:
+                type: object
+                required: [id, purpose]
+                properties:
+                  id: { type: string, format: uuid }
+                  purpose: { $ref: '#/components/schemas/Purpose' }

@@ -142,6 +142,12 @@ export function resourceType(path: string): string {
     if (changePath.endsWith('/reject')) return 'miniapp-school-change-rejections'
     return 'miniapp-school-change-requests'
   }
+  if (/^\/api\/v1\/(?:miniapp|platform)\/verification-applications(?:\/|$)/.test(changePath)) {
+    if (changePath.endsWith('/decisions')) return 'verification-decisions'
+    if (changePath.endsWith('/withdrawals')) return 'verification-withdrawals'
+    return 'verification-applications'
+  }
+  if (/^\/api\/v1\/platform\/verification-qualifications\/[^/]+\/revocations$/.test(changePath)) return 'verification-revocations'
   const parts = path.split("?")[0].split("/").filter(Boolean);
   if (parts[2] === 'schools' && ['posts', 'comments'].includes(parts[4]) && parts[6] === 'content-preference') return 'content-preferences';
   if (parts[1] === 'v2' && parts[2] === 'source-connections') return 'source-connections';

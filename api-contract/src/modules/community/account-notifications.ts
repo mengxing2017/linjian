@@ -2,12 +2,12 @@ import type { Cancellation, Client } from '../../http/client'
 import { invalidDocument, decodeResource } from '../../http/protocol'
 import { readNotification } from './validation'
 import { pageQuery } from './query'
-import type { Notification, NotificationKind, SchoolChangeResult } from './types'
+import type { Notification, NotificationKind, SchoolChangeResult, VerificationResult } from './types'
 
-export type AccountNotificationFilter = { kind?: NotificationKind | 'school_change_result'; category?: 'system' }
+export type AccountNotificationFilter = { kind?: NotificationKind | 'school_change_result' | 'verification_result'; category?: 'system' }
 export type AccountNotification = Notification & ({ scope: 'school'; school_id: string; payload: null } | {
   scope: 'account'; school_id: null; kind: 'school_change_result'; payload: SchoolChangeResult
-})
+} | { scope: 'account'; school_id: null; kind: 'verification_result'; payload: VerificationResult })
 export interface AccountNotificationSummary {
   id: string
   unread_count: number
@@ -28,10 +28,13 @@ function readNotice(value: Notification): AccountNotification {
   )) return invalidDocument()
   if (value.scope === 'school' && typeof value.school_id === 'string' && uuid.test(value.school_id) && value.payload === null) return value as AccountNotification
   const payload = value.payload
-  if (value.scope !== 'account' || value.school_id !== null || value.kind !== 'school_change_result' || !payload || payload.version !== 1 ||
-      !uuid.test(payload.request_id) || payload.request_id !== value.object_id || !['approved', 'rejected', 'invalidated'].includes(payload.status) ||
-      !uuid.test(payload.to_school_id) || typeof payload.to_school_name !== 'string' || typeof payload.reason_code !== 'string' ||
+  if (value.scope !== 'account' || value.school_id !== null || !payload || payload.version !== 1 ||
+      !uuid.test(payload.request_id) || payload.request_id !== value.object_id ||
       !Number.isFinite(Date.parse(payload.closed_at)) || value.target_post_id !== null || value.target_comment_id !== null) return invalidDocument()
+  if (value.kind === 'verification_result' && 'verification_kind' in payload &&
+      ['student', 'merchant'].includes(payload.verification_kind) && ['approved', 'rejected'].includes(payload.status)) return value as AccountNotification
+  if (value.kind !== 'school_change_result' || !('to_school_id' in payload) || !['approved', 'rejected', 'invalidated'].includes(payload.status) ||
+      !uuid.test(payload.to_school_id) || typeof payload.to_school_name !== 'string' || typeof payload.reason_code !== 'string') return invalidDocument()
   return value as AccountNotification
 }
 export function createAccountNotificationsClient(client: Client) {
@@ -39,9 +42,9 @@ export function createAccountNotificationsClient(client: Client) {
     async notifications(page = 1, filter: AccountNotificationFilter = {}) {
       if ((filter.kind !== undefined && filter.category !== undefined) ||
           (filter.category !== undefined && filter.category !== 'system') ||
-          (filter.kind !== undefined && !['comment', 'like', 'follow', 'moderation', 'school_change_result'].includes(filter.kind))) throw new Error('消息分类无效')
+          (filter.kind !== undefined && !['comment', 'like', 'follow', 'moderation', 'school_change_result', 'verification_result'].includes(filter.kind))) throw new Error('消息分类无效')
       const suffix = filter.category ? '&category=system' : filter.kind ? `&kind=${encodeURIComponent(filter.kind)}` : ''
-      const result = await client.requestCollection<Notification>(`/api/v1/miniapp/notifications?${pageQuery(page)}${suffix}`)
+      const result = await client.requestCollection<Notification>(`/api/v1/miniapp/notifications?${pageQuery(page)}${suffix}&verification_results=true`)
       return { ...result, items: result.items.map(readNotice) }
     },
     async summary(signal?: Cancellation) {

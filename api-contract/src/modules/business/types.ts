@@ -40,6 +40,7 @@ export type Post = Row & {
     audience?: 'public' | 'author_only';
     author_avatar_url?: string | null;
     author_avatar_version?: string | null;
+    verification_badges?: ('student' | 'merchant')[];
     display_published_at: string;
     published_at_text: string;
     school_id: string;
