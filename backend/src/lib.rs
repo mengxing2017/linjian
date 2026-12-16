@@ -19,6 +19,7 @@ pub mod school_changes;
 pub mod schools;
 pub mod site;
 pub mod system;
+pub mod verifications;
 
 pub mod source_access;
 

@@ -120,6 +120,10 @@ pub fn defaults(public: &Files) -> Result<Policy> {
 }
 
 pub fn open(policy: &Policy, public: &Files) -> Result<Files> {
+    open_in_namespace(policy, public, ".school-change-documents")
+}
+
+pub(crate) fn open_in_namespace(policy: &Policy, public: &Files, namespace: &str) -> Result<Files> {
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -152,12 +156,12 @@ pub fn open(policy: &Policy, public: &Files) -> Result<Files> {
             )
         })?;
     if (private_path.starts_with(&public_path) || public_path.starts_with(&private_path))
-        && private_path != public_path.join(".school-change-documents")
+        && private_path != public_path.join(namespace)
     {
         return Err(storage_error(
             &policy.private_root,
             "validate private_root isolation",
-            &"private storage must be separate from LINJIAN_MEDIA_ROOT except for .school-change-documents",
+            &"private storage must be separate from the public media directory",
         ));
     }
     Ok(private)

@@ -92,6 +92,7 @@ services:
     volumes:
       - media-data:/data/media
       - school-change-data:/data/school-change-documents
+      - verification-material-data:/data/media/.verification-materials
     depends_on:
       postgres:
         condition: service_healthy
@@ -125,6 +126,7 @@ services:
         condition: service_healthy
     restart: unless-stopped
 volumes:
+  verification-material-data:
   school-change-data:
   media-data:
   postgres-data:

@@ -17,6 +17,7 @@ impl Policy {
             "/avatar-assets",
             "/resource-artwork",
             "/school-change-documents",
+            "/verification-materials",
             "/site-logo-preparations",
             "/home-menu-imports",
             "/blocked-word-imports",

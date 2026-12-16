@@ -77,6 +77,7 @@ pub struct Application {
     pub legal_documents: crate::legal_documents::north::local::Service,
     pub message_advertisements: crate::message_advertisements::north::local::Service,
     pub school_changes: crate::school_changes::north::local::Service,
+    pub verifications: crate::verifications::north::local::Service,
     pub statistics: crate::statistics::north::local::Service<
         crate::statistics::south::adapter::postgres::Repository,
     >,
@@ -125,6 +126,13 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
         ),
         message_advertisements: crate::message_advertisements::north::local::Service(
             crate::message_advertisements::south::adapter::postgres::Repository(pool.clone()),
+        ),
+        verifications: crate::verifications::north::local::Service(
+            crate::verifications::south::adapter::postgres::Repository::new(
+                pool.clone(),
+                options.files.clone(),
+                options.school_changes.policy.as_ref().clone(),
+            ),
         ),
         school_changes: crate::school_changes::north::local::Service(
             crate::school_changes::south::adapter::postgres::Repository::new(

@@ -221,6 +221,21 @@ async fn serve_inner(
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     });
+    let verification_cleanup = application.verifications.clone();
+    let verification_task = tokio::spawn(async move {
+        loop {
+            if crate::resources::background_job(
+                crate::resources::BackgroundJob::VerificationCleanup,
+                verification_cleanup.cleanup(),
+            )
+            .await
+            .is_err()
+            {
+                tracing::warn!("verification cleanup failed; retrying later");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    });
     let school_change_cleanup = application.school_changes.clone();
     let school_change_interval = application
         .options
@@ -370,6 +385,8 @@ async fn serve_inner(
     onboarding_task.abort();
     let _ = onboarding_task.await;
     school_change_task.abort();
+    verification_task.abort();
+    let _ = verification_task.await;
     let _ = school_change_task.await;
     let _ = statistics_task.await;
     outbox_task.abort();
