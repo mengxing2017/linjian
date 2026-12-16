@@ -12,7 +12,7 @@ vi.mock('../src/features/operations/service-metrics', () => ({ sendServiceEvent:
 const item: EffectiveService = {
   id: 'service', school_id: null, title: '圈圈', subtitle: '', badge: '', icon: 'school', featured: true, sort_order: 0,
   starts_at: null, ends_at: null, action: { kind: 'external', version_id: 'version', channel: 'primary' },
-  destination: null, promoted: false, disclosure: null, revision: 1, override_revision: 0,
+  destination: null, promoted: false, disclosure: null, revision: 1,
 }
 const detail: EffectiveService = { ...item, destination: { key: 'primary', label: '打开小程序', action: { kind: 'mini_program', short_link: 'mp://FixtureToken' } } }
 
