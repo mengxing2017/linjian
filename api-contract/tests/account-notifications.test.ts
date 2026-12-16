@@ -51,7 +51,7 @@ it('does not retry a failed bulk write', async () => {
 it('queries the account inbox and system aggregate without a school parameter', async () => {
   const { api, transport } = setup()
   const result = await api.notifications(2, { category: 'system' })
-  expect(transport.mock.lastCall![0].path).toBe('/api/v1/miniapp/notifications?page[number]=2&page[size]=20&category=system')
+  expect(transport.mock.lastCall![0].path).toBe('/api/v1/miniapp/notifications?page[number]=2&page[size]=20&category=system&verification_results=true')
   expect(result.items[0]).toMatchObject({ scope: 'account', school_id: null, target_post_id: null, payload: { status: 'approved', to_school_name: '目标学校' } })
   await api.read(result.items[0].id)
   expect(transport.mock.lastCall![0]).toMatchObject({ method: 'POST', path: `/api/v1/miniapp/notifications/${result.items[0].id}/read` })
