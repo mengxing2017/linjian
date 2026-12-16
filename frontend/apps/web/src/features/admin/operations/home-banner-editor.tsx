@@ -68,8 +68,9 @@ export function HomeBannerEditor({ school, scopeName, item, readOnly, close, ref
   }
 
   function changeTarget(value: 'none' | 'feed' | 'post') {
+    if (value === 'feed') return
     const action: BannerAction = value === 'none' ? { kind: 'none' }
-      : value === 'post' ? { kind: 'internal_page', page: 'post', object_id: null } : { kind: 'internal_page', page: 'feed' }
+      : { kind: 'internal_page', page: 'post', object_id: null }
     setSearch('')
     setSelectedPost(undefined)
     change({ action })
@@ -101,6 +102,7 @@ export function HomeBannerEditor({ school, scopeName, item, readOnly, close, ref
     if (readOnly || pending.current || confirming.current || written || conflict || uploading) return
     if (!form.title.trim()) { setError('请填写广告标题'); return }
     if (!form.image_ref.id) { setError('请选择横幅图片'); return }
+    if (target === 'feed') { setError('原小程序首页入口已停用，请重新选择详情去向'); return }
     const start = parseDate(form.starts_at), end = parseDate(form.ends_at)
     if (start && end && end <= start) {
       setError('结束展示时间必须晚于开始'); return
@@ -190,14 +192,15 @@ export function HomeBannerEditor({ school, scopeName, item, readOnly, close, ref
           {!readOnly && <MediaPicker school={school} context={context} label="横幅图片" disabled={locked}
             hint="推荐 1500×500 px（3:1）、不超过 500 KiB。上传最大 5 MiB，实际以上传服务限制为准。"
             value={form.image_ref.id || null} onBusyChange={setUploading} onChange={id => change({ image_ref: { kind: 'asset', id: id ?? '' } })}
-            renderPreview={picture => previewArea && createPortal(<BannerArtworkPreview picture={picture} title={form.title} details={target !== 'none'} compact />, previewArea)} />}
+            renderPreview={picture => previewArea && createPortal(<BannerArtworkPreview picture={picture} title={form.title} details={target === 'post'} compact />, previewArea)} />}
         </section>
         <section>
-          <h3>详情入口</h3><small>点击横幅会查看大图；有站内入口时另显示「查看详情」。</small>
+          <h3>详情入口</h3><small>有帖子入口时点击横幅进入帖子；无详情入口时查看大图。</small>
           <label>详情去向<Select aria-label="详情去向" disabled={locked} value={target} options={[
-            { value: 'none', label: '无详情入口' }, { value: 'feed', label: '小程序首页' },
+            { value: 'none', label: '无详情入口' }, ...(target === 'feed' ? [{ value: 'feed', label: '原小程序首页入口（已停用）', disabled: true }] : []),
             ...(school ? [{ value: 'post', label: '本校帖子' }] : []),
           ]} onChange={changeTarget} /></label>
+          {target === 'feed' && <Alert type="warning" title="原小程序首页入口已停用，请重新选择详情去向" />}
           {target === 'post' && <label>目标帖子<Select aria-label="目标帖子" disabled={locked} showSearch={{ filterOption: false, onSearch: setSearch }}
             placeholder="搜索本校已审核帖子" value={postId ?? undefined} loading={posts.isFetching} options={postOptions}
             onChange={(object_id, option) => {
@@ -222,7 +225,7 @@ export function HomeBannerEditor({ school, scopeName, item, readOnly, close, ref
         <h3>小程序横幅预览</h3>
         <div ref={setPreviewArea} className="home-banner-preview-frame">
           {readOnly && item?.image_url
-            ? <BannerArtworkPreview picture={{ id: form.image_ref.id, url: item.image_url }} title={form.title} details={target !== 'none'} compact />
+            ? <BannerArtworkPreview picture={{ id: form.image_ref.id, url: item.image_url }} title={form.title} details={target === 'post'} compact />
             : (!form.image_ref.id || readOnly) && <div className="home-banner-preview-empty">{item ? '暂无可预览横幅' : '待选横幅图片'}</div>}
         </div>
         <small>3:1 容器内等比完整显示，不裁字。预览不会保存配置或计入统计。</small>
