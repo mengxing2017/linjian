@@ -51,7 +51,7 @@ async fn service_tags_sort_before_pagination_and_legacy_writes_keep_the_tag() {
         ("圈圈", groups[1]["id"].clone()),
         ("校历", Value::Null),
     ] {
-        let mut input = json!({"title":title,"revision":0,"subtitle":"","badge":"","image_ref":{"kind":"builtin","name":"school"},"note":null,"action":{"kind":"internal_page","page":"feed"},"active":false,"featured":false,"sort_order":0,"starts_at":null,"ends_at":null,"category_tag_id":tag});
+        let mut input = json!({"title":title,"revision":0,"subtitle":"","badge":"","image_ref":{"kind":"builtin","name":"school"},"note":null,"action":{"kind":"external","config":{"action":{"kind":"mini_program","short_link":"mp://StatusFixture"}}},"active":false,"featured":false,"sort_order":0,"starts_at":null,"ends_at":null,"category_tag_id":tag});
         let entry = operations
             .execute(
                 &fixture.root,
@@ -264,7 +264,6 @@ async fn operation_reads_use_snapshots_without_creating_or_locking_configuration
         },
         Command::FeedbackList(Query::default()),
         Command::Services(ServiceCommand::Catalog(CatalogQuery::default())),
-        Command::Services(ServiceCommand::ListVisibility(CatalogQuery::default())),
         Command::Services(ServiceCommand::ManageList {
             entity: "home-shortcuts".into(),
             query: CatalogQuery::default(),

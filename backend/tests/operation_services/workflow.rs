@@ -37,7 +37,7 @@ pub(super) async fn actor(app: &bootstrap::Application, name: &str) -> Actor {
 }
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn platform_manages_service_visibility_versions_and_metrics() {
+async fn platform_manages_service_status_versions_and_metrics() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
@@ -239,12 +239,10 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
             id: local_id,
             revision: 3,
         }),
-        Command::Services(ServiceCommand::ListVisibility(CatalogQuery::default())),
-        Command::Services(ServiceCommand::SetVisibility {
-            id,
-            input: VisibilityInput {
+        Command::Services(ServiceCommand::SetShortcutStatus {
+            id: local_id,
+            input: ShortcutStatusInput {
                 revision: 0,
-                token: String::new(),
                 active: false,
             },
         }),
@@ -375,19 +373,15 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
         .await
         .is_err()
     );
-    let visibility = VisibilityInput {
-        revision: 0,
-        token: catalog["token"].as_str().unwrap().into(),
+    let status = ShortcutStatusInput {
+        revision: saved["revision"].as_i64().unwrap(),
         active: false,
     };
     let hidden = ops
         .execute(
             &root,
-            Some(school),
-            Command::Services(ServiceCommand::SetVisibility {
-                id,
-                input: visibility,
-            }),
+            None,
+            Command::Services(ServiceCommand::SetShortcutStatus { id, input: status }),
         )
         .await
         .unwrap();
@@ -413,22 +407,22 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
             Command::Services(ServiceCommand::Detail(id))
         )
         .await
-        .is_ok()
+        .is_err()
     );
-    ops.execute(
-        &root,
-        Some(school),
-        Command::Services(ServiceCommand::SetVisibility {
-            id,
-            input: VisibilityInput {
-                revision: 1,
-                token: hidden["token"].as_str().unwrap().into(),
-                active: true,
-            },
-        }),
-    )
-    .await
-    .unwrap();
+    let resumed = ops
+        .execute(
+            &root,
+            None,
+            Command::Services(ServiceCommand::SetShortcutStatus {
+                id,
+                input: ShortcutStatusInput {
+                    revision: hidden["revision"].as_i64().unwrap(),
+                    active: true,
+                },
+            }),
+        )
+        .await
+        .unwrap();
     let click = MetricInput {
         event_id: Uuid::new_v4(),
         resource_id: id,
@@ -483,7 +477,7 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
         Err(Error::Conflict)
     ));
     let mut disabled = input.clone();
-    disabled["revision"] = saved["revision"].clone();
+    disabled["revision"] = resumed["revision"].clone();
     disabled["active"] = json!(false);
     let disabled = ops
         .execute(&root, None, save("home-shortcuts", disabled, Some(id)))
@@ -539,7 +533,7 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
     );
     let counts:(i64,i64)=sqlx::query_as("SELECT clicks,api_success FROM operation_daily_metrics WHERE school_id=$1 AND resource_id=$2").bind(school).bind(id).fetch_one(&pool).await.unwrap();
     assert_eq!(counts, (1, 1));
-    let mut changed = input;
+    let mut changed = input.clone();
     changed["revision"] = disabled["revision"].clone();
     changed["action"]["config"]["action"]["short_link"] = json!("mp://UpdatedFixtureToken");
     let changed = ops
@@ -573,7 +567,7 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
             .unwrap(),
         outbox_before_service_operations
     );
-    let (token, _) = app
+    let (token, browser) = app
         .identity
         .0
         .session(
@@ -705,6 +699,7 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
         ));
     }
     let response = router
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!("/api/v1/schools/{school}/home-shortcut-visibility"))
@@ -714,10 +709,143 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let body: Value =
-        serde_json::from_slice(&to_bytes(response.into_body(), 100000).await.unwrap()).unwrap();
-    assert_eq!(body["data"]["type"], "home-shortcut-visibility");
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    Box::pin(async {
+    let mut post_input = input.clone();
+    post_input["action"] = json!({"kind":"internal_page","page":"post","object_id":post});
+    for scope in [None, Some(other)] {
+        assert!(matches!(
+            ops.execute(
+                &root,
+                scope,
+                save("home-shortcuts", post_input.clone(), None)
+            )
+            .await,
+            Err(Error::Invalid(_))
+        ));
+    }
+    let post_entry = ops
+        .execute(
+            &root,
+            Some(school),
+            save("home-shortcuts", post_input, None),
+        )
+        .await
+        .unwrap();
+    let post_entry_id: Uuid = post_entry["id"].as_str().unwrap().parse().unwrap();
+    let patch_status = |revision, active| {
+        Request::builder()
+            .method("PATCH")
+            .uri(format!("/api/v1/schools/{school}/home-shortcuts/{post_entry_id}/status"))
+            .header("cookie", format!("linjian_session={token}"))
+            .header("origin", "http://localhost:5173")
+            .header("x-csrf-token", &browser.csrf)
+            .header("content-type", "application/vnd.api+json")
+            .body(Body::from(json!({"data":{"type":"home-shortcuts","attributes":{"revision":revision,"active":active}}}).to_string()))
+            .unwrap()
+    };
+    let enabled = router
+        .clone()
+        .oneshot(patch_status(post_entry["revision"].as_i64().unwrap(), true))
+        .await
+        .unwrap();
+    assert_eq!(enabled.status(), StatusCode::OK);
+    let enabled: Value =
+        serde_json::from_slice(&to_bytes(enabled.into_body(), 100000).await.unwrap()).unwrap();
+    assert_eq!(enabled["data"]["type"], "home-shortcuts");
+    assert_eq!(enabled["data"]["attributes"]["active"], true);
+    let revision = enabled["data"]["attributes"]["revision"].as_i64().unwrap();
+    assert_eq!(
+        ops.execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::Detail(post_entry_id))
+        )
+        .await
+        .unwrap()["action"]["object_id"],
+        json!(post)
+    );
+    sqlx::query("UPDATE posts SET visibility='offline' WHERE id=$1")
+        .bind(post)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let catalog = ops
+        .execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::Catalog(CatalogQuery::default())),
+        )
+        .await
+        .unwrap();
+    assert!(
+        !catalog["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == json!(post_entry_id))
+    );
+    let disabled = router
+        .clone()
+        .oneshot(patch_status(revision, false))
+        .await
+        .unwrap();
+    assert_eq!(disabled.status(), StatusCode::OK);
+    let blocked = router
+        .oneshot(patch_status(revision + 1, true))
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let mut legacy = input.clone();
+    legacy["action"] = json!({"kind":"internal_page","page":"feed","object_id":null});
+    assert!(matches!(
+        ops.execute(
+            &root,
+            Some(school),
+            save("home-shortcuts", legacy.clone(), None)
+        )
+        .await,
+        Err(Error::Invalid(_))
+    ));
+    sqlx::query(
+        "UPDATE operation_resources SET active=true, action=$2,target_version_id=NULL WHERE id=$1",
+    )
+    .bind(post_entry_id)
+    .bind(&legacy["action"])
+    .execute(&pool)
+    .await
+    .unwrap();
+    let legacy_detail = ops
+        .execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::Detail(post_entry_id)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(legacy_detail["action"]["page"], "feed");
+    let status = |revision, active| {
+        Command::Services(ServiceCommand::SetShortcutStatus {
+            id: post_entry_id,
+            input: ShortcutStatusInput { revision, active },
+        })
+    };
+    let stopped = ops
+        .execute(&root, Some(school), status(revision + 1, false))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ops.execute(
+            &root,
+            Some(school),
+            status(stopped["revision"].as_i64().unwrap(), true)
+        )
+        .await,
+        Err(Error::Invalid(_))
+    ));
+    }).await;
     let snapshot = migration::export(&pool, &Default::default()).await.unwrap();
     let target_schema = format!("service_restore_{}", Uuid::new_v4().simple());
     let target_pool = isolated(&admin, &target_schema).await;
@@ -744,7 +872,7 @@ async fn platform_manages_service_visibility_versions_and_metrics() {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn shortcut_visibility_and_reports_are_scoped() {
+async fn shortcut_status_and_reports_are_scoped() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
@@ -797,7 +925,7 @@ async fn shortcut_visibility_and_reports_are_scoped() {
         .await
         .unwrap();
     let ops = Service(Repository(pool.clone(), Default::default()));
-    let input = |name: &str, title: &str| json!({"revision":0,"title":title,"subtitle":"","badge":"","image_ref":{"kind":"builtin","name":name},"note":null,"action":{"kind":"internal_page","page":"feed"},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
+    let input = |name: &str, title: &str| json!({"revision":0,"title":title,"subtitle":"","badge":"","image_ref":{"kind":"builtin","name":name},"note":null,"action":{"kind":"external","config":{"action":{"kind":"mini_program","short_link":"mp://StatusFixture"}}},"active":true,"featured":true,"sort_order":1,"starts_at":null,"ends_at":null});
     let global = ops
         .execute(
             &root,
@@ -827,22 +955,6 @@ async fn shortcut_visibility_and_reports_are_scoped() {
         .unwrap();
     let global_id = global["id"].as_str().unwrap().parse::<Uuid>().unwrap();
     let first_id = first["id"].as_str().unwrap().parse::<Uuid>().unwrap();
-    let visibility = ops
-        .execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::ListVisibility(CatalogQuery {
-                size: Some(1),
-                ..Default::default()
-            })),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        visibility["items"],
-        json!([{"id": global_id, "title": "平台服务", "visible": true, "hidden_reason": null, "can_change": true, "revision": 0}])
-    );
-    assert_eq!(visibility["has_more"], false);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM operation_metric_events")
             .fetch_one(&pool)
@@ -850,32 +962,31 @@ async fn shortcut_visibility_and_reports_are_scoped() {
             .unwrap(),
         0
     );
-    let change = |id, token: &str, revision, active| {
-        Command::Services(ServiceCommand::SetVisibility {
+    let change = |id, revision, active| {
+        Command::Services(ServiceCommand::SetShortcutStatus {
             id,
-            input: VisibilityInput {
-                revision,
-                token: token.into(),
-                active,
-            },
+            input: ShortcutStatusInput { revision, active },
         })
     };
-    let token = visibility["token"].as_str().unwrap();
     assert!(matches!(
-        ops.execute(&root, Some(school), change(global_id, token, 9, false))
-            .await,
+        ops.execute(&root, None, change(global_id, 9, false)).await,
         Err(Error::Conflict)
     ));
     assert!(matches!(
-        ops.execute(&root, Some(school), change(first_id, token, 0, false))
-            .await,
+        ops.execute(&root, None, change(first_id, 1, false)).await,
         Err(Error::NotFound)
     ));
-    let hidden = ops
-        .execute(&root, Some(school), change(global_id, token, 0, false))
-        .await
-        .unwrap();
-    assert_ne!(hidden["token"], token);
+    let rev = global["revision"].as_i64().unwrap();
+    let (left, right) = tokio::join!(
+        ops.execute(&root, None, change(global_id, rev, false)),
+        ops.execute(&root, None, change(global_id, rev, false)),
+    );
+    let hidden = match (left, right) {
+        (Ok(saved), Err(Error::Conflict)) | (Err(Error::Conflict), Ok(saved)) => saved,
+        other => panic!("expected one status update and one conflict: {other:?}"),
+    };
+    assert_eq!(hidden["active"], false);
+    assert_eq!(hidden["revision"], rev + 1);
     assert!(matches!(
         ops.execute(
             &root,
@@ -885,13 +996,9 @@ async fn shortcut_visibility_and_reports_are_scoped() {
         .await,
         Err(Error::NotFound)
     ));
-    ops.execute(
-        &root,
-        Some(school),
-        change(global_id, hidden["token"].as_str().unwrap(), 1, true),
-    )
-    .await
-    .unwrap();
+    ops.execute(&root, None, change(global_id, rev + 1, true))
+        .await
+        .unwrap();
     assert!(
         ops.execute(
             &root,
