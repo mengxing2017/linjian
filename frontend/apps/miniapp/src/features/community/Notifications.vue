@@ -254,16 +254,22 @@ defineExpose({
           <text v-if="schoolChangeNotice(item)" class="notification-result">{{ schoolChangeNotice(item)?.body }}</text>
           <text class="notification-time">{{ formatNotificationTime(item.created_at) }}</text>
           <text v-if="(item.kind === 'like' || item.kind === 'comment') && !notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-target-hint">该消息暂无法打开对应帖子</text>
-          <view class="notification-footer">
+          <view v-if="!item.read_at || notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-footer">
             <button v-if="notificationTarget(item, session.user?.bound_school_id ?? '')" class="notification-open" :class="{ 'notification-disabled': rowBusy }" hover-class="notification-action-pressed" :disabled="rowBusy" @tap.stop="open(item)">
               {{ item.kind === 'comment' ? '查看评论 ›' : '查看帖子 ›' }}
             </button>
             <button v-if="!item.read_at" class="notification-read" :class="{ 'notification-disabled': rowBusy || state.readingIds.includes(item.id) }" hover-class="notification-action-pressed" aria-label="将此条消息标记为已读" :disabled="rowBusy || state.readingIds.includes(item.id)" @tap.stop="read(item)">
               {{ state.readingIds.includes(item.id) ? '处理中…' : '标记已读' }}
             </button>
-            <button class="notification-more lj-button--plain" aria-label="此条通知的更多操作" hover-class="notification-action-pressed" :disabled="rowBusy || !!state.readingIds.length" @tap.stop="more(item)">更多</button>
           </view>
         </view>
+        <button class="notification-more lj-button--plain" aria-label="此条通知的更多操作" hover-class="notification-action-pressed" :disabled="rowBusy || !!state.readingIds.length" @tap.stop="more(item)">
+          <view class="notification-more-dots" aria-hidden="true">
+            <view class="notification-more-dot" />
+            <view class="notification-more-dot" />
+            <view class="notification-more-dot" />
+          </view>
+        </button>
       </view>
     </view>
     <view v-if="current.error" class="notification-error">
@@ -302,25 +308,28 @@ defineExpose({
 .notifications-page .notification-read-all.notification-disabled, .notifications-page .notification-read.notification-disabled, .notifications-page .notification-open.notification-disabled { color: #6b7280; background: transparent; }
 .notification-summary { min-width: 0; overflow-wrap: anywhere; color: #6b7280; font-size: var(--linjian-font-caption); }
 .notification-swipe { position: relative; overflow: hidden; margin-bottom: 20rpx; border-radius: var(--linjian-radius-card); }
-.notification-row { position: relative; display: flex; align-items: flex-start; gap: 20rpx; padding: 28rpx 24rpx 12rpx; background: #fff; transition: transform 160ms ease-out; }
+.notification-row { position: relative; display: flex; align-items: flex-start; box-sizing: border-box; gap: 20rpx; min-height: 64px; padding: 20rpx 24rpx; background: #fff; transition: transform 160ms ease-out; }
 .notification-swipe-open .notification-row { transform: translateX(-72px); }
 .notifications-page .notification-delete { position: absolute; top: 0; right: 0; display: flex; align-items: center; justify-content: center; width: 72px; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: #b91c1c; color: #fff; font-size: 14px; }
-.notifications-page .notification-more { min-height: 44px; min-width: 44px; margin: 0; padding: 0 8px; color: #667085; font-size: 14px; }
+.notifications-page .notification-more { position: absolute; top: 1px; right: 3px; display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; color: #516175; }
+.notification-more-dots { display: flex; gap: 3px; }
+.notification-more-dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
 .notifications-page .notification-delete::after { border: 0; }
 .notification-category { display: flex; align-items: center; justify-content: center; width: 72rpx; height: 72rpx; flex-shrink: 0; border-radius: 22rpx; background: #f1effb; }
 .notification-category--comment { background: #eef3ff; }
 .notification-category--like { background: #fdf0ef; }
 .notification-category--follow { background: #eef5f1; }
 .notification-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notification-title-line, .notification-time, .notification-result, .notification-target-hint { margin-right: 36px; }
 .notification-title-line { display: flex; align-items: flex-start; }
 .notification-state-slot { display: flex; align-items: center; width: 24rpx; height: 45rpx; flex-shrink: 0; }
 .notification-title { min-width: 0; font-size: var(--linjian-font-title); line-height: 1.5; font-weight: 400; }
 .notification-follow-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8rpx; }
-.notifications-page .notification-follow-actor { min-width: 0; padding: 0; font-size: inherit; font-weight: inherit; text-decoration: underline; }
-.notification-time { display: block; margin: 8rpx 0 0 24rpx; font-size: var(--linjian-font-meta); line-height: 1.5; color: #667085; }
-.notification-result { display: block; margin: 12rpx 0 0 24rpx; font-size: var(--linjian-font-body); line-height: 1.6; white-space: pre-wrap; }
+.notifications-page .notification-follow-actor { min-width: 0; min-height: 24px; padding: 0; font-size: inherit; font-weight: inherit; text-decoration: underline; }
+.notification-time { display: block; margin-top: 4rpx; margin-left: 24rpx; font-size: var(--linjian-font-meta); line-height: 1.5; color: #667085; }
+.notification-result { display: block; margin-top: 8rpx; margin-left: 24rpx; font-size: var(--linjian-font-body); line-height: 1.6; white-space: pre-wrap; }
 .notification-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8rpx; margin-left: 8rpx; }
-.notification-target-hint { display: block; margin: 8rpx 0 0 24rpx; color: #667085; font-size: var(--linjian-font-caption); }
+.notification-target-hint { display: block; margin-top: 8rpx; margin-left: 24rpx; color: #667085; font-size: var(--linjian-font-caption); }
 .notification-unread-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: var(--notification-action-text); flex-shrink: 0; }
 .unread .notification-title { font-weight: 600; }
 .notification-error { padding: 20rpx; color: #b91c1c; font-size: var(--linjian-font-caption); }
