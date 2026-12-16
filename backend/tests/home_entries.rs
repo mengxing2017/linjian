@@ -12,6 +12,262 @@ use linjian_api::{
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn home_entry_management_applies_individual_changes_over_http() {
+    use crate::{Body, Request, ServiceExt, StatusCode, to_bytes};
+    let admin = PgPool::connect(&std::env::var("LINJIAN_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let schema = format!("home_entry_management_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &schema).await;
+    database::migrate(&pool).await.unwrap();
+    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
+    let root_id = app
+        .identity
+        .bootstrap("root", "管理员", "test-password-at-least-12", true)
+        .await
+        .unwrap();
+    let origin = "http://localhost:5173";
+    let (token, root) = app
+        .identity
+        .0
+        .session(root_id, SessionKind::AdminBrowser, Some(origin))
+        .await
+        .unwrap();
+    let school: Uuid = app
+        .schools
+        .create(
+            &root,
+            "快捷入口管理学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let other: Uuid = app
+        .schools
+        .create(
+            &root,
+            "快捷入口其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let router = linjian_api::http::app_router(app.clone());
+    let send = async |school: Uuid, method: &str, path: &str, attributes: Value, csrf: bool| {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1/schools/{school}/home-entry-config{path}"))
+            .header("Cookie", format!("linjian_session={token}"))
+            .header("Origin", origin)
+            .header("Content-Type", "application/vnd.api+json");
+        if csrf {
+            request = request.header("X-CSRF-Token", &root.csrf);
+        }
+        let body = json!({"data":{"type":"home-entry-change","attributes":attributes}});
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let document: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 100_000).await.unwrap())
+                .unwrap();
+        (status, document["data"]["attributes"].clone())
+    };
+    let image = Uuid::new_v4();
+    let short_link = Uuid::new_v4();
+    let image_entry = json!({"id":image,"title":"活动图片","icon_key":"star","active":true,"promoted":false,"starts_at":null,"ends_at":null,"action":{"kind":"image","asset_id":null,"description":""}});
+    let mut link_entry = json!({"id":short_link,"title":"校园服务","icon_key":"gift","active":true,"promoted":false,"starts_at":null,"ends_at":null,"action":{"kind":"mini_program","short_link":"mp://FixtureToken"}});
+    let create = json!({"revision":0,"item":image_entry});
+    assert_eq!(
+        send(school, "POST", "/items", create.clone(), false)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let (left, right) = tokio::join!(
+        send(school, "POST", "/items", create.clone(), true),
+        send(school, "POST", "/items", create, true)
+    );
+    let (winner, loser) = if left.0 == StatusCode::OK {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    assert_eq!(winner.0, StatusCode::OK);
+    assert_eq!(loser.0, StatusCode::CONFLICT);
+    assert_eq!(winner.1["config"]["items"][0]["active"], false);
+    let image_status = format!("/items/{image}/status");
+    assert_eq!(
+        send(
+            school,
+            "POST",
+            &image_status,
+            json!({"revision":1,"active":true}),
+            true
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        send(
+            other,
+            "POST",
+            &image_status,
+            json!({"revision":0,"active":true}),
+            true
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, created) = send(
+        school,
+        "POST",
+        "/items",
+        json!({"revision":1,"item":link_entry}),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(created["config"]["revision"], 2);
+    let link_status = format!("/items/{short_link}/status");
+    let (status, enabled) = send(
+        school,
+        "POST",
+        &link_status,
+        json!({"revision":2,"active":true}),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        enabled["display_statuses"][short_link.to_string()],
+        "displaying"
+    );
+    let display = app
+        .operations
+        .execute(&root, Some(school), Command::Display)
+        .await
+        .unwrap();
+    assert_eq!(
+        display["home_entries"]["items"][0]["id"],
+        short_link.to_string()
+    );
+    let link_path = format!("/items/{short_link}");
+    link_entry["active"] = json!(false);
+    link_entry["title"] = json!("新服务");
+    let (status, edited) = send(
+        school,
+        "PATCH",
+        &link_path,
+        json!({"revision":3,"item":link_entry}),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(edited["config"]["items"][1]["active"], true);
+    assert_eq!(
+        send(school, "DELETE", &link_path, json!({"revision":4}), true)
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    sqlx::query("UPDATE operation_home_entry_items SET item=jsonb_set(item,'{active}','true') WHERE school_id=$1 AND id=$2")
+        .bind(school).bind(image).execute(&pool).await.unwrap();
+    let (status, saved) = send(
+        school,
+        "PUT",
+        "/order",
+        json!({"revision":4,"item_ids":[short_link,image]}),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["config"]["items"][0]["id"], short_link.to_string());
+    assert_eq!(saved["display_statuses"][image.to_string()], "unavailable");
+    assert_eq!(
+        send(
+            school,
+            "PATCH",
+            "/carousel",
+            json!({"revision":5,"autoplay":false,"interval_seconds":8}),
+            true
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let (status, stopped) = send(
+        school,
+        "POST",
+        &link_status,
+        json!({"revision":6,"active":false}),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        stopped["display_statuses"][short_link.to_string()],
+        "not_displayed"
+    );
+    assert!(matches!(
+        app.operations
+            .execute(
+                &root,
+                Some(school),
+                Command::HomeEntries(Home::Resolve {
+                    id: short_link,
+                    revision: 6
+                })
+            )
+            .await,
+        Err(Error::NotFound)
+    ));
+    let (status, deleted) = send(school, "DELETE", &link_path, json!({"revision":7}), true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(deleted["config"]["items"].as_array().unwrap().len(), 1);
+    sqlx::query("UPDATE accounts SET platform_admin=false WHERE id=$1")
+        .bind(root_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        send(
+            school,
+            "POST",
+            &image_status,
+            json!({"revision":8,"active":false}),
+            true
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE school_id=$1 AND action LIKE 'operation.home_entry.%'").bind(school).fetch_one(&pool).await.unwrap();
+    assert_eq!(count, 8);
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&admin)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn home_entries_are_school_scoped_revisioned_and_audited() {
     let admin = PgPool::connect(&std::env::var("LINJIAN_TEST_DATABASE_URL").unwrap())
         .await
