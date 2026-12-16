@@ -8,6 +8,7 @@ use linjian_api::{
         domain::{Decision, Submit, policy::Policy},
         south::adapter::postgres::Settings,
     },
+    verifications::south::port::Store as VerificationStore,
 };
 use std::io::Cursor;
 
@@ -384,11 +385,339 @@ impl Fixture {
 fn id(value: &Value) -> Uuid {
     value["id"].as_str().unwrap().parse().unwrap()
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated LINJIAN_TEST_DATABASE_URL and verification test keys"]
+async fn verification_timeout_closes_preview_and_purges_from_the_deadline() {
+    use linjian_api::verifications::domain::{Decision, Submission};
+    use tower::ServiceExt;
+
+    let fixture = Fixture::new().await;
+    let repository = fixture.app.verifications.store();
+    let school = fixture.schools[0];
+    let mut image = Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(4, 4)
+        .write_to(&mut image, image::ImageFormat::Png)
+        .unwrap();
+    let material = id(&repository
+        .upload(&fixture.applicant, school, "student", image.into_inner())
+        .await
+        .unwrap());
+    let application = id(&repository
+        .submit(
+            &fixture.applicant,
+            school,
+            Submission {
+                id: Uuid::new_v4(),
+                kind: "student".into(),
+                materials: vec![material],
+                student_number: Some("0007".into()),
+                business: None,
+            },
+        )
+        .await
+        .unwrap());
+    let router = linjian_api::http::app_router(fixture.app.clone());
+    let preview = || {
+        router.clone().oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/miniapp/verification-materials/{material}"))
+                .header("authorization", format!("Bearer {}", fixture.token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let response = preview().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert_eq!(response.headers()["content-type"], "image/png");
+    sqlx::query(
+        "UPDATE verification_applications SET deadline=now()-interval '73 hours' WHERE id=$1",
+    )
+    .bind(application)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let owner = (fixture.applicant.id, school);
+    let expired = repository.detail(application, Some(owner)).await.unwrap();
+    assert_eq!(expired["status"], "rejected");
+    assert_eq!(expired["materials"], json!([]));
+    assert_eq!(preview().await.unwrap().status(), StatusCode::NOT_FOUND);
+    assert!(matches!(
+        repository
+            .decide(
+                &fixture.reviewer,
+                application,
+                Decision {
+                    revision: 1,
+                    decision: "approved".into(),
+                    reason: None,
+                },
+                false
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    repository.cleanup().await.unwrap();
+    repository.cleanup().await.unwrap();
+    let result: (bool, bool, i64, bool) = sqlx::query_as(
+        "SELECT closed_at=deadline,number_cipher IS NULL,
+        (SELECT count(*) FROM notifications WHERE kind='verification_result' AND object_id=$1),
+        NOT EXISTS(SELECT 1 FROM verification_materials WHERE application_id=$1)
+        FROM verification_applications WHERE id=$1",
+    )
+    .bind(application)
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(result, (true, true, 1, true));
+    assert_eq!(preview().await.unwrap().status(), StatusCode::NOT_FOUND);
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn verification_merchant_approval_cancellation_and_purge() {
+    use linjian_api::verifications::domain::{Business, Decision, Submission};
+    let fixture = Fixture::new().await;
+    let repository = fixture.app.verifications.store();
+    let school = fixture.applicant.bound_school_id.unwrap();
+    let owner = (fixture.applicant.id, school);
+    let mut materials = Vec::new();
+    for (index, purpose) in ["license", "portrait", "emblem"].into_iter().enumerate() {
+        let mut image = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(4 + index as u32, 4)
+            .write_to(&mut image, image::ImageFormat::Png)
+            .unwrap();
+        let material = repository
+            .upload(&fixture.applicant, school, purpose, image.into_inner())
+            .await
+            .unwrap();
+        materials.push(id(&material));
+    }
+    let material = materials[0];
+    assert!(repository.preview(material, Some(owner)).await.is_ok());
+    assert!(
+        repository
+            .preview(material, Some((owner.0, fixture.schools[2])))
+            .await
+            .is_err()
+    );
+    let application = repository
+        .submit(
+            &fixture.applicant,
+            school,
+            Submission {
+                id: Uuid::new_v4(),
+                kind: "merchant".into(),
+                materials,
+                student_number: None,
+                business: Some(Business {
+                    subject: "individual".into(),
+                    name: "测试商户".into(),
+                    tax_number: "TEST-001".into(),
+                    address: "测试地址".into(),
+                    scope: "测试范围".into(),
+                }),
+            },
+        )
+        .await
+        .unwrap();
+    let application = id(&application);
+    assert!(repository.preview(material, None).await.is_ok());
+    repository
+        .decide(
+            &fixture.reviewer,
+            application,
+            Decision {
+                revision: 1,
+                decision: "approved".into(),
+                reason: None,
+            },
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .qualifications(&fixture.applicant, school)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let badges: Value = sqlx::query_scalar("SELECT linjian_verification_badges($1,$2)")
+        .bind(owner.0)
+        .bind(school)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(badges, json!(["merchant"]));
+    assert!(repository.preview(material, None).await.is_err());
+    let notices = fixture
+        .app
+        .community
+        .account_notifications(
+            &fixture.applicant,
+            linjian_api::community::domain::account_notifications::AccountNotificationQuery {
+                verification_results: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        notices
+            .iter()
+            .any(|notice| notice["kind"] == "verification_result")
+    );
+    repository
+        .remove(&fixture.applicant, application, Some(school), None)
+        .await
+        .unwrap();
+    assert!(
+        repository
+            .qualifications(&fixture.applicant, school)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(repository.detail(application, Some(owner)).await.unwrap()["business"].is_null());
+    sqlx::query("UPDATE verification_materials SET delete_at=now()-interval '1 second' WHERE application_id=$1")
+        .bind(application).execute(&fixture.pool).await.unwrap();
+    repository.cleanup().await.unwrap();
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM verification_materials WHERE application_id=$1")
+            .bind(application)
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining, 0);
+    fixture.close().await;
+}
 fn decision(revision: i64) -> Decision {
     Decision {
         revision,
         reason: "已核验与目标学校的学生关系".into(),
     }
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated LINJIAN_TEST_DATABASE_URL and verification test keys"]
+async fn verification_student_number_ownership_and_expired_renewal() {
+    use linjian_api::verifications::domain::{Decision, Submission};
+    let fixture = Fixture::new().await;
+    let school = fixture.schools[0];
+    let repository = fixture.app.verifications.store();
+    let other = linjian_api::miniapp_users::north::local::register(
+        &Users(fixture.pool.clone()),
+        "test-app",
+        "second-student",
+    )
+    .await
+    .unwrap();
+    let (token, other) = fixture
+        .app
+        .identity
+        .0
+        .session(other, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
+    fixture.app.schools.bind(&other, school).await.unwrap();
+    let other = fixture
+        .app
+        .identity
+        .0
+        .authenticate(&token, SessionKind::Miniapp)
+        .await
+        .unwrap();
+    let submit = async |actor: &Actor| {
+        let mut image = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(4, 4)
+            .write_to(&mut image, image::ImageFormat::Png)
+            .unwrap();
+        let material = repository
+            .upload(actor, school, "student", image.into_inner())
+            .await
+            .unwrap();
+        repository
+            .submit(
+                actor,
+                school,
+                Submission {
+                    id: Uuid::new_v4(),
+                    kind: "student".into(),
+                    materials: vec![id(&material)],
+                    student_number: Some(" 001239 ".into()),
+                    business: None,
+                },
+            )
+            .await
+    };
+    let application = submit(&fixture.applicant).await.unwrap();
+    assert!(application.get("student_number").is_none());
+    let application = id(&application);
+    assert_eq!(
+        repository
+            .student_number(&fixture.reviewer, application)
+            .await
+            .unwrap()["student_number"],
+        "001239"
+    );
+    assert!(
+        repository
+            .student_number(&fixture.applicant, application)
+            .await
+            .is_err()
+    );
+    repository
+        .decide(
+            &fixture.reviewer,
+            application,
+            Decision {
+                revision: 1,
+                decision: "approved".into(),
+                reason: None,
+            },
+            false,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(submit(&other).await, Err(Error::Invalid(_))));
+    sqlx::query(
+        "UPDATE verification_qualifications SET expires_at=now()-interval '1 second' WHERE id=$1",
+    )
+    .bind(application)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    assert!(submit(&other).await.is_err());
+    let renewal = id(&submit(&fixture.applicant).await.unwrap());
+    repository
+        .decide(
+            &fixture.reviewer,
+            renewal,
+            Decision {
+                revision: 1,
+                decision: "approved".into(),
+                reason: None,
+            },
+            false,
+        )
+        .await
+        .unwrap();
+    repository
+        .remove(&fixture.reviewer, renewal, None, Some("测试撤销"))
+        .await
+        .unwrap();
+    assert!(
+        repository
+            .student_number(&fixture.reviewer, renewal)
+            .await
+            .is_err()
+    );
+    assert!(submit(&other).await.is_ok());
+    fixture.close().await;
 }
 
 async fn make_overdue(fixture: &Fixture, request: Uuid) -> chrono::DateTime<chrono::Utc> {
