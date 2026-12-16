@@ -51,7 +51,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
     './ServiceIcon.vue': { default: defineComponent({ render: () => h('image') }) },
   })
   const bannersComponent = component(new URL('../src/features/operations/HomeBannerCarousel.vue', import.meta.url), {
-    ...common, '../../shared/concurrency': concurrency, './banner-actions': { executeBannerAction }, './BannerPreview.vue': { default: bannerPreview },
+    ...common, '../../shared/concurrency': concurrency, './banner-actions': { executeBannerAction }, '../identity/return-target': { validPostTarget: (school: string, id: string) => school === 'school' && /^[0-9a-f-]{36}$/.test(id) }, './BannerPreview.vue': { default: bannerPreview },
   })
   const qrComponent = component(new URL('../src/features/operations/SchoolGroupQr.vue', import.meta.url), {
     ...common, './GroupQrPreview.vue': { default: groupPreview },
@@ -355,7 +355,7 @@ it('caps banners at nine, displays complete images and enables four-second scrol
   expect(env.event).toHaveBeenCalledOnce()
 })
 
-it('does not autoplay a single banner and separates enlarged viewing from navigation', async () => {
+it('treats a legacy home destination as an image preview without a details button', async () => {
   const env = setup(null, [banner('one', { action: { kind: 'internal_page', page: 'feed' } })])
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root)
@@ -367,10 +367,58 @@ it('does not autoplay a single banner and separates enlarged viewing from naviga
   expect(findAll(env.mounted.root, node => node.props.role === 'dialog')).toHaveLength(1)
   expect(env.executeBannerAction).not.toHaveBeenCalled()
   tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '关闭')[0]); await settle()
-  tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '查看详情')[0])
-  expect(env.executeBannerAction).toHaveBeenCalledWith({ kind: 'internal_page', page: 'feed' }, 'school')
+  expect(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '查看详情')).toHaveLength(0)
   expect(env.imagePath).toHaveBeenCalledOnce()
-  expect(env.event.mock.calls.map(([, event]) => event.event_type)).toEqual(['view', 'click', 'click'])
+  expect(env.event.mock.calls.map(([, event]) => event.event_type)).toEqual(['view', 'click'])
+})
+
+it('opens a post from the banner and prevents duplicate navigation', async () => {
+  const action = { kind: 'internal_page', page: 'post', object_id: '50000000-0000-0000-0000-000000000001' }
+  const env = setup(null, [banner('one', { action })])
+  const pending = deferred<void>()
+  env.executeBannerAction.mockReturnValueOnce(pending.promise)
+  await env.mounted.exposed.value.show(); await settle()
+  const image = bannerImage(env.mounted.root)
+  imageEvent(image, 'onLoad'); await settle()
+  tap(image); tap(image); await settle()
+  expect(env.executeBannerAction).toHaveBeenCalledExactlyOnceWith(action, 'school')
+  expect(findAll(env.mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
+  expect(env.event.mock.calls.map(([, event]) => event.event_type)).toEqual(['view', 'click'])
+  pending.resolve(); await settle()
+})
+
+it('reports unavailable post targets without opening or counting a click', async () => {
+  const action = { kind: 'internal_page', page: 'post', object_id: '50000000-0000-0000-0000-000000000001' }
+  const env = setup(null, [banner('one', { action, action_available: false })])
+  await env.mounted.exposed.value.show(); await settle()
+  const image = bannerImage(env.mounted.root)
+  imageEvent(image, 'onLoad'); await settle(); tap(image); await settle()
+  expect(env.showToast).toHaveBeenCalledWith({ title: '目标内容已不可用', icon: 'none' })
+  expect(env.executeBannerAction).not.toHaveBeenCalled()
+  expect(env.event.mock.calls.map(([, event]) => event.event_type)).toEqual(['view'])
+  expect(findAll(env.mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
+})
+
+it('rejects malformed destinations without navigating or recording a click', async () => {
+  const env = setup(null, [banner('one', { action: { kind: 'internal_page', page: 'post', object_id: 'bad-id' } })])
+  await env.mounted.exposed.value.show(); await settle()
+  const image = bannerImage(env.mounted.root)
+  imageEvent(image, 'onLoad'); await settle(); tap(image); await settle()
+  expect(env.showToast).toHaveBeenCalledWith({ title: '广告入口不可用', icon: 'none' })
+  expect(env.executeBannerAction).not.toHaveBeenCalled()
+  expect(env.event.mock.calls.map(([, event]) => event.event_type)).toEqual(['view'])
+})
+
+it('reports a failed post navigation and allows a retry', async () => {
+  const action = { kind: 'internal_page', page: 'post', object_id: '50000000-0000-0000-0000-000000000001' }
+  const env = setup(null, [banner('one', { action })])
+  env.executeBannerAction.mockRejectedValueOnce(new Error('导航失败'))
+  await env.mounted.exposed.value.show(); await settle()
+  const image = bannerImage(env.mounted.root)
+  imageEvent(image, 'onLoad'); await settle(); tap(image); await settle()
+  expect(env.showToast).toHaveBeenCalledWith({ title: '帖子详情打开失败，请重试', icon: 'none' })
+  tap(image); await settle()
+  expect(env.executeBannerAction).toHaveBeenCalledTimes(2)
 })
 
 it('pauses on touch and preview, does not open after a swipe, and resumes on closing', async () => {
@@ -485,7 +533,7 @@ it('keeps both valid resources and the banner preview after a failed refresh, th
 })
 
 it('does not repeat an always QR popup on refresh or reload images when only banner order and action availability change', async () => {
-  const env = setup({ popup_strategy: 'always' }, [banner('one'), banner('two', { action: { kind: 'internal_page', page: 'feed' } })])
+  const env = setup({ popup_strategy: 'always' }, [banner('one'), banner('two', { action: { kind: 'internal_page', page: 'post', object_id: '50000000-0000-0000-0000-000000000001' } })])
   env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
   await env.mounted.exposed.value.show(); await settle()
   imageEvent(qrImage(env.mounted.root), 'onLoad'); close(env.mounted.root); await settle()
