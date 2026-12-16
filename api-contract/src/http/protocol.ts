@@ -181,7 +181,6 @@ export function resourceType(path: string): string {
   if(parts[2]==='schools' && parts[4]==='emoji-previews')return 'emoji-previews';
   if (parts[2] === 'schools' && parts[4] === 'home-menu-tags' && parts[5] === 'order') return 'home-menu-order';
   const kind=parts[2]==='platform'?parts[3]:parts[2]==='schools'?parts[4]:undefined;
-  if(kind==='home-shortcut-visibility')return 'home-shortcut-visibility';
   if(kind==='home-shortcuts' && parts[5]==='post-options')return 'home-shortcut-post-options';
   if(kind==='operation-services')return 'operation-services';
   if(kind==='operation-service-tags')return 'operation-service-tags';

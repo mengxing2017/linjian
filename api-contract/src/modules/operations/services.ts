@@ -34,7 +34,7 @@ export interface EffectiveService {
   starts_at: string | null; ends_at: string | null; action: BannerAction | { kind: 'external'; version_id: string; channel: string }; destination: EffectiveChannel | null
   promoted: boolean
   disclosure: { provider: string } | null
-  revision: number; override_revision: number; hidden_reason?: string | null; server_time?: string
+  revision: number; server_time?: string
 }
 export interface ServiceCatalog {
   id: string; server_time: string; token: string; featured: EffectiveService[]; items: EffectiveService[]
@@ -42,7 +42,6 @@ export interface ServiceCatalog {
 }
 export interface ServiceFilters { page?: number; size?: number; search?: string }
 export interface ManageSet<Entity extends ServiceEntity> { id: string; token: string; items: EntityRecord<Entity>[] }
-export interface SchoolServiceVisibility { id: string; title: string; revision: number; visible: boolean; hidden_reason: string | null; can_change: boolean }
 export interface OperationEvent { event_id: string; resource_id: string; event_type: 'view' | 'click'; display_cycle: string; occurred_at: string; channel: string | null; target_version_id: string | null; placement: 'home_banner' | 'home_shortcut' | 'more_services' | 'service_detail'; attempt_id: string | null }
 export type ActionOutcome = 'api_success' | 'cancel' | 'fail' | 'copy_success' | 'qr_displayed' | 'webview_loaded' | 'webview_failed'
 export interface OperationOutcome { event_id: string; click_id: string; outcome: ActionOutcome; occurred_at: string; attempt_id: string; stage: 'navigation_api' | 'clipboard_api' | 'qr_display' | 'webview_load' }
@@ -73,8 +72,7 @@ export function createServiceOperationsClient(client: Client) {
     remove: (school: string | undefined, entity: ServiceEntity, id: string, revision: number) => client.requestResource<null>(`${root(school)}/${entity}/${encoded(id)}`, 'DELETE', { revision }),
     catalog: (school: string, filters: ServiceFilters = {}) => client.requestResource<ServiceCatalog>(`${root(school)}/operation-services${serviceQuery(filters)}`),
     detail: (school: string, id: string) => client.requestResource<EffectiveService>(`${root(school)}/operation-services/${encoded(id)}`),
-    listVisibility: (school: string, filters: Pick<ServiceFilters, 'page' | 'size' | 'search'> = {}) => client.requestResource<{ id: string; token: string; items: SchoolServiceVisibility[]; has_more: boolean }>(`${root(school)}/home-shortcut-visibility${serviceQuery(filters)}`),
-    setVisibility: (school: string, id: string, revision: number, token: string, active: boolean) => client.requestResource<{ id: string; token: string }>(`${root(school)}/home-shortcut-visibility/${encoded(id)}`, 'PATCH', { revision, token, active }),
+    setStatus: (school: string | undefined, id: string, revision: number, active: boolean) => client.requestResource<EntityRecord<'home-shortcuts'>>(`${root(school)}/home-shortcuts/${encoded(id)}/status`, 'PATCH', { revision, active }),
     event: (school: string, event: OperationEvent, signal?: Cancellation) => client.requestResource<{ id: string; accepted: boolean }>(`${root(school)}/operation-events`, 'POST', event, signal),
     outcome: (school: string, event: OperationOutcome, signal?: Cancellation) => client.requestResource<{ id: string; accepted: boolean }>(`${root(school)}/operation-action-events`, 'POST', event, signal),
     report: (school: string | undefined, starts_at: string, ends_at: string, filters: ReportFilters = {}) => client.requestResource<OperationReport>(`${root(school)}/operation-reports`, 'POST', { starts_at, ends_at, ...filters }),

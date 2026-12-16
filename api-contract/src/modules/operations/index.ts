@@ -16,7 +16,6 @@ export type {
   OperationOutcome,
   OperationReport,
   OperationReportRow,
-  SchoolServiceVisibility,
   ReportFilters,
   ServiceCatalog,
   ServiceEntity,

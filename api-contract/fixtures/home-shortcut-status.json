@@ -1,0 +1,24 @@
+{
+  "data": {
+    "type": "home-shortcuts",
+    "id": "resource",
+    "attributes": {
+      "revision": 2,
+      "school_id": null,
+      "title": "校园服务",
+      "subtitle": "",
+      "badge": "",
+      "note": null,
+      "image_ref": { "kind": "builtin", "name": "service" },
+      "icon_tone": null,
+      "action": { "kind": "external", "config": { "action": { "kind": "mini_program", "short_link": "mp://StatusFixture" } } },
+      "active": false,
+      "featured": true,
+      "sort_order": 0,
+      "starts_at": null,
+      "ends_at": null,
+      "category_tag_id": null,
+      "target_version_id": "version"
+    }
+  }
+}
