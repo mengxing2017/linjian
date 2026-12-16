@@ -5,7 +5,9 @@ export { ContentHiddenError, isContentHidden } from './content-preferences'
 export { isPostAdminHidden } from './validation'
 export type { ContentTarget, ContentPreference, PersonallyHiddenContent, ContentRead } from './content-preferences'
 export type { NotificationSummary } from './notification-summary'
-export type { HotPostSummary, HotPostsMeta, HotPostsQuery, HotPostsResult } from './hot-posts'
+export type { HotPostSummary, HotPostsMeta, HotPostsQuery, HotPostsResult, HotRankingPeriod, HotRankingRequest } from './hot-posts'
+export { createHotRankingAdminClient } from './hot-ranking-admin'
+export type { HotRankingSettings, HotRankingRecommendation, HotRankingRecommendationInput, HotRankingStatus, HotRankingPreviewInput, HotRankingPreview, HotRankingCandidate } from './hot-ranking-admin'
 export { pageQuery } from './query'
 export type {
   Comment,

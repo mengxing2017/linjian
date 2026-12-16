@@ -1,0 +1,209 @@
+openapi: 3.1.0
+info:
+  title: Linjian 本校热榜
+  version: 1.0.0
+servers:
+  - url: /api/v1/schools/{school}
+    variables:
+      school: { default: '00000000-0000-0000-0000-000000000000' }
+paths:
+  /hot-posts:
+    get:
+      operationId: readHotPosts
+      parameters:
+        - name: period
+          in: query
+          schema: { enum: [default, week, month] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20 }
+      responses:
+        '200':
+          description: 热榜集合与查询时点元数据
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Resource' } }
+                  meta:
+                    type: object
+                    required: [window_start, window_end, ranked_at, validated_at, limit]
+                    properties:
+                      window_start: { type: string, format: date-time }
+                      window_end: { type: string, format: date-time }
+                      ranked_at: { type: string, format: date-time }
+                      validated_at: { type: string, format: date-time }
+                      limit: { type: integer, minimum: 1, maximum: 20 }
+                      period: { enum: [week, month, null] }
+                      default_period: { enum: [week, month, null] }
+                      enabled_periods: { type: array, uniqueItems: true, items: { enum: [week, month] } }
+                      effective_limit: { type: integer, minimum: 0, maximum: 20 }
+  /hot-ranking/settings:
+    get:
+      operationId: readHotRankingSettings
+      responses: { '200': { $ref: '#/components/responses/Document' } }
+    patch:
+      operationId: publishHotRankingSettings
+      requestBody: { $ref: '#/components/requestBodies/Settings' }
+      responses: { '200': { $ref: '#/components/responses/Document' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /hot-ranking/recommendations:
+    get:
+      operationId: listHotRankingRecommendations
+      parameters:
+        - { $ref: '#/components/parameters/Period' }
+        - { name: page, in: query, schema: { type: integer, default: 1, minimum: 1 } }
+        - name: status
+          in: query
+          schema: { enum: [scheduled, active, expired, withdrawn, invalidated] }
+      responses: { '200': { $ref: '#/components/responses/Document' } }
+    post:
+      operationId: publishHotRankingRecommendation
+      requestBody: { $ref: '#/components/requestBodies/Recommendation' }
+      responses: { '200': { $ref: '#/components/responses/Document' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /hot-ranking/recommendations/{id}:
+    parameters: [{ $ref: '#/components/parameters/RecommendationId' }]
+    patch:
+      operationId: updateHotRankingRecommendation
+      requestBody: { $ref: '#/components/requestBodies/Recommendation' }
+      responses: { '200': { $ref: '#/components/responses/Document' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /hot-ranking/recommendations/{id}/withdraw:
+    parameters: [{ $ref: '#/components/parameters/RecommendationId' }]
+    post:
+      operationId: withdrawHotRankingRecommendation
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: hot-ranking-recommendations }
+                    attributes:
+                      type: object
+                      required: [revision]
+                      properties:
+                        revision: { type: integer, minimum: 1 }
+      responses: { '200': { $ref: '#/components/responses/Document' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /hot-ranking/preview:
+    get:
+      operationId: previewPublishedHotRanking
+      parameters:
+        - { $ref: '#/components/parameters/Period' }
+        - { name: at, in: query, schema: { type: string, format: date-time } }
+      responses: { '200': { $ref: '#/components/responses/Document' } }
+    post:
+      operationId: previewDraftHotRanking
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: hot-ranking-previews }
+                    attributes:
+                      type: object
+                      required: [period]
+                      properties:
+                        period: { $ref: '#/components/schemas/Period' }
+                        at: { type: string, format: date-time }
+                        settings: { $ref: '#/components/schemas/Settings' }
+                        recommendation: { $ref: '#/components/schemas/RecommendationInput' }
+                        recommendation_id: { type: string, format: uuid }
+      responses: { '200': { $ref: '#/components/responses/Document' } }
+  /hot-ranking/candidates:
+    get:
+      operationId: findHotRankingCandidates
+      parameters:
+        - { name: search, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
+      responses: { '200': { $ref: '#/components/responses/Document' } }
+components:
+  parameters:
+    Period: { name: period, in: query, required: true, schema: { $ref: '#/components/schemas/Period' } }
+    RecommendationId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    Period: { enum: [week, month] }
+    Resource:
+      type: object
+      required: [type, id, attributes]
+      properties:
+        type: { type: string }
+        id: { type: string, format: uuid }
+        attributes: { type: object }
+    Settings:
+      type: object
+      required: [week_enabled, month_enabled, week_limit, month_limit, revision]
+      properties:
+        week_enabled: { type: boolean }
+        month_enabled: { type: boolean }
+        week_limit: { type: integer, minimum: 1, maximum: 20 }
+        month_limit: { type: integer, minimum: 1, maximum: 20 }
+        default_period: { enum: [week, month, null] }
+        revision: { type: integer, minimum: 0 }
+    RecommendationInput:
+      type: object
+      required: [period, post_id, ends_at, priority, reason]
+      properties:
+        period: { $ref: '#/components/schemas/Period' }
+        post_id: { type: string, format: uuid }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        priority: { type: integer, minimum: 1, maximum: 9999 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        revision: { type: integer, minimum: 0 }
+  requestBodies:
+    Settings:
+      required: true
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [type, attributes]
+                properties:
+                  type: { const: hot-ranking-settings }
+                  attributes: { $ref: '#/components/schemas/Settings' }
+    Recommendation:
+      required: true
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [type, attributes]
+                properties:
+                  type: { const: hot-ranking-recommendations }
+                  attributes: { $ref: '#/components/schemas/RecommendationInput' }
+  responses:
+    Document:
+      description: JSON:API 资源或集合
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                oneOf:
+                  - { $ref: '#/components/schemas/Resource' }
+                  - { type: array, items: { $ref: '#/components/schemas/Resource' } }
+    Conflict:
+      description: 配置或记录版本冲突，或者预约重叠及名额冲突

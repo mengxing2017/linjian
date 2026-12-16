@@ -171,6 +171,11 @@ export function resourceType(path: string): string {
     return 'community-user-profiles';
   }
   if(parts[2]==='schools' && parts[4]==='post-management' && parts[6]==='recommendations')return 'post-recommendations';
+  if(parts[2]==='schools' && parts[4]==='hot-ranking') {
+    if(parts[5]==='settings')return 'hot-ranking-settings';
+    if(parts[5]==='recommendations')return 'hot-ranking-recommendations';
+    if(parts[5]==='preview')return 'hot-ranking-previews';
+  }
   if(parts[2]==='schools' && parts[4]==='source-outbox' && parts[6]==='preparation-retries')return 'source-preparation-retries';
   if(parts[2]==='schools' && parts[4]==='source-outbox' && parts[6]==='replays')return 'source-outbox-replays';
   if(parts[2]==='schools' && (parts[4]==='post-reviews' || (parts[4]==='posts' && parts[6]==='review')))return 'post-reviews';

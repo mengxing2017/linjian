@@ -1,7 +1,7 @@
 import type { Cancellation, Client } from '../../http/client'
 import { invalidDocument } from '../../http/protocol'
 import { schoolPath } from '../schools/path'
-import { hotPostsLimit, readHotPosts, type HotPostsQuery } from './hot-posts'
+import { hotPostsLimit, readHotPosts, type HotPostsQuery, type HotRankingRequest } from './hot-posts'
 import { pageQuery } from './query'
 import type {
   Comment,
@@ -48,6 +48,11 @@ export function createCommunityClient(client: Client) {
         signal,
       )
       return readHotPosts(document, school, limit)
+    },
+    async hotRanking(school: string, period: HotRankingRequest, signal?: Cancellation) {
+      if (period !== 'default' && period !== 'week' && period !== 'month') throw new Error('无效的热榜周期')
+      const document = await client.requestDocument(`${scope(school, 'hot-posts')}?period=${period}`, 'GET', undefined, signal)
+      return readHotPosts(document, school, undefined, period)
     },
     async posts(s: string, filter: FeedFilter = {}, signal?: Cancellation) {
       const query = `${pageQuery(filter.page, filter.pageSize)}&search=${part(normalizePostSearch(filter.search))}&mine=${!!filter.mine}${filter.kind ? `&kind=${filter.kind}` : ''}&tag=${part(filter.tag ?? '')}`

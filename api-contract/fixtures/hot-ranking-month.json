@@ -1,0 +1,4 @@
+{
+  "data": [{"type":"hot-posts","id":"019a92b1-0000-7000-8000-000000000001","attributes":{"school_id":"019a92b1-0000-7000-8000-000000000002","rank":3,"display_label":"月榜帖子","like_count":6,"comment_count":2}}],
+  "meta": {"window_start":"2026-10-22T04:00:00Z","window_end":"2026-11-21T04:00:00Z","ranked_at":"2026-11-21T04:00:00Z","validated_at":"2026-11-21T04:00:00Z","limit":20,"period":"month","default_period":"month","enabled_periods":["week","month"],"effective_limit":20}
+}

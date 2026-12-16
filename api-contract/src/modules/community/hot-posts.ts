@@ -17,7 +17,13 @@ export interface HotPostsMeta {
   ranked_at: string
   validated_at: string
   limit: number
+  period?: HotRankingPeriod | null
+  default_period?: HotRankingPeriod | null
+  enabled_periods?: HotRankingPeriod[]
+  effective_limit?: number
 }
+export type HotRankingPeriod = 'week' | 'month'
+export type HotRankingRequest = HotRankingPeriod | 'default'
 export interface HotPostsResult {
   items: HotPostSummary[]
   meta: HotPostsMeta
@@ -46,12 +52,28 @@ export function hotPostsLimit(query: HotPostsQuery): number {
   return limit
 }
 
-export function readHotPosts(document: ResourceDocument, school: string, limit: number): HotPostsResult {
-  if (!Array.isArray(document.data) || document.data.length > limit || !object(document.meta)) return invalidDocument()
+const isPeriod = (value: unknown): value is HotRankingPeriod => value === 'week' || value === 'month'
+
+export function readHotPosts(document: ResourceDocument, school: string, limit?: number, request?: HotRankingRequest): HotPostsResult {
+  if (!Array.isArray(document.data) || !object(document.meta)) return invalidDocument()
   const meta = document.meta
-  if (meta.limit !== limit) return invalidDocument()
+  if (!count(meta.limit) || meta.limit < 1 || meta.limit > 20 || (limit !== undefined && meta.limit !== limit)) return invalidDocument()
+  let period: HotRankingPeriod | null = 'week'
+  let effectiveLimit = meta.limit
+  if (request) {
+    const { enabled_periods: enabled, default_period: defaultPeriod, period: actual, effective_limit: effective } = meta
+    if (!Array.isArray(enabled) || !enabled.every(isPeriod) || new Set(enabled).size !== enabled.length) return invalidDocument()
+    if (enabled.length ? !isPeriod(defaultPeriod) || !enabled.includes(defaultPeriod) : defaultPeriod !== null) return invalidDocument()
+    const expected = !enabled.length ? null : request === 'default' ? defaultPeriod : request
+    if (actual !== expected || (actual !== null && !isPeriod(actual)) || !count(effective) || effective > meta.limit) return invalidDocument()
+    if ((effective > 0) !== (actual !== null && enabled.includes(actual))) return invalidDocument()
+    period = actual
+    effectiveLimit = effective
+  }
+  if (document.data.length > effectiveLimit) return invalidDocument()
   const end = instant(meta.window_end)
-  if (end - instant(meta.window_start) !== windowMilliseconds || instant(meta.ranked_at) !== end || instant(meta.validated_at) !== end) return invalidDocument()
+  const window = period === 'month' ? windowMilliseconds / 7 * 30 : windowMilliseconds
+  if (end - instant(meta.window_start) !== window || instant(meta.ranked_at) !== end || instant(meta.validated_at) !== end) return invalidDocument()
   const ids = new Set<string>()
   let previousRank = 0
   const items = document.data.map((resource) => {

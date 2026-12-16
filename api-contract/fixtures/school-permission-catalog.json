@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-16.1",
+      "catalog_version": "2026-12-16.2",
       "permissions": [
         {
           "id": "P01",
@@ -908,6 +908,16 @@
           "id": "P65", "key": "operation.popup.delete", "name": "删除首页运营弹窗", "description": "删除首页运营弹窗（本校）",
           "group": "运营展示", "applicable_roles": ["admin", "operator"],
           "default_by_role": {"admin": false, "operator": false}, "requires": ["operation.popup.read"], "high_risk": false
+        },
+        {
+          "id": "P66", "key": "operation.hot-ranking.read", "name": "查看本校热榜", "description": "查看本校热榜（本校）",
+          "group": "运营展示", "applicable_roles": ["admin", "operator"],
+          "default_by_role": {"admin": false, "operator": false}, "requires": [], "high_risk": false
+        },
+        {
+          "id": "P67", "key": "operation.hot-ranking.manage", "name": "管理本校热榜", "description": "管理本校热榜（本校）",
+          "group": "运营展示", "applicable_roles": ["admin", "operator"],
+          "default_by_role": {"admin": false, "operator": false}, "requires": ["operation.hot-ranking.read"], "high_risk": false
         }
       ]
     }
