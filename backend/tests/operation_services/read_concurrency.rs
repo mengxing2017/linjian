@@ -362,7 +362,7 @@ async fn management_import_seed_and_outbox_reads_do_not_wait_for_writers() {
         domain::post_seed::SeedQuery, south::adapter::postgres::Repository as CommunityRepository,
     };
     let fixture = Fixture::new().await;
-    let repository = CommunityRepository(fixture.pool.clone());
+    let repository = CommunityRepository::new(fixture.pool.clone());
     let outbox = linjian_api::outbox::south::adapter::postgres::Repository(fixture.pool.clone());
     let post = fixture.app.community.post(&fixture.root, fixture.school, None,
         serde_json::from_value(json!({"title":"管理读取快照","content":"不能等待写锁","tags":[],"image_asset_ids":[]})).unwrap())

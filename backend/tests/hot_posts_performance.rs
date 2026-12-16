@@ -5,8 +5,9 @@ use axum::{
 use linjian_api::{
     bootstrap,
     business::SessionKind,
-    community::domain::hot_posts::{HotPostPolicy, HotPostsQuery},
+    community::domain::hot_posts::{AdminCommand, HotPostPolicy, HotPostsQuery, Period, Settings},
     database,
+    miniapp_users::south::adapter::phone_cipher::PhoneCipher,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower::ServiceExt;
@@ -44,7 +45,7 @@ async fn hot_posts_capacity_and_query_plan() {
         .bootstrap("root", "性能测试管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (token, actor) = app
+    let (_, actor) = app
         .identity
         .0
         .session(
@@ -99,6 +100,28 @@ async fn hot_posts_capacity_and_query_plan() {
         .unwrap()
         .parse()
         .unwrap();
+    let reader = linjian_api::miniapp_users::north::local::register(
+        &linjian_api::miniapp_users::south::adapter::postgres::Repository(pool.clone()),
+        "capacity-app",
+        "capacity-reader",
+    )
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO school_memberships(account_id,school_id,role) VALUES($1,$2,'member')")
+        .bind(reader)
+        .bind(school)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let cipher = PhoneCipher::new(&"12".repeat(32), "test-v1".into()).unwrap();
+    sqlx::query("INSERT INTO miniapp_phone_bindings(account_id,status,phone_ciphertext,key_version,country_code,phone_last4,app_id,verified_at,notice_version,revision) VALUES($1,'verified',$2,'test-v1','86','8000','capacity-app',now(),'linjian-phone-v1',1)")
+        .bind(reader).bind(cipher.encrypt(reader, "13800138000").unwrap()).execute(&pool).await.unwrap();
+    let (token, _) = app
+        .identity
+        .0
+        .session(reader, SessionKind::Miniapp, None)
+        .await
+        .unwrap();
     let time: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
         .fetch_one(&pool)
         .await
@@ -122,7 +145,7 @@ async fn hot_posts_capacity_and_query_plan() {
         .await
         .unwrap();
     println!(
-        "PostgreSQL: {version}; schema={schema}; pool=5; concurrent requests=20; posts=30000; candidate posts=10000; likes=100000; comments=110000"
+        "PostgreSQL: {version}; schema={schema}; pool=5; concurrency=20; posts=30000; week candidates=10000; month candidates=20000; likes=130000; comments=110000"
     );
     let first = std::time::Instant::now();
     let initial = app
@@ -159,46 +182,71 @@ async fn hot_posts_capacity_and_query_plan() {
         .bind(policy.minimum_engagement)
         .bind(10_i64)
         .bind(actor.id)
+        .bind(Vec::<Uuid>::new())
+        .bind(10_i64)
+        .bind(time)
         .fetch_all(&pool)
         .await
         .unwrap();
     println!("{}", plan.join("\n"));
+    app.community
+        .manage_hot_ranking(
+            &actor,
+            school,
+            AdminCommand::SaveSettings(Settings {
+                month_enabled: true,
+                ..Settings::default()
+            }),
+        )
+        .await
+        .unwrap();
     let router = linjian_api::http::app_router(app);
-    let mut samples = Vec::new();
-    for _ in 0..3 {
-        let mut tasks = tokio::task::JoinSet::new();
-        for _ in 0..20 {
-            let router = router.clone();
-            let token = token.clone();
-            tasks.spawn(async move {
-                let started = std::time::Instant::now();
-                let response = router
-                    .oneshot(
-                        Request::builder()
-                            .uri(format!("/api/v1/schools/{school}/hot-posts?limit=10"))
-                            .header("cookie", format!("linjian_session={token}"))
-                            .header("origin", "http://localhost:5173")
-                            .body(Body::empty())
-                            .unwrap(),
-                    )
-                    .await
-                    .unwrap();
-                assert_eq!(response.status(), StatusCode::OK);
-                started.elapsed().as_secs_f64() * 1000.0
-            });
+    let mut over_budget = Vec::new();
+    for period in [Period::Week, Period::Month] {
+        let mut samples = Vec::new();
+        for _ in 0..3 {
+            let mut tasks = tokio::task::JoinSet::new();
+            for _ in 0..20 {
+                let router = router.clone();
+                let token = token.clone();
+                tasks.spawn(async move {
+                    let started = std::time::Instant::now();
+                    let response = router
+                        .oneshot(
+                            Request::builder()
+                                .uri(format!(
+                                    "/api/v1/schools/{school}/hot-posts?period={}",
+                                    period.key()
+                                ))
+                                .header("authorization", format!("Bearer {token}"))
+                                .body(Body::empty())
+                                .unwrap(),
+                        )
+                        .await
+                        .unwrap();
+                    assert_eq!(response.status(), StatusCode::OK);
+                    started.elapsed().as_secs_f64() * 1000.0
+                });
+            }
+            while let Some(sample) = tasks.join_next().await {
+                samples.push(sample.unwrap());
+            }
         }
-        while let Some(sample) = tasks.join_next().await {
-            samples.push(sample.unwrap());
+        samples.sort_by(f64::total_cmp);
+        println!(
+            "{}: 60 miniapp HTTP samples, 20 concurrent: p50={:.2}ms p95={:.2}ms max={:.2}ms",
+            period.key(),
+            samples[29],
+            samples[56],
+            samples[59]
+        );
+        if samples[56] > 500.0 {
+            over_budget.push(period.key());
         }
     }
-    samples.sort_by(f64::total_cmp);
-    println!(
-        "60 HTTP samples, 20 concurrent: p50={:.2}ms p95={:.2}ms max={:.2}ms",
-        samples[29], samples[56], samples[59]
-    );
     assert!(
-        samples[56] <= 500.0,
-        "hot posts p95 exceeds the proposed 500ms capacity budget; isolated schema {schema} retained for diagnosis"
+        over_budget.is_empty(),
+        "{over_budget:?} hot posts p95 exceeds 500ms; isolated schema {schema} retained for diagnosis"
     );
     pool.close().await;
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))

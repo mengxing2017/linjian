@@ -5,7 +5,10 @@ use crate::{
 use chrono::{DateTime, Duration, Utc};
 use linjian_api::{
     business::{Actor, Error, SessionKind},
-    community::domain::hot_posts::{HotPostPolicy, HotPostsQuery},
+    community::domain::hot_posts::{
+        AdminCommand, HotPostPolicy, HotPostsQuery, Period, PeriodRequest, RecommendationInput,
+        Settings,
+    },
 };
 
 async fn post_at(pool: &PgPool, actor: &Actor, school: Uuid, id: Uuid, time: DateTime<Utc>) {
@@ -39,9 +42,244 @@ async fn ranking_at(
     .bind(policy.minimum_engagement)
     .bind(limit)
     .bind(Uuid::nil())
+    .bind(Vec::<Uuid>::new())
+    .bind(limit)
+    .bind(time)
     .fetch_all(pool)
     .await
     .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
+    let admin = PgPool::connect(
+        &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
+    )
+    .await
+    .unwrap();
+    let schema = format!("forum_hot_management_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &schema).await;
+    database::migrate(&pool).await.unwrap();
+    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
+    let root = app
+        .identity
+        .bootstrap("root", "管理员", "test-password-at-least-12", true)
+        .await
+        .unwrap();
+    let (token, actor) = app
+        .identity
+        .0
+        .session(
+            root,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    let school = app
+        .schools
+        .create(
+            &actor,
+            "测试学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let config = Settings {
+        week_enabled: true,
+        month_enabled: true,
+        default_period: Some(Period::Month),
+        week_limit: 3,
+        month_limit: 3,
+        revision: 0,
+    };
+    let router = linjian_api::http::app_router(app.clone());
+    for (csrf, status) in [
+        (None, StatusCode::FORBIDDEN),
+        (Some(actor.csrf.as_str()), StatusCode::OK),
+    ] {
+        let mut request = Request::builder()
+            .method("PATCH")
+            .uri(format!("/api/v1/schools/{school}/hot-ranking/settings"))
+            .header("Cookie", format!("linjian_session={token}"))
+            .header("Origin", "http://localhost:5173")
+            .header("Content-Type", "application/vnd.api+json");
+        if let Some(csrf) = csrf {
+            request = request.header("X-CSRF-Token", csrf);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"data":{"type":"hot-ranking-settings","attributes":config}})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let actual = response.status();
+        let body = to_bytes(response.into_body(), 100_000).await.unwrap();
+        assert_eq!(actual, status, "{}", String::from_utf8_lossy(&body));
+    }
+
+    let now: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let recent = Uuid::now_v7();
+    let old = Uuid::now_v7();
+    let second = Uuid::now_v7();
+    let third = Uuid::now_v7();
+    post_at(&pool, &actor, school, recent, now - Duration::hours(1)).await;
+    comments(&pool, &actor, school, recent, 2).await;
+    for _ in 0..3 {
+        let popular = Uuid::now_v7();
+        post_at(&pool, &actor, school, popular, now - Duration::days(3)).await;
+        comments(&pool, &actor, school, popular, 50).await;
+    }
+    for post in [old, second, third] {
+        post_at(&pool, &actor, school, post, now - Duration::days(10)).await;
+    }
+    comments(&pool, &actor, school, old, 50).await;
+    let month = app
+        .community
+        .display_hot_posts(&actor, school, PeriodRequest::Default, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        month.meta.window_end - month.meta.window_start,
+        Duration::days(30)
+    );
+    assert!(month.items.iter().any(|item| item.id == recent));
+    let week = app
+        .community
+        .hot_posts(&actor, school, HotPostsQuery::default())
+        .await
+        .unwrap();
+    assert!(week.meta.display.is_none());
+    assert!(week.items.iter().all(|item| item.id != old));
+    let outbox: i64 = sqlx::query_scalar("SELECT count(*) FROM forum_outbox")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let draft = |post_id| RecommendationInput {
+        period: Period::Week,
+        post_id,
+        starts_at: None,
+        ends_at: now + Duration::days(1),
+        priority: 1,
+        reason: "校园活动".into(),
+        revision: None,
+    };
+    let first = app
+        .community
+        .manage_hot_ranking(&actor, school, AdminCommand::Save(None, draft(old)))
+        .await
+        .unwrap();
+    let (second_result, third_result) = tokio::join!(
+        app.community
+            .manage_hot_ranking(&actor, school, AdminCommand::Save(None, draft(second))),
+        app.community
+            .manage_hot_ranking(&actor, school, AdminCommand::Save(None, draft(third)))
+    );
+    assert!(matches!(
+        (&second_result, &third_result),
+        (Ok(_), Err(Error::HotRankingConflict(_))) | (Err(Error::HotRankingConflict(_)), Ok(_))
+    ));
+    let week = app
+        .community
+        .hot_posts(&actor, school, HotPostsQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(week.items[0].id, old);
+    assert_eq!(week.items[0].comment_count, 50);
+    assert_eq!(week.items[2].id, recent);
+    assert!(matches!(
+        app.community
+            .manage_hot_ranking(
+                &actor,
+                school,
+                AdminCommand::SaveSettings(Settings {
+                    revision: 1,
+                    week_limit: 2,
+                    ..config.clone()
+                })
+            )
+            .await,
+        Err(Error::HotRankingConflict(_))
+    ));
+    assert_eq!(
+        outbox,
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
+
+    sqlx::query("UPDATE posts SET admin_author_only=true WHERE id=$1")
+        .bind(old)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT termination FROM school_hot_recommendations WHERE id=$1"
+        )
+        .bind(Uuid::parse_str(first["id"].as_str().unwrap()).unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        "post_unavailable"
+    );
+    sqlx::query("UPDATE posts SET admin_author_only=false WHERE id=$1")
+        .bind(old)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let week = app
+        .community
+        .hot_posts(&actor, school, HotPostsQuery::default())
+        .await
+        .unwrap();
+    assert!(week.items.iter().all(|item| item.id != old));
+    app.community
+        .manage_hot_ranking(
+            &actor,
+            school,
+            AdminCommand::SaveSettings(Settings {
+                revision: 1,
+                week_enabled: false,
+                ..config
+            }),
+        )
+        .await
+        .unwrap();
+    let legacy = app
+        .community
+        .hot_posts(&actor, school, HotPostsQuery::default())
+        .await
+        .unwrap();
+    assert!(legacy.items.is_empty());
+    assert_eq!(legacy.meta.limit, 10);
+    assert_eq!(
+        legacy.meta.window_end - legacy.meta.window_start,
+        Duration::days(7)
+    );
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&admin)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -380,6 +618,41 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    comments(&pool, &actor, school, aggregate, 1).await;
+    let cached = app
+        .community
+        .hot_posts(&member, school, HotPostsQuery { limit: 1 })
+        .await
+        .unwrap();
+    assert_eq!(cached.meta.ranked_at, result.meta.ranked_at);
+    assert_eq!(cached.items[0].id, aggregate);
+    assert_eq!(
+        cached.items[0].comment_count,
+        result.items[0].comment_count + 1
+    );
+    sqlx::query(
+        "INSERT INTO post_content_preferences(school_id,account_id,post_id) VALUES($1,$2,$3)",
+    )
+    .bind(school)
+    .bind(member.id)
+    .bind(aggregate)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let filtered = app
+        .community
+        .hot_posts(&member, school, HotPostsQuery { limit: 1 })
+        .await
+        .unwrap();
+    assert_eq!(filtered.meta.ranked_at, result.meta.ranked_at);
+    assert_eq!(filtered.items[0].rank, 2);
+    assert_ne!(filtered.items[0].id, aggregate);
+    let unfiltered = app
+        .community
+        .hot_posts(&actor, school, HotPostsQuery { limit: 1 })
+        .await
+        .unwrap();
+    assert_eq!(unfiltered.items[0].id, aggregate);
     sqlx::query("UPDATE posts SET visibility='hidden' WHERE id=$1")
         .bind(aggregate)
         .execute(&pool)

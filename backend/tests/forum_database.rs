@@ -4589,7 +4589,7 @@ async fn blocked_words_scope_import_and_order_fencing() {
             .await
             .is_err()
     );
-    let community = linjian_api::community::south::adapter::postgres::Repository(pool.clone());
+    let community = linjian_api::community::south::adapter::postgres::Repository::new(pool.clone());
     assert!(community.check_words(school, "包含校园词").await.is_err());
     assert!(community.check_words(other, "包含校园词").await.is_ok());
     assert!(community.check_words(other, "包含全局词").await.is_err());
