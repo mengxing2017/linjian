@@ -86,7 +86,7 @@ const actions = createPostListActions({
   api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
   school: () => schoolContext.id, visible: () => pageVisible.value,
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
-  readable: post => isListPostReadable(post, mode.value === 'mine', session.user?.id),
+  readable: post => isListPostReadable(post, mode.value === 'mine', session.user?.id) && (mode.value !== 'collect' || !('collected' in post) || post.collected !== false),
   failure: cause => {
     if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') void phone.value?.open()
     return handlePageError(cause)
@@ -363,7 +363,7 @@ defineExpose({
     <text v-if="followingPage" class="following-section">{{ submittedSearch ? '搜索结果' : '关注更新' }}</text>
     <view class="feed-list">
       <PageWindow :page="page" :busy="busy" :custom-position="homePage" @position="positionFeed" @previous="target => load(false, true, target)" />
-      <PostCard v-for="post in posts" :key="post.id" :post="post" :show-tags="homePage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
+      <PostCard v-for="post in posts" :key="post.id" :post="post" :show-tags="homePage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @more="actions.more($event, session.user?.id)" @restore="actions.restore" @open-author="openUserHome" />
     </view>
     <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
     <view v-if="loaded && followingPage && !busy && !preparing && !error && !preparationError && !posts.length && pageVisible" class="following-empty">

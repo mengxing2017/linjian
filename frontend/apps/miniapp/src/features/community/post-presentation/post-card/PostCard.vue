@@ -12,20 +12,13 @@ import PostGallery from '../../../media/PostGallery.vue'
 import PostActions from '../post-actions/PostActions.vue'
 const props = withDefaults(defineProps<{ post?: CommunityPost; compact?: HotPostSummary; school?: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; uncertain?: boolean; showTags?: boolean }>(), { post: () => placeholderFeedPost(), school: '' })
 const now = useContentClock()
-const emit = defineEmits<{ open: [post: CommunityPost]; 'open-compact': [post: HotPostSummary]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; dislike: [post: CommunityPost]; restore: [post: CommunityPost]; 'open-author': [author: string] }>()
+const emit = defineEmits<{ open: [post: CommunityPost]; 'open-compact': [post: HotPostSummary]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; more: [post: CommunityPost]; restore: [post: CommunityPost]; 'open-author': [author: string] }>()
 const rankIcon = (rank: number) => rank === 1 ? 'hot-first' : rank === 2 ? 'hot-second' : rank === 3 ? 'hot-third' : 'following'
 function openAuthor() { if (props.post.author_id) emit('open-author', props.post.author_id) }
 const status = computed(() => !isPersonallyHidden(props.post) && props.mine && props.userId && props.post.author_id === props.userId ? postFeedStatus(props.post) : '')
 const copy = computed(() => isPersonallyHidden(props.post) ? { title: '', summary: '' } : postFeedCopy(props.post))
 const tags = computed(() => postFeedTags(props.showTags && !isPersonallyHidden(props.post) ? props.post.tags : []))
 const publishedDate = computed(() => isPersonallyHidden(props.post) ? '' : formatContentTime(props.post.display_published_at, new Date(now.value)))
-async function openMore() {
-  const item = props.post, school = props.school, user = props.userId
-  try {
-    const choice = await uni.showActionSheet({ itemList: ['不感兴趣（屏蔽这条帖子，仅对你生效）'] })
-    if (choice.tapIndex === 0 && item === props.post && school === props.school && user === props.userId) emit('dislike', item)
-  } catch { /* The action sheet was dismissed. */ }
-}
 </script>
 <template>
   <view v-if="compact" class="feed-card compact-card" role="button" :aria-label="`第${compact.rank}名 ${compact.display_label}`" @tap="emit('open-compact', compact)">
@@ -42,7 +35,7 @@ async function openMore() {
         <VerificationBadges v-if="!isPersonallyHidden(post)" :badges="post.verification_badges" />
         <text class="feed-time" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ publishedDate }}</text>
       </view>
-      <button v-if="!mine && post.author_id !== userId" class="feed-more lj-button--plain" aria-label="更多操作" :disabled="busy" @tap.stop="openMore">⋯</button>
+      <button v-if="post.can_interact || (!mine && post.author_id && post.author_id !== userId)" class="feed-more lj-button--plain" aria-label="更多操作" :disabled="busy" @tap.stop="emit('more', post)">⋯</button>
     </view>
     <view class="feed-content">
       <view class="feed-copy">

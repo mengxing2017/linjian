@@ -144,7 +144,7 @@ defineExpose({ show: () => show(), hide: () => { contentClock.stop(); home.hide(
             </template>
           </view>
         </template>
-        <PostCard v-for="post in currentList.posts" v-else :key="post.id" :post="post" :school="school" :user-id="session.user?.id" :mine="profile.viewer.is_self && tab === 'posts'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail" @like="like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
+        <PostCard v-for="post in currentList.posts" v-else :key="post.id" :post="post" :school="school" :user-id="session.user?.id" :mine="profile.viewer.is_self && tab === 'posts'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail" @like="like" @retry="actions.retry" @more="actions.more($event, session.user?.id)" @restore="actions.restore" @open-author="openUserHome" />
         <view v-if="currentList.loaded && !currentList.busy && !currentList.error && !currentList.posts.length && !currentList.comments.length" class="card privacy-state"><text>{{ tab === 'posts' ? (profile.viewer.is_self ? '还没有发布动态' : '暂无可查看的动态') : tab === 'comments' ? '暂无可查看的评论' : '还没有可查看的赞同' }}</text></view>
         <button v-if="currentList.more" class="text-action load-more lj-button--plain" :disabled="currentList.busy" @tap="home.loadMore">{{ currentList.busy ? '加载中…' : '加载更多' }}</button>
         <text v-else-if="currentList.loaded && currentList.posts.length + currentList.comments.length" class="end-note">已经到底了</text>

@@ -125,7 +125,7 @@ defineExpose({
     </text>
     <view class="search-results">
       <PageWindow :page="page" :busy="loading || loadingMore" @previous="search.loadPage" />
-      <PostCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :user-id="session.user?.id" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @dislike="actions.dislike" @restore="actions.restore" @open-author="openUserHome" />
+      <PostCard v-for="post in posts" :key="post.id" :post="post" :school="schoolContext.id" :user-id="session.user?.id" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @more="actions.more($event, session.user?.id)" @restore="actions.restore" @open-author="openUserHome" />
     </view>
     <text v-if="loadingMore" class="search-status">加载中…</text>
     <view v-else-if="moreError" class="search-status">

@@ -43,18 +43,19 @@ export function createPostListActions(env: Environment) {
     const refreshed = new Set(ids)
     errors.value = Object.fromEntries(Object.entries(errors.value).filter(([id]) => !refreshed.has(id) || pending.value.includes(id) || preferenceRetries.has(id)))
   }
-  async function like(post: CommunityPost) {
+  async function react(post: CommunityPost, kind: 'like' | 'collect') {
     if (isPersonallyHidden(post)) return
-    if (!env.visible() || post.school_id !== env.school() || !env.posts.value.includes(post) || post.can_interact !== true || typeof post.liked !== 'boolean' || pending.value.includes(post.id)) return
+    const selected = kind === 'like' ? post.liked : post.collected
+    if (!env.visible() || post.school_id !== env.school() || !env.posts.value.includes(post) || post.can_interact !== true || typeof selected !== 'boolean' || pending.value.includes(post.id)) return
     const scope = env.scope(), school = env.school(), turn = generation
     const current = () => turn === generation && scope === env.scope() && school === env.school()
     pending.value = [...pending.value, post.id]
     errors.value = { ...errors.value, [post.id]: '' }
     let committed = false
     try {
-      if (!post.liked && !await env.beforePublicAction()) return
+      if (kind === 'like' && !selected && !await env.beforePublicAction()) return
       if (!current() || !env.visible()) return
-      await env.api.react(school, post.id, 'like', !post.liked)
+      await env.api.react(school, post.id, kind, !selected)
       if (!current()) return
       committed = true
       invalidatePost(scope, school, post.id)
@@ -84,6 +85,35 @@ export function createPostListActions(env: Environment) {
     } finally {
       if (current()) pending.value = pending.value.filter(id => id !== post.id)
     }
+  }
+  async function more(post: CommunityPost, userId?: string) {
+    if (isPersonallyHidden(post) || !env.visible() || post.school_id !== env.school() || !env.posts.value.includes(post) || pending.value.includes(post.id)) return
+    const scope = env.scope(), school = env.school(), turn = generation, started = postStateVersion()
+    const current = () => turn === generation && scope === env.scope() && school === env.school() && env.visible()
+    pending.value = [...pending.value, post.id]
+    errors.value = { ...errors.value, [post.id]: '' }
+    let selected: 'collect' | 'dislike' | undefined
+    let updated: CommunityPost | undefined
+    try {
+      const state = mergePostState(scope, await env.api.interactionState(school, post.id), started)
+      if (!current() || !env.posts.value.includes(post)) return
+      publishPostState(scope, state)
+      applyState(post.id, state)
+      updated = env.posts.value.find(item => item.id === post.id)
+      if (!updated || isPersonallyHidden(updated)) return
+      const choices: { label: string; action: 'collect' | 'dislike' }[] = []
+      if (state.can_interact) choices.push({ label: state.collected ? '取消收藏' : '收藏', action: 'collect' })
+      if (updated.author_id && updated.author_id !== userId) choices.push({ label: '不感兴趣（屏蔽这条帖子，仅对你生效）', action: 'dislike' })
+      if (!choices.length) return
+      try {
+        const choice = await uni.showActionSheet({ itemList: choices.map(item => item.label) })
+        if (current() && env.posts.value.includes(updated)) selected = choices[choice.tapIndex]?.action
+      } catch { /* The action sheet was dismissed. */ }
+    } catch (cause) {
+      if (current()) errors.value = { ...errors.value, [post.id]: env.failure(cause) }
+    } finally { if (current()) pending.value = pending.value.filter(id => id !== post.id) }
+    if (selected === 'collect' && updated) await react(updated, 'collect')
+    else if (selected === 'dislike' && updated) await preference(updated, true)
   }
   async function retry(post: CommunityPost) {
     if (preferenceRetries.has(post.id)) return preference(post, preferenceRetries.get(post.id)!)
@@ -153,5 +183,5 @@ export function createPostListActions(env: Environment) {
       errors.value = { ...errors.value, [post.id]: committed ? `操作已完成，刷新失败：${env.failure(cause)}` : unknown ? '屏蔽状态待确认，请重试核对状态' : env.failure(cause) }
     } finally { if (current()) pending.value = pending.value.filter(id => id !== post.id) }
   }
-  return { pending, errors, unconfirmed, like, retry, dislike: (post: CommunityPost) => preference(post, true), restore: (post: CommunityPost) => preference(post, false), reset, loaded, share: (event?: PostShareEvent) => listPostShare(event, env.posts.value.filter((item): item is Exclude<CommunityPost, { state: 'personally_hidden' }> => !isPersonallyHidden(item)), env.school(), env.visible()) }
+  return { pending, errors, unconfirmed, like: (post: CommunityPost) => react(post, 'like'), more, retry, dislike: (post: CommunityPost) => preference(post, true), restore: (post: CommunityPost) => preference(post, false), reset, loaded, share: (event?: PostShareEvent) => listPostShare(event, env.posts.value.filter((item): item is Exclude<CommunityPost, { state: 'personally_hidden' }> => !isPersonallyHidden(item)), env.school(), env.visible()) }
 }
