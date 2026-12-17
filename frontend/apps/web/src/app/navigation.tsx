@@ -108,7 +108,7 @@ export const navigation: NavigationItem[] = [
     domain: 'school', scope: 'school', capability: 'school.read',
   },
   { key: 'school-changes', icon: <SwapOutlined />, label: '换校审核', description: '核验目标学校学生关系并审核换校申请。', domain: 'school', scope: 'global', capability: 'global.manage' },
-  { key: 'verifications', icon: <SwapOutlined />, label: '身份认证审核', description: '审核学生和商家认证申请。', domain: 'school', scope: 'global', capability: 'global.manage' },
+  { key: 'verifications', icon: <IdcardOutlined />, label: '身份认证审核', description: '审核学生和商家认证申请。', domain: 'school', scope: 'global', capability: 'global.manage' },
   {
     key: 'members',
     icon: <UsergroupAddOutlined />,
