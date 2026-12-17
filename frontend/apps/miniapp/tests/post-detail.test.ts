@@ -64,6 +64,30 @@ it('applies confirmed comment likes in place and ignores writes from the previou
   expect(detail.commentWithLike(item)).toBe(item)
   expect(detail.commentLikePending.value.size).toBe(0)
 })
+it('likes a comment with no projected state and applies the confirmed count', async () => {
+  const { api, detail, notify } = setup()
+  await detail.load()
+  const item = comment()
+  const state = { id: item.id, school_id: school, post_id: id, liked: true, like_count: 3 }
+  api.setCommentLike.mockRejectedValueOnce(new Error('请求失败'))
+    .mockResolvedValueOnce(state)
+    .mockResolvedValueOnce({ ...state, liked: false, like_count: 2 })
+
+  await detail.toggleCommentLike(item)
+  expect(notify).toHaveBeenCalledWith('请求失败')
+  expect(detail.commentWithLike(item)).toBe(item)
+  await detail.toggleCommentLike(item)
+  expect(detail.commentWithLike(item)).toMatchObject({ liked: true, like_count: 3 })
+  await detail.toggleCommentLike(item)
+  expect(detail.commentWithLike(item)).toMatchObject({ liked: false, like_count: 2 })
+  await detail.toggleCommentLike({ ...item, can_like: false })
+  expect(api.setCommentLike.mock.calls).toEqual([
+    [school, id, item.id, true],
+    [school, id, item.id, true],
+    [school, id, item.id, false],
+  ])
+})
+
 it('gates new public actions without losing reply drafts or blocking private collection', async () => {
   const gate = vi.fn().mockResolvedValue(false)
   const { detail, api } = setup(gate)
