@@ -14,7 +14,7 @@ import { VerificationQueue } from '../verifications'
 import { PlatformMessageAdvertisementReviews } from '../message-advertisements'
 import { SourceBindings, SourceConnections } from '../source-access'
 import { Accounts, Schools } from './platform'
-import { OperationResources, CustomerConfiguration, OperationFeedback, OperationServices, OperationReports, HomeEntryManagement, HomePopups, HotRankingManagement } from '../operations'
+import { OperationResources, CustomerConfiguration, OperationFeedback, OperationServices, OperationReports, HomeEntryManagement, HomePopups, HotRankingRecommendations, HotRankingConfiguration } from '../operations'
 import { BlockedWords } from './blocked-words'
 import { SiteSettings } from '../site-settings'
 import { MiniappRegistrationSettings } from '../miniapp-registration-settings'
@@ -118,7 +118,8 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     }
     if (tab === 'group-qrcodes') return <HomePopups key={`${user.id}:${school?.id}`} school={school?.id} platformAdmin={user.platform_admin} />
     if (tab === 'home-banners') return <OperationResources key={`${user.id}:${school?.id}:${tab}`} module={tab} school={school?.id} schoolName={school?.name} platformAdmin={user.platform_admin} schoolAdmin={can('school.profile.update')} />
-    if (tab === 'hot-ranking' && school) return <HotRankingManagement key={`${user.id}:${school.id}`} school={school.id} schoolName={school.name} />
+    if (tab === 'hot-ranking' && school) return <HotRankingRecommendations key={`${user.id}:${school.id}`} school={school.id} />
+    if (tab === 'hot-ranking-settings' && school) return <HotRankingConfiguration key={`${user.id}:${school.id}`} school={school.id} />
     if (tab === 'feedback' && school) return <OperationFeedback key={school.id} school={school.id} canDelete={can('operation.feedback.delete')} />
     if (tab === 'miniapp-users') {
       return <MiniappUsers key={JSON.stringify([user.id, school?.id, user.platform_admin, can('school.user.status.update'), governanceAccount])} school={school?.id}

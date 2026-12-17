@@ -1,0 +1,51 @@
+.hot-ranking-card {
+  min-width: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.hot-ranking-toolbar, .hot-ranking-filters, .hot-ranking-inline-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.hot-ranking-toolbar {
+  justify-content: space-between;
+  padding: var(--space-4);
+}
+.hot-ranking-toolbar--settings {
+  justify-content: flex-end;
+  border-bottom: 1px solid var(--color-border);
+}
+.hot-ranking-period { min-width: 76px; }
+.hot-ranking-status { min-width: 104px; }
+.hot-ranking-stack { display: grid; gap: var(--space-3); }
+.hot-ranking-secondary { display: block; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.hot-ranking-within-card { margin: var(--space-4); }
+.hot-ranking-pagination { display: flex; justify-content: flex-end; padding: var(--space-3) var(--space-4); }
+.hot-ranking-post-id { font-family: var(--font-family-mono); }
+.hot-ranking-time { white-space: nowrap; }
+.hot-ranking-form { max-width: 720px; padding: 0 var(--space-6); }
+.hot-ranking-setting {
+  display: grid;
+  grid-template-columns: 104px 108px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.hot-ranking-setting:last-child { border-bottom: 0; }
+.hot-ranking-setting .ant-input-number { width: 78px; }
+.hot-ranking-default { grid-column: 2 / -1; justify-self: start; min-width: 104px; }
+.hot-ranking-drawer-field { display: grid; gap: var(--space-1); }
+
+@media (max-width: 540px) {
+  .hot-ranking-toolbar { gap: var(--space-1); padding: var(--space-3); }
+  .hot-ranking-filters { gap: var(--space-1); }
+  .hot-ranking-form { padding-inline: var(--space-3); }
+  .hot-ranking-setting { grid-template-columns: 78px 60px minmax(0, 1fr); gap: var(--space-2); }
+  .hot-ranking-setting .ant-input-number { width: 60px; }
+}
+@media (max-width: 370px) {
+  .hot-ranking-toolbar { flex-wrap: wrap; }
+  .hot-ranking-setting .hot-ranking-inline-field:last-child { flex-wrap: wrap; }
+}

@@ -8,7 +8,7 @@ import { PageHelp } from './page-help'
 import { SiteBrand, SiteFooter, useSiteTitle } from '../../features/site'
 
 const compactBreadcrumbPages = new Set([
-  'group-qrcodes', 'home-entry-config', 'home-banners', 'hot-ranking', 'home-shortcuts', 'operation-reports', 'customer-config', 'feedback',
+  'group-qrcodes', 'home-entry-config', 'home-banners', 'hot-ranking', 'hot-ranking-settings', 'home-shortcuts', 'operation-reports', 'customer-config', 'feedback',
   'members', 'settings', 'source-connections', 'source-bindings', 'source-outbox', 'miniapp-registration-settings',
 ])
 
