@@ -9,7 +9,7 @@ import { workspace, communityApi, type Comment, type CommentThread, type User } 
 vi.mock('./api', async original => ({
   ...await original<typeof import('./api')>(),
   workspace: { mutate: vi.fn() },
-  communityApi: { authorAvatar: vi.fn(), commentReplies: vi.fn(), commentContext: vi.fn(), setContentPreference: vi.fn(), contentPreference: vi.fn() },
+  communityApi: { authorAvatar: vi.fn(), commentReplies: vi.fn(), commentContext: vi.fn(), setContentPreference: vi.fn(), contentPreference: vi.fn(), setCommentLike: vi.fn() },
 }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 beforeEach(() => {
@@ -33,6 +33,20 @@ function Host({ school = 's', threads = defaultThreads, target = '' }: { school?
     run={async action => { try { setError(''); await action() } catch (cause) { setError((cause as Error).message) } }}
   /></QueryClientProvider>
 }
+
+it('updates a reply like in place and preserves the confirmed count on failure', async () => {
+  const reply = item('reply', { parent_id: 'comment', liked: false, like_count: 2, can_like: true })
+  vi.mocked(communityApi.setCommentLike).mockResolvedValueOnce({ id: reply.id, school_id: 's', post_id: 'post', liked: true, like_count: 3 })
+    .mockRejectedValueOnce(new Error('offline'))
+  render(<Host threads={[{ ...defaultThreads[0], reply_count: 1, replies: [reply] }]} />)
+  fireEvent.click(screen.getByRole('button', { name: '点赞评论' }))
+  const liked = await screen.findByRole('button', { name: '取消评论点赞' })
+  expect(liked.textContent).toContain('3')
+  fireEvent.click(liked)
+  await screen.findByText('评论点赞操作失败，请重试')
+  expect(screen.getByRole('button', { name: '取消评论点赞' }).textContent).toContain('3')
+  expect(vi.mocked(communityApi.setCommentLike).mock.calls).toEqual([['s', 'post', 'reply', true], ['s', 'post', 'reply', false]])
+})
 
 it('keeps pending-only replies expandable without inventing a public reply count', async () => {
   const pending = (id: string) => item(id, { parent_id: 'comment', author_id: 'u', audit_status: 'pending', content: `待审内容 ${id}` })
