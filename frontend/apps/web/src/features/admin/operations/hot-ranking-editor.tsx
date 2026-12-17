@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, InputNumber, Modal, Select, Space } from 'antd'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { notifySuccess } from '../../../shared/notify'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { hotRankingApi, type HotRankingCandidate, type HotRankingPeriod, type HotRankingRecommendation, type HotRankingRecommendationInput } from './api'
@@ -25,6 +25,8 @@ export function RecommendationEditor({ school, period, item, onSaved, onClose }:
   onSaved: () => void
   onClose: () => void
 }) {
+  const postFieldId = useId()
+  const priorityFieldId = useId()
   const [open, setOpen] = useState(true)
   const setUnsaved = useUnsavedChanges()
   const [baseline, setBaseline] = useState(item)
@@ -163,28 +165,40 @@ export function RecommendationEditor({ school, period, item, onSaved, onClose }:
           action={conflict && <Button loading={busy} onClick={() => void reload()}>加载最新版本</Button>} />}
         <label className="hot-ranking-drawer-field">榜单周期<Input value={periodOptions.find(option => option.value === period)?.label} readOnly /></label>
         {item ? <label className="hot-ranking-drawer-field">推荐帖子 ID<Input value={item.post_id} readOnly /></label> : <>
-          <div className="hot-ranking-drawer-field">推荐帖子<Select<{ value: string; label: string }>
-            aria-label="推荐帖子" placeholder="输入帖子标题或 ID 搜索" disabled={busy} labelInValue
-            value={selected && { value: selected.id, label: selected.title || selected.id }}
-            showSearch={{ searchValue: search, onSearch: value => setSearch(value.slice(0, 100)), filterOption: false }}
-            loading={searching}
-            notFoundContent={searching ? '正在搜索…' : searchFailed ? '搜索失败' : keyword ? '没有找到匹配的帖子' : '请输入帖子标题或 ID'}
-            options={candidateList.map(candidate => ({ value: candidate.id, label: `${candidate.title || candidate.id}${candidate.eligible ? '' : '（当前不可公开推荐）'}`, disabled: !candidate.eligible }))}
-            onChange={({ value }) => {
-              setSelected(candidateList.find(candidate => candidate.id === value))
-              setSearch('')
-            }} /></div>
+          <div className="hot-ranking-drawer-field">
+            <label htmlFor={postFieldId}><span className="hot-ranking-required-mark" aria-hidden="true">*</span>推荐帖子</label>
+            <Select<{ value: string; label: string }>
+              id={postFieldId} aria-required="true" placeholder="输入帖子标题或 ID 搜索" disabled={busy} labelInValue
+              value={selected && { value: selected.id, label: selected.title || selected.id }}
+              showSearch={{ searchValue: search, onSearch: value => setSearch(value.slice(0, 100)), filterOption: false }}
+              loading={searching}
+              notFoundContent={searching ? '正在搜索…' : searchFailed ? '搜索失败' : keyword ? '没有找到匹配的帖子' : '请输入帖子标题或 ID'}
+              options={candidateList.map(candidate => ({ value: candidate.id, label: `${candidate.title || candidate.id}${candidate.eligible ? '' : '（当前不可公开推荐）'}`, disabled: !candidate.eligible }))}
+              onChange={({ value }) => {
+                setSelected(candidateList.find(candidate => candidate.id === value))
+                setSearch('')
+              }} />
+          </div>
           {searchFailed && <Alert type="error" title={errorMessage(candidates.error)} action={<Button onClick={() => void candidates.refetch()}>重试</Button>} />}
         </>}
         <label className="hot-ranking-drawer-field">开始时间（北京时间）<Input type="datetime-local" value={form.start} disabled={disabled}
           onChange={event => setForm({ ...form, start: event.target.value })} />
           {!item && <small className="hot-ranking-secondary">留空时，保存后立即生效。</small>}</label>
-        <label className="hot-ranking-drawer-field">结束时间（北京时间）<Input type="datetime-local" value={form.end} disabled={disabled}
-          onChange={event => setForm({ ...form, end: event.target.value })} /></label>
-        <label className="hot-ranking-drawer-field">推荐顺序（数字越小越靠前）<InputNumber min={1} max={9999} precision={0} value={form.priority} disabled={disabled}
-          onChange={priority => setForm({ ...form, priority })} /></label>
-        <label className="hot-ranking-drawer-field">推荐理由<Input.TextArea maxLength={500} rows={3} value={form.reason} disabled={disabled}
-          onChange={event => setForm({ ...form, reason: event.target.value })} /></label>
+        <label className="hot-ranking-drawer-field">
+          <span><span className="hot-ranking-required-mark" aria-hidden="true">*</span>结束时间（北京时间）</span>
+          <Input type="datetime-local" aria-required="true" value={form.end} disabled={disabled}
+            onChange={event => setForm({ ...form, end: event.target.value })} />
+        </label>
+        <div className="hot-ranking-drawer-field">
+          <label htmlFor={priorityFieldId}><span className="hot-ranking-required-mark" aria-hidden="true">*</span>推荐顺序（数字越小越靠前）</label>
+          <InputNumber id={priorityFieldId} aria-required="true" min={1} max={9999} precision={0} value={form.priority} disabled={disabled}
+            onChange={priority => setForm({ ...form, priority })} />
+        </div>
+        <label className="hot-ranking-drawer-field">
+          <span><span className="hot-ranking-required-mark" aria-hidden="true">*</span>推荐理由</span>
+          <Input.TextArea aria-required="true" maxLength={500} rows={3} value={form.reason} disabled={disabled}
+            onChange={event => setForm({ ...form, reason: event.target.value })} />
+        </label>
       </div>
     </Drawer>
     {preview && <HotRankingPreviewDrawer school={school} recommendation={{ input: preview, id: item?.id }} onClose={() => setPreview(undefined)} />}

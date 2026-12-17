@@ -37,6 +37,7 @@
 .hot-ranking-setting .ant-input-number { width: 78px; }
 .hot-ranking-default { grid-column: 2 / -1; justify-self: start; min-width: 104px; }
 .hot-ranking-drawer-field { display: grid; gap: var(--space-1); }
+.hot-ranking-required-mark { margin-inline-end: var(--space-1); color: var(--color-danger); }
 
 @media (max-width: 540px) {
   .hot-ranking-toolbar { gap: var(--space-1); padding: var(--space-3); }
