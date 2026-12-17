@@ -16,7 +16,7 @@ import { openUserHome } from '../../../../features/community/user-home-navigatio
 import { onUnmounted, ref, watch, nextTick } from 'vue'
 import { recordPage } from '../../../../features/statistics/activity'
 import { postAuditLabel, postVisibilityLabel } from '../../../../features/community/post-status'
-import { communityApi, isPersonallyHidden, type Comment, type CommentListItem } from '../../../../features/community/api'
+import { communityApi, isPersonallyHidden, type Comment, type CommentListItem, type CommentReportReason } from '../../../../features/community/api'
 import { requireSchool, scopeKey, onScopeChange } from '../../../../features/school-context/context'
 import { session, restoreSession } from '../../../../features/identity/session'
 import { saveReturnTarget, validPostTarget } from '../../../../features/identity/return-target'
@@ -66,6 +66,15 @@ watch(() => !!content.value.trim(), hasDraft => {
 })
 const reason = ref('')
 const reporting = ref(false)
+const reportCommentId = ref<string>()
+const reportCategory = ref<number>()
+const reportReasons: { value?: CommentReportReason; label: string }[] = [
+  { label: '请选择举报原因' },
+  { value: 'spam', label: '垃圾信息或广告' },
+  { value: 'harassment', label: '辱骂或骚扰' },
+  { value: 'privacy', label: '侵犯隐私' },
+  { value: 'other', label: '其他' },
+]
 const reportError = ref('')
 const menuBusy = ref(false)
 const auxiliaryBusy = ref(false)
@@ -82,9 +91,7 @@ watch(canShare, allowed => {
 function clear() {
   hideMenu()
   detail.reset()
-  reason.value = ''
-  reporting.value = false
-  reportError.value = ''
+  cancelReport()
   menuBusy.value = false
   editorOpen.value = false
   keyboardHeight.value = 0
@@ -218,17 +225,27 @@ async function remove() {
 }
 async function report() {
   if (!visible || !reporting.value || !post.value || auxiliaryBusy.value || busy.value) return
-  if (!reason.value.trim()) { reportError.value = '请填写举报原因'; return }
+  const comment = reportCommentId.value
+  const category = reportReasons[reportCategory.value ?? -1]?.value
+  if (comment && !category) { reportError.value = '请选择举报原因'; return }
+  if ((!comment || category === 'other') && !reason.value.trim()) { reportError.value = '请填写举报说明'; return }
   const target = key()
+  const turn = displayEpoch
   const draft = reason.value
   reportError.value = ''
   auxiliaryBusy.value = true
   try {
-    await communityApi.report(props.school, props.id, draft)
-    if (target !== key()) return
-    if (reason.value === draft) { reason.value = ''; reporting.value = false }
-    if (visible) notify('已提交举报')
-  } catch (cause) { if (target === key()) { const message = handlePageError(cause); if (target === key()) reportError.value = message } } finally {
+    if (comment && category) await communityApi.reportComment(props.school, comment, { reason_category: category, description: draft })
+    else await communityApi.report(props.school, props.id, draft)
+    if (target !== key() || turn !== displayEpoch) return
+    cancelReport()
+    if (visible) notify(comment ? '评论举报已受理' : '已提交举报')
+  } catch (cause) {
+    if (target === key() && turn === displayEpoch) {
+      const message = handlePageError(cause)
+      if (target === key()) reportError.value = message
+    }
+  } finally {
     if (target === key()) auxiliaryBusy.value = false
   }
 }
@@ -274,11 +291,7 @@ async function openMore() {
     choices.push({ label: '删除', action: remove })
   }
   if (post.value.author_id !== session.user?.id) choices.push({ label: '不感兴趣（屏蔽这条帖子，仅对你生效）', action: () => detail.preference('post', props.id, true) })
-  choices.push({ label: '举报', action: async () => {
-    reporting.value = true
-    await nextTick()
-    if (target === key() && turn === displayEpoch && visible) uni.pageScrollTo({ selector: pageScrollSelector('#post-report-form'), duration: 200 })
-  } })
+  choices.push({ label: '举报', action: () => openReport() })
   const publishedAt = post.value.display_published_at
   choices.push({ label: '查看发布时间', action: () => uni.showModal({ title: '发布时间', content: formatContentTimestamp(publishedAt), showCancel: false }) })
   try {
@@ -287,7 +300,23 @@ async function openMore() {
     await choices[choice.tapIndex]?.action()
   } catch { /* The action sheet was dismissed. */ }
 }
-function cancelReport() { reporting.value = false; reason.value = ''; reportError.value = '' }
+async function openReport(comment?: Comment) {
+  if (!visible || auxiliaryBusy.value || !post.value) return
+  if (comment && (!session.user?.id || comment.author_id === session.user.id)) return
+  const target = key(), turn = displayEpoch
+  if (reporting.value && reportCommentId.value !== comment?.id) cancelReport()
+  reportCommentId.value = comment?.id
+  reporting.value = true
+  await nextTick()
+  if (target === key() && turn === displayEpoch && visible) uni.pageScrollTo({ selector: pageScrollSelector('#post-report-form'), duration: 200 })
+}
+function cancelReport() {
+  reporting.value = false
+  reportCommentId.value = undefined
+  reportCategory.value = undefined
+  reason.value = ''
+  reportError.value = ''
+}
 defineExpose({
   show: () => { contentClock.start(); visible = true; return load() },
   hide: () => { contentClock.stop(); closeEditor(); visible = false; displayEpoch++; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
@@ -330,9 +359,12 @@ defineExpose({
         <text v-if="!canInteract" class="muted">当前帖子或账号状态不支持互动，请刷新核对。</text>
       </view>
       <view v-if="reporting" id="post-report-form" class="card">
-        <text class="title">举报动态</text>
+        <text class="title">{{ reportCommentId ? '举报评论' : '举报动态' }}</text>
         <text v-if="reportError" class="error">{{ reportError }}</text>
-        <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="reason" placeholder="请填写举报原因" maxlength="500" :disabled="auxiliaryBusy" /></view>
+        <picker v-if="reportCommentId" :range="reportReasons" range-key="label" :value="reportCategory ?? 0" :disabled="auxiliaryBusy" @change="reportCategory = Number($event.detail.value)">
+          <view class="input lj-field">{{ reportReasons[reportCategory ?? -1]?.label ?? '请选择举报原因' }}</view>
+        </picker>
+        <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="reason" :placeholder="reportCommentId && reportReasons[reportCategory ?? -1]?.value !== 'other' ? '补充说明（选填）' : '请填写举报说明'" maxlength="500" :disabled="auxiliaryBusy" /></view>
         <view class="row">
           <button class="mini-button lj-button--plain" size="mini" :disabled="busy || auxiliaryBusy" @tap="report">提交举报</button>
           <button class="mini-button lj-button--plain" size="mini" :disabled="auxiliaryBusy" @tap="cancelReport">取消</button>
@@ -347,10 +379,10 @@ defineExpose({
         <text v-if="locating" class="muted">正在定位评论…</text>
         <view v-if="locateError" class="error"><text>评论定位失败：{{ locateError }}</text><button v-if="props.comment" class="mini-button lj-button--plain" size="mini" :disabled="locating" @tap="viewConversation(props.comment)">重试定位</button></view>
         <view v-for="thread in threads" :key="thread.id" class="comment-thread">
-          <CommentItem v-if="thread.root" :item="commentWithLike(thread.root)" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === thread.root.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${thread.root.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${thread.root.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" :like-busy="commentLikePending.has(thread.root.id)" @like="toggleCommentLike" />
+          <CommentItem v-if="thread.root" :item="commentWithLike(thread.root)" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === thread.root.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${thread.root.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${thread.root.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" :like-busy="commentLikePending.has(thread.root.id)" @like="toggleCommentLike" @report="openReport" />
           <text v-else class="muted unavailable-root">原评论已不可用</text>
           <view class="thread-replies">
-            <CommentItem v-for="item in thread.view.items" :key="item.id" :item="commentWithLike(item)" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === item.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${item.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${item.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" :like-busy="commentLikePending.has(item.id)" @like="toggleCommentLike" />
+            <CommentItem v-for="item in thread.view.items" :key="item.id" :item="commentWithLike(item)" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === item.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${item.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${item.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" :like-busy="commentLikePending.has(item.id)" @like="toggleCommentLike" @report="openReport" />
             <text v-if="thread.view.error" class="error">回复加载失败：{{ thread.view.error }}</text>
             <PageWindow v-if="thread.view.expanded" :page="thread.view.page" :busy="thread.view.loading || busy" @previous="page => detail.loadReplies(thread.id, page)" />
             <view class="row thread-controls">

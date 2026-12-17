@@ -10,7 +10,7 @@ import { formatContentTime, formatContentTimestamp } from '../../../../shared/co
 import { useContentClock } from '../../../../shared/use-content-clock'
 const now = useContentClock()
 const props = defineProps<{ item: CommentListItem; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean; likeBusy?: boolean; uncertain?: boolean }>()
-const emit = defineEmits<{ reply: [item: Comment]; copy: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string]; like: [item: Comment] }>()
+const emit = defineEmits<{ reply: [item: Comment]; copy: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string]; like: [item: Comment]; report: [item: Comment] }>()
 const quoteOpen = ref(false)
 const available = computed(() => !isPersonallyHidden(props.item) && props.item.reply_context?.state === 'available' && props.item.reply_context.account_state !== 'cancelled')
 const showLike = computed(() => !isPersonallyHidden(props.item) && props.item.audit_status === 'approved' &&
@@ -33,12 +33,15 @@ async function openMore() {
   const canDislike = showLike.value && !removal && !props.preferenceBusy
   if (removal) options.push('删除')
   else if (canDislike) options.push('不感兴趣（仅对你屏蔽此条）')
+  if (user && !removal && showLike.value && item.author_id) options.push('举报')
   try {
     const result = await uni.showActionSheet({ itemList: options })
     if (item !== props.item || user !== props.userId || props.busy || !options[result.tapIndex]) return
-    if (result.tapIndex === 0) emit('context', item.id)
-    else if (removal && props.canInteract) emit('remove', item)
-    else if (canDislike && !props.preferenceBusy) emit('dislike', item)
+    const selected = options[result.tapIndex]
+    if (selected === '查看对话') emit('context', item.id)
+    else if (selected === '举报') emit('report', item)
+    else if (selected === '删除' && props.canInteract) emit('remove', item)
+    else if (selected === '不感兴趣（仅对你屏蔽此条）' && !props.preferenceBusy) emit('dislike', item)
   } catch { /* The action sheet was dismissed. */ }
 }
 </script>
