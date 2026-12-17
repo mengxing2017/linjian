@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { verifications, type Application } from './api/client'
 import { VerificationQueue } from './verification-queue'
 
@@ -12,38 +12,109 @@ const application: Application = {
   reason: null, business: null, qualification_id: null, expires_at: null, materials: [{ id: 'proof', purpose: 'student' }],
 }
 
+const png = () => Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT6kAAAAASUVORK5CYII='), character => character.charCodeAt(0)).buffer
+const createUrl = vi.fn()
+const revoke = vi.fn()
+
+beforeEach(() => {
+  createUrl.mockReturnValue('blob:verification-proof')
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = createUrl
+    static revokeObjectURL = revoke
+  })
+  vi.mocked(verifications.list).mockResolvedValue({ items: [application], qualifications: [], page: undefined })
+  vi.mocked(verifications.detail).mockResolvedValue(application)
+})
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.resetAllMocks()
 })
 
+async function openApplication() {
+  const client = new QueryClient()
+  const tree = (reviewer: string) => <QueryClientProvider client={client}><VerificationQueue reviewer={reviewer} schools={[]} /></QueryClientProvider>
+  const view = render(tree('reviewer'))
+  fireEvent.click(await screen.findByRole('button', { name: /^查\s*看$/ }))
+  await screen.findByRole('dialog')
+  return (reviewer: string) => view.rerender(tree(reviewer))
+}
+
 it('clears displayed proof and student number when refreshing after a stale decision', async () => {
-  const revoke = vi.fn()
-  vi.stubGlobal('URL', class extends URL {
-    static createObjectURL = () => 'blob:verification-proof'
-    static revokeObjectURL = revoke
-  })
-  vi.mocked(verifications.list).mockResolvedValue({ items: [application], qualifications: [], page: undefined })
   vi.mocked(verifications.detail)
     .mockResolvedValueOnce(application)
     .mockResolvedValueOnce({ ...application, status: 'rejected', revision: 2, reason: '审核超时', materials: [] })
   vi.mocked(verifications.number).mockResolvedValue({ student_number: '000789' })
-  vi.mocked(verifications.preview).mockResolvedValue(new ArrayBuffer(0))
+  vi.mocked(verifications.preview).mockResolvedValue(png())
   vi.mocked(verifications.decide).mockRejectedValue(new Error('版本冲突'))
 
-  render(<QueryClientProvider client={new QueryClient()}><VerificationQueue reviewer="reviewer" schools={[]} /></QueryClientProvider>)
-  fireEvent.click(await screen.findByRole('button', { name: /^查\s*看$/ }))
+  await openApplication()
   fireEvent.click(await screen.findByRole('button', { name: '查看学号' }))
   await screen.findByText('000789')
   fireEvent.click(screen.getByRole('button', { name: '学生证明' }))
-  await screen.findByAltText('认证材料')
+  fireEvent.load(await screen.findByAltText('学生证明'))
   fireEvent.click(screen.getByRole('button', { name: /^通\s*过$/ }))
   fireEvent.click(await screen.findByRole('button', { name: '刷新详情' }))
   await screen.findByText(/审核超时/)
 
   expect(verifications.decide).toHaveBeenCalledWith(application, 'approved', '')
   expect(screen.queryByText('000789')).toBeNull()
-  expect(screen.queryByAltText('认证材料')).toBeNull()
+  expect(screen.queryByAltText('学生证明')).toBeNull()
   await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:verification-proof'))
+})
+
+it.each([
+  { bytes: new ArrayBuffer(0), message: '材料图片响应为空' },
+  { bytes: new TextEncoder().encode('<html>登录</html>').buffer, message: '材料图片格式无效' },
+])('rejects invalid responses and retries the same material', async ({ bytes, message }) => {
+  vi.mocked(verifications.preview).mockResolvedValueOnce(bytes).mockResolvedValueOnce(png())
+  await openApplication()
+  fireEvent.click(await screen.findByRole('button', { name: '学生证明' }))
+  await screen.findByText(message, { exact: false })
+  expect(createUrl).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '重试预览' }))
+  const image = await screen.findByAltText('学生证明')
+  expect(screen.getByText('正在加载材料…')).toBeTruthy()
+  fireEvent.load(image)
+  await waitFor(() => expect(screen.queryByText('正在加载材料…')).toBeNull())
+})
+
+it('reports decoding failures and refreshes details when a material is unavailable', async () => {
+  vi.mocked(verifications.preview).mockResolvedValueOnce(png()).mockRejectedValueOnce({ status: 404 })
+  vi.mocked(verifications.detail).mockResolvedValueOnce(application)
+    .mockResolvedValueOnce({ ...application, status: 'approved', materials: [] })
+  await openApplication()
+  fireEvent.click(await screen.findByRole('button', { name: '学生证明' }))
+  fireEvent.error(await screen.findByAltText('学生证明'))
+  await screen.findByText(/材料图片无法显示/)
+  expect(screen.queryByAltText('学生证明')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '重试预览' }))
+  fireEvent.click(await screen.findByRole('button', { name: '刷新详情' }))
+  await screen.findByText('审核已结束，材料已不可查看')
+  expect(screen.queryByRole('button', { name: '学生证明' })).toBeNull()
+  expect(revoke).toHaveBeenCalledWith('blob:verification-proof')
+})
+
+it('aborts late requests when switching merchant materials and clears previews on reviewer change', async () => {
+  const merchant: Application = { ...application, kind: 'merchant', materials: [
+    { id: 'license', purpose: 'license' }, { id: 'portrait', purpose: 'portrait' }, { id: 'emblem', purpose: 'emblem' },
+  ] }
+  vi.mocked(verifications.detail).mockResolvedValue(merchant)
+  let resolveLate!: (bytes: ArrayBuffer) => void
+  const late = new Promise<ArrayBuffer>(resolve => { resolveLate = resolve })
+  vi.mocked(verifications.preview).mockResolvedValueOnce(png()).mockReturnValueOnce(late).mockResolvedValueOnce(png())
+  const changeReviewer = await openApplication()
+  fireEvent.click(await screen.findByRole('button', { name: '营业执照' }))
+  fireEvent.load(await screen.findByAltText('营业执照'))
+  fireEvent.click(screen.getByRole('button', { name: '身份证人像面' }))
+  expect(screen.queryByAltText('营业执照')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '身份证国徽面' }))
+  expect(vi.mocked(verifications.preview).mock.calls[1]?.[2]?.aborted).toBe(true)
+  await screen.findByAltText('身份证国徽面')
+  await act(async () => resolveLate(png()))
+  expect(createUrl).toHaveBeenCalledTimes(2)
+  changeReviewer('other-reviewer')
+  expect(screen.queryByAltText('身份证国徽面')).toBeNull()
+  expect(revoke).toHaveBeenCalledTimes(2)
 })
