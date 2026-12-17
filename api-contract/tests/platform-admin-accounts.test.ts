@@ -30,3 +30,15 @@ it('creates and deletes a platform administrator through the shared browser clie
   }))
   await expect(identity.deletePlatformAdmin(created.id)).rejects.toMatchObject({ status: 409, code: 'last_platform_admin' })
 })
+
+it('sends status changes as an accounts resource', async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json(fixture.deleted, { headers }))
+  vi.stubGlobal('fetch', fetcher)
+  setCsrf('csrf')
+  const id = fixture.created.data.id
+  await expect(identity.setPlatformAdminActive(id, false)).resolves.toBeNull()
+  expect(fetcher).toHaveBeenCalledWith(`/api/v1/platform-admins/${id}/status`, expect.objectContaining({
+    method: 'PUT', body: JSON.stringify(fixture.disable),
+    headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf' }),
+  }))
+})
