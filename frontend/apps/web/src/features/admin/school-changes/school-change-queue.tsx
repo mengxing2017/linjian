@@ -1,3 +1,4 @@
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { useId, useRef, useState, type ComponentRef, type MouseEvent, type Ref } from 'react'
 import { Alert, Button, Card, Empty, Select, Table, Tag } from 'antd'
 import dayjs from 'dayjs'
@@ -88,9 +89,7 @@ export function QueueList({ filters, rows, page, more, loading, busy, error, ref
           { title: '操作', width: 108, render: (_, row) => <Button type="link" disabled={busy || loading} onClick={event => onOpen(row.id, event)}>查看申请</Button> },
         ]} />
       </div>}
-    <div className="school-change-toolbar">
-      <span aria-live="polite">第 {page} 页{!loading && !error && ` · 本页 ${rows.length} 条`}</span>
-      <div className="school-change-filter-actions"><Button disabled={page <= 1 || loading || busy} onClick={() => onPage(page - 1)}>上一页</Button><Button disabled={!more || loading || busy || !!error} onClick={() => onPage(page + 1)}>下一页</Button></div>
-    </div>
+    <PaginationControls page={page} more={more && !error} busy={loading || busy} change={onPage} subject="换校申请"
+      pageLabel={<span aria-live="polite">第 {page} 页{!loading && !error && ` · 本页 ${rows.length} 条`}</span>} />
   </Card>
 }

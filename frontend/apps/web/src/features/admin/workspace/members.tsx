@@ -1,3 +1,4 @@
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Checkbox, Input, Select, Space, Table, Tag } from 'antd'
@@ -75,7 +76,7 @@ function MemberWorkspace({ school, platformAdmin, currentUserId, refresh }: Prop
         { title: '最近变更', render: (_, record) => formatAdminDateTime(record.updated_at) },
         { title: '操作', fixed: 'right', width: 180, render: (_, record) => <Button data-permission-target={record.id} onClick={() => setTarget(record)}>查看 / 配置权限</Button> },
       ]} />
-      <Space><Button disabled={page <= 1} onClick={() => setPage(value => value - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={!records.data?.page?.has_more} onClick={() => setPage(value => value + 1)}>下一页</Button></Space>
+      <PaginationControls page={page} more={records.data?.page?.has_more} busy={records.isFetching} change={setPage} subject="学校成员" />
     </Space>
   </div>
 }

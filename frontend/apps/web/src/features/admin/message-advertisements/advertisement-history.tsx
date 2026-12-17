@@ -1,3 +1,4 @@
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useState } from 'react'
 import { Alert, Button, Drawer, Flex, Table, Tag, Typography } from 'antd'
@@ -40,11 +41,7 @@ export function AdvertisementHistory({ school, advertisement }: { school: string
         { title: '审核说明', ellipsis: true, render: (_, row) => row.decision?.reason || '—' },
         actionColumn<AdvertisementRevision>({ width: 100, render: row => <RowActions label={`修订 ${row.number}`} actions={[{ key: 'detail', label: '查看全文', onClick: () => setSelected(row) }]} /> }),
       ]} />}
-    {!result?.error && <Flex gap={10} align="center" justify="end" wrap>
-      <Button disabled={!result || page === 1} onClick={() => goTo(page - 1)}>上一页</Button>
-      <Typography.Text>第 {page} 页</Typography.Text>
-      <Button disabled={!result?.more} onClick={() => goTo(page + 1)}>下一页</Button>
-    </Flex>}
+    {!result?.error && <PaginationControls page={page} more={result?.more} busy={!result} change={goTo} subject="广告修订" />}
     <Drawer title={`修订 ${selected?.number ?? ''} 全文`} size="min(480px, 100vw)" open={!!selected} destroyOnHidden onClose={() => setSelected(null)}>
       {selected && <Flex vertical gap={10}>
         <div><Tag>{advertisementStatusLabels[selected.status]}</Tag></div>
