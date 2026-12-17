@@ -18,8 +18,8 @@ const showLike = computed(() => !isPersonallyHidden(props.item) && props.item.au
 const canReply = computed(() => showLike.value && !!props.item.author_id)
 const likeCount = computed(() => !isPersonallyHidden(props.item) ? props.item.like_count : undefined)
 const liked = computed(() => !isPersonallyHidden(props.item) && likeCount.value !== undefined && props.item.liked === true)
-const canLike = computed(() => showLike.value && likeCount.value !== undefined && !isPersonallyHidden(props.item) &&
-  props.item.can_like === true && props.canInteract && !props.busy && !props.likeBusy)
+const canLike = computed(() => showLike.value && !isPersonallyHidden(props.item) &&
+  props.item.can_like !== false && props.canInteract && !props.busy && !props.likeBusy)
 
 function likeComment() {
   if (canLike.value && !isPersonallyHidden(props.item)) emit('like', props.item)
@@ -72,8 +72,8 @@ async function openMore() {
         <button class="text-action" v-if="canReply" :disabled="busy || !canInteract" @tap="emit('reply', item)">回复</button>
         <button v-if="showLike" class="text-action comment-like lj-button--plain"
           :class="{ 'comment-liked': liked }" :aria-pressed="liked" :disabled="!canLike"
-          :aria-label="likeCount === undefined ? '评论点赞暂不可用，点赞数未知' : `${liked ? '取消评论点赞' : '点赞评论'}，${likeCount} 个赞`" @tap.stop="likeComment">
-          <AppIcon name="like" :selected="liked" :size="36" /><text>{{ likeCount ?? '—' }}</text>
+          :aria-label="likeCount === undefined ? '点赞评论' : `${liked ? '取消评论点赞' : '点赞评论'}，${likeCount} 个赞`" @tap.stop="likeComment">
+          <AppIcon name="like" :selected="liked" :size="36" /><text v-if="likeCount !== undefined">{{ likeCount }}</text>
         </button>
       </view>
     </view>

@@ -245,17 +245,18 @@ export function createPostDetail(env: Environment) {
     return write('reaction', () => env.api.react(env.school(), env.id(), kind, desired), undefined, false, kind === 'like' && desired)
   }
   function commentWithLike(item: CommentListItem): CommentListItem {
-    if (isPersonallyHidden(item) || item.like_count === undefined) return item
+    if (isPersonallyHidden(item)) return item
     const state = commentLikeStates.value.get(item.id)
     return state ? { ...item, ...state } : item
   }
   async function toggleCommentLike(item: Comment) {
-    if (!env.api.setCommentLike || !canInteract.value || busy.value || item.like_count === undefined || !item.can_like || commentLikePending.value.has(item.id)) return
+    if (!env.api.setCommentLike || !canInteract.value || busy.value || item.can_like === false || commentLikePending.value.has(item.id)) return
     const current = token()
     const school = env.school(), postId = env.id()
     commentLikePending.value = new Set(commentLikePending.value).add(item.id)
     try {
-      const desired = !(commentLikeStates.value.get(item.id) ?? item).liked
+      const stateBefore = commentLikeStates.value.get(item.id) ?? item
+      const desired = stateBefore.like_count === undefined || stateBefore.liked !== true
       const state = await env.api.setCommentLike(school, postId, item.id, desired)
       if (current()) commentLikeStates.value = new Map(commentLikeStates.value).set(item.id, { liked: state.liked, like_count: state.like_count })
     } catch (cause) {
