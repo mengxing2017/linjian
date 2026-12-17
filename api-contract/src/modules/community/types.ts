@@ -44,6 +44,13 @@ export type CommentReplyContext =
   | { state: 'available'; id: string; author_id: string | null; author_name: string; excerpt: string; excerpt_segments?: EmojiSegment[]; account_state?: 'cancelled' }
   | { state: 'unavailable' }
   | { state: 'personally_hidden'; id: string }
+export interface CommentLikeState {
+  id: string
+  school_id: string
+  post_id: string
+  liked: boolean
+  like_count: number
+}
 export type Comment = Row & {
   state?: 'available'
   school_id: string
@@ -62,6 +69,9 @@ export type Comment = Row & {
   parent_id: string | null
   root_id?: string
   reply_context?: CommentReplyContext | null
+  liked?: boolean
+  like_count?: number
+  can_like?: boolean
 }
 export interface PersonallyHiddenPost {
   id: string

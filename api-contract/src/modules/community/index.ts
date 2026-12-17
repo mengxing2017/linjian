@@ -11,6 +11,7 @@ export type { HotRankingSettings, HotRankingRecommendation, HotRankingRecommenda
 export { pageQuery } from './query'
 export type {
   Comment,
+  CommentLikeState,
   CommentReplyContext,
   CommentThread,
   CommentContext,

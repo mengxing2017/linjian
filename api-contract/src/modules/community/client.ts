@@ -20,7 +20,7 @@ import { readInteractionState, readPost, readPostListItem, readPostSummaryItem, 
 import { normalizePostContent } from './post-content'
 import { normalizePostSearch } from './post-search'
 import { readNotificationSummary } from './notification-summary'
-import { readCommentContext, readCommentReply, readCommentThread, readCommentListItem } from './comment-threads'
+import { readCommentContext, readCommentReply, readCommentThread, readCommentListItem, readCommentLikeState } from './comment-threads'
 import { checkPersonallyHidden, createContentPreferencesClient } from './content-preferences'
 import { createAuthorAvatarClient } from './author-avatar'
 import { createEmojiClient } from './emoji'
@@ -145,6 +145,10 @@ export function createCommunityClient(client: Client) {
       client.requestResource<null>(scope(s, `comments/${part(comment.id)}`), 'DELETE', {
         revision: comment.revision,
       }),
+    async setCommentLike(school: string, post: string, comment: string, liked: boolean) {
+      const document = await client.requestDocument(scope(school, `comments/${part(comment)}/reactions/like`), liked ? 'PUT' : 'DELETE')
+      return readCommentLikeState(document.data, school, post, comment)
+    },
     reactions: (s: string) => client.requestResource<Reaction[]>(scope(s, 'reactions')),
     react: (s: string, id: string, kind: 'like' | 'collect', active: boolean) =>
       client.requestResource<null>(

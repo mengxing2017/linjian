@@ -1,11 +1,19 @@
 import { decodeResource, invalidDocument, object, type ResourceObject } from '../../http/protocol'
-import type { CommentContext, CommentThread } from './types'
+import type { CommentContext, CommentLikeState, CommentThread } from './types'
 import { validAuthorAvatar } from './author-avatar'
 import { validEmojiFields } from './emoji'
 import { isPersonallyHidden, validFoldedContent, type CommentListItem } from './folded-content'
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+export function readCommentLikeState(resource: ResourceObject | ResourceObject[] | null, school: string, post: string, comment: string): CommentLikeState {
+  if (!resource || Array.isArray(resource) || resource.type !== 'comment-like-states') return invalidDocument()
+  const value = decodeResource(resource)
+  if (value.id !== comment || value.school_id !== school || value.post_id !== post ||
+      !count(value.like_count) || typeof value.liked !== 'boolean' || (value.liked && value.like_count === 0)) return invalidDocument()
+  return { id: comment, school_id: school, post_id: post, liked: value.liked, like_count: value.like_count }
+}
 
 function comment(value: unknown, school: string, post: string, root: string): value is CommentListItem {
   if (isPersonallyHidden(value)) return validFoldedContent(value, school, 'comment') && value.target_type === 'comment' && value.post_id === post && value.root_id === root
@@ -15,6 +23,10 @@ function comment(value: unknown, school: string, post: string, root: string): va
       !count(value.revision) || value.revision < 1 || value.deleted !== false || value.visibility !== 'visible' ||
       !['pending', 'approved', 'rejected'].includes(String(value.audit_status))) return false
   const context = value.reply_context
+  if (value.like_count !== undefined || value.liked !== undefined || value.can_like !== undefined) {
+    if (!count(value.like_count) || typeof value.liked !== 'boolean' || typeof value.can_like !== 'boolean' ||
+        (value.liked && value.like_count === 0)) return false
+  }
   if (!validAuthorAvatar(value, school, 'comments')) return false
   if (value.parent_id === null) return value.id === root && context === null
   if (!uuid(value.parent_id) || value.parent_id === value.id || value.id === root || !object(context)) return false
