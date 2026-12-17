@@ -804,7 +804,7 @@
           "id": "P46",
           "key": "content.simulation.manage",
           "name": "管理仿真发帖",
-          "description": "学校管理员及运营发布和管理仿真帖子、模拟作者与批次；不含审核或来源推送",
+          "description": "学校管理员及运营发布和管理仿真帖子、模拟作者与批次；审核、人工推荐与来源重试另需权限",
           "group": "内容治理",
           "applicable_roles": [
             "admin",
