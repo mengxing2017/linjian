@@ -24,14 +24,24 @@ it.each([undefined, 'parent'])('puts disinterest in the menu for parent %s', asy
   expect(findAll(mounted.root, node => node.type === 'image' && node.props.name === 'dislike')).toHaveLength(0)
   tap(more(mounted.root))
   await nextTick()
-  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话', '不感兴趣（仅对你屏蔽此条）'] })
+  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话', '不感兴趣（仅对你屏蔽此条）', '举报'] })
   expect(dislike).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'comment' }))
   mounted.props.preferenceBusy = true
   await nextTick()
   tap(more(mounted.root))
   await nextTick()
-  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话'] })
+  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话', '举报'] })
   expect(dislike).toHaveBeenCalledTimes(1)
+  mounted.unmount()
+})
+
+it.each([undefined, 'parent'])('reports the selected comment for parent %s', async parent => {
+  vi.stubGlobal('uni', { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 2 }) })
+  const report = vi.fn()
+  const mounted = mount(commentItem, { item: { ...item, parent_id: parent }, userId: 'viewer', busy: false, canInteract: false, onReport: report })
+  tap(more(mounted.root))
+  await nextTick()
+  expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'comment', parent_id: parent }))
   mounted.unmount()
 })
 
