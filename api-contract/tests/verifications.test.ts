@@ -17,3 +17,18 @@ it('decodes the application fixture and submits a revision without exposing the 
   expect(request.method).toBe('POST')
   expect(JSON.parse(request.body)).toEqual({ data: { type: 'verification-withdrawals', attributes: { revision: 1 } } })
 })
+
+it('passes cancellation to the platform preview and preserves the applicant preview route', async () => {
+  const body = new ArrayBuffer(8)
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body })
+  const client = createVerificationsClient(createClient(transport))
+  const controller = new AbortController()
+  expect(await client.preview('material', true, controller.signal)).toBe(body)
+  expect(transport).toHaveBeenLastCalledWith(expect.objectContaining({
+    path: '/api/v1/platform/verification-materials/material', binary: true, signal: controller.signal,
+  }))
+  expect(await client.preview('material')).toBe(body)
+  expect(transport).toHaveBeenLastCalledWith(expect.objectContaining({
+    path: '/api/v1/miniapp/verification-materials/material', binary: true,
+  }))
+})
