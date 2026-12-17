@@ -442,6 +442,171 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let report_target = Uuid::new_v4();
+    sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status) VALUES($1,$2,$3,$4,'举报证据','approved')")
+        .bind(report_target).bind(school).bind(post).bind(users[0].0).execute(&pool).await.unwrap();
+    let report_path = format!("/api/v1/schools/{school}/comments/{report_target}/reports");
+    let submit = |token: &str| {
+        router.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&report_path)
+                .header("Authorization", format!("Bearer {token}"))
+                .header("Content-Type", "application/vnd.api+json")
+                .body(Body::from(include_str!(
+                    "../../../api-contract/fixtures/comment-report-input.json"
+                )))
+                .unwrap(),
+        )
+    };
+    assert_eq!(
+        submit(&users[0].2).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    let (first, second) = tokio::join!(submit(&users[1].2), submit(&users[1].2));
+    let mut receipts = Vec::new();
+    for response in [first.unwrap(), second.unwrap()] {
+        assert_eq!(response.status(), StatusCode::OK);
+        receipts.push(
+            serde_json::from_slice::<Value>(
+                &to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+            )
+            .unwrap(),
+        );
+    }
+    assert_eq!(receipts[0], receipts[1]);
+    assert_eq!(receipts[0]["data"]["attributes"], json!({"state":"open"}));
+    let case_id: Uuid = receipts[0]["data"]["id"].as_str().unwrap().parse().unwrap();
+    assert!(
+        app.community
+            .case_detail(&users[1].1, school, case_id)
+            .await
+            .is_err()
+    );
+    assert!(
+        app.community
+            .case_detail(&actor, other, case_id)
+            .await
+            .is_err()
+    );
+    let filtered = app
+        .community
+        .cases(
+            &actor,
+            school,
+            Page {
+                target_type: Some("comment".into()),
+                comment_id: Some(report_target),
+                created_from: Some(chrono::Utc::now().date_naive() - chrono::Days::new(1)),
+                created_to: Some(chrono::Utc::now().date_naive() + chrono::Days::new(1)),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(filtered.len(), 1);
+    assert!(filtered[0].get("comment_evidence").is_none());
+    let detailed = app
+        .community
+        .case_detail(&actor, school, case_id)
+        .await
+        .unwrap();
+    assert_eq!(detailed.comment_evidence.unwrap()["content"], "举报证据");
+    let management = app
+        .community
+        .comments(
+            &actor,
+            school,
+            None,
+            Page {
+                post_id: Some(post),
+                author_id: Some(users[0].0),
+                reported: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(management.len(), 1);
+    assert_eq!(management[0]["report_count"], 1);
+    let resolve = |revision, action| {
+        serde_json::from_value(json!({"revision":1,"state":"resolved",
+        "resolution":"已核实举报","comment_action":action,"comment_revision":revision}))
+        .unwrap()
+    };
+    assert!(matches!(
+        app.community
+            .resolve(&actor, school, case_id, resolve(2, "hide"))
+            .await,
+        Err(linjian_api::business::Error::Conflict)
+    ));
+    assert_eq!(
+        app.community
+            .case_detail(&actor, school, case_id)
+            .await
+            .unwrap()
+            .record
+            .state
+            .as_str(),
+        "open"
+    );
+    app.community
+        .comment_visibility(
+            &actor,
+            school,
+            report_target,
+            serde_json::from_value(
+                json!({"revision":1,"visibility":"hidden","reason":"先下架核对"}),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let retry = submit(&users[1].2).await.unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&to_bytes(retry.into_body(), usize::MAX).await.unwrap())
+            .unwrap(),
+        receipts[0]
+    );
+    assert_eq!(
+        submit(&users[2].2).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(matches!(
+        app.community
+            .comment_context(&users[0].1, school, post, report_target)
+            .await,
+        Err(linjian_api::business::Error::NotFound)
+    ));
+    app.community
+        .resolve(&actor, school, case_id, resolve(2, "delete"))
+        .await
+        .unwrap();
+    let deleted = app
+        .community
+        .comment_detail(&actor, school, report_target)
+        .await
+        .unwrap();
+    assert_eq!(deleted["deleted"], true);
+    assert!(deleted.get("content").is_none());
+    assert_eq!(
+        deleted["disposition_history"][0]["detail"]["case_id"],
+        case_id.to_string()
+    );
+    assert_eq!(
+        deleted["disposition_history"][1]["detail"]["reason"],
+        "先下架核对"
+    );
+    assert_eq!(
+        app.community
+            .case_detail(&actor, school, case_id)
+            .await
+            .unwrap()
+            .record
+            .state
+            .as_str(),
+        "resolved"
+    );
     // Final recursive privacy projection normalizes new nested objects, even after a query race.
     sqlx::query("UPDATE accounts SET lifecycle_state='cancelled' WHERE id=$1")
         .bind(users[0].0)
