@@ -22,6 +22,7 @@ export function AppShell({
   schoolRole,
   schoolId,
   onLogout,
+  onProfile,
   pageExtra,
 }: {
   children: ReactNode
@@ -33,6 +34,7 @@ export function AppShell({
   schoolRole?: string
   schoolId?: string
   onLogout: () => Promise<void>
+  onProfile?: () => void
   pageExtra?: ReactNode
 }) {
   const [collapsed, setCollapsed] = useState(false)
@@ -87,6 +89,7 @@ export function AppShell({
                   disabled: true,
                 },
                 { type: 'divider' },
+                ...(onProfile ? [{ key: 'profile', label: '个人中心' }] : []),
                 {
                   key: 'logout',
                   label: signingOut ? '退出中' : '退出登录',
@@ -95,6 +98,7 @@ export function AppShell({
                 },
               ],
               onClick: async ({ key }) => {
+                if (key === 'profile') onProfile?.()
                 if (key === 'logout') {
                   setSigningOut(true)
                   try {

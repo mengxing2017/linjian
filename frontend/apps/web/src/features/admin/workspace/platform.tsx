@@ -87,10 +87,10 @@ export function Accounts({
   const [creating, setCreating] = useState(false),
     [selected, setSelected] = useState<string>(),
     [action, setAction] = useState<'details' | 'edit' | 'password'>('details')
-  const [deleteTarget, setDeleteTarget] = useState<ManagedAccount>()
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState('')
-  const deletePending = useRef(false)
+  const [confirmation, setConfirmation] = useState<{ account: ManagedAccount; action: '删除' | '启用' | '停用' }>()
+  const [saving, setSaving] = useState(false)
+  const [operationError, setOperationError] = useState('')
+  const pending = useRef(false)
   const refresh = () => cache.invalidateQueries({ queryKey: ['accounts'] })
   const records = q.data?.filter((a) => Boolean(a.platform_admin) === administrators) ?? []
   const rows = records.filter(
@@ -103,25 +103,31 @@ export function Accounts({
   const account = records.find((a) => a.id === selected)
   const accountLabel = administrators ? '平台管理员' : '后台账号'
   const createAccount = administrators ? identity.createPlatformAdmin : identity.create
-  const confirmDelete = async () => {
-    if (!deleteTarget || deletePending.current) return
-    deletePending.current = true
-    setDeleting(true)
-    setDeleteError('')
+  const askConfirmation = (account: ManagedAccount, action: '删除' | '启用' | '停用') => {
+    setOperationError('')
+    setConfirmation({ account, action })
+  }
+  const confirmOperation = async () => {
+    if (!confirmation || pending.current) return
+    const { account, action } = confirmation
+    pending.current = true
+    setSaving(true)
+    setOperationError('')
     try {
-      await identity.deletePlatformAdmin(deleteTarget.id)
-      notifySuccess('平台管理员已删除')
+      if (action === '删除') await identity.deletePlatformAdmin(account.id)
+      else await identity.setPlatformAdminActive(account.id, action === '启用')
+      notifySuccess(`平台管理员已${action}`)
       await refresh()
-      setDeleteTarget(undefined)
+      setConfirmation(undefined)
     } catch (error) {
-      setDeleteError(error instanceof Error ? error.message : '删除失败，请重试')
+      setOperationError(error instanceof Error ? error.message : `${action}失败，请重试`)
       if (error instanceof ApiError && [403, 404, 409].includes(error.status)) {
         await refresh()
-        setDeleteTarget(undefined)
+        setConfirmation(undefined)
       }
     } finally {
-      deletePending.current = false
-      setDeleting(false)
+      pending.current = false
+      setSaving(false)
     }
   }
   const open = (a: Row, next: typeof action) => {
@@ -170,7 +176,7 @@ export function Accounts({
         </>
       }
     >
-      {deleteError && !deleteTarget && <Alert type="error" title={deleteError} />}
+      {operationError && !confirmation && <Alert type="error" title={operationError} />}
       {q.error && (
         <Alert
           type="error"
@@ -210,6 +216,7 @@ export function Accounts({
             width: 240,
             render: (a) => {
               const reason = administrators ? deleteBlock(a, user.id) : ''
+              const statusAction = a.active ? '停用' : '启用'
               return (
               <Space orientation="vertical" size={0}>
                 <Space size={4}>
@@ -224,17 +231,25 @@ export function Accounts({
                       { key: 'password', label: '重置密码', onClick: () => open(a, 'password') },
                     ]}
                   />
-                  {administrators && (
+                  {administrators && <>
+                    <Button
+                      type="link"
+                      aria-label={`${statusAction} ${value(a, 'username')}`}
+                      disabled={a.id === user.id || q.isFetching || saving}
+                      onClick={() => askConfirmation(a, statusAction)}
+                    >
+                      {statusAction}
+                    </Button>
                     <Button
                       type="link"
                       danger
                       aria-label={`删除 ${value(a, 'username')}`}
-                      disabled={Boolean(reason) || q.isFetching || deleting}
-                      onClick={() => { setDeleteError(''); setDeleteTarget(a) }}
+                      disabled={Boolean(reason) || q.isFetching || saving}
+                      onClick={() => askConfirmation(a, '删除')}
                     >
                       删除
                     </Button>
-                  )}
+                  </>}
                 </Space>
                 {reason && <Tag>{reason}</Tag>}
               </Space>
@@ -272,21 +287,27 @@ export function Accounts({
         </Drawer>
       )}
       <Modal
-        open={Boolean(deleteTarget)}
-        title={deleteTarget ? `删除平台管理员「${value(deleteTarget, 'username')}」？` : '删除平台管理员'}
-        okText="确认删除"
+        open={Boolean(confirmation)}
+        title={confirmation && `${confirmation.action}平台管理员「${value(confirmation.account, 'username')}」？`}
+        okText={`确认${confirmation?.action ?? ''}`}
         cancelText="取消"
-        okButtonProps={{ danger: true }}
-        confirmLoading={deleting}
-        cancelButtonProps={{ disabled: deleting }}
-        closable={!deleting}
-        keyboard={!deleting}
+        okButtonProps={{ danger: confirmation?.action !== '启用' }}
+        confirmLoading={saving}
+        cancelButtonProps={{ disabled: saving }}
+        closable={!saving}
+        keyboard={!saving}
         mask={{ closable: false }}
-        onCancel={() => { if (!deletePending.current) { setDeleteTarget(undefined); setDeleteError('') } }}
-        onOk={() => void confirmDelete()}
+        onCancel={() => {
+          if (!pending.current) {
+            setConfirmation(undefined)
+            setOperationError('')
+          }
+        }}
+        onOk={() => void confirmOperation()}
       >
-        <p>删除后该账号将无法登录，历史操作记录会保留。</p>
-        {deleteError && <Alert type="error" title={deleteError} />}
+        {confirmation?.action === '删除' && <p>删除后该账号将无法登录，历史操作记录会保留。</p>}
+        {confirmation?.action === '停用' && <p>停用后该账号的现有会话将退出，重新启用后可以登录。</p>}
+        {operationError && <Alert type="error" title={operationError} />}
       </Modal>
       {account && (
         <Drawer

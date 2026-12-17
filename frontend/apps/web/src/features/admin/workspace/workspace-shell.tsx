@@ -1,4 +1,4 @@
-import { Alert, Button, Empty, Modal, Select, Tag } from 'antd'
+import { Alert, Button, Drawer, Empty, Modal, Select, Tag } from 'antd'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { useCallback, useRef, useState } from 'react'
@@ -20,7 +20,8 @@ import { SiteSettings } from '../site-settings'
 import { MiniappRegistrationSettings } from '../miniapp-registration-settings'
 import { LegalDocuments } from '../legal-documents/legal-documents'
 import { SchoolWorkspacePage } from './school-workspace-page'
-import { browserClient, createSchoolPermissionsClient, type User } from './api'
+import { browserClient, createSchoolPermissionsClient, identity, type User } from './api'
+import { Editor } from './editor'
 import { useQuery } from '@tanstack/react-query'
 import { SchoolPermissionsContext } from './permissions-context'
 
@@ -30,6 +31,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   const [params, setParams] = useSearchParams()
   const [governanceAccount, setGovernanceAccount] = useState<string>()
   const [leavingSession, setLeavingSession] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const dirty = useRef(false)
   const setDirty = useCallback((value: boolean) => {
     dirty.current = value
@@ -187,6 +189,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
         allowedKeys={allowedKeys}
         schoolRole={role}
         schoolId={globalScope ? undefined : school?.id}
+        onProfile={() => setProfileOpen(true)}
         pageExtra={
           <div className="scope-toolbar">
             <Tag>时间：默认北京时间</Tag>
@@ -241,6 +244,21 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
       >
         {q.error && <Alert type="error" title={q.error.message} showIcon />}
         {renderPage()}
+        <Drawer open={profileOpen} title="个人中心" onClose={() => setProfileOpen(false)} destroyOnHidden>
+          <Editor
+            fields={[{ name: 'display_name', title: '昵称', value: user.display_name }]}
+            submit="保存昵称"
+            success="昵称已更新"
+            onSave={({ display_name }) => identity.profile(display_name)}
+            onSaved={async () => {
+              await Promise.all([
+                cache.invalidateQueries({ queryKey: ['session'] }, { throwOnError: true }),
+                cache.invalidateQueries({ queryKey: ['accounts'] }, { throwOnError: true }),
+              ])
+              setProfileOpen(false)
+            }}
+          />
+        </Drawer>
       </AppShell>
     </UnsavedChangesContext.Provider></SchoolPermissionsContext.Provider>
   )
