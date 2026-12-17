@@ -75,12 +75,15 @@ it('opens the scoped post from more services and guards invalid and stale cards'
   mounted.unmount()
 })
 
-it('opens the scoped post from a featured home card', async () => {
+it('renders featured home cards in catalog order and opens the scoped post', async () => {
   const navigateTo = vi.fn().mockResolvedValue(undefined)
   const recordInternalServiceClick = vi.fn()
   vi.stubGlobal('uni', { navigateTo, createIntersectionObserver: () => ({ relativeToViewport() { return this }, observe: vi.fn(), disconnect: vi.fn() }) })
   const screen = component(new URL('../src/features/operations/HomeShortcuts.vue', import.meta.url), {
-    './api': { serviceApi: { catalog: vi.fn().mockResolvedValue({ items: [], featured: [postService] }) } },
+    './api': { serviceApi: { catalog: vi.fn().mockResolvedValue({ items: [], featured: [
+      { ...postService, id: 'service-z', sort_order: 40 }, { ...postService, sort_order: 30 },
+      { ...postService, id: 'service-a', sort_order: 20 }, { ...postService, id: 'fourth', sort_order: 10 },
+    ] }) } },
     '../school-context/context': { schoolContext: { id: schoolId }, scopeKey: () => 'scope', onScopeChange: () => vi.fn() },
     '../identity/session': { session: { user: { id: 'user' } } },
     './ServiceIcon.vue': { default: defineComponent({ render: () => null }) },
@@ -92,7 +95,9 @@ it('opens the scoped post from a featured home card', async () => {
   })
   const mounted = mount(screen)
   await mounted.exposed.value.show(); await settle()
-  tap(findAll(mounted.root, target => target.type === 'button' && target.props.id === 'service-post-service')[0])
+  const cards = findAll(mounted.root, target => target.type === 'button' && typeof target.props.id === 'string')
+  expect(cards.map(card => card.props.id)).toEqual(['service-service-z', 'service-post-service', 'service-service-a'])
+  tap(cards[1])
   expect(navigateTo).toHaveBeenCalledExactlyOnceWith({ url: postUrl })
   expect(recordInternalServiceClick).toHaveBeenCalledWith(schoolId, postService.id, expect.any(String), expect.any(Number), 'home_shortcut', expect.any(String))
   mounted.unmount()
