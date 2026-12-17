@@ -68,12 +68,39 @@ impl PreparationStore for Repository {
             && std::env::var("LINJIAN_WX_SECRET").is_ok_and(|v| !v.is_empty());
         let mut tx = self.0.begin().await?;
         // Never lock posts after schools: content writers already own the post lock.
-        let school:Option<Uuid>=sqlx::query_scalar("SELECT s.id FROM schools s JOIN school_source_bindings b ON b.school_id=s.id WHERE s.active AND b.active AND EXISTS(SELECT 1 FROM forum_outbox o JOIN forum_publication_preparations p ON p.event_id=o.id JOIN forum_publication_snapshots snap ON snap.id=p.snapshot_id WHERE o.school_id=s.id AND o.connection_version IS NOT NULL AND o.request_body IS NULL AND o.delivery_state='preparing_content' AND ($2 OR EXISTS(SELECT 1 FROM posts WHERE id=o.post_id AND created_via<>'miniapp')) AND ((p.state IN ('pending','retry_wait') AND p.next_attempt_at<=now()) OR (p.state='generating' AND p.lease_until<now()) OR (p.state='blocked' AND p.last_error_code='miniapp_not_configured' AND $1 AND p.next_attempt_at<=now()))) ORDER BY (SELECT min(p.next_attempt_at) FROM forum_publication_preparations p JOIN forum_outbox o ON o.id=p.event_id WHERE o.school_id=s.id AND o.delivery_state='preparing_content'),s.id FOR UPDATE OF s SKIP LOCKED LIMIT 1")
+        let school: Option<Uuid> = sqlx::query_scalar(
+            "SELECT s.id FROM schools s JOIN school_source_bindings b ON b.school_id=s.id
+             JOIN LATERAL (
+                SELECT min(p.next_attempt_at) AS due FROM forum_outbox o
+                JOIN forum_publication_preparations p ON p.event_id=o.id
+                JOIN posts ON posts.id=o.post_id AND posts.school_id=o.school_id
+                WHERE o.school_id=s.id AND o.connection_version IS NOT NULL AND o.request_body IS NULL
+                  AND o.delivery_state='preparing_content' AND ($2 OR posts.created_via<>'miniapp')
+                  AND (posts.created_via<>'seed' OR posts.display_published_at<=statement_timestamp())
+                  AND ((p.state IN ('pending','retry_wait') AND p.next_attempt_at<=now())
+                    OR (p.state='generating' AND p.lease_until<now())
+                    OR (p.state='blocked' AND p.last_error_code='miniapp_not_configured' AND $1 AND p.next_attempt_at<=now()))
+             ) candidate ON candidate.due IS NOT NULL
+             WHERE s.active AND b.active ORDER BY candidate.due,s.id FOR UPDATE OF s SKIP LOCKED LIMIT 1",
+        )
             .bind(configured).bind(enabled).fetch_optional(&mut *tx).await?;
         let Some(school) = school else {
             return Ok(None);
         };
-        let row=sqlx::query("SELECT o.id,o.post_id,snap.title,snap.content,posts.created_via,o.payload->>'occurred_at' AS occurred_at,o.route_id,snap.link_policy,p.resolved_policy,p.attempts FROM forum_outbox o JOIN forum_publication_preparations p ON p.event_id=o.id JOIN forum_publication_snapshots snap ON snap.id=p.snapshot_id JOIN posts ON posts.id=o.post_id WHERE o.school_id=$1 AND o.connection_version IS NOT NULL AND o.request_body IS NULL AND o.delivery_state='preparing_content' AND ($3 OR posts.created_via<>'miniapp') AND ((p.state IN ('pending','retry_wait') AND p.next_attempt_at<=now()) OR (p.state='generating' AND p.lease_until<now()) OR (p.state='blocked' AND p.last_error_code='miniapp_not_configured' AND $2 AND p.next_attempt_at<=now())) ORDER BY p.next_attempt_at,o.created_at,o.id FOR UPDATE OF o,p SKIP LOCKED LIMIT 1")
+        let row = sqlx::query(
+            "SELECT o.id,o.post_id,snap.title,snap.content,posts.created_via,o.payload->>'occurred_at' AS occurred_at,
+                    o.route_id,snap.link_policy,p.resolved_policy,p.attempts
+             FROM forum_outbox o JOIN forum_publication_preparations p ON p.event_id=o.id
+             JOIN forum_publication_snapshots snap ON snap.id=p.snapshot_id
+             JOIN posts ON posts.id=o.post_id AND posts.school_id=o.school_id
+             WHERE o.school_id=$1 AND o.connection_version IS NOT NULL AND o.request_body IS NULL
+               AND o.delivery_state='preparing_content' AND ($3 OR posts.created_via<>'miniapp')
+               AND (posts.created_via<>'seed' OR posts.display_published_at<=statement_timestamp())
+               AND ((p.state IN ('pending','retry_wait') AND p.next_attempt_at<=now())
+                 OR (p.state='generating' AND p.lease_until<now())
+                 OR (p.state='blocked' AND p.last_error_code='miniapp_not_configured' AND $2 AND p.next_attempt_at<=now()))
+             ORDER BY p.next_attempt_at,o.created_at,o.id FOR UPDATE OF o,p SKIP LOCKED LIMIT 1",
+        )
             .bind(school).bind(configured).bind(enabled).fetch_optional(&mut *tx).await?;
         let Some(row) = row else { return Ok(None) };
         let id: Uuid = row.get("id");
