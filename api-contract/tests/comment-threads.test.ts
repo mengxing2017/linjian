@@ -15,6 +15,18 @@ function setup(body: unknown) {
   return { transport, api: createCommunityClient(createClient(transport)) }
 }
 
+it('sets the desired comment like and validates the returned scope', async () => {
+  const state = fixture('comment-like-state')
+  const { api, transport } = setup(state)
+  expect(await api.setCommentLike(school, post, root, true)).toEqual({ id: root, ...state.data.attributes })
+  expect(transport).toHaveBeenLastCalledWith(expect.objectContaining({ path: `/api/v1/schools/${school}/comments/${root}/reactions/like`, method: 'PUT' }))
+  await expect(api.setCommentLike(school, target, root, false)).rejects.toMatchObject({ code: 'invalid_document' })
+  expect(transport).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'DELETE' }))
+  const malformed = structuredClone(threads)
+  malformed.data[0].attributes.root.like_count = -1
+  await expect(setup(malformed).api.commentThreads(school, post)).rejects.toMatchObject({ code: 'invalid_document' })
+})
+
 it('reads grouped roots and preserves direct reply context independently of pagination', async () => {
   const { api, transport } = setup(threads)
   const signal = new AbortController().signal
