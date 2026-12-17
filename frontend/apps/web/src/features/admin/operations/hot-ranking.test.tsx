@@ -113,7 +113,7 @@ it('resets pagination when switching period and preserves a new recommendation a
     .mockResolvedValue({ items: [{ id: 'post', title: '校园活动', eligible: true, reason: null }] })
   vi.mocked(api.saveRecommendation).mockResolvedValue(record)
   show(<HotRankingRecommendations school="school" />)
-  fireEvent.click(await screen.findByRole('button', { name: '下一页' }))
+  fireEvent.click(await screen.findByRole('button', { name: '下一页热榜推荐' }))
   await waitFor(() => expect(api.recommendations).toHaveBeenLastCalledWith('school', 'week', 2, undefined, expect.any(AbortSignal)))
   await selectOption(screen.getByRole('combobox', { name: '榜单周期' }), '月榜')
   await waitFor(() => expect(api.recommendations).toHaveBeenLastCalledWith('school', 'month', 1, undefined, expect.any(AbortSignal)))
