@@ -184,8 +184,8 @@ onUnmounted(() => { if (deadline) globalThis.clearTimeout(deadline); close() })
 
 <style scoped>
 .entry-swiper { height: 44px; }
-.entry-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; height: 100%; }
-.entry-button { position: relative; display: flex; align-items: center; justify-content: center; gap: 3px; width: 100%; min-width: 0; height: 44px; min-height: 44px; margin: 0; padding: 2px; background: #f4f8f5; border: 0; border-radius: 10px; font-size: 12px; font-weight: 650; line-height: 1.2; color: #182d27; }
+.entry-row { display: flex; justify-content: space-evenly; gap: 4px; height: 100%; }
+.entry-button { position: relative; display: flex; flex: 0 0 calc((100% - 8px) / 3); align-items: center; justify-content: center; gap: 3px; width: calc((100% - 8px) / 3); min-width: 0; height: 44px; min-height: 44px; margin: 0; padding: 2px; box-sizing: border-box; background: #f4f8f5; border: 0; border-radius: 10px; font-size: 12px; font-weight: 650; line-height: 1.2; color: #182d27; }
 .entry-button::after, .entry-page::after { border: 0; }
 .entry-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .promotion { position: absolute; right: 3px; top: 2px; padding: 1px 3px; color: #754310; background: #fff0d9; border-radius: 4px; font-size: 9px; }
