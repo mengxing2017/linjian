@@ -675,7 +675,7 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     sqlx::query("INSERT INTO operation_home_entry_configs (school_id,revision,autoplay,interval_seconds,edited_by) VALUES ($1,7,false,7,$2)")
         .bind(schools[1]).bind(root.id).execute(&pool).await.unwrap();
     sqlx::raw_sql(include_str!(
-        "../migrations/0032_home_entry_short_links.sql"
+        "../../migrations/0032_home_entry_short_links.sql"
     ))
     .execute(&pool)
     .await
