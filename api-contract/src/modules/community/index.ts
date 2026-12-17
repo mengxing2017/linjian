@@ -12,6 +12,9 @@ export { pageQuery } from './query'
 export type {
   Comment,
   CommentLikeState,
+  CommentReportInput,
+  CommentReportReason,
+  CommentReportReceipt,
   CommentReplyContext,
   CommentThread,
   CommentContext,

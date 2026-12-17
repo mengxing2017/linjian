@@ -5,6 +5,8 @@ import { hotPostsLimit, readHotPosts, type HotPostsQuery, type HotRankingRequest
 import { pageQuery } from './query'
 import type {
   Comment,
+  CommentReportInput,
+  CommentReportReceipt,
   FeedFilter,
   Follow,
   Notification,
@@ -169,6 +171,8 @@ export function createCommunityClient(client: Client) {
     },
     read: (s: string, id: string) =>
       client.requestResource<null>(scope(s, `notifications/${part(id)}/read`), 'PUT'),
+    reportComment: (school: string, id: string, input: CommentReportInput) =>
+      client.requestResource<CommentReportReceipt>(scope(school, `comments/${part(id)}/reports`), 'POST', input),
     report: (s: string, post_id: string, content: string) =>
       client.requestResource<Row>(scope(s, 'cases'), 'POST', {
         kind: 'report',

@@ -61,6 +61,8 @@ export type {
   AuditMode,
   CaseKind,
   CaseManagementView,
+  ManagedComment,
+  CommentDispositionEvent,
   CaseRecord,
   CaseState,
   Comment,

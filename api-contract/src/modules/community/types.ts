@@ -1,7 +1,7 @@
 import type { EmojiSegment } from './emoji'
 import type { PostImage } from '../media/types'
-import type { Post, Row } from '../business/types'
-export type { Post, Row } from '../business/types'
+import type { CommentReportReason, Post, Row } from '../business/types'
+export type { CommentReportReason, Post, Row } from '../business/types'
 export type CommunityPost = Post & {
   state?: 'available'
   is_top: boolean
@@ -44,6 +44,9 @@ export type CommentReplyContext =
   | { state: 'available'; id: string; author_id: string | null; author_name: string; excerpt: string; excerpt_segments?: EmojiSegment[]; account_state?: 'cancelled' }
   | { state: 'unavailable' }
   | { state: 'personally_hidden'; id: string }
+export interface CommentReportInput { reason_category: CommentReportReason; description?: string }
+export interface CommentReportReceipt { id: string; state: 'open' }
+
 export interface CommentLikeState {
   id: string
   school_id: string

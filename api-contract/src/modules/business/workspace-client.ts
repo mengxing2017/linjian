@@ -10,6 +10,7 @@ import { siteSettings } from './site-settings'
 import type {
   CaseManagementView,
   Comment,
+  ManagedComment,
   Post,
   PostReview,
   ResolveCaseInput,
@@ -51,6 +52,8 @@ export const workspace = {
     requestResource(scope(s, `source-outbox/${part(id)}/replays`), 'POST', { reason }),
   cases: (s: string, query = '', signal?: AbortSignal) =>
     requestCollection<CaseManagementView>(scope(s, 'cases') + query, signal),
+  caseDetail: (school: string, id: string, signal?: AbortSignal) =>
+    requestResource<CaseManagementView>(scope(school, `cases/${part(id)}`), 'GET', undefined, signal),
   resolveCase: (s: string, id: string, input: ResolveCaseInput) =>
     requestResource<CaseManagementView>(scope(s, `cases/${part(id)}`), 'PUT', input),
   reviews: (s: string, query = '', signal?: AbortSignal) =>
@@ -67,9 +70,12 @@ export const workspace = {
   getPost: (s: string, id: string) => requestResource<Post>(scope(s, `posts/${part(id)}`)),
   setCommentVisibility: (s: string, id: string, input: SetCommentVisibility) =>
     requestResource<Comment>(scope(s, `comments/${part(id)}/visibility`), 'PUT', input),
-  deleteComment: (s: string, comment: Pick<Comment, 'id' | 'revision'>) =>
+  commentDetail: (school: string, id: string, signal?: AbortSignal) =>
+    requestResource<ManagedComment>(scope(school, `comments/${part(id)}`), 'GET', undefined, signal),
+  deleteComment: (s: string, comment: Pick<Comment, 'id' | 'revision'> & { reason?: string }) =>
     requestResource<null>(scope(s, `comments/${part(comment.id)}`), 'DELETE', {
       revision: comment.revision,
+      ...(comment.reason === undefined ? {} : { reason: comment.reason }),
     }),
   comments: (s: string, id: string, page = 1) =>
     requestCollection<Row>(

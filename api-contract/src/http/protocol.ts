@@ -220,6 +220,7 @@ export function resourceType(path: string): string {
     const kind = parts[4] ?? "schools";
     if (kind === "members") return "school-management-members";
     if (kind === "posts" && parts[6] === "comments") return "comments";
+    if (kind === 'comments' && parts[6] === 'reports') return 'cases';
     if (
       [
         "schools",
