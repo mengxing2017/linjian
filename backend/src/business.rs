@@ -167,6 +167,16 @@ pub struct Page {
     pub mine: Option<bool>,
     pub kind: Option<String>,
     pub tag: Option<String>,
+    pub target_type: Option<String>,
+    pub created_from: Option<chrono::NaiveDate>,
+    pub created_to: Option<chrono::NaiveDate>,
+    pub post_id: Option<Uuid>,
+    pub comment_id: Option<Uuid>,
+    pub author_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "query_option")]
+    pub reported: Option<bool>,
+    #[serde(default, deserialize_with = "query_option")]
+    pub deleted: Option<bool>,
 }
 
 fn query_option<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>

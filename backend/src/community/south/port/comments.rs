@@ -6,6 +6,12 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub trait CommentStore: Clone + Send + Sync + 'static {
+    fn comment_detail(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+    ) -> impl std::future::Future<Output = Result<Value>> + Send;
     fn set_comment_like(
         &self,
         actor: &Actor,
@@ -61,5 +67,6 @@ pub trait CommentStore: Clone + Send + Sync + 'static {
         s: Uuid,
         id: Uuid,
         revision: i64,
+        reason: Option<String>,
     ) -> impl std::future::Future<Output = Result<()>> + Send;
 }

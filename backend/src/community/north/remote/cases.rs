@@ -1,5 +1,31 @@
 use super::*;
 
+pub(super) async fn case_detail(
+    State(app): State<Application>,
+    actor: Actor,
+    Path((school, id)): Path<(Uuid, Uuid)>,
+) -> Result<ApiResponse> {
+    Ok(resource(
+        "cases",
+        app.community.case_detail(&actor, school, id).await?,
+    ))
+}
+
+pub(super) async fn report_comment(
+    State(app): State<Application>,
+    actor: Actor,
+    Path((school, id)): Path<(Uuid, Uuid)>,
+    input: Input,
+) -> Result<ApiResponse> {
+    let input = input.decode::<crate::community::domain::case::CommentReportInput>("cases")?;
+    Ok(resource(
+        "cases",
+        app.community
+            .report_comment(&actor, school, id, input)
+            .await?,
+    ))
+}
+
 pub(super) async fn cases(
     State(a): State<Application>,
     actor: Actor,

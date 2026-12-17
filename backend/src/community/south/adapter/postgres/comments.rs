@@ -1,5 +1,56 @@
 use super::*;
 
+pub(super) struct CommentDisposition<'a> {
+    pub revision: i64,
+    pub visibility: Option<crate::community::domain::CommentVisibility>,
+    pub reason: Option<&'a str>,
+    pub case_id: Option<Uuid>,
+}
+
+pub(super) async fn moderate_comment(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor: &Actor,
+    school: Uuid,
+    id: Uuid,
+    input: CommentDisposition<'_>,
+) -> Result<Value> {
+    let visibility = input.visibility.map(|value| value.as_str());
+    let action = if visibility.is_some() {
+        "comment.visibility"
+    } else {
+        "comment.delete"
+    };
+    let staff = actor.is_admin_browser();
+    if staff {
+        let permission = if visibility.is_some() {
+            "content.comment.visibility"
+        } else {
+            "content.comment.delete"
+        };
+        crate::schools::south::adapter::postgres::permissions::authorize(
+            tx, actor, school, permission,
+        )
+        .await?;
+    } else if visibility.is_some() || input.case_id.is_some() {
+        return Err(Error::Forbidden);
+    }
+    lock_live_post(tx, school, id).await?;
+    let previous: Value = sqlx::query_scalar("SELECT to_jsonb(c) FROM comments c WHERE school_id=$1 AND id=$2 AND ($3 OR author_id=$4) FOR UPDATE")
+        .bind(school).bind(id).bind(staff).bind(actor.id).fetch_optional(&mut **tx).await?.ok_or(Error::Conflict)?;
+    if previous["revision"].as_i64() != Some(input.revision) || previous["deleted"] == true {
+        return Err(Error::Conflict);
+    }
+    let current: Value = sqlx::query_scalar("UPDATE comments SET visibility=coalesce($3,visibility),deleted=($3::text IS NULL),revision=revision+1 WHERE school_id=$1 AND id=$2 RETURNING to_jsonb(comments)")
+        .bind(school).bind(id).bind(visibility).fetch_one(&mut **tx).await?;
+    crate::audit::south::adapter::postgres::record(
+        tx, actor, school, action, id,
+        json!({"from":previous["visibility"],"to":current["visibility"],"previous_deleted":previous["deleted"],
+            "deleted":current["deleted"],"previous_revision":input.revision,"revision":current["revision"],
+            "reason":input.reason,"case_id":input.case_id}),
+    ).await?;
+    Ok(current)
+}
+
 pub(super) async fn lock_live_post(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     school: Uuid,
@@ -12,6 +63,55 @@ pub(super) async fn lock_live_post(
 }
 
 impl Repository {
+    async fn managed_comments(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Option<Uuid>,
+        page: Page,
+    ) -> Result<Vec<Value>> {
+        let allowed: bool = sqlx::query_scalar("SELECT forum_has_permission($1,$2,'content.comment.read') AND ($3 OR forum_has_permission($1,$2,'content.case.read'))")
+            .bind(actor.id).bind(school).bind(page.reported.is_none()).fetch_one(&self.0).await?;
+        if !allowed {
+            return Err(Error::Forbidden);
+        }
+        let (limit, offset) = page.fetch_bounds()?;
+        let rows: Vec<Value> = sqlx::query_scalar(include_str!("comment_management.sql"))
+            .bind(school)
+            .bind(actor.id)
+            .bind(id)
+            .bind(if id.is_some() {
+                None
+            } else {
+                Some(page.deleted.unwrap_or(false))
+            })
+            .bind(page.post_id)
+            .bind(page.author_id)
+            .bind(page.reported)
+            .bind(page.status)
+            .bind(page.visibility)
+            .bind(format!("%{}%", page.search.unwrap_or_default()))
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&self.0)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(crate::community::domain::post_text::project_reference)
+            .map(crate::community::domain::comment_projection::project)
+            .collect())
+    }
+
+    pub async fn comment_detail(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
+        crate::schools::south::adapter::postgres::Repository(self.0.clone())
+            .require_active(school)
+            .await?;
+        self.managed_comments(actor, school, Some(id), Page::default())
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(Error::NotFound)
+    }
     pub async fn comments(
         &self,
         a: &Actor,
@@ -46,12 +146,7 @@ impl Repository {
                 .map(crate::community::domain::comment_projection::project)
                 .collect());
         }
-        let rows: Vec<Value> = sqlx::query_scalar("SELECT (CASE WHEN $2::uuid IS NULL THEN linjian_comment_document(c) ELSE linjian_comment_document(c,$4) END)||jsonb_build_object('_post',CASE WHEN p.visibility<>'deleted' AND (($3 AND forum_has_permission($4,$1,'content.post.read')) OR p.author_id=$4 OR (linjian_post_public(p))) THEN jsonb_build_object('title',p.title,'content',p.content,'images',linjian_post_image_urls(p.id)) ELSE NULL END)||CASE WHEN $3 THEN forum_decision_details(c.school_id,c.id,'comment',c.decision_revision,c.audit_status) ELSE '{}'::jsonb END FROM comments c JOIN posts p ON p.id=c.post_id JOIN accounts a ON a.id=c.author_id WHERE c.school_id=$1 AND p.visibility<>'deleted' AND ($2::uuid IS NULL OR linjian_comment_readable(c,$4)) AND ($2::uuid IS NULL OR c.post_id=$2) AND NOT c.deleted AND ($3 OR ((p.author_id=$4 OR linjian_post_public(p)) AND c.visibility='visible' AND (c.audit_status='approved' OR c.author_id=$4))) AND ($9::text IS NULL OR $9='' OR c.visibility=$9) AND ($5::text IS NULL OR $5='' OR c.audit_status=$5) AND ($8='%%' OR (a.lifecycle_state='active' AND EXISTS(SELECT 1 FROM accounts owner WHERE owner.id=p.author_id AND owner.lifecycle_state='active'))) AND (c.content ILIKE $8 OR (p.visibility<>'deleted' AND (($3 AND forum_has_permission($4,$1,'content.post.read')) OR (linjian_post_public(p))) AND (p.title ILIKE $8 OR p.content ILIKE $8))) ORDER BY c.created_at DESC,c.id DESC LIMIT $6 OFFSET $7").bind(s).bind(id).bind(a.is_admin_browser() && a.has_permission(s,"content.comment.read")).bind(a.id).bind(p.status).bind(l).bind(o).bind(format!("%{}%",p.search.unwrap_or_default())).bind(p.visibility).fetch_all(&self.0).await?;
-        Ok(rows
-            .into_iter()
-            .map(crate::community::domain::post_text::project_reference)
-            .map(crate::community::domain::comment_projection::project)
-            .collect())
+        self.managed_comments(a, s, None, p).await
     }
     pub async fn comment(&self, a: &Actor, s: Uuid, id: Uuid, v: CommentInput) -> Result<Value> {
         if self.post_disliked(a, s, id).await? {
@@ -120,69 +215,59 @@ impl Repository {
         v: crate::community::domain::SetCommentVisibility,
     ) -> Result<Value> {
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
-        crate::schools::south::adapter::postgres::permissions::authorize(
-            &mut tx,
-            a,
-            s,
-            "content.comment.visibility",
-        )
-        .await?;
         crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
-        let allowed: bool =
-            sqlx::query_scalar("SELECT true WHERE $1::uuid IS NOT NULL AND $2::uuid IS NOT NULL")
-                .bind(a.id)
-                .bind(s)
-                .fetch_one(&mut *tx)
-                .await?;
-        if !a.is_admin_browser() || !allowed {
-            return Err(Error::Forbidden);
-        }
-        lock_live_post(&mut tx, s, id).await?;
-        let current: Value = sqlx::query_scalar("SELECT to_jsonb(c) FROM comments c WHERE school_id=$1 AND id=$2 AND NOT deleted FOR UPDATE")
-            .bind(s).bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
-        if current["revision"].as_i64() != Some(v.revision) {
-            return Err(Error::Conflict);
-        }
-        let item: Value = sqlx::query_scalar("UPDATE comments SET visibility=$3,revision=revision+1 WHERE school_id=$1 AND id=$2 RETURNING to_jsonb(comments)")
-            .bind(s).bind(id).bind(v.visibility.as_str()).fetch_one(&mut *tx).await?;
-        crate::audit::south::adapter::postgres::record(
+        let item = moderate_comment(
             &mut tx,
             a,
             s,
-            "comment.visibility",
             id,
-            json!({"from":current["visibility"],"to":v.visibility,"revision":v.revision}),
+            CommentDisposition {
+                revision: v.revision,
+                visibility: Some(v.visibility),
+                reason: v.reason.as_deref(),
+                case_id: None,
+            },
         )
         .await?;
         tx.commit().await?;
         Ok(item)
     }
-    pub async fn delete_comment(&self, a: &Actor, s: Uuid, id: Uuid, revision: i64) -> Result<()> {
-        if a.is_admin_browser() {
-            a.permission(s, "content.comment.delete")?;
-        }
+    pub async fn delete_comment(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        revision: i64,
+        reason: Option<String>,
+    ) -> Result<()> {
         let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
-        if a.is_admin_browser() {
-            crate::schools::south::adapter::postgres::permissions::authorize(
-                &mut tx,
-                a,
-                s,
-                "content.comment.delete",
-            )
-            .await?;
-        }
         crate::miniapp_users::south::adapter::postgres::guard_write(&mut tx, a, s).await?;
-        lock_live_post(&mut tx, s, id).await?;
-        let n=sqlx::query("UPDATE comments SET deleted=true,revision=revision+1 WHERE school_id=$1 AND id=$2 AND revision=$3 AND (author_id=$4 OR $5)").bind(s).bind(id).bind(revision).bind(a.id).bind(a.has_permission(s,"content.comment.delete")).execute(&mut *tx).await?.rows_affected();
-        if n == 0 {
-            return Err(Error::Conflict);
-        }
+        moderate_comment(
+            &mut tx,
+            a,
+            s,
+            id,
+            CommentDisposition {
+                revision,
+                visibility: None,
+                reason: if a.is_admin_browser() {
+                    reason.as_deref()
+                } else {
+                    None
+                },
+                case_id: None,
+            },
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 }
 
 impl crate::community::south::port::CommentStore for Repository {
+    async fn comment_detail(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
+        Repository::comment_detail(self, actor, school, id).await
+    }
     async fn set_comment_like(
         &self,
         actor: &Actor,
@@ -228,7 +313,14 @@ impl crate::community::south::port::CommentStore for Repository {
     ) -> Result<Value> {
         Repository::comment_visibility(self, a, s, id, v).await
     }
-    async fn delete_comment(&self, a: &Actor, s: Uuid, id: Uuid, revision: i64) -> Result<()> {
-        Repository::delete_comment(self, a, s, id, revision).await
+    async fn delete_comment(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        revision: i64,
+        reason: Option<String>,
+    ) -> Result<()> {
+        Repository::delete_comment(self, a, s, id, revision, reason).await
     }
 }

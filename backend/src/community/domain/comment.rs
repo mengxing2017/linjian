@@ -22,6 +22,14 @@ pub struct CommentInput {
 pub struct SetCommentVisibility {
     pub revision: i64,
     pub visibility: CommentVisibility,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteComment {
+    pub revision: i64,
+    pub reason: Option<String>,
 }
 #[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -2,7 +2,7 @@ mod post_management;
 pub mod post_seed;
 use crate::{
     bootstrap::Application,
-    business::{Actor, Decision, Page, Result, Revision},
+    business::{Actor, Decision, Page, Result},
     community::domain::{CommentInput, CreatePostInput, UpdatePostInput},
     http::jsonapi::{ApiResponse, ExpectedRevision, Input, collection, completed, resource},
 };
@@ -103,7 +103,7 @@ pub fn router() -> Router<Application> {
         )
         .route(
             "/api/v1/schools/{school}/comments/{id}",
-            axum::routing::delete(delete_comment),
+            get(comments::comment_detail).delete(delete_comment),
         )
         .route(
             "/api/v1/schools/{school}/comments/{id}/moderation-decisions",
@@ -133,7 +133,14 @@ pub fn router() -> Router<Application> {
             put(read),
         )
         .route("/api/v1/schools/{school}/cases", get(cases).post(case))
-        .route("/api/v1/schools/{school}/cases/{id}", put(resolve))
+        .route(
+            "/api/v1/schools/{school}/cases/{id}",
+            get(cases::case_detail).put(resolve),
+        )
+        .route(
+            "/api/v1/schools/{school}/comments/{id}/reports",
+            post(cases::report_comment),
+        )
         .layer(axum::middleware::map_response(
             |mut response: axum::response::Response| async move {
                 response.headers_mut().insert(

@@ -92,17 +92,42 @@ impl<R: CommentStore> Service<R> {
         a: &Actor,
         s: Uuid,
         id: Uuid,
-        v: crate::community::domain::SetCommentVisibility,
+        mut v: crate::community::domain::SetCommentVisibility,
     ) -> Result<Value> {
         if !a.is_admin_browser() {
             return Err(crate::business::Error::Forbidden);
         }
         a.permission(s, "content.comment.visibility")?;
         require(v.revision > 0, "版本无效")?;
+        v.reason = v
+            .reason
+            .map(|reason| crate::business::text(&reason, 1, 2000))
+            .transpose()?;
         self.0.comment_visibility(a, s, id, v).await
     }
+    pub async fn comment_detail(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
+        if !actor.is_admin_browser() {
+            return Err(crate::business::Error::Forbidden);
+        }
+        actor.permission(school, "content.comment.read")?;
+        self.0.comment_detail(actor, school, id).await
+    }
     pub async fn delete_comment(&self, a: &Actor, s: Uuid, id: Uuid, rev: i64) -> Result<()> {
+        self.delete_comment_with_reason(a, s, id, rev, None).await
+    }
+    pub async fn delete_comment_with_reason(
+        &self,
+        a: &Actor,
+        s: Uuid,
+        id: Uuid,
+        rev: i64,
+        reason: Option<String>,
+    ) -> Result<()> {
         a.authorize(s, "member")?;
-        self.0.delete_comment(a, s, id, rev).await
+        require(rev > 0, "版本无效")?;
+        let reason = reason
+            .map(|reason| crate::business::text(&reason, 1, 2000))
+            .transpose()?;
+        self.0.delete_comment(a, s, id, rev, reason).await
     }
 }

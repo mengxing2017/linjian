@@ -67,11 +67,22 @@ pub(super) async fn delete_comment(
     Path((s, id)): Path<(Uuid, Uuid)>,
     input_document: Input,
 ) -> Result<ApiResponse> {
-    let v = input_document.decode::<Revision>("comments")?;
+    let v = input_document.decode::<crate::community::domain::DeleteComment>("comments")?;
     a.community
-        .delete_comment(&actor, s, id, v.revision)
+        .delete_comment_with_reason(&actor, s, id, v.revision, v.reason)
         .await?;
     Ok(completed())
+}
+
+pub(super) async fn comment_detail(
+    State(app): State<Application>,
+    actor: Actor,
+    Path((school, id)): Path<(Uuid, Uuid)>,
+) -> Result<ApiResponse> {
+    Ok(resource(
+        "comments",
+        app.community.comment_detail(&actor, school, id).await?,
+    ))
 }
 
 pub(super) async fn comment_threads(
