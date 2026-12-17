@@ -199,10 +199,10 @@ async fn change_config(
             .find(|entry| entry.id == id)
             .ok_or(Error::NotFound)
     };
-    if let Change::Status(id, active) = &change {
-        if find(*id)?.active == *active {
-            return management(tx, school, before).await;
-        }
+    if let Change::Status(id, active) = &change
+        && find(*id)?.active == *active
+    {
+        return management(tx, school, before).await;
     }
     let carousel = if let Change::Carousel(ref carousel) = change {
         carousel
