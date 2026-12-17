@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Modal } from 'antd'
 import { Workspace } from './index'
 import './workspace-shell'
 import { identity, workspace, requestMultipart } from './api'
@@ -13,6 +14,11 @@ import { readFileSync } from 'node:fs'
 import { URL as NodeURL } from 'node:url'
 import { messageAdvertisements, type MessageAdvertisement } from '../message-advertisements/api'
 import { schoolChanges } from '../school-changes/api'
+import { hotRankingApi } from '../operations/api'
+vi.mock('../operations/api', async original => ({
+  ...await original<typeof import('../operations/api')>(),
+  hotRankingApi: { settings: vi.fn(), recommendations: vi.fn() },
+}))
 vi.mock('../school-changes/api', () => ({ schoolChanges: { list: vi.fn() } }))
 const registrationBlockApi = vi.hoisted(() => ({ registrationBlocks: vi.fn(), cancellationReviews: vi.fn() }))
 vi.mock('../miniapp-users/api/client', () => ({ registrationBlocksKey: ['linjian', 'registration-blocks'], registrationBlockApi }))
@@ -65,6 +71,34 @@ function showManagement(view: string, platformAdmin = true, role: 'member' | 'op
   const client = new QueryClient({defaultOptions:{queries:{retry:false}}})
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/admin?school=school&view=${view}`]}><Workspace/><LocationProbe/></MemoryRouter></QueryClientProvider>)
 }
+
+it('opens the legacy hot ranking link, protects a settings draft and keeps queries scoped to the selected school', async () => {
+  const confirm = vi.spyOn(Modal, 'confirm').mockReturnValue({ destroy: vi.fn(), update: vi.fn() })
+  try {
+    vi.mocked(hotRankingApi.recommendations).mockResolvedValue({ items: [] })
+    vi.mocked(hotRankingApi.settings).mockResolvedValue({ week_enabled: true, month_enabled: false, week_limit: 10, month_limit: 10, default_period: 'week', revision: 1 })
+    showManagement('hot-ranking')
+    expect(await screen.findByRole('heading', { name: '热榜推荐', level: 1 })).toBeTruthy()
+    await waitFor(() => expect(hotRankingApi.recommendations).toHaveBeenCalledWith('school', 'week', 1, undefined, expect.any(AbortSignal)))
+    expect(hotRankingApi.settings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('menuitem', { name: '热榜设置' }))
+    expect(await screen.findByRole('heading', { name: '热榜设置', level: 1 })).toBeTruthy()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    fireEvent.click(await screen.findByRole('switch', { name: '启用月榜' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '热榜推荐' }))
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: '有未保存的修改' }))
+    await act(async () => { await confirm.mock.lastCall?.[0].onCancel?.() })
+    expect(screen.getByTestId('location').textContent).toContain('view=hot-ranking-settings')
+    await selectOption(screen.getByLabelText('当前学校'), '乙学校')
+    expect(confirm).toHaveBeenCalledTimes(2)
+    await act(async () => { await confirm.mock.lastCall?.[0].onOk?.() })
+    await waitFor(() => expect(hotRankingApi.settings).toHaveBeenLastCalledWith('other', expect.any(AbortSignal)))
+    expect(screen.getByTestId('location').textContent).toContain('school=other')
+    expect(screen.getByRole('switch', { name: '启用月榜' }).getAttribute('aria-checked')).toBe('false')
+  } finally {
+    confirm.mockRestore()
+  }
+})
 
 it.each(['admin', 'operator'] as const)('denies a direct home-entry link for a school %s with stale grants', async role => {
   permissions.mine.mockResolvedValue({ effective_permissions: [...rolePermissions(role), 'operation.home_entry.read', 'operation.home_entry.publish'] })
