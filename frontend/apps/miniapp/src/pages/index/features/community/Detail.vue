@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CommentComposer from './CommentComposer.vue'
+import { setReportPreview } from './report-preview'
 import EmojiText from '../../../../shared/emoji/EmojiText.vue'
 import AppIcon from '../../../../shared/AppIcon.vue'
 import { plainDisplay } from '@linjian/emoji-data'
@@ -16,7 +17,7 @@ import { openUserHome } from '../../../../features/community/user-home-navigatio
 import { onUnmounted, ref, watch, nextTick } from 'vue'
 import { recordPage } from '../../../../features/statistics/activity'
 import { postAuditLabel, postVisibilityLabel } from '../../../../features/community/post-status'
-import { communityApi, isPersonallyHidden, type Comment, type CommentListItem, type CommentReportReason } from '../../../../features/community/api'
+import { communityApi, isPersonallyHidden, type Comment, type CommentListItem } from '../../../../features/community/api'
 import { requireSchool, scopeKey, onScopeChange } from '../../../../features/school-context/context'
 import { session, restoreSession } from '../../../../features/identity/session'
 import { saveReturnTarget, validPostTarget } from '../../../../features/identity/return-target'
@@ -64,18 +65,6 @@ watch(() => !!content.value.trim(), hasDraft => {
   if (hasDraft) native?.enableAlertBeforeUnload?.({ message: '评论尚未发送，离开将丢失草稿' })
   else native?.disableAlertBeforeUnload?.()
 })
-const reason = ref('')
-const reporting = ref(false)
-const reportCommentId = ref<string>()
-const reportCategory = ref<number>()
-const reportReasons: { value?: CommentReportReason; label: string }[] = [
-  { label: '请选择举报原因' },
-  { value: 'spam', label: '垃圾信息或广告' },
-  { value: 'harassment', label: '辱骂或骚扰' },
-  { value: 'privacy', label: '侵犯隐私' },
-  { value: 'other', label: '其他' },
-]
-const reportError = ref('')
 const menuBusy = ref(false)
 const auxiliaryBusy = ref(false)
 let visible = false
@@ -91,7 +80,6 @@ watch(canShare, allowed => {
 function clear() {
   hideMenu()
   detail.reset()
-  cancelReport()
   menuBusy.value = false
   editorOpen.value = false
   keyboardHeight.value = 0
@@ -223,32 +211,6 @@ async function remove() {
     if (target === key()) { const message = handlePageError(cause); if (target === key()) error.value = message }
   } finally { if (target === key()) auxiliaryBusy.value = false }
 }
-async function report() {
-  if (!visible || !reporting.value || !post.value || auxiliaryBusy.value || busy.value) return
-  const comment = reportCommentId.value
-  const category = reportReasons[reportCategory.value ?? -1]?.value
-  if (comment && !category) { reportError.value = '请选择举报原因'; return }
-  if ((!comment || category === 'other') && !reason.value.trim()) { reportError.value = '请填写举报说明'; return }
-  const target = key()
-  const turn = displayEpoch
-  const draft = reason.value
-  reportError.value = ''
-  auxiliaryBusy.value = true
-  try {
-    if (comment && category) await communityApi.reportComment(props.school, comment, { reason_category: category, description: draft })
-    else await communityApi.report(props.school, props.id, draft)
-    if (target !== key() || turn !== displayEpoch) return
-    cancelReport()
-    if (visible) notify(comment ? '评论举报已受理' : '已提交举报')
-  } catch (cause) {
-    if (target === key() && turn === displayEpoch) {
-      const message = handlePageError(cause)
-      if (target === key()) reportError.value = message
-    }
-  } finally {
-    if (target === key()) auxiliaryBusy.value = false
-  }
-}
 async function copyTextMenu(label: string, current: () => { content: string; content_segments?: Comment['content_segments'] } | undefined) {
   if (!visible || menuBusy.value || !current()?.content.trim()) return
   const target = key(), turn = displayEpoch
@@ -300,26 +262,17 @@ async function openMore() {
     await choices[choice.tapIndex]?.action()
   } catch { /* The action sheet was dismissed. */ }
 }
-async function openReport(comment?: Comment) {
+function openReport(comment?: Comment) {
   if (!visible || auxiliaryBusy.value || !post.value) return
   if (comment && (!session.user?.id || comment.author_id === session.user.id)) return
-  const target = key(), turn = displayEpoch
-  if (reporting.value && reportCommentId.value !== comment?.id) cancelReport()
-  reportCommentId.value = comment?.id
-  reporting.value = true
-  await nextTick()
-  if (target === key() && turn === displayEpoch && visible) uni.pageScrollTo({ selector: pageScrollSelector('#post-report-form'), duration: 200 })
-}
-function cancelReport() {
-  reporting.value = false
-  reportCommentId.value = undefined
-  reportCategory.value = undefined
-  reason.value = ''
-  reportError.value = ''
+  const kind = comment ? 'comment' : 'post'
+  setReportPreview({ school: props.school, post: props.id, target: comment?.id ?? props.id, account: session.user?.id, text: comment ? `${comment.author_name || '校园成员'}：${comment.content || '评论内容'}` : (post.value.content || post.value.title || '动态内容') })
+  const target = comment ? `&comment=${encodeURIComponent(comment.id)}` : ''
+  navigate(`/pages/index/report?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(props.id)}&kind=${kind}${target}`)
 }
 defineExpose({
   show: () => { contentClock.start(); visible = true; return load() },
-  hide: () => { contentClock.stop(); closeEditor(); visible = false; displayEpoch++; keyboardHeight.value = 0; menuBusy.value = false; cancelReport(); detail.hide(); hideMenu(); phone.value?.close() },
+  hide: () => { contentClock.stop(); closeEditor(); visible = false; displayEpoch++; keyboardHeight.value = 0; menuBusy.value = false; detail.hide(); hideMenu(); phone.value?.close() },
   refresh: () => load(true),
   loadMore: detail.next,
   share: () => postShare(interaction.value, props.school, props.id, canShare.value),
@@ -357,18 +310,6 @@ defineExpose({
         <text v-if="post.audience === 'author_only'" class="muted">🔒 仅自己可见 · 其他用户不可见，平台仍可按权限审核。</text>
         <text v-if="post.author_id === session.user?.id && postAuditLabel(post.audit_status)" class="muted">{{ postAuditLabel(post.audit_status) }}</text>
         <text v-if="!canInteract" class="muted">当前帖子或账号状态不支持互动，请刷新核对。</text>
-      </view>
-      <view v-if="reporting" id="post-report-form" class="card">
-        <text class="title">{{ reportCommentId ? '举报评论' : '举报动态' }}</text>
-        <text v-if="reportError" class="error">{{ reportError }}</text>
-        <picker v-if="reportCommentId" :range="reportReasons" range-key="label" :value="reportCategory ?? 0" :disabled="auxiliaryBusy" @change="reportCategory = Number($event.detail.value)">
-          <view class="input lj-field">{{ reportReasons[reportCategory ?? -1]?.label ?? '请选择举报原因' }}</view>
-        </picker>
-        <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="reason" :placeholder="reportCommentId && reportReasons[reportCategory ?? -1]?.value !== 'other' ? '补充说明（选填）' : '请填写举报说明'" maxlength="500" :disabled="auxiliaryBusy" /></view>
-        <view class="row">
-          <button class="mini-button lj-button--plain" size="mini" :disabled="busy || auxiliaryBusy" @tap="report">提交举报</button>
-          <button class="mini-button lj-button--plain" size="mini" :disabled="auxiliaryBusy" @tap="cancelReport">取消</button>
-        </view>
       </view>
       <view id="post-comments" class="card">
         <text class="title">评论{{ post.comment_count > 0 ? ` ${formatPostCount(post.comment_count)}` : '' }}</text>

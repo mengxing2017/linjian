@@ -41,6 +41,10 @@
           }
         },
         {
+          "path": "report",
+          "style": { "navigationBarTitleText": "举报" }
+        },
+        {
           "path": "publish",
           "style": {
             "navigationBarTitleText": "发布动态"
