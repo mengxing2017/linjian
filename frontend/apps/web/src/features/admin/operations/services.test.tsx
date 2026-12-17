@@ -103,11 +103,47 @@ it('confirms a newly created service entry and closes its editor', async () => {
   show(<OperationServices />)
   await openNewService()
   const drawer = await fillEntry()
-  expect(drawer.queryByText(/副标题|角标|开始时间|预览未保存配置|首页精选/)).toBeNull()
+  expect(drawer.queryByText(/副标题|角标|开始时间|预览未保存配置/)).toBeNull()
+  expect(drawer.queryByRole('switch', { name: /首页精选/ })).toBeNull()
   fireEvent.click(drawer.getByRole('button', { name: /^保\s*存$/ }))
   await screen.findByText('服务入口已创建，可在列表启用')
-  expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ image_ref: { kind: 'builtin', name: 'service' }, active: false, featured: false }), undefined)
+  expect(serviceApi.save).toHaveBeenCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ image_ref: { kind: 'builtin', name: 'service' }, active: false, featured: false, sort_order: 0 }), undefined)
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+it('validates service order and preserves the saved value when toggling featured', async () => {
+  const listing = await serviceApi.list(undefined, 'home-shortcuts')
+  const entry = listing.items[0]!
+  vi.mocked(serviceApi.list).mockClear()
+  vi.mocked(serviceApi.save).mockImplementation(async (_school, _entity, payload) => {
+    const saved = { ...entry, ...payload, revision: payload.revision + 1 }
+    vi.mocked(serviceApi.list).mockResolvedValue({ ...listing, items: [saved] })
+    return saved
+  })
+  show(<OperationServices />)
+  fireEvent.click(await screen.findByRole('button', { name: /^编\s*辑$/ }))
+  const drawer = await fillEntry(entry.title)
+  const order = drawer.getByLabelText('服务排序')
+  const submit = drawer.getByRole('button', { name: /^保\s*存$/ })
+  for (const value of ['', '1.5', '2147483648', '-2147483649']) {
+    fireEvent.change(order, { target: { value } })
+    fireEvent.click(submit)
+    expect(order.getAttribute('aria-invalid')).toBe('true')
+    expect(drawer.getByText(value === '' ? '请填写服务排序' : /之间的整数/)).toBeTruthy()
+  }
+  expect(serviceApi.save).not.toHaveBeenCalled()
+  fireEvent.change(order, { target: { value: '-2147483648' } })
+  fireEvent.click(submit)
+  expect(await screen.findByRole('cell', { name: '-2147483648' })).toBeTruthy()
+  expect(serviceApi.save).toHaveBeenLastCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ sort_order: -2147483648 }), entry.id)
+  const featured = screen.getByRole('switch', { name: `${entry.title}首页精选` })
+  await waitFor(() => expect(featured).toHaveProperty('disabled', false))
+  fireEvent.click(featured)
+  expect(serviceApi.save).toHaveBeenLastCalledWith(undefined, 'home-shortcuts', expect.objectContaining({ revision: entry.revision + 1, sort_order: -2147483648, featured: false }), entry.id)
+  const edit = screen.getByRole('button', { name: /^编\s*辑$/ })
+  await waitFor(() => expect(edit).toHaveProperty('disabled', false))
+  fireEvent.click(edit)
+  expect(within(await screen.findByRole('dialog')).getByLabelText('服务排序')).toHaveProperty('value', '-2147483648')
 })
 
 
