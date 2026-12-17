@@ -20,6 +20,7 @@ function setup(beforePublicAction?: () => Promise<boolean>) {
   let key = 'account:school:post'
   const api = {
     setContentPreference: vi.fn().mockResolvedValue(undefined), contentPreference: vi.fn().mockResolvedValue({ disliked: true }),
+    setCommentLike: vi.fn(),
     post: vi.fn().mockResolvedValue(post), interactionState: vi.fn().mockResolvedValue(snapshot),
     comments: vi.fn().mockResolvedValue({ items: [comment()], page: { number: 1, size: 20, has_more: true } }),
     react: vi.fn().mockResolvedValue(null), follow: vi.fn().mockResolvedValue(null),
@@ -39,6 +40,30 @@ function setup(beforePublicAction?: () => Promise<boolean>) {
   detail.show()
   return { api, threadedApi, detail, invalidate, notify, confirm, changeScope: () => { key = 'another'; detail.reset() } }
 }
+
+it('applies confirmed comment likes in place and ignores writes from the previous scope', async () => {
+  const { api, detail, changeScope } = setup()
+  await detail.load()
+  const item = { ...comment(), can_like: true, liked: false, like_count: 0 }
+  const state = { id: item.id, school_id: school, post_id: id, liked: true, like_count: 1 }
+  const add = deferred<typeof state>()
+  api.setCommentLike.mockReturnValueOnce(add.promise)
+  const pending = detail.toggleCommentLike(item)
+  await detail.toggleCommentLike(item)
+  expect(api.setCommentLike).toHaveBeenCalledExactlyOnceWith(school, id, item.id, true)
+  add.resolve(state)
+  await pending
+  expect(detail.commentWithLike(item)).toMatchObject({ liked: true, like_count: 1 })
+  const remove = deferred<typeof state>()
+  api.setCommentLike.mockReturnValueOnce(remove.promise)
+  const stale = detail.toggleCommentLike(item)
+  expect(api.setCommentLike).toHaveBeenLastCalledWith(school, id, item.id, false)
+  changeScope()
+  remove.resolve({ ...state, liked: false, like_count: 4 })
+  await stale
+  expect(detail.commentWithLike(item)).toBe(item)
+  expect(detail.commentLikePending.value.size).toBe(0)
+})
 it('gates new public actions without losing reply drafts or blocking private collection', async () => {
   const gate = vi.fn().mockResolvedValue(false)
   const { detail, api } = setup(gate)
