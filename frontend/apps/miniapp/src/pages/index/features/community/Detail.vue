@@ -308,9 +308,13 @@ defineExpose({
         <view v-if="post.is_top" class="post-pin-label" aria-label="学校置顶"><view class="post-pin-icon" aria-hidden="true" /><text>置顶</text></view>
         <view class="post-author-row">
           <button class="author-home-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(post.author_id)"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
-          <button class="post-author-name muted author-home-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openUserHome(post.author_id)">{{ post.author_name || '校园成员' }}</button>
-          <VerificationBadges :badges="post.verification_badges" />
-          <text class="post-date muted" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ formatContentTime(post.display_published_at, new Date(now)) }}</text>
+          <button class="post-byline author-home-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openUserHome(post.author_id)">
+            <view class="post-author-heading">
+              <text class="post-author-name">{{ post.author_name || '校园成员' }}</text>
+              <VerificationBadges :badges="post.verification_badges" />
+            </view>
+            <text class="post-date muted" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ formatContentTime(post.display_published_at, new Date(now)) }}</text>
+          </button>
           <button class="post-more-button mini-button lj-button--plain" size="mini" aria-label="更多操作" :disabled="busy || auxiliaryBusy" @tap="openMore"><text aria-hidden="true">⋯</text></button>
         </view>
         <view v-if="post.title" class="heading"><EmojiText :text="post.title" :segments="post.title_segments" /></view>
@@ -372,8 +376,10 @@ defineExpose({
 .author-home-button { min-width: 44px; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; display: flex; align-items: center; text-align: left; font-size: 28rpx; line-height: 1.5; }
 .post-author-row { display: flex; align-items: center; gap: 20rpx; margin-bottom: 16rpx; }
 .post-author-row > .author-home-button:first-child { flex-shrink: 0; }
-.post-author-name { justify-content: flex-start; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.post-date { flex-shrink: 0; white-space: nowrap; }
+.post-author-row .post-byline { flex: 1; min-width: 0; flex-direction: column; align-items: stretch; justify-content: center; gap: 0; }
+.post-author-heading { display: flex; align-items: center; gap: 8rpx; min-width: 0; }
+.post-author-name, .post-date { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-author-name { font-weight: 600; text-align: left; }
 .detail-page { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 .post-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 6px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #e7edeb; box-shadow: 0 -5px 18px rgba(40, 63, 50, .06); }
 .post-actions .action-button { display: flex; align-items: center; justify-content: center; gap: 4rpx; min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; background: transparent; font-size: 14px; line-height: 20px; border: 0; }

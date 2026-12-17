@@ -30,11 +30,13 @@ const publishedDate = computed(() => isPersonallyHidden(props.post) ? '' : forma
   <view v-else-if="!isPersonallyHidden(post)" class="feed-card" role="link" aria-label="查看帖子详情" @tap="emit('open', post)">
     <view class="feed-meta">
       <button class="author-avatar-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openAuthor"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
-      <view class="feed-byline">
-        <button class="feed-author author-name-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openAuthor">{{ post.author_name || '校园成员' }}</button>
-        <VerificationBadges v-if="!isPersonallyHidden(post)" :badges="post.verification_badges" />
+      <button class="feed-byline author-name-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openAuthor">
+        <view class="feed-author-row">
+          <text class="feed-author">{{ post.author_name || '校园成员' }}</text>
+          <VerificationBadges :badges="post.verification_badges" />
+        </view>
         <text class="feed-time" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ publishedDate }}</text>
-      </view>
+      </button>
       <button v-if="post.can_interact || (!mine && post.author_id && post.author_id !== userId)" class="feed-more lj-button--plain" aria-label="更多操作" :disabled="busy" @tap.stop="emit('more', post)">⋯</button>
     </view>
     <view class="feed-content">
@@ -56,7 +58,7 @@ const publishedDate = computed(() => isPersonallyHidden(props.post) ? '' : forma
 </template>
 <style scoped>
 .author-avatar-button { flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0; margin: 0; background: transparent; border: 0; display: flex; align-items: center; justify-content: center; }
-.author-name-button { display: block; width: 100%; min-height: 44px; padding: 0 0 17px; margin: 0; background: transparent; border: 0; text-align: left; line-height: 1.5; color: #202435; font-weight: 700; }
+.author-name-button { display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 0; min-height: 44px; padding: 0; margin: 0; background: transparent; border: 0; text-align: left; }
 .author-avatar-button::after, .author-name-button::after { border: 0; }
 .feed-card {
   width: 100%;
@@ -77,22 +79,21 @@ const publishedDate = computed(() => isPersonallyHidden(props.post) ? '' : forma
   font-size: var(--linjian-font-meta);
   line-height: 1.4;
 }
-.feed-byline { flex: 1; min-width: 0; position: relative; }
+.feed-byline { flex: 1; min-width: 0; }
+.feed-author-row { display: flex; align-items: center; gap: 8rpx; min-width: 0; line-height: 1.5; }
 .feed-author {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: #202435;
+  font-weight: 700;
 }
 .feed-time {
-  position: absolute;
-  left: 0;
-  bottom: 3px;
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: #6b7280;
   font-size: var(--linjian-font-caption);
 }
 .feed-content {

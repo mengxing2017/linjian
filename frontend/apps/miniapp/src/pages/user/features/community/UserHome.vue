@@ -120,7 +120,14 @@ defineExpose({ show: () => show(), hide: () => { contentClock.stop(); home.hide(
         <view class="identity">
           <button v-if="profile.viewer.is_self" class="avatar-button lj-button--plain" aria-label="编辑我的头像" @tap="navigate('/pages/user/userInfo')"><CommunityUserAvatar :source="profile.avatar_url" /></button>
           <CommunityUserAvatar v-else :source="profile.avatar_url" />
-          <view class="identity-copy"><text class="profile-name">{{ profile.nickname || '校园成员' }}</text><VerificationBadges :badges="profile.verification_badges" /><text class="muted school-name">{{ profile.school_name }} · 本校社区</text></view>
+          <view class="identity-copy">
+            <view class="profile-heading">
+              <text class="profile-name">{{ profile.nickname || '校园成员' }}</text>
+              <VerificationBadges :badges="profile.verification_badges" variant="profile" />
+            </view>
+            <VerificationBadges :badges="profile.verification_badges" variant="labels" />
+            <text class="muted school-name">{{ profile.school_name }} · 本校社区</text>
+          </view>
           <button v-if="profile.viewer.is_self" class="relationship-button lj-button--plain" @tap="navigate('/pages/user/userInfo')">编辑资料</button>
           <button v-else class="relationship-button lj-button--plain" :class="{ followed: profile.viewer.following }" :disabled="relationshipBusy || !profile.viewer.can_follow" @tap="follow">{{ profile.viewer.following ? (profile.viewer.followed_by ? '互相关注' : '已关注') : '＋ 关注' }}</button>
         </view>
@@ -156,7 +163,8 @@ defineExpose({ show: () => show(), hide: () => { contentClock.stop(); home.hide(
 <style scoped>
 .identity { display: flex; align-items: center; gap: 20rpx; }
 .identity-copy { flex: 1; min-width: 0; }
-.profile-name { display: block; font-size: 36rpx; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-heading { display: flex; align-items: center; gap: 8rpx; min-width: 0; }
+.profile-name { min-width: 0; font-size: 36rpx; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .school-name { display: block; font-size: 24rpx; }
 .avatar-button { padding: 0; margin: 0; border: 0; background: transparent; flex-shrink: 0; }
 .relationship-button { min-height: 44px; min-width: 80px; padding: 0 16rpx; margin: 0; font-size: 24rpx; background: var(--primary, #177d69); color: #fff; border: 0; }
