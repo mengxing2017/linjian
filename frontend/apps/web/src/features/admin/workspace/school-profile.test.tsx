@@ -200,7 +200,7 @@ it('closes the create drawer and shows the created school name',async()=>{
  fireEvent.change(screen.getByLabelText('纬度'),{target:{value:'23.1'}})
  fireEvent.change(screen.getByLabelText('经度'),{target:{value:'113.3'}})
  await selectRegion()
- fireEvent.click(screen.getByRole('button',{name:'创建学校'}))
+ fireEvent.click(screen.getByRole('button',{name:/^创\s*建$/}))
  expect(await screen.findByText(/已创建「新学校」/,{}, {timeout:5000})).toBeTruthy()
  expect(screen.queryByText('资料与图片')).toBeNull()
 })

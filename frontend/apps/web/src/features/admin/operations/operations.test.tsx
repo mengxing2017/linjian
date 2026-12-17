@@ -51,6 +51,7 @@ it('defaults to daily, offers only automatic frequencies, and publishes with the
   show(<HomePopups school="school" platformAdmin={false} />, 'operator', ['operation.popup.read', 'operation.popup.create', 'operation.popup.update'])
   fireEvent.click(screen.getByRole('button', { name: '新建弹窗' }))
   const editor = within(await screen.findByRole('dialog'))
+  expect(editor.getByRole('button', { name: '保存草稿' }).closest('.ant-drawer-footer')).toBeTruthy()
   const frequency = editor.getByRole('combobox', { name: '展示频率' })
   expect(editor.getByText('每天首次')).toBeTruthy()
   fireEvent.mouseDown(frequency)
@@ -145,6 +146,17 @@ it('keeps feedback status read only and shows its explicit type', async () => {
   expect(screen.queryByRole('button', { name: /删\s*除/ })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /详\s*情/ }))
   expect(await screen.findByText('IP：未记录')).toBeTruthy()
+})
+
+it('keeps feedback deletion in the list and out of the detail drawer', async () => {
+  const f = { id: 'f', school_id: 'school', account_id: 'u', school_name: '本校', reporter_name: '用户', feedback_type: 'bug_report', content: '问题反馈', contact: '', images: [], state: 'dismissed', submitted_ip: null, revision: 1, created_at: '2026-11-10T00:00:00Z', updated_at: '2026-11-10T00:00:00Z' } as const
+  vi.mocked(api.feedback).mockResolvedValue({ items: [{ ...f, images: [] }] })
+  vi.mocked(api.feedbackDetail).mockResolvedValue({ ...f, images: [] })
+  show(<OperationFeedback school="school" canDelete />)
+  await screen.findByText('bug反馈')
+  fireEvent.click(screen.getByRole('button', { name: /详\s*情/ }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.queryByRole('button', { name: /删\s*除/ })).toBeNull()
 })
 
 it('lets an explicitly authorized school operator manage banners with a real 3:1 preview and clear quota errors', async () => {

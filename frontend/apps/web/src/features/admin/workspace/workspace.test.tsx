@@ -226,7 +226,7 @@ it('creates a second administrator through the platform-only action', async () =
   fireEvent.change(form.getByLabelText('昵称'), { target: { value: '第二位管理员' } })
   fireEvent.change(form.getByLabelText('初始密码（至少12个字符）'), { target: { value: 'test-password-at-least-12' } })
   vi.mocked(identity.createPlatformAdmin).mockResolvedValue({ id: 'second', platform_admin: true })
-  fireEvent.click(form.getByRole('button', { name: '创建平台管理员' }))
+  fireEvent.click(form.getByRole('button', { name: /^创\s*建$/ }))
   await waitFor(() => expect(identity.createPlatformAdmin).toHaveBeenCalledWith({
     username: 'second-admin', display_name: '第二位管理员', password: 'test-password-at-least-12',
   }))
@@ -302,7 +302,7 @@ it('updates the current nickname through the personal center', async () => {
     vi.mocked(identity.session).mockResolvedValue({ ...session, user: { ...session.user, display_name } })
     return { display_name }
   })
-  fireEvent.click(form.getByRole('button', { name: '保存昵称' }))
+  fireEvent.click(form.getByRole('button', { name: /^保\s*存$/ }))
   await waitFor(() => expect(identity.profile).toHaveBeenCalledWith('新昵称'))
   await waitFor(() => expect(within(screen.getByRole('button', { name: '账号菜单' })).getByText('新昵称')).toBeTruthy())
 })
