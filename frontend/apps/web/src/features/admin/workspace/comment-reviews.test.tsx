@@ -27,6 +27,8 @@ it('keeps a comment identifiable when its parent post is unavailable', async () 
     <CommentReviews school={{ ...schoolDefaults, id: 'school', name: '学校', revision: 1, config: {} }} refresh={async () => {}} />
   </QueryClientProvider>)
   const row = within((await screen.findByText('保留的评论')).closest('tr')!)
+  expect(screen.queryByText('查询结果')).toBeNull()
+  expect(screen.getByLabelText('搜索内容').closest('.content-management-toolbar')).toBeTruthy()
   expect(screen.getByRole('columnheader', { name: '所属帖子' })).toBeTruthy()
   expect(row.getByRole('button', { name: '所属帖子不可用' })).toBeTruthy()
 })
@@ -44,17 +46,25 @@ it('requires reloading a conflicted comment before submitting its new revision',
   fireEvent.click(row.getByRole('button', { name: /详\s*情/ }))
   const drawer = await screen.findByRole('dialog')
   const detail = within(drawer)
-  fireEvent.click(await detail.findByRole('button', { name: '已拒绝' }))
+  const reject = await detail.findByRole('button', { name: /^拒\s*绝$/ })
+  const footer = reject.closest<HTMLElement>('.ant-drawer-footer')!
+  expect(footer).toBeTruthy()
+  expect(within(footer).getByRole('button', { name: '通过审核' })).toBeTruthy()
+  expect(within(footer).getByRole('button', { name: '撤销审核' })).toBeTruthy()
+  expect(row.queryByRole('button', { name: /^拒\s*绝$/ })).toBeNull()
+  expect(detail.queryByRole('button', { name: '隐藏评论' })).toBeNull()
+  expect(detail.queryByRole('button', { name: '删除评论' })).toBeNull()
+  fireEvent.click(reject)
   await detail.findByText('内容已变更，请重新加载并核对全文。')
-  expect(detail.getByRole('button', { name: '已拒绝' })).toHaveProperty('disabled', true)
+  expect(detail.getByRole('button', { name: /^拒\s*绝$/ })).toHaveProperty('disabled', true)
   expect(refresh).not.toHaveBeenCalled()
 
   vi.mocked(workspace.list).mockResolvedValue({ items: [{ ...comment, content: '新评论', revision: 2 }] })
   vi.mocked(workspace.mutate).mockResolvedValue({ id: comment.id })
   fireEvent.click(detail.getByRole('button', { name: '重新加载全文' }))
   await detail.findByText('新评论')
-  await waitFor(() => expect(detail.getByRole('button', { name: '已拒绝' })).toHaveProperty('disabled', false))
-  fireEvent.click(detail.getByRole('button', { name: '已拒绝' }))
+  await waitFor(() => expect(detail.getByRole('button', { name: /^拒\s*绝$/ })).toHaveProperty('disabled', false))
+  fireEvent.click(detail.getByRole('button', { name: /^拒\s*绝$/ }))
   await waitFor(() => expect(workspace.mutate).toHaveBeenLastCalledWith('school', 'comments/comment/moderation-decisions', {
     revision: 2, decision: 'rejected', reason: '已核对评论',
   }))
@@ -75,18 +85,18 @@ it.each([
     <CommentReviews school={{ ...schoolDefaults, id: 'school', name: '学校', revision: 1, config: {} }} refresh={refresh} />
   </QueryClientProvider>)
   const row = within((await screen.findByText('评论正文')).closest('tr')!)
-  fireEvent.click(row.getByRole('button', { name: /详\s*情/ }))
-  const drawer = await screen.findByRole('dialog')
-  fireEvent.click(await within(drawer).findByRole('button', { name: action }))
+  vi.mocked(workspace.list).mockResolvedValue({ items: [{ id: 'comment', content: '评论正文', audit_status: 'rejected', visibility: target, revision: 8 }] })
+  fireEvent.click(row.getByRole('button', { name: action }))
   await waitFor(() => expect(workspace.setCommentVisibility).toHaveBeenCalledWith('school', 'comment', { revision: 7, visibility: target, reason: '已核对评论' }))
-  await waitFor(() => expect(workspace.commentDetail).toHaveBeenCalledTimes(2))
+  await row.findByRole('button', { name: target === 'hidden' ? '设为正常' : '隐藏评论' })
+  expect(workspace.commentDetail).not.toHaveBeenCalled()
   expect(workspace.mutate).not.toHaveBeenCalled()
   expect(refresh).toHaveBeenCalledOnce()
 })
 
 function render(ui: Parameters<typeof renderView>[0]) { return renderView(<PermissionFixture>{ui}</PermissionFixture>) }
 
-async function openDeletionDetail({ refresh = vi.fn().mockResolvedValue(undefined), permissions = ['content.comment.delete'], status = 'normal' }: {
+async function renderDeletionRow({ refresh = vi.fn().mockResolvedValue(undefined), permissions = ['content.comment.delete'], status = 'normal' }: {
   refresh?: ReturnType<typeof vi.fn>
   permissions?: readonly string[]
   status?: School['status']
@@ -97,26 +107,25 @@ async function openDeletionDetail({ refresh = vi.fn().mockResolvedValue(undefine
       <CommentReviews school={{ ...schoolDefaults, id: 'school', name: '学校', revision: 1, config: {}, status }} refresh={refresh} />
     </QueryClientProvider>
   </SchoolPermissionsContext.Provider>)
-  fireEvent.click(within((await screen.findByText('待删除评论')).closest('tr')!).getByRole('button', { name: /详\s*情/ }))
-  const drawer = await screen.findByRole('dialog')
-  await within(drawer).findByRole('button', { name: '删除评论' })
-  return { drawer, detail: within(drawer), refresh }
+  const row = (await screen.findByText('待删除评论')).closest('tr')!
+  return { row, actions: within(row), refresh }
 }
 
 it('deletes a confirmed comment with its current revision and refreshes the list', async () => {
   confirm.mockResolvedValue(true)
   vi.mocked(workspace.deleteComment).mockResolvedValue(null)
-  const { drawer, detail, refresh } = await openDeletionDetail()
-  fireEvent.click(detail.getByRole('button', { name: '删除评论' }))
+  const { row, actions, refresh } = await renderDeletionRow()
+  vi.mocked(workspace.list).mockResolvedValue({ items: [] })
+  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
   await waitFor(() => expect(workspace.deleteComment).toHaveBeenCalledWith('school', { id: 'comment', revision: 7, reason: '已核对评论' }))
-  await waitFor(() => expect(drawer.isConnected).toBe(false))
+  await waitFor(() => expect(row.isConnected).toBe(false))
   expect(refresh).toHaveBeenCalledOnce()
 })
 
 it('keeps a comment when deletion confirmation is cancelled', async () => {
   confirm.mockResolvedValue(false)
-  const { detail, refresh } = await openDeletionDetail()
-  fireEvent.click(detail.getByRole('button', { name: '删除评论' }))
+  const { actions, refresh } = await renderDeletionRow()
+  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
   await waitFor(() => expect(confirm).toHaveBeenCalledOnce())
   expect(workspace.deleteComment).not.toHaveBeenCalled()
   expect(refresh).not.toHaveBeenCalled()
@@ -126,37 +135,39 @@ it.each([
   { permissions: [], status: 'normal' },
   { permissions: ['content.comment.delete'], status: 'hidden' },
 ] as const)('disables deletion when permission or school state prevents writes: %j', async options => {
-  const { detail } = await openDeletionDetail(options)
-  expect(detail.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', true)
+  const { actions } = await renderDeletionRow(options)
+  expect(actions.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', true)
   expect(workspace.deleteComment).not.toHaveBeenCalled()
 })
 
 it('requires reloading after a deletion conflict and uses the updated revision', async () => {
   confirm.mockResolvedValue(true)
   vi.mocked(workspace.deleteComment).mockRejectedValueOnce(Object.assign(new Error('版本冲突'), { status: 409 })).mockResolvedValueOnce(null)
-  const { detail, drawer } = await openDeletionDetail()
-  fireEvent.click(detail.getByRole('button', { name: '删除评论' }))
-  await detail.findByText('内容已变更，请重新加载并核对全文。')
-  expect(detail.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', true)
+  const { actions, row } = await renderDeletionRow()
+  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
+  await actions.findByText('评论已变更，请刷新列表后核对。')
+  expect(actions.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', true)
   vi.mocked(workspace.list).mockResolvedValue({ items: [{ id: 'comment', content: '更新的评论', revision: 8 }] })
-  fireEvent.click(detail.getByRole('button', { name: '重新加载全文' }))
-  await detail.findByText('更新的评论')
-  await waitFor(() => expect(detail.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', false))
-  fireEvent.click(detail.getByRole('button', { name: '删除评论' }))
+  fireEvent.click(actions.getByRole('button', { name: '刷新列表' }))
+  await actions.findByText('更新的评论')
+  await waitFor(() => expect(actions.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', false))
+  vi.mocked(workspace.list).mockResolvedValue({ items: [] })
+  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
   await waitFor(() => expect(workspace.deleteComment).toHaveBeenLastCalledWith('school', { id: 'comment', revision: 8, reason: '已核对评论' }))
-  await waitFor(() => expect(drawer.isConnected).toBe(false))
+  await waitFor(() => expect(row.isConnected).toBe(false))
 })
 
 it('retries a failed refresh without deleting the comment again', async () => {
   confirm.mockResolvedValue(true)
   vi.mocked(workspace.deleteComment).mockResolvedValue(null)
   const refresh = vi.fn().mockRejectedValueOnce(new Error('刷新失败')).mockResolvedValue(undefined)
-  const { detail, drawer } = await openDeletionDetail({ refresh })
-  fireEvent.click(detail.getByRole('button', { name: '删除评论' }))
-  await detail.findByText('评论已删除，列表刷新失败，请重试刷新')
-  expect(detail.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', true)
-  fireEvent.click(detail.getByRole('button', { name: '重试刷新' }))
-  await waitFor(() => expect(drawer.isConnected).toBe(false))
+  const { actions, row } = await renderDeletionRow({ refresh })
+  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
+  await actions.findByText('评论已删除，列表刷新失败，请重试刷新')
+  expect(actions.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', true)
+  vi.mocked(workspace.list).mockResolvedValue({ items: [] })
+  fireEvent.click(actions.getByRole('button', { name: '重试刷新' }))
+  await waitFor(() => expect(row.isConnected).toBe(false))
   expect(workspace.deleteComment).toHaveBeenCalledOnce()
   expect(refresh).toHaveBeenCalledTimes(2)
 })
