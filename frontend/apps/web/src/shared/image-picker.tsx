@@ -1,3 +1,4 @@
+import { PaginationControls } from './pagination-controls'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Select, Space, Upload } from 'antd'
@@ -121,27 +122,8 @@ function ScopedImagePicker({ uploadPrepared = false, disabled = false, scope, la
       options={q.data?.items.map(v => ({ value: v.id, disabled: Boolean(pictureProblem?.(v)), label: <Space><img src={v.url ?? source(v.id)} alt="素材缩略图" width={36} height={28} /><span>{v.id.slice(0, 8)} · {v.width}×{v.height}{v.size_bytes ? ` · ${Math.ceil(v.size_bytes / 1024)} KiB` : ''}{pictureProblem?.(v) ? ` · ${pictureProblem(v)}` : ''}</span></Space> }))}
       onChange={id => void choose(id ?? null)} />
     {hasPages && (
-      <Space wrap>
-        {hasPrev && (
-          <Button
-            aria-label={`上一页 ${label}`}
-            disabled={disabled || busy || q.isFetching}
-            onClick={() => setPage(page - 1)}
-          >
-            上一页
-          </Button>
-        )}
-        <span>第 {page} 页</span>
-        {hasNext && (
-          <Button
-            aria-label={`下一页 ${label}`}
-            disabled={disabled || busy || q.isFetching}
-            onClick={() => setPage(page + 1)}
-          >
-            下一页
-          </Button>
-        )}
-      </Space>
+      <PaginationControls page={page} more={hasNext} busy={disabled || busy || q.isFetching} change={setPage}
+        subject={` ${label}`} showPrevious={hasPrev} showNext={hasNext} />
     )}
     <Upload accept={accept} showUploadList={false} disabled={disabled || busy} beforeUpload={file => { void send(file); return false }}><Button loading={busy} disabled={disabled}>上传{label}</Button></Upload>
     <span>{hint}</span>

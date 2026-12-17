@@ -1,3 +1,4 @@
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Dropdown, Input, Radio, Select, Space, Switch, Table, Typography, type MenuProps } from 'antd'
@@ -47,11 +48,7 @@ function useServicePagination(active: boolean, empty: boolean, page: number, set
 }
 
 function ServicePagination({ page, setPage, disabled, hasMore }: { page: number; setPage: (value: number) => void; disabled: boolean; hasMore: boolean }) {
-  return <Space>
-    <Button disabled={disabled || page === 1} onClick={() => setPage(page - 1)}>上一页</Button>
-    <span>第 {page} 页</span>
-    <Button disabled={disabled || !hasMore} onClick={() => setPage(page + 1)}>下一页</Button>
-  </Space>
+  return <PaginationControls page={page} more={hasMore} busy={disabled} change={setPage} subject="服务入口" />
 }
 
 function useServiceListWrites(scope: string, refetch: () => Promise<unknown>) {

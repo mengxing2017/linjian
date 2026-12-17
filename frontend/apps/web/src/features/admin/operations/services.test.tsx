@@ -59,6 +59,21 @@ async function openNewService() {
   fireEvent.click(button)
 }
 
+it('paginates school service entries with the shared navigation controls', async () => {
+  const baseline = await serviceApi.list('school', 'home-shortcuts')
+  vi.mocked(serviceApi.list).mockImplementation(async (_school, _entity, query) => ({
+    ...baseline,
+    items: query?.page === 2 ? [{ ...baseline.items[0], id: 'page-two', title: '第二页入口' }] : Array.from({ length: 21 }, (_, index) => ({ ...baseline.items[0], id: `entry-${index}`, title: `入口 ${index}` })),
+  }))
+  show(<OperationServices school="school" />)
+  const next = await screen.findByRole('button', { name: '下一页服务入口' })
+  await waitFor(() => expect(next).toHaveProperty('disabled', false))
+  expect(next.textContent).toBe('>')
+  fireEvent.click(next)
+  expect(await screen.findByText('第二页入口')).toBeTruthy()
+  expect(serviceApi.list).toHaveBeenLastCalledWith('school', 'home-shortcuts', expect.objectContaining({ page: 2 }), expect.any(AbortSignal))
+})
+
 it('enables a third-party service directly from the list', async () => {
   const baseline = await serviceApi.list(undefined, 'home-shortcuts')
   const entry = { ...baseline.items[0], active: false, action: { kind: 'external', config: { action: { kind: 'mini_program', short_link: 'mp://FixtureToken' } } } } as const

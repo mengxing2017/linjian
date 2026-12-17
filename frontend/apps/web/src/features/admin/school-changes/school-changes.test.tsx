@@ -159,7 +159,7 @@ it('backtracks an empty pending page after a decision and reports refresh failur
   vi.mocked(schoolChanges.detail).mockResolvedValue(request)
   vi.mocked(schoolChanges.approve).mockResolvedValue({ ...request, status: 'approved' })
   render(<SchoolChanges reviewerId="reviewer" />)
-  fireEvent.click(await screen.findByRole('button', { name: '下一页' }).then(async button => {
+  fireEvent.click(await screen.findByRole('button', { name: '下一页换校申请' }).then(async button => {
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false))
     return button
   }))

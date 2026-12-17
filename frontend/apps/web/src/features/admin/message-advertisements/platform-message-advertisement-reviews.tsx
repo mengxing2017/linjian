@@ -1,3 +1,4 @@
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Input, Popconfirm, Select, Space, Table, Typography } from 'antd'
@@ -43,7 +44,7 @@ export function PlatformMessageAdvertisementReviews() {
       { title: '文案摘要', dataIndex: 'content', ellipsis: true }, { title: '提交时间（北京时间）', render: (_, row) => formatAdminDateTime(row.submitted_at) },
       actionColumn<AdvertisementRevision>({ width: 100, render: row => <RowActions label={`${row.school_name} 修订 ${row.number}`} actions={[{ key: 'detail', label: '查看审核详情', onClick: () => setSelected(row.id) }]} /> }),
     ]} />
-    <Space><Button disabled={page === 1} onClick={() => setPage(value => value - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={!more} onClick={() => setPage(value => value + 1)}>下一页</Button></Space>
+    <PaginationControls page={page} more={more} busy={loading} change={setPage} subject="广告审核" />
     {selected && <AdvertisementReviewDetail key={selected} revision={selected} onClose={() => setSelected(null)} onDone={() => { setSelected(null); setRefresh(value => value + 1) }} />}
   </Space>
 }

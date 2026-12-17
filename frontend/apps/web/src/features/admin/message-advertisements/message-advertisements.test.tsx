@@ -171,7 +171,7 @@ it('loads history on demand, retries locally, and opens the selected page revisi
   await screen.findByText(/历史暂不可用/)
   fireEvent.click(screen.getByRole('button', { name: '重试读取历史' }))
   await screen.findByRole('button', { name: '查看全文 修订 1' })
-  fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+  fireEvent.click(screen.getByRole('button', { name: '下一页广告修订' }))
   fireEvent.click(await screen.findByRole('button', { name: '查看全文 修订 0' }))
   const detail = screen.getByRole('dialog', { name: '修订 0 全文' })
   expect(within(detail).getByText(/请补充活动主办方/)).toBeTruthy()

@@ -41,6 +41,18 @@ async function openApplication() {
   return (reviewer: string) => view.rerender(tree(reviewer))
 }
 
+it('moves between certification pages using the shared pagination controls', async () => {
+  vi.mocked(verifications.list).mockImplementation(async filters => ({
+    items: [application], qualifications: [], page: { number: filters.page, size: 20, has_more: filters.page === 1 },
+  }))
+  render(<QueryClientProvider client={new QueryClient()}><VerificationQueue reviewer="reviewer" schools={[]} /></QueryClientProvider>)
+  const next = await screen.findByRole('button', { name: '下一页认证申请' })
+  await waitFor(() => expect(next).toHaveProperty('disabled', false))
+  fireEvent.click(next)
+  await waitFor(() => expect(verifications.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })))
+  expect(await screen.findByText('第 2 页')).toBeTruthy()
+})
+
 it('clears displayed proof and student number when refreshing after a stale decision', async () => {
   vi.mocked(verifications.detail)
     .mockResolvedValueOnce(application)

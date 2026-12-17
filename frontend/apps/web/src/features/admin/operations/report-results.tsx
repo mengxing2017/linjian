@@ -1,3 +1,4 @@
+import { navigationPagination } from '../../../shared/navigation'
 import { useState } from 'react'
 import { Alert, Button, Card, Descriptions, Drawer, Empty, Space, Statistic, Table, Tag } from 'antd'
 import type { OperationReport } from './api'
@@ -89,7 +90,7 @@ export function ReportResults({ data, criteria, school, schoolName, canExport, s
       <Table size="small" rowKey={row => JSON.stringify([row.day, row.school_id, row.resource_id, row.channel, row.target_version, row.dimension_key])}
         dataSource={rows} loading={status === 'page'} scroll={{ x: 760 }}
         locale={{ emptyText: '所选范围没有记录' }}
-        pagination={{ current: pagination.page, pageSize: pagination.size, total: pagination.total, showSizeChanger: false,
+        pagination={{ ...navigationPagination, current: pagination.page, pageSize: pagination.size, total: pagination.total, showSizeChanger: false,
           disabled: status !== 'idle', onChange: onPage, showTotal: total => `共 ${count(total)} 条` }}
         columns={[
           { title: '日期', dataIndex: 'day', width: 110 },

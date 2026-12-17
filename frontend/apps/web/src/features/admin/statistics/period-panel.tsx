@@ -1,3 +1,4 @@
+import { navigationPagination } from '../../../shared/navigation'
 import { Button, Table } from 'antd'
 import type { Metrics, StatisticsReport } from './api'
 import { metricNames, metricUnit, formatValue, shanghai } from './metrics'
@@ -15,7 +16,7 @@ export function PeriodTable({ report, metricKeys, columnNames, onSelect, compact
     size="small"
     rowKey="key"
     dataSource={report.buckets}
-    pagination={{ pageSize: 20, showSizeChanger: false }}
+    pagination={{ ...navigationPagination, pageSize: 20, showSizeChanger: false }}
     scroll={{ x: compact ? 200 + metricKeys.length * 105 : 850 }}
     columns={[
       {

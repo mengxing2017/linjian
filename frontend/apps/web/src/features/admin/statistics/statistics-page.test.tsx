@@ -295,7 +295,7 @@ it('loads only a page of school rows from the snapshot and requests another page
     ),
   )
   await screen.findByRole('button', { name: '甲校' })
-  fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+  fireEvent.click(screen.getByRole('button', { name: '下一页学校对比' }))
   await waitFor(() =>
     expect(statisticsApi.schools).toHaveBeenLastCalledWith(
       'snapshot',
@@ -346,7 +346,7 @@ it('keeps school sort and visible columns after refreshing onto a new snapshot',
   fireEvent.click(await screen.findByText('校名升序', { exact: true }))
   await screen.findByRole('button', { name: '甲校' })
   fireEvent.click(screen.getByRole('checkbox', { name: '全部指标' }))
-  fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+  fireEvent.click(screen.getByRole('button', { name: '下一页学校对比' }))
   await screen.findByText('本页第 21–23 所 / 共 41 所')
   expect(statisticsApi.schools).toHaveBeenLastCalledWith('snapshot', { page: 2, size: 20, sort: 'name', descending: false }, expect.any(AbortSignal))
   vi.mocked(statisticsApi.report).mockResolvedValue({ ...report, id: 'new-school-snapshot' })

@@ -1,3 +1,4 @@
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Drawer, Input, Space } from 'antd'
@@ -84,7 +85,7 @@ function Editor({ kind, dirtyChanged }: { kind: LegalDocumentKind; dirtyChanged:
     <Drawer title="修订历史" open={!!history} onClose={() => setHistory(undefined)}>
       {history?.map(row => <Card key={row.id} title={`版本 ${row.revision} · ${row.updated_by_name}`}><p>{formatAdminDateTime(row.updated_at)}</p><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.content ?? '已清空'}</div></Card>)}
       {history?.length === 0 && <p>暂无修订</p>}
-      <Space><Button disabled={busy || page === 1} onClick={() => void readHistory(page - 1)}>上一页</Button><span>第 {page} 页</span><Button disabled={busy || history?.length !== 20} onClick={() => void readHistory(page + 1)}>下一页</Button></Space>
+      <PaginationControls page={page} more={history?.length === 20} busy={busy} change={next => void readHistory(next)} subject="修订历史" />
     </Drawer>
   </>
 }

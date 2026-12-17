@@ -1,3 +1,4 @@
+import { navigationPagination } from '../../../../shared/navigation'
 import { Component, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { Alert, Button, Card, Empty, Skeleton, Table } from 'antd'
 import { pointText, type ChartModel } from './chart-model'
@@ -89,7 +90,7 @@ export function ChartCard({
           size="small"
           rowKey="index"
           scroll={{ x: true }}
-          pagination={{ pageSize: 20, showSizeChanger: false }}
+          pagination={{ ...navigationPagination, pageSize: 20, showSizeChanger: false }}
           dataSource={model.categories.map((name, index) => ({ name, index }))}
           columns={[
             {

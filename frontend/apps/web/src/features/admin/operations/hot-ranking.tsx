@@ -1,3 +1,4 @@
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Empty, Modal, Select, Space, Table, Tag } from 'antd'
 import { useRef, useState } from 'react'
@@ -102,11 +103,8 @@ export function HotRankingRecommendations({ school }: { school: string }) {
           <Button type="link" size="small" danger onClick={() => setWithdrawing(item)}>撤下</Button>
         </Space> : '—' },
       ]} />
-    {(page > 1 || recommendations.data?.page?.has_more) && <Space className="hot-ranking-pagination">
-      <Button disabled={page === 1 || recommendations.isFetching} onClick={() => setPage(page - 1)}>上一页</Button>
-      <span>第 {page} 页</span>
-      <Button disabled={!recommendations.data?.page?.has_more || recommendations.isFetching} onClick={() => setPage(page + 1)}>下一页</Button>
-    </Space>}
+    {(page > 1 || recommendations.data?.page?.has_more) && <PaginationControls page={page} more={recommendations.data?.page?.has_more}
+      busy={recommendations.isFetching} change={setPage} subject="热榜推荐" />}
     {canManage && editing !== undefined && <RecommendationEditor school={school} period={editing?.period ?? period} item={editing ?? undefined}
       onSaved={refresh} onClose={() => setEditing(undefined)} />}
     {canManage && withdrawing && <Modal open title="撤下这条推荐？" okText={withdrawConflict ? '加载最新记录' : '撤下'} cancelText="取消"

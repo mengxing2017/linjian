@@ -1,3 +1,4 @@
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { Alert, Button, Drawer, Input, Select, Space, Table } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -76,7 +77,7 @@ function ReviewerQueue({ reviewer, schools }: QueueProps) {
       { title: '截止时间', render: (_, item) => new Date(item.deadline).toLocaleString() },
       { title: '操作', render: (_, item) => <Button disabled={busy} onClick={() => run(() => inspect(item.id))}>查看</Button> },
     ]} />
-    <Space><Button disabled={filters.page === 1} onClick={() => setFilters({ ...filters, page: filters.page - 1 })}>上一页</Button><Button disabled={!queue.data?.page?.has_more} onClick={() => setFilters({ ...filters, page: filters.page + 1 })}>下一页</Button></Space>
+    <PaginationControls page={filters.page} more={queue.data?.page?.has_more} busy={queue.isFetching} change={page => setFilters(current => ({ ...current, page }))} subject="认证申请" />
     <Drawer title="认证申请" open={!!selected} onClose={busy ? undefined : close} width={580} footer={selected && (selected.status === 'pending' || selected.qualification_id) && <div className="drawer-actions">
       {selected.status === 'pending' && <><Button danger disabled={busy || !reason.trim()} onClick={() => decide('rejected')}>驳回</Button><Button type="primary" disabled={busy} onClick={() => decide('approved')}>通过</Button></>}
       {selected.qualification_id && <Button danger disabled={busy || !reason.trim()} onClick={() => decide('revoked')}>撤销资格</Button>}

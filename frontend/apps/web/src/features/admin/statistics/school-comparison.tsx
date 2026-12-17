@@ -1,3 +1,4 @@
+import { PaginationControls } from '../../../shared/pagination-controls'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Checkbox, Collapse, Select, Table, Tag } from 'antd'
@@ -143,13 +144,8 @@ function SchoolRanking({ report, userId, refreshing, exporting, snapshotIssue, o
             ]} />
         </div>}
       {!!rows.length && <p className="statistics-school-legend statistics-school-note">条长仅与当前页最大已知值比较；0 为已知无记录，— 为不可用。</p>}
-      {report.school_count > 0 && <div className="statistics-school-pager">
-        <span className="statistics-school-note">第 {page} / {pageCount} 页 · 每页 20 所</span>
-        <div className="statistics-school-controls">
-          <Button size="small" disabled={page <= 1 || refreshing || schoolQuery.isFetching} onClick={() => setPage(page - 1)}>上一页</Button>
-          <Button size="small" disabled={page >= pageCount || refreshing || schoolQuery.isFetching} onClick={() => setPage(page + 1)}>下一页</Button>
-        </div>
-      </div>}
+      {report.school_count > 0 && <PaginationControls page={page} more={page < pageCount} busy={refreshing || schoolQuery.isFetching}
+        change={setPage} subject="学校对比" pageLabel={`第 ${page} / ${pageCount} 页 · 每页 20 所`} />}
     </section>
     <Collapse items={[{ key: 'rules', label: '导出与数据口径', children: <>
       <p>CSV 导出当前筛选快照中的全部学校，不受分页和显示列限制。</p>
