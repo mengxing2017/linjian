@@ -180,7 +180,6 @@ pub(super) async fn save(
             value.title = value.title.trim().to_owned();
             value.subtitle.clear();
             value.badge.clear();
-            value.sort_order = current["sort_order"].as_i64().unwrap_or_default() as i32;
             value.starts_at = serde_json::from_value(current["starts_at"].clone())
                 .map_err(|error| Error::Invalid(error.to_string()))?;
             value.ends_at = serde_json::from_value(current["ends_at"].clone())
