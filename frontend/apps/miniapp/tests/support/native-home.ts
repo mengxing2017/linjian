@@ -46,11 +46,11 @@ export function nativeHome(load: () => Promise<unknown>) {
     './HomeShortcuts.vue': { default: {} },
     '../../shared/concurrency': { mapConcurrent: async (items: unknown[], read: (item: unknown) => unknown) => Promise.all(items.map(read)) },
   }
-  function module(name: string): any {
+  function module(name: string, importer = sourceRoot): any {
     if (imports[name]) return imports[name]
-    if (cache.has(name)) return cache.get(name)
-    const url = new URL(name + (/\.(vue|json)$/.test(name) ? '' : '.ts'), sourceRoot)
+    const url = new URL(name + (/\.(vue|json)$/.test(name) ? '' : '.ts'), importer)
     const filename = fileURLToPath(url)
+    if (cache.has(filename)) return cache.get(filename)
     let source = readFileSync(filename, 'utf8')
     if (name.endsWith('.json')) return JSON.parse(source)
     if (name.endsWith('.vue')) {
@@ -69,8 +69,8 @@ export function nativeHome(load: () => Promise<unknown>) {
     }
     const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText
     const exports = {}
-    cache.set(name, exports)
-    new Function('require', 'exports', output)(module, exports)
+    cache.set(filename, exports)
+    new Function('require', 'exports', output)((dependency: string) => module(dependency, url), exports)
     return exports
   }
   const Operations = module('./HomeOperations.vue').default

@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { createHotPosts } from '../src/features/community/use-hot-posts'
-import * as concurrency from '../src/shared/concurrency'
 import * as icons from '../src/shared/icons'
+import * as iconVisual from '../src/features/operations/icon-visual'
 import { isPersonallyHidden } from '../src/features/community/api'
 import * as feedCopy from '../src/features/community/post-feed-card'
 import * as contentDate from '../src/shared/content-date'
@@ -88,20 +88,20 @@ it('shows graded flame icons and auto-scrolls every hot post without playback co
         like_count: 3,
         comment_count: 0,
       })),
-      meta: {},
+      meta: { period: 'week', enabled_periods: ['week'] },
     })
   const cardIcon = component(new URL('../src/shared/AppIcon.vue', import.meta.url), { './icons': icons })
-  const actions = component(new URL('../src/features/community/post-presentation/PostActions.vue', import.meta.url), {
-    '../../../shared/AppIcon.vue': { default: cardIcon }, '../sharing': sharing,
+  const actions = component(new URL('../src/features/community/post-presentation/post-actions/PostActions.vue', import.meta.url), {
+    '../../../../shared/AppIcon.vue': { default: cardIcon }, '../../sharing': sharing,
   })
-  const card = component(new URL('../src/features/community/post-presentation/PostCard.vue', import.meta.url), {
-    '../api': { isPersonallyHidden }, '../post-feed-card': feedCopy, '../../../shared/content-date': contentDate,
-    '../AuthorAvatar.vue': { default: empty }, '../../media/PostGallery.vue': { default: empty },
-    '../../../shared/AppIcon.vue': { default: cardIcon }, './PostActions.vue': { default: actions },
+  const card = component(new URL('../src/features/community/post-presentation/post-card/PostCard.vue', import.meta.url), {
+    '../../api': { isPersonallyHidden }, '../../post-feed-card': feedCopy, '../../../../shared/content-date': contentDate,
+    '../../AuthorAvatar.vue': { default: empty }, '../../../media/PostGallery.vue': { default: empty },
+    '../../../../shared/AppIcon.vue': { default: cardIcon }, '../post-actions/PostActions.vue': { default: actions },
   })
   const hotPosts = component(new URL('../src/features/community/HotPosts.vue', import.meta.url), {
-    './post-presentation': { PostCard: card },
-    './api': { communityApi: { hotPosts: read } },
+    './post-presentation/post-card/PostCard.vue': { default: card },
+    './api': { communityApi: { hotRanking: read } },
     './use-hot-posts': {
       createHotPosts: (env: Parameters<typeof createHotPosts>[0]) => {
         board = createHotPosts(env)
@@ -115,6 +115,7 @@ it('shows graded flame icons and auto-scrolls every hot post without playback co
   })
   const mounted = mount(hotPosts, { active: true })
   await settle()
+  expect(read).toHaveBeenCalledWith('school', 'default', expect.anything())
   expect(findAll(mounted.root, (target) => target.type === 'swiper-item')).toHaveLength(10)
   expect(findAll(mounted.root, (target) => target.type === 'swiper')[0].props.style).toEqual({
     height: '44px',
@@ -160,15 +161,15 @@ it('reserves one of four shortcut slots for all services and records impressions
     id: `item-${index}`,
     title: `服务${index}`,
     subtitle: '详细说明',
-    badge: index === 0 ? '新' : null,
-    image_url: `image-${index}`,
+    icon: 'business',
+    action: { kind: 'internal_page' },
     ends_at: null,
   }))
   const catalog = vi
     .fn()
     .mockResolvedValue({ server_time: new Date().toISOString(), items: featured, featured })
-  const imagePath = vi.fn().mockResolvedValue('/image')
   const metric = vi.fn().mockResolvedValue(undefined)
+  const serviceIcon = component(new URL('../src/features/operations/ServiceIcon.vue', import.meta.url), { './icon-visual': iconVisual })
   const navigateTo = vi.fn(),
     disconnect = vi.fn()
   vi.stubGlobal('uni', {
@@ -192,11 +193,12 @@ it('reserves one of four shortcut slots for all services and records impressions
         onScopeChange: () => vi.fn(),
       },
       '../identity/session': { session: { user: { id: 'user' } } },
-      '../media/files': { imagePath, releaseImages: vi.fn() },
-      '../../shared/concurrency': concurrency,
+      './ServiceIcon.vue': { default: serviceIcon },
+      './ServiceNavigationPanel.vue': { default: empty },
+      './service-navigation': { createServiceNavigation: () => ({ reset: vi.fn(), prefetch: vi.fn() }) },
+      './banner-actions': { executeBannerAction: vi.fn() },
       './policy': { uuid: () => 'event' },
       './service-metrics': { sendServiceEvent: metric },
-      '../../shared/AppIcon.vue': { default: icon },
     },
   )
   const mounted = mount(shortcuts)
@@ -204,15 +206,13 @@ it('reserves one of four shortcut slots for all services and records impressions
   await nextTick()
   const buttons = findAll(mounted.root, (target) => target.type === 'button')
   expect(buttons).toHaveLength(4)
-  expect(imagePath).toHaveBeenCalledTimes(3)
+  expect(findAll(mounted.root, target => target.type === 'image').map(target => target.props.src)).toEqual([
+    ...Array(3).fill('/static/operation-icons/v2/shop.png'), '/static/operation-icons/v2/grid.png',
+  ])
   expect(text(mounted.root)).not.toContain('详细说明')
   expect(text(mounted.root)).not.toContain('服务3')
-  expect(text(mounted.root)).toContain('新')
   tap(buttons[3])
   expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/operations/services' })
-  for (const image of findAll(mounted.root, (target) => target.type === 'image')) {
-    ;(image.props.onLoad as () => void)()
-  }
   await settle()
   expect(metric).toHaveBeenCalledTimes(3)
   expect(metric.mock.calls.map((call) => call[1].resource_id)).toEqual([

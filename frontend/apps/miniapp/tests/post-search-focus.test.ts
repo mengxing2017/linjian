@@ -15,7 +15,7 @@ function setup() {
     './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/PageWindow.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
-    './post-presentation': { PostCard: blank },
+    '../../../../features/community/post-presentation/post-card/PostCard.vue': { default: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: phone },
     './api': { communityApi: {} },
     './use-post-search': postSearch,
@@ -26,7 +26,7 @@ function setup() {
     '../identity/session': { session: { user: { id: 'user' } } },
     '../../shared/use-page': { handlePageError: String, navigate: vi.fn() },
     './use-post-list-actions': {
-      createPostListActions: () => ({ pending: ref([]), errors: ref({}), lastDisliked: ref(), preferenceError: ref(''), reset: vi.fn(), loaded: vi.fn() }),
+      createPostListActions: () => ({ pending: ref([]), unconfirmed: ref([]), errors: ref({}), lastDisliked: ref(), preferenceError: ref(''), reset: vi.fn(), loaded: vi.fn() }),
     },
   })
   const mounted = mount(screen)
