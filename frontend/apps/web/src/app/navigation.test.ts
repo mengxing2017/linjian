@@ -24,7 +24,7 @@ it('exposes complete forum management without sending capabilities', () => {
   ).toEqual({
     statistics: ['statistics', 'statistics-content', 'statistics-registration', 'statistics-activity', 'statistics-schools'],
     forum: ['posts', 'home-menu', 'cases', 'blocked-words', 'platform-blocked-words'],
-    operations: ['group-qrcodes','home-entry-config','home-banners','hot-ranking','home-shortcuts','operation-reports','customer-config','feedback'],
+    operations: ['group-qrcodes','home-entry-config','home-banners','hot-ranking','hot-ranking-settings','home-shortcuts','operation-reports','customer-config','feedback'],
     school: ['message-advertisements', 'message-advertisement-reviews', 'schools', 'miniapp-users', 'school-changes', 'verifications', 'members', 'settings'],
     source: ['source-connections', 'source-bindings', 'source-outbox'],
     administration: ['official-direct-messages', 'administrators', 'accounts', 'site-settings', 'legal-documents', 'miniapp-registration-settings', 'miniapp-account-governance', 'audit'],
@@ -33,6 +33,13 @@ it('exposes complete forum management without sending capabilities', () => {
   expect(navigation.map((v) => v.key)).not.toEqual(
     expect.arrayContaining(['mobile-execution-tasks', 'broadcast-tasks']),
   )
+})
+
+it('keeps the original hot ranking view and protects both pages with the same school read grant', () => {
+  expect(navigation.find(item => item.key === 'hot-ranking')?.label).toBe('热榜推荐')
+  expect(navigation.find(item => item.key === 'hot-ranking-settings')?.label).toBe('热榜设置')
+  expect(visibleNavigationKeys(false, 'operator')).not.toEqual(expect.arrayContaining(['hot-ranking', 'hot-ranking-settings']))
+  expect(visibleNavigationKeys(false, 'operator', ['operation.hot-ranking.read'])).toEqual(expect.arrayContaining(['hot-ranking', 'hot-ranking-settings']))
 })
 it('keeps platform account and school management separate from school operators', () => {
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).toContain('posts')
