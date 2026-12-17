@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Input, Space } from 'antd'
 import { registrationSettings, type RegistrationSettings } from './api'
@@ -79,8 +80,8 @@ export function MiniappRegistrationSettings() {
   return <Card loading={busy && !settings}>
     <Space orientation="vertical" style={{ width: '100%' }}>
       {error && <Alert type="error" title={conflict ? '配置已变化，当前输入已保留，请重新加载后编辑' : error} />}
-      <label htmlFor="registration-prefix">新用户昵称前缀</label>
-      <Input id="registration-prefix" value={prefix} disabled={busy || !settings} onChange={(event) => setPrefix(event.target.value)} />
+      <label htmlFor="registration-prefix"><RequiredLabel>新用户昵称前缀</RequiredLabel></label>
+      <Input aria-required id="registration-prefix" value={prefix} disabled={busy || !settings} onChange={(event) => setPrefix(event.target.value)} />
       <span>{length}/91 个字符；占位昵称示例：{normalized}583194726</span>
       {!valid && settings && <Alert type="warning" title="请输入 1～91 个字符，不能包含换行或控制字符" />}
       <Space>

@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, InputNumber, Select, Spin, Switch } from 'antd'
 import { useEffect, useRef, useState } from 'react'
@@ -120,7 +121,7 @@ export function HotRankingConfiguration({ school }: { school: string }) {
             [`${value}_enabled`]: checked,
             ...(!checked && !isValidLimit(current[`${value}_limit`]) && { [`${value}_limit`]: settings.data?.[`${value}_limit`] }),
           })} />启用</div>
-        <div className="hot-ranking-inline-field">展示条数<InputNumber aria-label={`${label}展示条数`} min={1} max={20} precision={0}
+        <div className="hot-ranking-inline-field"><RequiredLabel required={canManage && current[`${value}_enabled`]}>展示条数</RequiredLabel><InputNumber aria-required={canManage && current[`${value}_enabled`]} aria-label={`${label}展示条数`} min={1} max={20} precision={0}
           status={isValidLimit(current[`${value}_limit`]) ? undefined : 'error'} value={current[`${value}_limit`]}
           disabled={disabled || !current[`${value}_enabled`]} onChange={limit => changeSettings({ [`${value}_limit`]: limit })} /></div>
       </div>)}

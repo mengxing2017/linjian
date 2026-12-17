@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useId } from 'react'
 import { Alert, Button, Card, Descriptions, Drawer, Input, Skeleton, Table } from 'antd'
 import { formatLocalDateTime } from '../../../shared/format-date'
@@ -63,7 +64,7 @@ export function SchoolChangeReviewDrawer({ detail, reviewerId, busy, reason, pre
       {!!request.blocked_reasons.length && <Alert type="warning" showIcon title={request.blocked_reasons.map(code => blockerLabels[code] || code).join('；')} />}
       {self && <Alert type="warning" showIcon title="不能审核本人申请" />}
       {pending ? <Card size="small" title="审核处理">
-        <div className="school-change-reason"><label htmlFor={fieldId}>审核结论或驳回原因</label>
+        <div className="school-change-reason"><label htmlFor={fieldId}><RequiredLabel>审核结论或驳回原因</RequiredLabel></label>
           <Input.TextArea id={fieldId} autoSize={{ minRows: 3, maxRows: 6 }} aria-describedby={`${fieldId}-hint`} aria-required maxLength={500} showCount value={reason} disabled={busy || self}
             placeholder="批准请填写核验结论；驳回请填写申请人可理解的原因。" onChange={event => onReason(event.target.value)} />
           <span id={`${fieldId}-hint`} className="school-change-muted">必填，请勿复制证件个人信息。</span>

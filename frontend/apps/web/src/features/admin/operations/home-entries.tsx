@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Dropdown, Empty, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag } from 'antd'
@@ -264,7 +265,7 @@ function EntryEditor({ school, item, icons, onChange, onBusy }: { school:string;
   const posts = useQuery({ queryKey:['linjian','home-entry-posts',school,postSearch], queryFn:({ signal }) => operationsApi.postOptions(school,'operation.home_entry.read',postSearch,signal), enabled:action.kind === 'internal_page' && action.page === 'post' })
   const patch = (value: Partial<HomeEntryInput>) => onChange({...item,...value})
   return <div className="home-entry-editor">
-    <label>入口名称<Input maxLength={8} value={item.title} onChange={event => patch({title:event.target.value})} /></label>
+    <label><RequiredLabel>入口名称</RequiredLabel><Input aria-required maxLength={8} value={item.title} onChange={event => patch({title:event.target.value})} /></label>
     <label>推广 <Switch aria-label="推广" checked={item.promoted} onChange={promoted => patch({promoted})} /></label>
     <strong>预置图标</strong><Space><Input aria-label="搜索图标" value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索图标" /><Select aria-label="图标分类" value={group} style={{minWidth:120}} onChange={setGroup} options={[{value:'',label:'全部分类'},...[...new Set(icons.map(icon => icon.group))].map(value => ({value,label:value}))]} /></Space>
     <div className="home-entry-icons">{icons.filter(icon => (!group || icon.group === group) && `${icon.key} ${icon.label}`.includes(search.trim())).map(icon => <button type="button" key={icon.key} aria-pressed={item.icon_key === icon.key} onClick={() => patch({icon_key:icon.key})}>{iconImage(icon)}{icon.label}</button>)}</div>
@@ -274,11 +275,11 @@ function EntryEditor({ school, item, icons, onChange, onBusy }: { school:string;
       <span title={item.title}>{item.title || '入口名称'}</span>
       {item.promoted && <small>推广</small>}
     </div>
-    <label>点击动作<Select aria-label="点击动作" value={legacyHome(item) ? undefined : action.kind} placeholder="请重新选择点击动作" options={Object.entries(actions).map(([value,label]) => ({ value:value as HomeEntryAction['kind'],label }))} onChange={kind => patch({action:initialAction(kind)})} /></label>
-    {action.kind === 'image' && <><MediaPicker school={school} context="operation.home_entry.publish" label="展示图片" value={action.asset_id} onChange={asset_id => patch({action:{...action,asset_id}})} onBusyChange={onBusy} /><label>图片说明<Input.TextArea maxLength={255} value={action.description} onChange={event => patch({action:{...action,description:event.target.value}})} /></label></>}
+    <label><RequiredLabel required={item.active && legacyHome(item)}>点击动作</RequiredLabel><Select aria-required={item.active && legacyHome(item)} aria-label="点击动作" value={legacyHome(item) ? undefined : action.kind} placeholder="请重新选择点击动作" options={Object.entries(actions).map(([value,label]) => ({ value:value as HomeEntryAction['kind'],label }))} onChange={kind => patch({action:initialAction(kind)})} /></label>
+    {action.kind === 'image' && <><MediaPicker school={school} context="operation.home_entry.publish" label="展示图片" required={item.active} value={action.asset_id} onChange={asset_id => patch({action:{...action,asset_id}})} onBusyChange={onBusy} /><label>图片说明<Input.TextArea maxLength={255} value={action.description} onChange={event => patch({action:{...action,description:event.target.value}})} /></label></>}
     {legacyHome(item) && <Alert type="warning" title="首页目标已停用，请重新选择点击动作后启用。" />}
-    {action.kind === 'internal_page' && action.page === 'post' && <label>目标帖子<Select aria-label="目标帖子" showSearch filterOption={false} onSearch={setPostSearch} value={action.object_id ?? undefined} loading={posts.isFetching} options={(posts.data?.items ?? []).map(post => ({value:post.id,label:post.display_label}))} onChange={object_id => patch({action:{...action,object_id}})} /></label>}
-    {action.kind === 'mini_program' && <label>微信小程序短链<Input aria-label="微信小程序短链" value={action.short_link} aria-required={item.active} onChange={event => patch({action:{...action,short_link:event.target.value}})} /><small>在目标小程序右上角「…」选择「复制链接」后粘贴。</small></label>}
+    {action.kind === 'internal_page' && action.page === 'post' && <label><RequiredLabel required={item.active}>目标帖子</RequiredLabel><Select aria-required={item.active} aria-label="目标帖子" showSearch filterOption={false} onSearch={setPostSearch} value={action.object_id ?? undefined} loading={posts.isFetching} options={(posts.data?.items ?? []).map(post => ({value:post.id,label:post.display_label}))} onChange={object_id => patch({action:{...action,object_id}})} /></label>}
+    {action.kind === 'mini_program' && <label><RequiredLabel required={item.active}>微信小程序短链</RequiredLabel><Input aria-label="微信小程序短链" value={action.short_link} aria-required={item.active} onChange={event => patch({action:{...action,short_link:event.target.value}})} /><small>在目标小程序右上角「…」选择「复制链接」后粘贴。</small></label>}
     <label>开始时间（北京时间）<Input type="datetime-local" value={inputTime(item.starts_at)} onChange={event => patch({starts_at:isoTime(event.target.value)})} /></label>
     <label>结束时间（北京时间）<Input type="datetime-local" value={inputTime(item.ends_at)} onChange={event => patch({ends_at:isoTime(event.target.value)})} /></label>
   </div>

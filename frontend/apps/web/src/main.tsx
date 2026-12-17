@@ -9,13 +9,14 @@ import { AppRoutes } from './app/routes'
 import { queryClient } from './app/query-client'
 import { SiteSettingsProvider } from './features/site'
 import { NotifyBridge } from './shared/notify'
+import { requiredFormMark } from './shared/required-label'
 import './shared/styles.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <SiteSettingsProvider>
-        <ConfigProvider locale={zhCN} theme={appTheme}>
+        <ConfigProvider locale={zhCN} theme={appTheme} form={{ requiredMark: requiredFormMark }}>
           <App component={false}>
             <NotifyBridge />
             <BrowserRouter><AppRoutes /></BrowserRouter>

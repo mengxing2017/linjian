@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Checkbox, Dropdown, Input, Modal, Select, Space, Spin, Tag } from 'antd'
@@ -293,8 +294,8 @@ function PermissionForm({ school, currentUserId, platformAdmin, onBack, onSaved,
         </li>)}</ul>
       </>}
       {error && <Alert type="error" title={error} />}
-      <label htmlFor={`${formId}-reason`}>变更原因（必填）</label>
-      <Input.TextArea id={`${formId}-reason`} maxLength={500} rows={3} showCount disabled={busy} value={action ? actionReason : reason} onChange={event => (action ? setActionReason : setReason)(event.target.value)} />
+      <label htmlFor={`${formId}-reason`}><RequiredLabel>变更原因</RequiredLabel></label>
+      <Input.TextArea aria-required id={`${formId}-reason`} maxLength={500} rows={3} showCount disabled={busy} value={action ? actionReason : reason} onChange={event => (action ? setActionReason : setReason)(event.target.value)} />
     </Modal>
   </>
 }

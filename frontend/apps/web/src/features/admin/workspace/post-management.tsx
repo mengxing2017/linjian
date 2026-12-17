@@ -1,3 +1,4 @@
+import { RequiredField } from '../../../shared/required-label'
 import { useSchoolPermission } from './permissions-context'
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -417,13 +418,13 @@ export function PostManagement({
             })
         }}
       >
-        <Input.TextArea
-          aria-label="下架原因"
+        <RequiredField label="下架原因">{field => <Input.TextArea
+          {...field}
           placeholder="请填写下架原因"
           value={reason}
           maxLength={2000}
           onChange={(e) => setReason(e.target.value)}
-        />
+        />}</RequiredField>
       </Modal>
     </Space>
   )

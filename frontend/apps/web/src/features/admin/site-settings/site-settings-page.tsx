@@ -270,6 +270,7 @@ export function SiteSettings() {
   const currentYear = shanghaiYear()
   const owner = text(values.copyright_owner)
   const mode = values.copyright_end_mode
+  const hasCopyright = Boolean(owner || values.copyright_start_year || mode)
   async function save(next: FormValues, confirmed: boolean) {
     if (submitting.current) return
     const input = toInput(next, revision)
@@ -457,15 +458,16 @@ export function SiteSettings() {
           <Form.Item
             name="copyright_owner"
             label="版权所有者"
+            required={hasCopyright}
             rules={[{ max: 100, message: '版权所有者最多 100 个字符' }]}
           >
             <Input maxLength={100} placeholder="填写真实权利主体" />
           </Form.Item>
           <div className="form-grid form-grid--3">
-            <Form.Item name="copyright_start_year" label="版权起始年">
+            <Form.Item name="copyright_start_year" label="版权起始年" required={hasCopyright}>
               <InputNumber min={1900} max={currentYear} precision={0} />
             </Form.Item>
-            <Form.Item name="copyright_end_mode" label="截止年模式">
+            <Form.Item name="copyright_end_mode" label="截止年模式" required={hasCopyright}>
               <Select
                 allowClear
                 style={{ width: 160 }}
@@ -476,7 +478,7 @@ export function SiteSettings() {
               />
             </Form.Item>
             {mode === 'fixed' && (
-              <Form.Item name="copyright_end_year" label="固定截止年">
+              <Form.Item name="copyright_end_year" label="固定截止年" required>
                 <InputNumber
                   min={values.copyright_start_year ?? 1900}
                   max={currentYear}

@@ -1,3 +1,4 @@
+import { RequiredField } from '../../../shared/required-label'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useRef, useState } from 'react'
@@ -72,7 +73,7 @@ function Editor({ kind, dirtyChanged }: { kind: LegalDocumentKind; dirtyChanged:
   return <>
     {error && <Alert type="error" showIcon title={error} />}
     <p>{document?.content ? '已配置' : '未配置'} · 版本 {document?.revision ?? '—'} · {formatAdminDateTime(document?.updated_at)} · {document?.updated_by_name ?? '—'}</p>
-    <Input.TextArea aria-label={`${legalTitles[kind]}正文`} rows={18} value={content} disabled={busy || !document} onChange={event => setContent(event.target.value)} placeholder="输入完整纯文本正文，保留换行。不填写时用户端不显示，已有内容请通过清空按钮撤下。" />
+    <RequiredField label={`${legalTitles[kind]}正文`}>{field => <Input.TextArea {...field} rows={18} value={content} disabled={busy || !document} onChange={event => setContent(event.target.value)} placeholder="输入完整纯文本正文，保留换行。不填写时用户端不显示，已有内容请通过清空按钮撤下。" />}</RequiredField>
     <p>{Array.from(content).length}/50000 字符，支持纯文本，不执行 HTML 或外链。</p>
     <Space wrap>
       <Button type="primary" disabled={!document || !validLegalContent(content) || conflict || busy || !dirty} onClick={() => modal.confirm({ title: '保存后立即对用户展示，确认保存？', onOk: () => write(false) })}>保存生效</Button>

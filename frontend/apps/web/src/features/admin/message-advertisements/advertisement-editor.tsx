@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { Alert, Input, Space, Typography } from 'antd'
 import { advertisementContentError, normalizeAdvertisement } from './api'
 
@@ -5,8 +6,8 @@ export function AdvertisementEditor({ content, readOnly, onChange }: { content: 
   const normalized = normalizeAdvertisement(content)
   const error = advertisementContentError(content)
   return <Space orientation="vertical" style={{ width: '100%' }}>
-    <label htmlFor="school-advertisement-content">广告文案</label>
-    <Input.TextArea id="school-advertisement-content" aria-describedby="school-advertisement-count" autoSize={{ minRows: 3, maxRows: 5 }} value={content} readOnly={readOnly} onChange={event => onChange(event.target.value)} />
+    <label htmlFor="school-advertisement-content"><RequiredLabel>广告文案</RequiredLabel></label>
+    <Input.TextArea aria-required id="school-advertisement-content" aria-describedby="school-advertisement-count" autoSize={{ minRows: 3, maxRows: 5 }} value={content} readOnly={readOnly} onChange={event => onChange(event.target.value)} />
     <Typography.Text id="school-advertisement-count" type={error && content ? 'danger' : 'secondary'}>{Array.from(normalized).length} / 50 个 Unicode 字符；仅支持单段文字</Typography.Text>
     {content && error && <Alert type="warning" title={error} />}
     <Typography.Text strong>消息尾部示意</Typography.Text>

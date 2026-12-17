@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -316,8 +317,8 @@ function ServiceEditor({ school, item, saved, close }: { school?: string; item?:
             <Button htmlType="button" disabled={busy} onClick={() => setTagName('')}>新增分类</Button>
           ) : (
             <div className="service-editor-field">
-              <label className="service-editor-field"><span className="service-editor-label">新分类名称</span>
-                <Input value={tagName} maxLength={20} disabled={busy || tagBusy} placeholder="输入新分类名称"
+              <label className="service-editor-field"><RequiredLabel>新分类名称</RequiredLabel>
+                <Input aria-required value={tagName} maxLength={20} disabled={busy || tagBusy} placeholder="输入新分类名称"
                   onChange={event => { setTagName(event.target.value); setTagError('') }}
                   onPressEnter={event => {
                     if (event.nativeEvent.isComposing) return

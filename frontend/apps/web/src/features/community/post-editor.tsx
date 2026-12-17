@@ -84,7 +84,7 @@ export function PostEditor({
       <Form.Item name="title" label="标题（选填）" hidden={!titleExpanded} rules={[{ validator: (_, value = '') => { const error = postFieldError('title', value); return error ? Promise.reject(new Error(error)) : Promise.resolve() } }]}>
         <Input name="title" />
       </Form.Item>
-      <Form.Item name="content" label="正文" rules={[{ validator: (_, value = '') => { const error = postFieldError('content', value); return error ? Promise.reject(new Error(error)) : Promise.resolve() } }]}>
+      <Form.Item name="content" label="正文" required rules={[{ validator: (_, value = '') => { const error = postFieldError('content', value); return error ? Promise.reject(new Error(error)) : Promise.resolve() } }]}>
         <EmojiTextarea school={s} limit={20000} disabled={busy} name="content" rows={8} placeholder="分享此刻的想法，或说说你想问的事……" />
       </Form.Item>
       <Button htmlType="button" onClick={() => setTitleExpanded(!titleExpanded)}>{titleExpanded ? '收起标题' : '添加标题（选填）'}</Button>

@@ -1,3 +1,4 @@
+import { RequiredField, RequiredLabel } from '../../../shared/required-label'
 import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -181,8 +182,8 @@ export function PostSeed({
             label: '发布仿真帖子',
             children: (
               <div>
-                <label className="seed-batch-field">批次名称（{rows.length} / 50 篇）
-                  <Input aria-label="批次名称" maxLength={100} value={name} disabled={locked}
+                <label className="seed-batch-field"><span><RequiredLabel>批次名称</RequiredLabel>（{rows.length} / 50 篇）</span>
+                  <Input aria-required aria-label="批次名称" maxLength={100} value={name} disabled={locked}
                     onChange={(event) => { setName(event.target.value); setPreview(undefined) }} />
                 </label>
                 {tags.isError && <Alert type="warning" title="标签列表加载失败，仍可手动输入标签" action={<Button disabled={locked} onClick={() => void tags.refetch()}>重试</Button>} />}
@@ -201,7 +202,7 @@ export function PostSeed({
                       <div className="seed-content">
                         <label>标题（选填）<Input aria-label={`标题 ${index + 1}`} placeholder="标题（选填）"
                           value={row.title} disabled={locked} onChange={(event) => edit(index, { title: event.target.value })} /></label>
-                        <label>正文<Input.TextArea aria-label={`正文 ${index + 1}`} rows={4} value={row.content}
+                        <label><RequiredLabel>正文</RequiredLabel><Input.TextArea aria-required aria-label={`正文 ${index + 1}`} rows={4} value={row.content}
                           disabled={locked} onChange={(event) => edit(index, { content: event.target.value })} /></label>
                         <label>标签（选填）<Select mode="tags" aria-label={`标签 ${index + 1}`} placeholder="选择或输入标签"
                           tokenSeparators={[',', '，']} value={row.tags} disabled={locked} loading={tags.isFetching}
@@ -506,13 +507,13 @@ export function PostSeed({
         }
       >
         <p>本批次帖子将下架且不能恢复公开。真实互动、作者和审计记录保留，不影响其他批次。</p>
-        <Input.TextArea
-          aria-label="撤销原因"
+        <RequiredField label="撤销原因">{field => <Input.TextArea
+          {...field}
           value={reason}
           maxLength={500}
           disabled={busy}
           onChange={(event) => setReason(event.target.value)}
-        />
+        />}</RequiredField>
       </Modal>
     </div>
   )

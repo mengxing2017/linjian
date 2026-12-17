@@ -1,3 +1,4 @@
+import { RequiredField } from '../../../shared/required-label'
 import dayjs from 'dayjs'
 import { RegistrationBlockConfirmation } from './registration-block-confirmation'
 import { registrationBlocksKey } from './api/client'
@@ -408,13 +409,13 @@ export function MiniappUsers({
                   <Alert type="warning" title="将撤销该账号的小程序会话，同一微信身份在封禁期间无法重新注册。" />
                   <Select aria-label="封禁时长" placeholder="选择封禁时长" value={banOption} onChange={setBanOption}
                     options={[...banOptions, { value: 'custom', label: '自定义' }]} style={{ minWidth: 180 }} />
-                  {banOption === 'custom' && <InputNumber aria-label="自定义封禁天数" placeholder="1–365 天" min={1} max={maxBanDays}
-                    precision={0} value={customDays} onChange={days => setCustomDays(days ?? undefined)} />}
+                  {banOption === 'custom' && <RequiredField label="自定义封禁天数">{field => <InputNumber {...field} placeholder="1–365 天" min={1} max={maxBanDays}
+                    precision={0} value={customDays} onChange={days => setCustomDays(days ?? undefined)} />}</RequiredField>}
                   {validDays && banDays !== undefined && <p>预计到期（北京时间）{formatAdminDateTime(new Date(Date.now() + banDays * daySeconds * 1000).toISOString())}</p>}
                 </>}
                 {action === 'adjust' && <>
                   <p>选择新的到期时间（浏览器本地时区）</p>
-                  <DatePicker aria-label="新的封禁到期时间" showTime value={deadline} onChange={setDeadline} />
+                  <RequiredField label="新的封禁到期时间">{field => <DatePicker {...field} showTime value={deadline} onChange={setDeadline} />}</RequiredField>
                   {validDeadline && <p>新到期时间（北京时间）{formatAdminDateTime(deadline?.toISOString())}</p>}
                 </>}
                 {action === 'unban' && <Alert type="warning" title={operation.target.ban_id
@@ -422,19 +423,19 @@ export function MiniappUsers({
                   : '将解除原账号封禁。现有微信注册禁令继续生效，用户需重新登录。'} />}
                 {action === 'mobile' && <p>这里只纠正历史联系号码，不改变微信手机号认证状态，也不授予普通用户发布资格。</p>}
                 {action === 'mobile' && (
-                  <Input
-                    aria-label="新手机号"
+                  <RequiredField label="新手机号">{field => <Input
+                    {...field}
                     value={value}
                     maxLength={11}
                     disabled={busy}
                     onChange={(e) => setValue(e.target.value)}
-                  />
+                  />}</RequiredField>
                 )}
                 {action === 'school' && (
                   <>
                     <p>不会搬迁历史内容；封禁状态保留，旧小程序会话撤销。实际变更学校会使已有待审换校申请失效，不代表学生证明审核通过。</p>
-                    <Select
-                      aria-label="新的所属学校"
+                    <RequiredField label="新的所属学校">{field => <Select
+                      {...field}
                       showSearch
                       optionFilterProp="label"
                       popupMatchSelectWidth={false}
@@ -443,17 +444,17 @@ export function MiniappUsers({
                       options={schools.map((s) => ({ value: s.id, label: s.name }))}
                       onChange={setValue}
                       disabled={busy}
-                    />
+                    />}</RequiredField>
                   </>
                 )}
-                <Input.TextArea
-                  aria-label="操作原因"
+                <RequiredField label="操作原因">{field => <Input.TextArea
+                  {...field}
                   placeholder="请填写原因"
                   value={reason}
                   maxLength={500}
                   disabled={busy}
                   onChange={(e) => setReason(e.target.value)}
-                />
+                />}</RequiredField>
                 </>}
           </Space>
         </Modal>

@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { Alert, Button, Drawer, Input, Select, Space, Table } from 'antd'
 import { useQuery } from '@tanstack/react-query'
@@ -97,7 +98,7 @@ function ReviewerQueue({ reviewer, schools }: QueueProps) {
           : <span>{selected.status === 'pending' ? '暂无可查看的认证材料' : '审核已结束，材料已不可查看'}</span>}
         {materialId && previewName && <MaterialPreview key={`${selected.id}:${materialId}`} materialId={materialId} name={previewName} busy={busy}
           onRefresh={() => run(() => inspect(selected.id))} />}
-        {(selected.status === 'pending' || selected.qualification_id) && <Input.TextArea aria-label="处理原因" placeholder="驳回或撤销时填写原因，请勿填写证件号码" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />}
+        {(selected.status === 'pending' || selected.qualification_id) && <div className="required-field"><RequiredLabel>驳回或撤销原因</RequiredLabel><Input.TextArea aria-label="处理原因" aria-required={selected.status !== 'pending'} placeholder="驳回或撤销时填写原因，请勿填写证件号码" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></div>}
       </Space>}
     </Drawer>
   </Space>

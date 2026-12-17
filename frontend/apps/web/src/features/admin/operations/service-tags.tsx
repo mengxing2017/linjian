@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, InputNumber, Space, Switch, Table } from 'antd'
@@ -72,7 +73,7 @@ export function ServiceTagManager() {
       footer={<div className="drawer-actions"><Button disabled={busy} onClick={close}>取消</Button><Button type="primary" htmlType="submit" form="service-tag-form" disabled={!form.name.trim()} loading={busy}>保存标签</Button></div>}>
       <form id="service-tag-form" onSubmit={event => { event.preventDefault(); void save() }}>
         <Space orientation="vertical" className="full-width">
-        <label className="service-editor-field">标签名称<Input aria-label="标签名称" maxLength={20} value={form.name} disabled={busy} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
+        <label className="service-editor-field"><RequiredLabel>标签名称</RequiredLabel><Input aria-required aria-label="标签名称" maxLength={20} value={form.name} disabled={busy} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
         <label className="service-editor-field">分区排序（数值越小越靠前）<InputNumber aria-label="分区排序" precision={0} min={-2147483648} max={2147483647} value={form.sort_order} disabled={busy} onChange={value => setForm({ ...form, sort_order: value ?? 0 })} /></label>
         <label>归档 <Switch aria-label="归档标签" disabled={busy} checked={form.archived} onChange={archived => setForm({ ...form, archived })} /></label>
         {error && <Alert type="error" title={error} />}

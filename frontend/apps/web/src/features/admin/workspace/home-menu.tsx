@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Flex, Input, Modal, Select, Space, Spin, Switch, Table, type MenuProps, type TableColumnsType } from 'antd'
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
@@ -249,7 +250,7 @@ function SchoolHomeMenu({ school, scope, access }: { school: string; scope: stri
     drawerTitle = '默认菜单'
     drawerContent = form ? <Space orientation="vertical" className="full-width">
       <p>设置小程序首页默认菜单的名称与显隐，不修改标签目录。</p>
-      <label className="home-menu-settings-field">菜单名称<Input aria-label="最新菜单名称" maxLength={50} value={form.latest_label}
+      <label className="home-menu-settings-field"><RequiredLabel required={access.settings}>菜单名称</RequiredLabel><Input aria-required={access.settings} aria-label="最新菜单名称" maxLength={50} value={form.latest_label}
         disabled={!access.settings || busy || conflict} onChange={event => setDrawer({ kind: 'settings', form: { ...form, latest_label: event.target.value } })} /></label>
       <Space><Switch aria-label="显示最新菜单" checked={form.latest_visible} disabled={!access.settings || busy || conflict}
         onChange={latest_visible => setDrawer({ kind: 'settings', form: { ...form, latest_visible } })} /><span>显示默认菜单</span></Space>
@@ -263,7 +264,7 @@ function SchoolHomeMenu({ school, scope, access }: { school: string; scope: stri
     drawerTitle = id ? '编辑标签' : '添加标签'
     drawerContent = <div className="form-grid">
       <p className="form-wide">改名不会修改历史帖子的标签，筛选新名称只匹配新名称。</p>
-      <label className="form-wide home-menu-settings-field">标签名称<Input aria-label="标签名称" value={form.name} maxLength={50} disabled={busy}
+      <label className="form-wide home-menu-settings-field"><RequiredLabel>标签名称</RequiredLabel><Input aria-required aria-label="标签名称" value={form.name} maxLength={50} disabled={busy}
         onChange={event => setDrawer({ ...drawer, form: { ...form, name: event.target.value } })} /></label>
       <label className="home-menu-settings-field">菜单状态<Select aria-label="菜单状态" popupMatchSelectWidth={false} value={form.menu_status} options={[...menuOptions]} disabled={busy}
         onChange={menu_status => setDrawer({ ...drawer, form: { ...form, menu_status } })} /></label>

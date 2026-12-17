@@ -1,3 +1,4 @@
+import { RequiredField } from '../../../shared/required-label'
 import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -170,14 +171,14 @@ export function PostRecommendation({
                   : '尚无推送记录'}
               </p>
               <p>确认后，将向本校配置的接收方推送这条帖子消息。接收方受理不代表消息已实际发送成功。</p>
-              <Input.TextArea
-                aria-label="再次推荐原因"
+              <RequiredField label="再次推荐原因">{field => <Input.TextArea
+                {...field}
                 value={reason}
                 disabled={busy || uncertain}
                 maxLength={500}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="请填写人工推荐原因"
-              />
+              />}</RequiredField>
               <Space>
                 <Button disabled={busy || uncertain} onClick={() => setOpen(false)}>
                   取消

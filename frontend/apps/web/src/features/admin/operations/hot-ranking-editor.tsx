@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, InputNumber, Modal, Select, Space } from 'antd'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -166,7 +167,7 @@ export function RecommendationEditor({ school, period, item, onSaved, onClose }:
         <label className="hot-ranking-drawer-field">榜单周期<Input value={periodOptions.find(option => option.value === period)?.label} readOnly /></label>
         {item ? <label className="hot-ranking-drawer-field">推荐帖子 ID<Input value={item.post_id} readOnly /></label> : <>
           <div className="hot-ranking-drawer-field">
-            <label htmlFor={postFieldId}><span className="hot-ranking-required-mark" aria-hidden="true">*</span>推荐帖子</label>
+            <label htmlFor={postFieldId}><RequiredLabel>推荐帖子</RequiredLabel></label>
             <Select<{ value: string; label: string }>
               id={postFieldId} aria-required="true" placeholder="输入帖子标题或 ID 搜索" disabled={busy} labelInValue
               value={selected && { value: selected.id, label: selected.title || selected.id }}
@@ -185,17 +186,17 @@ export function RecommendationEditor({ school, period, item, onSaved, onClose }:
           onChange={event => setForm({ ...form, start: event.target.value })} />
           {!item && <small className="hot-ranking-secondary">留空时，保存后立即生效。</small>}</label>
         <label className="hot-ranking-drawer-field">
-          <span><span className="hot-ranking-required-mark" aria-hidden="true">*</span>结束时间（北京时间）</span>
+          <span><RequiredLabel>结束时间（北京时间）</RequiredLabel></span>
           <Input type="datetime-local" aria-required="true" value={form.end} disabled={disabled}
             onChange={event => setForm({ ...form, end: event.target.value })} />
         </label>
         <div className="hot-ranking-drawer-field">
-          <label htmlFor={priorityFieldId}><span className="hot-ranking-required-mark" aria-hidden="true">*</span>推荐顺序（数字越小越靠前）</label>
+          <label htmlFor={priorityFieldId}><RequiredLabel>推荐顺序（数字越小越靠前）</RequiredLabel></label>
           <InputNumber id={priorityFieldId} aria-required="true" min={1} max={9999} precision={0} value={form.priority} disabled={disabled}
             onChange={priority => setForm({ ...form, priority })} />
         </div>
         <label className="hot-ranking-drawer-field">
-          <span><span className="hot-ranking-required-mark" aria-hidden="true">*</span>推荐理由</span>
+          <span><RequiredLabel>推荐理由</RequiredLabel></span>
           <Input.TextArea aria-required="true" maxLength={500} rows={3} value={form.reason} disabled={disabled}
             onChange={event => setForm({ ...form, reason: event.target.value })} />
         </label>

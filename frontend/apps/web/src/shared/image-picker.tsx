@@ -1,4 +1,5 @@
 import { PaginationControls } from './pagination-controls'
+import { RequiredLabel } from './required-label'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Select, Space, Upload } from 'antd'
@@ -9,6 +10,7 @@ interface ImagePickerProps {
   /** Upload success already guarantees server preparation; library selection still prepares. */
   uploadPrepared?: boolean
   disabled?: boolean
+  required?: boolean
   renderPreview?: (picture: Picture) => ReactNode
   pictureProblem?: (picture: Picture) => string | undefined
   accept?: string; hint?: string; validateFile?: (file: File) => Promise<void>; prepare?: (id: string) => Promise<void>
@@ -20,7 +22,7 @@ interface ImagePickerProps {
 export function ImagePicker(props: ImagePickerProps) {
   return <ScopedImagePicker key={props.scope} {...props} />
 }
-function ScopedImagePicker({ uploadPrepared = false, disabled = false, scope, label, value, onChange, onBusyChange, load, upload, source, pictureProblem, renderPreview, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
+function ScopedImagePicker({ uploadPrepared = false, disabled = false, required = false, scope, label, value, onChange, onBusyChange, load, upload, source, pictureProblem, renderPreview, accept = 'image/png,image/jpeg,image/gif,image/webp', hint = 'PNG / JPEG / GIF / WebP，最大 5 MiB。上传后保存表单生效。', validateFile, prepare }: ImagePickerProps) {
   const [page, setPage] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [retry, setRetry] = useState<File>()
   const [pendingPreparation, setPendingPreparation] = useState<Picture>()
@@ -117,7 +119,8 @@ function ScopedImagePicker({ uploadPrepared = false, disabled = false, scope, la
     }
   }
   return <Space orientation="vertical" className="full-width">
-    <Select aria-label={label} allowClear value={value ?? undefined} disabled={disabled || busy} placeholder="选择图片或上传本地文件"
+    {required && <RequiredLabel>{label}</RequiredLabel>}
+    <Select aria-label={label} aria-required={required || undefined} allowClear value={value ?? undefined} disabled={disabled || busy} placeholder="选择图片或上传本地文件"
       style={{ width: '100%' }} popupMatchSelectWidth={false} styles={{ popup: { root: { minWidth: 280 } } }}
       options={q.data?.items.map(v => ({ value: v.id, disabled: Boolean(pictureProblem?.(v)), label: <Space><img src={v.url ?? source(v.id)} alt="素材缩略图" width={36} height={28} /><span>{v.id.slice(0, 8)} · {v.width}×{v.height}{v.size_bytes ? ` · ${Math.ceil(v.size_bytes / 1024)} KiB` : ''}{pictureProblem?.(v) ? ` · ${pictureProblem(v)}` : ''}</span></Space> }))}
       onChange={id => void choose(id ?? null)} />

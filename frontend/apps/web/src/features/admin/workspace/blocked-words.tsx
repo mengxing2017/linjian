@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useSchoolPermission } from './permissions-context'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { useState } from 'react'
@@ -108,7 +109,7 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
       {drawerError && <Alert type="error" title={drawerError} />}
       {!school && active && editing !== undefined && <p>保存后，启用状态的词条对所有学校生效。</p>}
       <div className="form-grid">
-        <label>屏蔽词<Input value={word} maxLength={100} onChange={e=>setWord(e.target.value)} /></label>
+        <label><RequiredLabel>屏蔽词</RequiredLabel><Input aria-required value={word} maxLength={100} onChange={e=>setWord(e.target.value)} /></label>
         <label>启用 <Switch checked={active} onChange={setActive}/></label>
         <label className="form-wide">备注<Input.TextArea value={remark} maxLength={255} onChange={e=>setRemark(e.target.value)} /></label>
       </div>

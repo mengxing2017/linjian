@@ -130,6 +130,7 @@ function ContentForm({
       <Form.Item
         name="content"
         label="正文"
+        required
         rules={[{ validator: (_, value = '') => { const error = postFieldError('content', value); return error ? Promise.reject(new Error(error)) : Promise.resolve() } }]}
       >
         <EmojiTextarea school={school} limit={20000} disabled={blocked || busy || uploading} rows={8} placeholder="分享此刻的想法，或说说你想问的事……" />

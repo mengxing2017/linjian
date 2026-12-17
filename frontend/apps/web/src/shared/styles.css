@@ -1,6 +1,10 @@
 @import './fonts.css';
 @import './tokens.css';
 
+.required-label-tail { display: inline-block; white-space: nowrap; }
+.required-label-mark::after { content: '*'; color: var(--color-danger); margin-inline-start: var(--space-1); }
+.required-field { display: grid; gap: var(--space-1); min-width: 0; }
+
 :root {
   font-family: var(--font-family-sans);
   color: var(--color-text);

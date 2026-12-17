@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -187,21 +188,21 @@ export function HomeBannerEditor({ school, scopeName, item, readOnly, close, ref
       <fieldset className="home-banner-editor-fields" disabled={locked}>
         <section>
           <h3>广告内容</h3>
-          <label>广告标题<Input aria-label="广告标题" maxLength={100} value={form.title} onChange={event => change({ title: event.target.value })} /></label>
+          <label><RequiredLabel required={!readOnly}>广告标题</RequiredLabel><Input aria-required={!readOnly} aria-label="广告标题" maxLength={100} value={form.title} onChange={event => change({ title: event.target.value })} /></label>
           <label>展示说明（选填）<Input.TextArea value={form.content} maxLength={20000} rows={2} onChange={event => change({ content: event.target.value })} /></label>
-          {!readOnly && <MediaPicker school={school} context={context} label="横幅图片" disabled={locked}
+          {!readOnly && <MediaPicker school={school} context={context} label="横幅图片" required disabled={locked}
             hint="推荐 1500×500 px（3:1）、不超过 500 KiB。上传最大 5 MiB，实际以上传服务限制为准。"
             value={form.image_ref.id || null} onBusyChange={setUploading} onChange={id => change({ image_ref: { kind: 'asset', id: id ?? '' } })}
             renderPreview={picture => previewArea && createPortal(<BannerArtworkPreview picture={picture} title={form.title} details={target === 'post'} compact />, previewArea)} />}
         </section>
         <section>
           <h3>详情入口</h3><small>有帖子入口时点击横幅进入帖子；无详情入口时查看大图。</small>
-          <label>详情去向<Select aria-label="详情去向" disabled={locked} value={target} options={[
+          <label><RequiredLabel required={!readOnly && target === 'feed'}>详情去向</RequiredLabel><Select aria-required={!readOnly && target === 'feed'} aria-label="详情去向" disabled={locked} value={target} options={[
             { value: 'none', label: '无详情入口' }, ...(target === 'feed' ? [{ value: 'feed', label: '原小程序首页入口（已停用）', disabled: true }] : []),
             ...(school ? [{ value: 'post', label: '本校帖子' }] : []),
           ]} onChange={changeTarget} /></label>
           {target === 'feed' && <Alert type="warning" title="原小程序首页入口已停用，请重新选择详情去向" />}
-          {target === 'post' && <label>目标帖子<Select aria-label="目标帖子" disabled={locked} showSearch={{ filterOption: false, onSearch: setSearch }}
+          {target === 'post' && <label><RequiredLabel required={!readOnly}>目标帖子</RequiredLabel><Select aria-required={!readOnly} aria-label="目标帖子" disabled={locked} showSearch={{ filterOption: false, onSearch: setSearch }}
             placeholder="搜索本校已审核帖子" value={postId ?? undefined} loading={posts.isFetching} options={postOptions}
             onChange={(object_id, option) => {
               setSelectedPost(Array.isArray(option) ? undefined : option)

@@ -1,3 +1,4 @@
+import { RequiredField, RequiredLabel } from '../../../shared/required-label'
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Checkbox, Input, Modal, Space } from 'antd'
@@ -101,12 +102,12 @@ export function RegistrationBlockConfirmation({ target, onClose, refresh }: {
           ? '将禁止该微信身份重新注册，同时封禁此小程序账号并撤销会话。注销账号不会解除禁令。'
           : '只解除这一条记录，不解封原账号。若同一微信身份还有其他生效禁令，仍不能重新注册。'} />
         {!creating && <>
-          <Input aria-label="处置依据编号" placeholder="处置依据编号，例如 AP-231" maxLength={80} value={evidence} disabled={busy} onChange={event => setEvidence(event.target.value)} />
-          <Checkbox checked={checked} disabled={busy || !accountId} onChange={event => setChecked(event.target.checked)}>已核对可信材料与原论坛用户 ID 相符</Checkbox>
+          <RequiredField label="处置依据编号">{field => <Input {...field} placeholder="处置依据编号，例如 AP-231" maxLength={80} value={evidence} disabled={busy} onChange={event => setEvidence(event.target.value)} />}</RequiredField>
+          <Checkbox checked={checked} disabled={busy || !accountId} onChange={event => setChecked(event.target.checked)}><RequiredLabel>已核对可信材料与原论坛用户 ID 相符</RequiredLabel></Checkbox>
         </>}
-        <Input.TextArea aria-label="禁令操作原因" placeholder={creating ? '填写处置原因（可附证据编号）' : '填写解除理由'} maxLength={500} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} />
-        <Input.Password aria-label="当前管理员密码" placeholder="当前管理员密码" autoComplete="current-password" value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />
-        <Input aria-label="禁令最终确认" placeholder={`请输入「${phrase}」`} value={confirmation} disabled={busy} onChange={event => setConfirmation(event.target.value)} />
+        <RequiredField label="禁令操作原因">{field => <Input.TextArea {...field} placeholder={creating ? '填写处置原因（可附证据编号）' : '填写解除理由'} maxLength={500} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} />}</RequiredField>
+        <RequiredField label="当前管理员密码">{field => <Input.Password {...field} placeholder="当前管理员密码" autoComplete="current-password" value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />}</RequiredField>
+        <RequiredField label="禁令最终确认">{field => <Input {...field} placeholder={`请输入「${phrase}」`} value={confirmation} disabled={busy} onChange={event => setConfirmation(event.target.value)} />}</RequiredField>
       </>}
     </Space>
   </Modal>

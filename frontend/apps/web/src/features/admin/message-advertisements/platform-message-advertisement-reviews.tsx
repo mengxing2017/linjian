@@ -1,3 +1,4 @@
+import { RequiredLabel } from '../../../shared/required-label'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { useEffect, useRef, useState } from 'react'
@@ -97,7 +98,10 @@ export function AdvertisementReviewDetail({ revision, onClose, onDone }: { revis
       <pre aria-label="审核拼接示意" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`原有完整消息（示例）\n${detail.content}`}</pre>
       <Typography.Text type="secondary">示意不是实际发送预览；原消息加换行及广告超过 200 字符时整段省略广告。</Typography.Text>
       {detail.decision && <p>审核结果：{detail.decision.reason || '通过'}；审核人：{detail.decision.reviewer_id}；时间：{formatAdminDateTime(detail.decision.reviewed_at)}</p>}
-      <Input.TextArea aria-label="广告审核或下架说明" value={reason} disabled={busy} maxLength={500} placeholder="驳回及强制下架必须填写原因" onChange={event => setReason(event.target.value)} />
+      {!detail.config_deleted_at && (detail.status === 'pending' || detail.configuration) && <div className="required-field">
+        <RequiredLabel>{detail.status === 'pending' ? '驳回或强制下架说明' : '强制下架说明'}</RequiredLabel>
+        <Input.TextArea aria-label="广告审核或下架说明" aria-required={detail.status !== 'pending'} value={reason} disabled={busy} maxLength={500} placeholder="驳回及强制下架必须填写原因" onChange={event => setReason(event.target.value)} />
+      </div>}
       <Space wrap>
         {detail.status === 'pending' && <>
           <Button type="primary" disabled={busy || stale || !!detail.config_deleted_at} onClick={() => void decide('approve')}>通过审核</Button>
