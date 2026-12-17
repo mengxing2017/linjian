@@ -1,4 +1,4 @@
-import type { Client } from '../../http/client'
+import type { Cancellation, Client } from '../../http/client'
 import { decodeResource, invalidDocument, object } from '../../http/protocol'
 
 export type Kind = 'student' | 'merchant'
@@ -46,6 +46,6 @@ export function createVerificationsClient(client: Pick<Client, 'requestResource'
     decide: (item: Application, decision: 'approved' | 'rejected', reason: string) => client.requestResource(`${platform}/${segment(item.id)}/decisions`, 'POST', { revision: item.revision, decision, reason }),
     revoke: (id: string, reason: string) => client.requestResource(`/api/v1/platform/verification-qualifications/${segment(id)}/revocations`, 'POST', { reason }),
     number: (id: string) => client.requestResource<{ student_number: string }>(`${platform}/${segment(id)}/student-number`),
-    preview: (id: string, admin = false) => client.requestBinary(`/api/v1/${admin ? 'platform' : 'miniapp'}/verification-materials/${segment(id)}`),
+    preview: (id: string, admin = false, signal?: Cancellation) => client.requestBinary(`/api/v1/${admin ? 'platform' : 'miniapp'}/verification-materials/${segment(id)}`, signal),
   }
 }
