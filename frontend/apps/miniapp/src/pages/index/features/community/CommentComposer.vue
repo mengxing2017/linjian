@@ -94,7 +94,7 @@ defineExpose({ close })
         <view class="composer-handle" />
         <view class="composer-heading"><text>{{ replying ? '回复评论' : '写评论' }}</text><button class="composer-close lj-button--plain" @tap="requestClose">收起</button></view>
         <view v-if="replying && (!viewportHeight || !layout.cramped)" class="composer-context"><slot name="context" /></view>
-        <view v-if="viewportHeight && layout.cramped" class="composer-fallback"><text>空间不足，请收起键盘继续编辑</text><button class="lj-button--plain" @tap="collapseKeyboard">收起键盘</button></view>
+        <view v-if="viewportHeight && layout.cramped" class="composer-fallback"><text>空间不足，请收起键盘继续编辑</text><button class="lj-button--plain composer-fallback-button" @tap="collapseKeyboard">收起键盘</button></view>
         <EmojiEditor ref="editor" v-show="!viewportHeight || !layout.cramped" :model-value="modelValue" mode="comment" layout="external" :input-max-height="viewportHeight ? layout.inputMaxHeight : 158" :emoji-panel-height="viewportHeight ? layout.emojiHeight : 220" :active="open" :school="school" :limit="2000" :focus="focused" :disabled="disabled" :submit-disabled="submitDisabled" :submitting="submitting" :placeholder="placeholder" @update:model-value="emit('update:modelValue', $event)" @keyboard-height="keyboardChanged" @panel-change="panelChanged" @submit="emit('submit', $event)" @blur="focused = false">
           <template #after-input><scroll-view v-if="message" scroll-y class="composer-message" :style="{ height: unconfirmed ? '88px' : '48px' }"><slot name="message" /></scroll-view></template>
         </EmojiEditor>
@@ -111,5 +111,5 @@ defineExpose({ close })
 .composer-context { display: flex; align-items: center; gap: 8px; min-height: 44px; height: 44px; min-width: 0; font-size: 12px; color: #72807e; }
 .composer-message { margin-top: 4px; font-size: 12px; line-height: 20px; }
 .composer-fallback { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; font-size: 12px; }
-.composer-fallback button { min-height: 44px; min-width: 72px; font-size: 12px; }
+.composer-fallback .composer-fallback-button { min-height: 44px; min-width: 72px; font-size: 12px; }
 </style>

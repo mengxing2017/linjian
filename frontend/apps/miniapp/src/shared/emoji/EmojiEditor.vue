@@ -118,15 +118,15 @@ onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
     <slot name="after-input" />
     <view class="composer-controls" :class="{ 'composer-controls-fixed': mode === 'post' }" :style="mode === 'post' ? { bottom, display: active ? undefined : 'none', paddingBottom: keyboardHeight && !open ? '0px' : 'env(safe-area-inset-bottom)' } : undefined">
       <view class="emoji-toolbar">
-        <button v-if="!postCanvas" size="mini" :disabled="disabled || submitting" :aria-label="open ? '返回键盘' : '选择表情'" @touchstart="captureSelection" @tap="toggle">{{ open ? '键盘' : '表情' }}</button>
+        <button v-if="!postCanvas" class="emoji-toolbar-button" size="mini" :disabled="disabled || submitting" :aria-label="open ? '返回键盘' : '选择表情'" @touchstart="captureSelection" @tap="toggle">{{ open ? '键盘' : '表情' }}</button>
         <slot name="tools" />
         <text v-if="!postCanvas && (external || count > limit * .9)" class="composer-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
-        <button v-if="mode !== 'plain'" class="primary composer-submit" form-type="submit" :disabled="disabled || submitDisabled || submitting || !draft.trim() || over" :loading="submitting">{{ submitting ? (postCanvas ? `${submitLabel}中` : '发送中…') : submitLabel }}</button>
+        <button v-if="mode !== 'plain'" class="emoji-toolbar-button primary composer-submit" form-type="submit" :disabled="disabled || submitDisabled || submitting || !draft.trim() || over" :loading="submitting">{{ submitting ? (postCanvas ? `${submitLabel}中` : '发送中…') : submitLabel }}</button>
       </view>
       <text v-if="postCanvas && count > limit * .9" class="composer-canvas-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
       <text v-if="over || error" class="error">{{ over ? `最多 ${limit} 字，请删减后提交` : error }}</text>
       <scroll-view v-if="open" scroll-y class="emoji-panel" :style="external ? { height: `${emojiPanelHeight ?? 220}px`, maxHeight: 'none' } : undefined">
-        <view class="emoji-grid"><button v-for="item in platformEmoji" :key="item.id" :aria-label="item.label" :disabled="disabled" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
+        <view class="emoji-grid"><button v-for="item in platformEmoji" :key="item.id" class="emoji-cell" :aria-label="item.label" :disabled="disabled" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
         <text class="muted emoji-credits">Twemoji · CC BY 4.0 / Emojibase · MIT</text>
       </scroll-view>
     </view>
@@ -139,23 +139,23 @@ onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
 .composer-post .emoji-input { height: 420rpx; }
 .composer-canvas .emoji-input { height: auto; min-height: 224px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 16px; line-height: 1.8; }
 .composer-canvas .emoji-toolbar { min-height: 56px; gap: 4px; }
-.composer-canvas .emoji-toolbar button { min-height: 44px; }
+.composer-canvas .emoji-toolbar .emoji-toolbar-button { min-height: 44px; }
 .composer-canvas .composer-submit { min-height: 44px; min-width: 76px; font-size: 14px; }
 .composer-canvas-count { display: block; text-align: right; padding-bottom: 6px; font-size: 12px; }
 .composer-comment .emoji-input { height: 160rpx; border: 0; border-radius: 24rpx; background: #f5f6f8; padding: 20rpx; }
 .composer-controls { background: #fff; }
 .composer-controls-fixed { position: fixed; left: 0; right: 0; z-index: 50; padding: 0 24rpx; box-shadow: 0 -1px 0 #eef0f3; }
 .emoji-toolbar { display: flex; align-items: center; gap: 12rpx; min-height: 104rpx; font-size: 24rpx; }
-.emoji-toolbar button { margin: 0; min-width: 48px; min-height: var(--linjian-button-height); display: flex; align-items: center; justify-content: center; }
+.emoji-toolbar .emoji-toolbar-button { margin: 0; min-width: 48px; min-height: var(--linjian-button-height); display: flex; align-items: center; justify-content: center; }
 .emoji-toolbar .composer-submit { margin-left: auto; padding: 0 32rpx; border-radius: 40rpx; }
 .composer-count { margin-left: auto; }
 .emoji-panel { height: 440rpx; max-height: calc(100vh - 340rpx); }
 .emoji-grid { display: grid; grid-template-columns: repeat(6, minmax(44px, 1fr)); gap: 4rpx; }
-.emoji-grid button { min-height: 44px; min-width: 0; border: 0; padding: 0; margin: 0; width: 100%; font-size: 20px; background: #f8fafc; overflow-wrap: anywhere; line-height: 1.3; }
-.emoji-grid button::after { border: 0; }
+.emoji-grid .emoji-cell { min-height: 44px; min-width: 0; border: 0; padding: 0; margin: 0; width: 100%; font-size: 20px; background: #f8fafc; overflow-wrap: anywhere; line-height: 1.3; }
+.emoji-grid .emoji-cell::after { border: 0; }
 .composer-external .emoji-input { margin: 0 0 4px; padding: 14px; border: 1px solid #d8e5db; border-radius: 12px; background: #f6f9f5; font-size: 16px; line-height: 26px; color: #182a29; }
 .composer-external .emoji-toolbar { min-height: 52px; font-size: 12px; }
-.composer-external .emoji-toolbar button { min-height: 44px; min-width: 44px; font-size: 14px; }
+.composer-external .emoji-toolbar .emoji-toolbar-button { min-height: 44px; min-width: 44px; font-size: 14px; }
 .composer-external .composer-submit { min-width: 74px; padding: 0 18px; }
 .composer-external .composer-count { font-size: 12px; }
 </style>

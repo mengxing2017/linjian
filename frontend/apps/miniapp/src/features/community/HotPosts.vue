@@ -37,7 +37,7 @@ defineExpose({
     <view class="hot-posts-header">
       <text class="hot-posts-label">本校热榜</text>
       <button v-for="option in enabledPeriods.length > 1 ? enabledPeriods : []" :key="option"
-        class="header-button lj-button--multiline" size="mini" :aria-pressed="option === (selected === 'default' ? period : selected)" @tap="board.select(option)">{{ labels[option] }}</button>
+        class="header-button lj-button--multiline" :class="{ 'header-button--selected': option === (selected === 'default' ? period : selected) }" size="mini" :aria-pressed="option === (selected === 'default' ? period : selected)" @tap="board.select(option)">{{ labels[option] }}</button>
       <text v-if="enabledPeriods.length === 1">{{ labels[enabledPeriods[0]] }}</text>
       <button class="header-button lj-button--multiline" v-if="items.length > 1" size="mini" :aria-expanded="rowsPerPage === 3" @tap="board.setRowsPerPage(rowsPerPage === 1 ? 3 : 1)">{{ rowsPerPage === 1 ? '展开' : '收起' }}</button>
     </view>
@@ -70,7 +70,7 @@ defineExpose({
 .hot-posts-header { display: flex; align-items: center; gap: 8rpx; }
 .hot-posts-label { flex: 1; min-width: 0; font-size: var(--linjian-font-body); font-weight: 600; }
 .hot-posts-state { padding: 12rpx 0 20rpx; }
-.hot-posts-header button[aria-pressed=true] { font-weight: 700; }
+.hot-posts-header .header-button--selected { font-weight: 700; }
 .hot-posts-header .header-button { flex-shrink: 0; min-height: 44px; min-width: 44px; margin: 0; padding: 0 12rpx; line-height: 1.4; display: flex; align-items: center; justify-content: center; border: 0; font-size: 14px; line-height: 20px; background: transparent; }
 .hot-posts-header .header-button::after { border: 0; }
 </style>

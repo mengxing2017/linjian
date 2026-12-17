@@ -381,9 +381,9 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); editorActiv
       </template>
       <template #tools>
         <view class="publish-tools">
-        <button class="publish-tool" :disabled="busy || submitting || pickerOpen || !imageUploads?.canChoose" aria-label="添加图片" @tap="imageUploads?.choose()"><AppIcon name="camera" :size="40" /><text>图片{{ imageUploads?.count ? ` ${imageUploads.count}/9` : '' }}</text></button>
-        <button class="publish-tool" :disabled="busy || submitting || uploading || pickerOpen || !loaded || !!error || (!candidates.length && !tagNames.length && !tags.unresolved.length && !tagConfirmationRequired)" aria-label="选择标签" @tap="openTags"><text class="publish-tool-symbol" aria-hidden="true">#</text><text>标签</text></button>
-        <button class="publish-tool" :disabled="busy || submitting || pickerOpen || !loaded || !!error" aria-label="添加标题" @tap="openTitle"><text class="publish-tool-symbol" aria-hidden="true">T</text><text>标题</text></button>
+        <button class="publish-tool" :class="{ 'publish-tool--disabled': busy || submitting || pickerOpen || !imageUploads?.canChoose }" :disabled="busy || submitting || pickerOpen || !imageUploads?.canChoose" aria-label="添加图片" @tap="imageUploads?.choose()"><AppIcon name="camera" :size="40" /><text>图片{{ imageUploads?.count ? ` ${imageUploads.count}/9` : '' }}</text></button>
+        <button class="publish-tool" :class="{ 'publish-tool--disabled': busy || submitting || uploading || pickerOpen || !loaded || !!error || (!candidates.length && !tagNames.length && !tags.unresolved.length && !tagConfirmationRequired) }" :disabled="busy || submitting || uploading || pickerOpen || !loaded || !!error || (!candidates.length && !tagNames.length && !tags.unresolved.length && !tagConfirmationRequired)" aria-label="选择标签" @tap="openTags"><text class="publish-tool-symbol" aria-hidden="true">#</text><text>标签</text></button>
+        <button class="publish-tool" :class="{ 'publish-tool--disabled': busy || submitting || pickerOpen || !loaded || !!error }" :disabled="busy || submitting || pickerOpen || !loaded || !!error" aria-label="添加标题" @tap="openTitle"><text class="publish-tool-symbol" aria-hidden="true">T</text><text>标题</text></button>
         </view>
       </template>
     </EmojiEditor>
@@ -400,7 +400,7 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); editorActiv
 .publish-tool { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; min-width: 50px; min-height: 48px; margin: 0; padding: 3px 6px; border: 0; border-radius: 8px; background: transparent; color: #696a7d; font-size: 11px; line-height: 16px; }
 .publish-tool::after { border: 0; }
 .publish-tool-symbol { display: block; height: 20px; font-size: 21px; line-height: 20px; }
-.publish-tool[disabled] { background: transparent; opacity: .45; }
+.publish-tools .publish-tool--disabled { background: transparent; opacity: .45; }
 .publish-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .publish-tag { max-width: 100%; padding: 6px 9px; border-radius: 6px; background: #f4f1fa; color: #73688e; font-size: 12px; overflow-wrap: anywhere; }
 .publish-inline-error { display: block; margin-top: 12px; color: #b54a4a; font-size: 13px; line-height: 1.6; }

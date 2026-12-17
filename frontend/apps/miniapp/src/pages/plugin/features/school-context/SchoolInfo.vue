@@ -53,7 +53,7 @@ defineExpose({ show: () => load(), refresh: () => load(true) })
 .school-info-name { display: block; color: #202c3b; font-size: 44rpx; font-weight: 600; line-height: 1.4; white-space: normal; }
 .school-info-region { display: block; margin-top: 16rpx; color: #667085; font-size: 28rpx; line-height: 1.6; white-space: normal; }
 .school-info-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 24rpx; color: #667085; font-size: var(--linjian-font-body); line-height: 1.6; }
-.school-info-page button.school-info-retry { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: #285f65; font-size: 14px; line-height: 1.5; }
-.school-info-page button.school-info-retry::before, .school-info-page button.school-info-retry::after { border: 0; box-shadow: none; }
-.school-info-page button.school-info-retry-pressed { background: #edf3f2; }
+.school-info-page .school-info-retry { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: #285f65; font-size: 14px; line-height: 1.5; }
+.school-info-page .school-info-retry::before, .school-info-page .school-info-retry::after { border: 0; box-shadow: none; }
+.school-info-page .school-info-retry-pressed { background: #edf3f2; }
 </style>

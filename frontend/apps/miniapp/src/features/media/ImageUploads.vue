@@ -164,8 +164,8 @@ defineExpose({ choose, count, canChoose })
         <button class="feedback-remove" :disabled="busy || disabled" :aria-label="`移除截图 ${index + 1}`" @tap.stop="emit('update:modelValue', modelValue.filter((_, n) => n !== index))">×</button>
         <button v-if="index > 0" class="feedback-move" :disabled="busy || disabled" :aria-label="`前移截图 ${index + 1}`" @tap.stop="emit('update:modelValue', [...modelValue.slice(0, index - 1), source, modelValue[index - 1]!, ...modelValue.slice(index + 1)])">前移</button>
       </view>
-      <view v-for="item in processing" :key="item.key" class="feedback-image feedback-pending"><image :src="item.path" mode="aspectFill" /><text>上传中…</text></view>
-      <button v-for="item in failed" :key="item.key" class="feedback-image feedback-pending" :disabled="busy || disabled" :aria-label="`上传失败：${item.message}，点击重试或移除`" @tap="failedActions(item)"><image :src="item.path" mode="aspectFill" /><text>上传失败<br />点击处理</text></button>
+      <view v-for="item in processing" :key="item.key" class="feedback-image feedback-pending"><image class="feedback-pending-image" :src="item.path" mode="aspectFill" /><text class="feedback-pending-text">上传中…</text></view>
+      <button v-for="item in failed" :key="item.key" class="feedback-image feedback-pending" :disabled="busy || disabled" :aria-label="`上传失败：${item.message}，点击重试或移除`" @tap="failedActions(item)"><image class="feedback-pending-image" :src="item.path" mode="aspectFill" /><text class="feedback-pending-text">上传失败<br />点击处理</text></button>
       <button v-if="count < 9" class="feedback-add" :disabled="!canChoose" aria-label="添加截图" @tap="choose"><text class="feedback-plus">＋</text><text>添加截图</text></button>
     </view>
     <text v-if="busy" class="feedback-status">{{ stage || '图片处理中…' }}</text>
@@ -176,10 +176,10 @@ defineExpose({ choose, count, canChoose })
   <view v-if="composer" class="composer-images">
     <view v-for="(source, index) in modelValue" :key="source" class="composer-image">
       <PrivateImage :school="schoolContext.id" :source="assetIds ? mediaApi.source(schoolContext.id, source) : source" thumbnail crop />
-      <button class="composer-image-remove" :disabled="busy || disabled" :aria-label="`移除图片 ${index + 1}`" @tap.stop="emit('update:modelValue', modelValue.filter(value => value !== source))"><text>×</text></button>
+      <button class="composer-image-remove" :disabled="busy || disabled" :aria-label="`移除图片 ${index + 1}`" @tap.stop="emit('update:modelValue', modelValue.filter(value => value !== source))"><text class="composer-image-remove-text">×</text></button>
     </view>
-    <view v-for="item in processing" :key="item.key" class="composer-image composer-image-pending"><image :src="item.path" mode="aspectFill" /><text>处理中…</text></view>
-    <button v-for="item in failed" :key="item.key" class="composer-image composer-image-failed" :disabled="busy || disabled" aria-label="处理上传失败的图片" @tap="failedActions(item)"><image :src="item.path" mode="aspectFill" /><text>上传失败，点击处理</text></button>
+    <view v-for="item in processing" :key="item.key" class="composer-image composer-image-pending"><image class="composer-preview-image" :src="item.path" mode="aspectFill" /><text class="composer-preview-text">处理中…</text></view>
+    <button v-for="item in failed" :key="item.key" class="composer-image composer-image-failed" :disabled="busy || disabled" aria-label="处理上传失败的图片" @tap="failedActions(item)"><image class="composer-preview-image" :src="item.path" mode="aspectFill" /><text class="composer-preview-text">上传失败，点击处理</text></button>
   </view>
   <text v-if="composer && error" class="error">{{ error }}</text>
   <view v-if="!composer && !feedback" class="image-grid">
@@ -211,8 +211,8 @@ defineExpose({ choose, count, canChoose })
 .feedback-remove { right: 0; }
 .feedback-move { left: 0; font-size: 12px; }
 .feedback-pending { display: block; width: 100%; height: auto; padding: 0; margin: 0; border: 0; }
-.feedback-pending image { position: absolute; inset: 0; width: 100%; height: 100%; }
-.feedback-pending text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #24233099; color: #fff; font-size: 12px; }
+.feedback-pending .feedback-pending-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+.feedback-pending .feedback-pending-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #24233099; color: #fff; font-size: 12px; }
 .feedback-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 100%; min-width: 44px; min-height: 44px; aspect-ratio: 1; margin: 0; padding: 0; border: 1px dashed #c8d8cc; border-radius: 10px; background: #f9fbf9; color: #72877a; font-size: 12px; line-height: 1.3; }
 .feedback-plus { font-size: 27px; line-height: 1; }
 .feedback-status, .feedback-hint { display: block; margin-top: 8px; font-size: 12px; line-height: 1.5; color: #7a8880; }
@@ -221,8 +221,8 @@ defineExpose({ choose, count, canChoose })
 .composer-image { position: relative; min-width: 0; overflow: hidden; border-radius: 8px; }
 .composer-image-remove { position: absolute; top: 0; right: 0; z-index: 1; display: flex; justify-content: flex-end; align-items: flex-start; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 5px; border: 0; background: transparent; }
 .composer-image-remove::after, .composer-image-failed::after { border: 0; }
-.composer-image-remove text { display: flex; justify-content: center; align-items: center; width: 20px; height: 20px; border-radius: 50%; background: #242330b8; color: #fff; font-size: 18px; line-height: 20px; }
+.composer-image-remove .composer-image-remove-text { display: flex; justify-content: center; align-items: center; width: 20px; height: 20px; border-radius: 50%; background: #242330b8; color: #fff; font-size: 18px; line-height: 20px; }
 .composer-image-pending, .composer-image-failed { width: 100%; height: 0; padding: 0 0 100%; margin: 0; border: 0; background: #f3f3f7; }
-.composer-image-pending image, .composer-image-failed image { position: absolute; inset: 0; width: 100%; height: 100%; }
-.composer-image-pending text, .composer-image-failed text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #24233099; color: #fff; font-size: 12px; line-height: 1.6; white-space: pre-line; }
+.composer-image-pending .composer-preview-image, .composer-image-failed .composer-preview-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+.composer-image-pending .composer-preview-text, .composer-image-failed .composer-preview-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #24233099; color: #fff; font-size: 12px; line-height: 1.6; white-space: pre-line; }
 </style>

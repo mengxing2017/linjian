@@ -272,7 +272,7 @@ it('retains overlong Unicode input without truncation and uses local alignment s
   expect(findAll(mounted.root, node => node.props.class === 'primary info-primary')[0].props.disabled).toBe(true)
   const source = readFileSync(new URL('../src/pages/user/features/community/UserInfo.vue', import.meta.url), 'utf8')
   expect(source).toMatch(/<style scoped>/)
-  expect(source).toMatch(/button\.info-action, button\.info-primary, button\.info-recovery \{[^}]*width: 100%;[^}]*min-height: 44px;[^}]*text-align: left;/)
+  expect(source).toMatch(/\.user-info-page \.info-action, \.user-info-page \.info-primary, \.user-info-page \.info-recovery \{[^}]*width: 100%;[^}]*min-height: 44px;[^}]*text-align: left;/)
   expect(source).not.toMatch(/:deep|!important/)
   mounted.unmount()
 })

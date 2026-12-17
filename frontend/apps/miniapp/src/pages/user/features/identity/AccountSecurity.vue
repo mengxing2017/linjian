@@ -41,8 +41,8 @@ defineExpose({ show: () => policies.value?.show(), hide: () => policies.value?.h
 .security-group { min-width: 0; }
 .security-group-title { display: block; margin: 0 4rpx 12rpx; color: #596980; font-size: 26rpx; }
 .security-card { display: flex; flex-direction: column; gap: 12rpx; margin: 0; padding: 28rpx; min-width: 0; }
-button.security-action { display: flex; align-items: center; justify-content: space-between; align-self: stretch; width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; margin: 0; padding: 20rpx 24rpx; gap: 24rpx; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.6; font-size: 28rpx; border: 0; background: transparent; }
-button.security-action::after { border: 0; }
+.security-page .security-action { display: flex; align-items: center; justify-content: space-between; align-self: stretch; width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; margin: 0; padding: 20rpx 24rpx; gap: 24rpx; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.6; font-size: 28rpx; border: 0; background: transparent; }
+.security-page .security-action::after { border: 0; }
 .security-copy { display: flex; flex: 1; flex-direction: column; gap: 4rpx; min-width: 0; }
 .security-action-title { font-weight: 500; }
 .security-danger .security-action-title { color: #b83b48; }

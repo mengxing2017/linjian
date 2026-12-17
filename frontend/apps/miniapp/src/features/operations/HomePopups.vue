@@ -182,13 +182,13 @@ onUnmounted(reset)
   <view>
     <view v-if="visible && selected" class="popup-mask" @touchmove.stop.prevent @tap="close">
       <view class="popup-dialog" role="dialog" aria-modal="true" :aria-label="selected.title" @tap.stop>
-        <view class="popup-heading"><text>{{ selected.title }}</text><button class="lj-button--plain" @tap="close">关闭</button></view>
+        <view class="popup-heading"><text>{{ selected.title }}</text><button class="lj-button--plain popup-close" @tap="close">关闭</button></view>
         <scroll-view scroll-y class="popup-content">
           <text class="popup-body">{{ selected.content }}</text>
           <text v-if="loading">图片加载中…</text>
-          <button v-if="error" @tap="load">{{ error }}，点击重试</button>
-          <image v-if="source" :key="loadTurn" :src="source" :data-turn="loadTurn" :aria-label="selected.alt || selected.title" :show-menu-by-longpress="selected.style === 'qrcode'" mode="aspectFit" @load="shown(imageTurn($event))" @error="failImage(imageTurn($event))" @tap="rendered && overlay.previewQr(overlayId)" />
-          <button v-if="selected.action.kind !== 'none'" :disabled="!selected.action_available" @tap="action">{{ selected.action_available ? selected.action_label || '查看详情' : '详情暂不可用' }}</button>
+          <button v-if="error" class="popup-action" @tap="load">{{ error }}，点击重试</button>
+          <image v-if="source" class="popup-image" :key="loadTurn" :src="source" :data-turn="loadTurn" :aria-label="selected.alt || selected.title" :show-menu-by-longpress="selected.style === 'qrcode'" mode="aspectFit" @load="shown(imageTurn($event))" @error="failImage(imageTurn($event))" @tap="rendered && overlay.previewQr(overlayId)" />
+          <button v-if="selected.action.kind !== 'none'" class="popup-action" :disabled="!selected.action_available" @tap="action">{{ selected.action_available ? selected.action_label || '查看详情' : '详情暂不可用' }}</button>
         </scroll-view>
       </view>
     </view>
@@ -200,9 +200,9 @@ onUnmounted(reset)
 .popup-mask { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .5); }
 .popup-dialog { display: flex; flex-direction: column; width: 86%; max-height: 82vh; padding: 24rpx; border-radius: 20rpx; background: white; box-sizing: border-box; }
 .popup-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; font-weight: 600; overflow-wrap: anywhere; }
-.popup-heading button { flex: none; margin: 0; }
+.popup-heading .popup-close { flex: none; margin: 0; }
 .popup-content { max-height: 65vh; }
 .popup-body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.popup-content image { display: block; width: 100%; height: 440rpx; }
-.popup-content button { margin: 8rpx 0; }
+.popup-image { display: block; width: 100%; height: 440rpx; }
+.popup-action { margin: 8rpx 0; }
 </style>

@@ -41,11 +41,11 @@ it('left-aligns the member identity and matches the homepage follow button appea
   const source = readFileSync(new URL('../src/pages/user/features/community/UserRelations.vue', import.meta.url), 'utf8')
   const home = readFileSync(new URL('../src/pages/user/features/community/UserHome.vue', import.meta.url), 'utf8')
   expect(source.match(/\.member-button\s*\{([^}]+)\}/)?.[1]).toContain('justify-content: flex-start')
-  const buttonRule = source.match(/button\.follow-button\s*\{([^}]+)\}/)?.[1] ?? ''
+  const buttonRule = source.match(/\.relation-row \.follow-button\s*\{([^}]+)\}/)?.[1] ?? ''
   const homeRule = home.match(/\.relationship-button\s*\{([^}]+)\}/)?.[1] ?? ''
   expect(buttonRule).toContain('flex-shrink: 0')
   expect(buttonRule.replace('flex-shrink: 0;', '').trim()).toBe(homeRule.trim())
-  expect(source.match(/button\.follow-button\.followed\s*\{([^}]+)\}/)?.[1]).toBe(home.match(/\.relationship-button\.followed\s*\{([^}]+)\}/)?.[1])
+  expect(source.match(/\.relation-row \.follow-button\.followed\s*\{([^}]+)\}/)?.[1]).toBe(home.match(/\.relationship-button\.followed\s*\{([^}]+)\}/)?.[1])
 })
 
 it.each([

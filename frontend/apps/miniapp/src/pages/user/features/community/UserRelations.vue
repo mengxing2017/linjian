@@ -86,8 +86,8 @@ defineExpose({ show, hide, refresh: show, loadMore: () => load(true) })
 .relations-scope-note { margin-bottom: 16rpx; }
 .member-button { display: flex; align-items: center; justify-content: flex-start; gap: 20rpx; flex: 1; min-width: 0; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; text-align: left; font-size: 28rpx; }
 .nickname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.follow-button { flex-shrink: 0; min-height: 44px; min-width: 80px; padding: 0 16rpx; margin: 0; font-size: 24rpx; background: var(--primary, #177d69); color: #fff; border: 0; }
-button.follow-button.followed { background: #eef5ef; color: #177d69; }
+.relation-row .follow-button { flex-shrink: 0; min-height: 44px; min-width: 80px; padding: 0 16rpx; margin: 0; font-size: 24rpx; background: var(--primary, #177d69); color: #fff; border: 0; }
+.relation-row .follow-button.followed { background: #eef5ef; color: #177d69; }
 .load-more { min-height: 44px; background: transparent; border: 0; font-size: 28rpx; }
-button::after { border: 0; }
+.member-button::after, .relation-row .follow-button::after, .load-more::after { border: 0; }
 </style>

@@ -197,7 +197,7 @@ defineExpose({ show: load, hide })
           <text id="feedback-type-label" class="field-label"><text class="required">*</text> 反馈类型（必填）</text>
           <radio-group name="feedback_type" class="type-options" aria-labelledby="feedback-type-label" :aria-invalid="!!fieldErrors.feedback_type" aria-describedby="feedback-type-error" @change="chooseType">
             <label v-for="type in types" :key="type.value" class="type-option" :class="{ selected: feedbackType === type.value }">
-              <radio :value="type.value" :checked="feedbackType === type.value" :disabled="locked" />{{ type.label }}
+              <radio class="type-option-radio" :value="type.value" :checked="feedbackType === type.value" :disabled="locked" />{{ type.label }}
             </label>
           </radio-group>
           <text v-if="fieldErrors.feedback_type" id="feedback-type-error" class="error">{{ fieldErrors.feedback_type }}</text>
@@ -243,7 +243,7 @@ defineExpose({ show: load, hide })
 .type-options { display: flex; flex-wrap: nowrap; gap: 6rpx; }
 .type-option { display: flex; flex: 1; min-width: 0; justify-content: center; align-items: center; min-height: 44px; padding: 0 2rpx; border: 1px solid #dbe5f4; border-radius: 12rpx; font-size: 12px; white-space: nowrap; }
 .type-option.selected { border-color: var(--primary); }
-.type-option radio { width: 20px; flex: none; transform: scale(.7); }
+.type-option .type-option-radio { width: 20px; flex: none; transform: scale(.7); }
 .feedback-editor { box-sizing: border-box; width: 100%; height: 240rpx; min-height: 120px; }
 .feedback-attachments { display: flex; flex-direction: column; gap: 10px; }
 .attachment-heading { display: flex; justify-content: space-between; align-items: center; }

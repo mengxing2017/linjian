@@ -362,7 +362,7 @@ defineExpose({
         <button class="lj-button--multiline lj-button--plain" v-if="more" :disabled="busy || loadingMore" @tap="detail.next()">{{ page % 3 === 0 ? '下一组评论' : '更多评论' }}</button>
       </view>
       <view v-if="!editorOpen && !keyboardHeight" class="post-actions">
-        <button class="write-comment action-button lj-button--plain" :disabled="busy || !canInteract" aria-label="写评论" @tap="focusComment()"><AppIcon name="posts" :size="34" /><text>写下你的评论…</text></button>
+        <button class="write-comment action-button lj-button--plain" :class="{ 'write-comment--disabled': busy || !canInteract }" :disabled="busy || !canInteract" aria-label="写评论" @tap="focusComment()"><AppIcon name="posts" :size="34" /><text class="write-comment-label">写下你的评论…</text></button>
         <PostActions mode="detail" :like-count="post.like_count" :comment-count="post.comment_count" :liked="!!interaction?.liked" :busy="operation === 'reaction'" :can-like="!busy && canInteract" :can-share="canShare" @like="detail.react('like')" @comment="scrollComments()" />
       </view>
       <CommentComposer ref="composer" :key="key()" v-model="content" :open="editorOpen" :school="props.school" :replying="!!parent" :disabled="busy || !canInteract" :submit-disabled="commentUnconfirmed || !!(parent && !replyValid)" :submitting="operation === 'comment'" :placeholder="parent ? `回复 @${parent.authorName}` : '友善交流，留下你的评论'" :message="!!error || commentUnconfirmed" :unconfirmed="commentUnconfirmed" @keyboard-height="keyboardHeight = $event" @submit="submitComment" @close="closeEditor">
@@ -385,8 +385,8 @@ defineExpose({
 .post-actions .action-button { display: flex; align-items: center; justify-content: center; gap: 4rpx; min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; background: transparent; font-size: 14px; line-height: 20px; border: 0; }
 .post-actions .action-button::after { border: 0; }
 .post-actions .write-comment { min-width: 0; flex: 1; justify-content: flex-start; gap: 8px; padding: 0 12px; border-radius: 22px; background: #f1f5f3; color: #84918b; text-align: left; }
-.post-actions .write-comment text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.post-actions .write-comment[disabled] { opacity: .42; }
+.post-actions .write-comment .write-comment-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-actions .write-comment.write-comment--disabled { opacity: .42; }
 .detail-page .mini-button { min-height: var(--linjian-button-height); min-width: 48px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 20px; }
 .detail-page .post-more-button { width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #6b7280; font-size: 40rpx; }
 .post-more-button::after { border: none; }

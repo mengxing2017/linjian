@@ -182,5 +182,5 @@ defineExpose({ show: () => show(), hide: () => { contentClock.stop(); home.hide(
 .comment-summary { display: flex; flex-direction: column; gap: 20rpx; font-size: 28rpx; line-height: 1.7; }
 .comment-reference { display: flex; flex-direction: column; text-align: left; gap: 8rpx; padding: 20rpx; margin: 0; background: #f5f6f8; color: #737780; border: 0; font-size: 24rpx; line-height: 1.7; }
 .load-more { width: 100%; }
-button::after { border: 0; }
+.avatar-button::after, .relationship-button::after, .stat::after, .text-action::after, .comment-reference::after, .load-more::after { border: 0; }
 </style>
