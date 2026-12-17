@@ -9,8 +9,8 @@ import { openUserHome } from '../../../../features/community/user-home-navigatio
 import { formatContentTime, formatContentTimestamp } from '../../../../shared/content-date'
 import { useContentClock } from '../../../../shared/use-content-clock'
 const now = useContentClock()
-const props = defineProps<{ item: CommentListItem; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean; uncertain?: boolean }>()
-const emit = defineEmits<{ reply: [item: Comment]; copy: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string] }>()
+const props = defineProps<{ item: CommentListItem; userId?: string; busy: boolean; canInteract: boolean; highlighted?: boolean; preferenceBusy?: boolean; likeBusy?: boolean; uncertain?: boolean }>()
+const emit = defineEmits<{ reply: [item: Comment]; copy: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string]; like: [item: Comment] }>()
 const quoteOpen = ref(false)
 const available = computed(() => !isPersonallyHidden(props.item) && props.item.reply_context?.state === 'available' && props.item.reply_context.account_state !== 'cancelled')
 const canReply = computed(() => !isPersonallyHidden(props.item) && props.item.audit_status === 'approved' && props.item.visibility === 'visible' && !props.item.deleted && !!props.item.author_id && props.item.account_state !== 'cancelled')
@@ -55,6 +55,11 @@ async function openMore() {
       <view class="comment-actions">
         <text class="comment-date" :aria-label="`发布于${formatContentTimestamp(item.created_at)}`">{{ formatContentTime(item.created_at, new Date(now)) }}</text>
         <button class="text-action" v-if="canReply" :disabled="busy || !canInteract" @tap="emit('reply', item)">回复</button>
+        <button v-if="canReply && item.like_count !== undefined" class="text-action comment-like lj-button--plain"
+          :aria-label="`${item.liked ? '取消评论点赞' : '点赞评论'}，${item.like_count} 个赞`" :aria-pressed="!!item.liked"
+          :disabled="busy || likeBusy || !canInteract || !item.can_like" @tap.stop="emit('like', item)">
+          <AppIcon name="like" :selected="item.liked" :size="30" /><text>{{ item.like_count }}</text>
+        </button>
         <button v-if="item.author_id !== userId && item.audit_status === 'approved'" class="dislike-action" aria-label="不喜欢此评论" :disabled="busy || preferenceBusy" @tap.stop="emit('dislike', item)"><view class="dislike-icon"><AppIcon name="dislike" :size="36" /></view></button>
       </view>
     </view>
@@ -80,6 +85,7 @@ async function openMore() {
 .comment-date { flex-shrink: 0; }
 .comment-item .text-action, .comment-item .dislike-action { min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; display: inline-flex; align-items: center; justify-content: center; color: #737780; background: transparent; border: 0; border-radius: 0; font-size: 14px; line-height: 20px; }
 .comment-item .dislike-action { margin-left: auto; }
+.comment-item .comment-like { gap: 4rpx; }
 .dislike-icon { display: flex; }
 .dislike-icon :deep(.app-icon) { margin-right: 0; }
 .comment-item .author-home-button::after, .comment-item .comment-more::after, .comment-item .reply-target::after, .comment-item .text-action::after, .comment-item .dislike-action::after { border: 0; }

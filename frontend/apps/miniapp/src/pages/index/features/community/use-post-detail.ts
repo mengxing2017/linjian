@@ -5,9 +5,9 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { mergePageWindow } from '../../../../shared/page-window'
 import { createCommentThreads } from './comment-threads'
 import { contentPreferenceVersion, isPostHidden, mergePostState, postStateVersion, publishPostState } from '../../../../features/community/post-invalidations'
-import type { communityApi, CommunityPost, Comment, CommentListItem, PostInteractionState } from '../../../../features/community/api'
+import { isPersonallyHidden, type communityApi, type CommunityPost, type Comment, type CommentListItem, type PostInteractionState } from '../../../../features/community/api'
 
-type DetailApi = Pick<typeof communityApi, 'post' | 'interactionState' | 'commentThreads' | 'commentReplies' | 'commentContext' | 'react' | 'follow' | 'comment' | 'deleteComment'> & Partial<Pick<typeof communityApi, 'setContentPreference' | 'contentPreference'>>
+type DetailApi = Pick<typeof communityApi, 'post' | 'interactionState' | 'commentThreads' | 'commentReplies' | 'commentContext' | 'react' | 'follow' | 'comment' | 'deleteComment'> & Partial<Pick<typeof communityApi, 'setContentPreference' | 'contentPreference' | 'setCommentLike'>>
 interface Environment {
   api: DetailApi
   school: () => string
@@ -33,6 +33,8 @@ export function createPostDetail(env: Environment) {
   const preferenceUnconfirmed = ref<string[]>([])
   const replyValid = ref(true)
   const commentUnconfirmed = ref(false)
+  const commentLikeStates = shallowRef(new Map<string, Pick<Comment, 'liked' | 'like_count'>>())
+  const commentLikePending = shallowRef(new Set<string>())
   let draftRevision = 0, displayGeneration = 0
   const stopDraftWatch = watch([content, parent], () => { draftRevision++ }, { flush: 'sync' })
   const loading = ref(false)
@@ -53,7 +55,7 @@ export function createPostDetail(env: Environment) {
   const canInteract = computed(() => visible.value && validated.value && !!interaction.value?.can_interact)
   const canShare = computed(() => visible.value && validated.value && !!interaction.value?.can_share)
   const board = createCommentThreads({ api: env.api, school: env.school, post: env.id, key: env.key, allowed: () => visible.value && validated.value && !!post.value && (interaction.value?.audience === 'author_only' || (interaction.value?.audit_status === 'approved' && interaction.value.visibility === 'visible')), failure: env.failure, onHidden: (id, type) => { if (type === 'post') { personallyHidden.value = true; post.value = undefined; interaction.value = undefined; clearComments() } else hiddenComment.value = id } })
-  function clearComments() { comments.value = []; board.clear(); more.value = false }
+  function clearComments() { comments.value = []; board.clear(); more.value = false; commentLikeStates.value = new Map() }
   function token() {
     const turn = generation
     const scope = env.key()
@@ -121,6 +123,7 @@ export function createPostDetail(env: Environment) {
     const started = postStateVersion()
     if (busy.value || disposed) return
     generation++
+    commentLikePending.value = new Set()
     const stateTurn = ++stateGeneration
     const current = token()
     const commentsTurn = ++commentGeneration
@@ -147,6 +150,7 @@ export function createPostDetail(env: Environment) {
       hiddenComment.value = ''
       post.value = item
       if (result && commentsTurn === commentGeneration) {
+        commentLikeStates.value = new Map()
         comments.value = result.items.flatMap(item => item.root ? [item.root] : [])
         board.apply(result.items, 0, 1)
         page.value = 1
@@ -240,6 +244,26 @@ export function createPostDetail(env: Environment) {
     const desired = !(kind === 'like' ? interaction.value?.liked : interaction.value?.collected)
     return write('reaction', () => env.api.react(env.school(), env.id(), kind, desired), undefined, false, kind === 'like' && desired)
   }
+  function commentWithLike(item: CommentListItem): CommentListItem {
+    if (isPersonallyHidden(item) || item.like_count === undefined) return item
+    const state = commentLikeStates.value.get(item.id)
+    return state ? { ...item, ...state } : item
+  }
+  async function toggleCommentLike(item: Comment) {
+    if (!env.api.setCommentLike || !canInteract.value || busy.value || !item.can_like || commentLikePending.value.has(item.id)) return
+    const current = token()
+    const school = env.school(), postId = env.id()
+    commentLikePending.value = new Set(commentLikePending.value).add(item.id)
+    try {
+      const desired = !(commentLikeStates.value.get(item.id) ?? item).liked
+      const state = await env.api.setCommentLike(school, postId, item.id, desired)
+      if (current()) commentLikeStates.value = new Map(commentLikeStates.value).set(item.id, { liked: state.liked, like_count: state.like_count })
+    } catch (cause) {
+      if (current()) env.notify(env.failure(cause) || '评论点赞操作失败，请重试')
+    } finally {
+      if (current()) commentLikePending.value = new Set([...commentLikePending.value].filter(id => id !== item.id))
+    }
+  }
   function follow() {
     if (!post.value?.author_id) return Promise.resolve()
     const author = post.value.author_id
@@ -307,6 +331,7 @@ export function createPostDetail(env: Environment) {
     preferenceUnconfirmed.value = []
     commentUnconfirmed.value = false
     replyValid.value = true
+    commentLikePending.value = new Set()
     interaction.value = undefined
     clearComments()
     content.value = ''
@@ -368,6 +393,7 @@ export function createPostDetail(env: Environment) {
     post, interaction, comments, content, parent, error, personallyHidden, hiddenComment, preferencePending, preferenceUnconfirmed, replyValid, commentUnconfirmed, preference, loading, loadingMore, operation, more, busy, canInteract, canShare, page,
     restorePreference: (type: 'post' | 'comment', id: string) => preference(type, id, preferenceUnconfirmed.value.includes(`${type}:${id}`)),
     load, resume, react, follow, comment, removeComment, next, loadComments, reply, reset,
+    commentWithLike, commentLikePending, toggleCommentLike,
     threads: board.threads, targetComment: board.target, locating: board.locating, locateError: board.locateError,
     loadReplies: board.loadReplies, collapseThread: board.collapse, locateComment: (id: string) => { hiddenComment.value = ''; return board.locate(id) },
     cancelReply: () => { if (!busy.value) { parent.value = undefined; replyValid.value = true } },
@@ -376,7 +402,7 @@ export function createPostDetail(env: Environment) {
       if (preferenceRevision !== contentPreferenceVersion() || isPostHidden(env.scope?.() ?? env.key(), env.school(), env.id())) {
         preferenceRevision = contentPreferenceVersion()
         generation++; stateGeneration++; commentGeneration++; fullLoad = undefined
-        loading.value = false; loadingMore.value = false; operation.value = ''; preferencePending.value = []
+        loading.value = false; loadingMore.value = false; operation.value = ''; preferencePending.value = []; commentLikePending.value = new Set()
         personallyHidden.value = isPostHidden(env.scope?.() ?? env.key(), env.school(), env.id())
         post.value = undefined; interaction.value = undefined; clearComments(); parent.value = undefined
       }
