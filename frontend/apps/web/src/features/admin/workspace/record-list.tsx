@@ -33,6 +33,8 @@ interface RecordListProps<T extends Row = Row> {
   rowActions?: (record: T, close: () => void) => ReactNode
   paginated?: boolean
   loader?: (school: string, query: string, signal?: AbortSignal) => ReturnType<typeof workspace.list<T>>
+  detailLoader?: (school: string, id: string, signal?: AbortSignal) => Promise<T>
+  loadDetailsFor?: (record: T) => boolean
   showCreatedAt?: boolean
   searchPlaceholder?: string
   scrollWidth?: number
@@ -41,7 +43,7 @@ interface RecordListProps<T extends Row = Row> {
 
 export function RecordList<T extends Row = Row>({
   school, resource, columns, detail, status, onStatusChange, filters, actions, extraQuery,
-  rowActions, paginated = true, scrollWidth = 1030, actionWidth = 150, loader, showCreatedAt = true, searchPlaceholder = '搜索标题或正文',
+  rowActions, paginated = true, scrollWidth = 1030, actionWidth = 150, loader, detailLoader, loadDetailsFor, showCreatedAt = true, searchPlaceholder = '搜索标题或正文',
 }: RecordListProps<T>) {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
@@ -56,6 +58,18 @@ export function RecordList<T extends Row = Row>({
   })
   const close = () => setSelectedId(undefined)
   const selected = q.data?.items.find(record => record.id === selectedId)
+  const shouldLoadDetail = !!(selected && detailLoader && (loadDetailsFor?.(selected) ?? true))
+  const detailQuery = useQuery({
+    queryKey: ['business', school, resource, 'detail', selectedId],
+    queryFn: ({ signal }) => detailLoader!(school, selectedId!, signal),
+    enabled: shouldLoadDetail,
+  })
+  const detailRecord = shouldLoadDetail ? detailQuery.data : selected
+  const reload = async () => {
+    if (!shouldLoadDetail) return (await q.refetch()).isSuccess
+    const [list, item] = await Promise.all([q.refetch(), detailQuery.refetch()])
+    return list.isSuccess && item.isSuccess
+  }
   return (
     <>
       {q.error && <Alert type="error" title={q.error.message} />}
@@ -87,7 +101,9 @@ export function RecordList<T extends Row = Row>({
         />
       </ListPanel>
       {selected && <Drawer key={selected.id} open size="large" title={recordName(selected)} onClose={close}>
-        {detail({ record: selected, close, reload: async () => (await q.refetch()).isSuccess })}
+        {shouldLoadDetail && detailQuery.error && <Alert type="error" title={detailQuery.error.message} action={<Button onClick={() => void detailQuery.refetch()}>重试</Button>} />}
+        {shouldLoadDetail && detailQuery.isPending && !detailQuery.error && <p role="status">正在加载详情…</p>}
+        {detailRecord && detail({ record: detailRecord, close, reload })}
       </Drawer>}
     </>
   )
@@ -100,7 +116,7 @@ function recordName(row: Row) {
   return label(row.title ?? row.name ?? row.group_name ?? row.display_name ?? row.action) || row.id
 }
 
-export function recordTitleColumn(open: (id: string) => void, title = '标题 / 名称'): TableColumnsType<Row>[number] {
+export function recordTitleColumn<T extends Row = Row>(open: (id: string) => void, title = '标题 / 名称'): TableColumnsType<T>[number] {
   return { title, key: 'title', width: 240, render: (_, row) => <Button className="record-title" type="link" onClick={() => open(row.id)}>
     {<EmojiText text={recordName(row)} segments={row.post_display_label_segments ?? row.title_segments} />}
   </Button> }
