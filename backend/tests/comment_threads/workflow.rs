@@ -190,6 +190,52 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     assert_eq!(threads.len(), 1);
     assert_eq!(threads[0]["reply_count"], 36);
     assert_eq!(threads[0]["replies"].as_array().unwrap().len(), 2);
+    assert_eq!(threads[0]["root"]["can_like"], true);
+    let rival = Uuid::new_v4();
+    sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status) VALUES($1,$2,$3,$4,'较新讨论','approved')")
+        .bind(rival).bind(school).bind(post).bind(users[2].0).execute(&pool).await.unwrap();
+    let (first, repeated) = tokio::join!(
+        app.community
+            .set_comment_like(&users[2].1, school, rival, true),
+        app.community
+            .set_comment_like(&users[2].1, school, rival, true)
+    );
+    assert_eq!(first.unwrap().like_count, 1);
+    assert_eq!(repeated.unwrap().like_count, 1);
+    let first_page = app
+        .community
+        .comment_threads(
+            &users[2].1,
+            school,
+            post,
+            Page {
+                page_size: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(first_page[0]["id"], root.to_string());
+    assert_eq!(first_page[1]["id"], rival.to_string());
+    assert_eq!(first_page[1]["root"]["liked"], true);
+    let state = app
+        .community
+        .set_comment_like(&users[2].1, school, rival, false)
+        .await
+        .unwrap();
+    assert!(!state.liked);
+    assert_eq!(state.like_count, 0);
+    assert!(
+        app.community
+            .set_comment_like(&actor, other, rival, true)
+            .await
+            .is_err()
+    );
+    sqlx::query("UPDATE comments SET deleted=true WHERE id=$1")
+        .bind(rival)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert!(
         app.community
             .comment_context(&users[2].1, other, post, last)
