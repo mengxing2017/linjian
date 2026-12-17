@@ -340,6 +340,35 @@ it('retains a failed comment draft in the editor and closes it after successful 
   mounted.unmount()
 })
 
+it('updates the native draft warning only when the draft changes between empty and nonempty', async () => {
+  const enable = vi.fn(), disable = vi.fn()
+  vi.stubGlobal('wx', { enableAlertBeforeUnload: enable, disableAlertBeforeUnload: disable })
+  const { mounted, button } = await setup()
+  tap(button('写评论')); await nextTick()
+  const input = () => findAll(mounted.root, node => node.type === 'textarea')[0]
+  const type = async (value: string) => { (input().props.onInput as (event: unknown) => void)({ detail: { value } }); await nextTick() }
+  await type('评'); await type('评论'); await type('评论内容')
+  expect(enable).toHaveBeenCalledOnce()
+  await type('  ')
+  expect(disable).toHaveBeenCalledOnce()
+  mounted.unmount()
+})
+
+it('closes the editor after the comment is accepted without waiting for the list refresh', async () => {
+  const { mounted, api, button } = await setup()
+  let finish!: (value: unknown) => void
+  api.interactionState.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  tap(button('写评论')); await nextTick()
+  const input = findAll(mounted.root, node => node.type === 'textarea')[0]
+  ;(input.props.onInput as (event: unknown) => void)({ detail: { value: '评论内容' } }); await nextTick()
+  tap(button('发送'))
+  await vi.waitFor(() => expect(findAll(mounted.root, node => node.type === 'page-container')[0].props.show).toBe(false))
+  expect(api.comment).toHaveBeenCalledOnce()
+  expect(api.commentThreads).toHaveBeenCalledOnce()
+  finish(await api.interactionState.mock.results[0].value)
+  mounted.unmount()
+})
+
 it('refreshes uncertain results without enabling a blind second send', async () => {
   const { mounted, api, button } = await setup()
   tap(button('写评论')); await nextTick(); await nextTick()
