@@ -30,6 +30,7 @@ export function RecommendationEditor({ school, period, item, onSaved, onClose }:
   const [baseline, setBaseline] = useState(item)
   const [form, setForm] = useState(() => fields(item))
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [selected, setSelected] = useState<HotRankingCandidate>()
   const [preview, setPreview] = useState<HotRankingRecommendationInput>()
   const [busy, setBusy] = useState(false)
@@ -39,15 +40,23 @@ export function RecommendationEditor({ school, period, item, onSaved, onClose }:
   const [confirmClose, setConfirmClose] = useState(false)
   const pending = useRef(false)
   const dirty = Boolean(selected) || JSON.stringify(form) !== JSON.stringify(fields(baseline))
+  const keyword = search.trim()
+  const searchReady = Boolean(keyword) && keyword === debouncedSearch
   const candidates = useQuery({
-    queryKey: [...hotRankingKey(school), 'candidates', search],
-    enabled: !item && !!search,
-    queryFn: ({ signal }) => hotRankingApi.candidates(school, search, signal),
+    queryKey: [...hotRankingKey(school), 'candidates', keyword],
+    enabled: open && !item && searchReady,
+    queryFn: ({ signal }) => hotRankingApi.candidates(school, keyword, signal),
     retry: false,
   })
-  const candidateList = candidates.data?.items ?? []
-  const options = selected && !candidateList.some(candidate => candidate.id === selected.id) ? [selected, ...candidateList] : candidateList
+  const candidateList = searchReady ? candidates.data?.items ?? [] : []
+  const searching = Boolean(keyword) && (!searchReady || candidates.isFetching)
+  const searchFailed = searchReady && candidates.isError
   const disabled = busy || terminal || conflict
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(keyword), 250)
+    return () => window.clearTimeout(timer)
+  }, [keyword])
 
   useEffect(() => {
     setUnsaved(dirty)
@@ -154,13 +163,18 @@ export function RecommendationEditor({ school, period, item, onSaved, onClose }:
           action={conflict && <Button loading={busy} onClick={() => void reload()}>加载最新版本</Button>} />}
         <label className="hot-ranking-drawer-field">榜单周期<Input value={periodOptions.find(option => option.value === period)?.label} readOnly /></label>
         {item ? <label className="hot-ranking-drawer-field">推荐帖子 ID<Input value={item.post_id} readOnly /></label> : <>
-          <div className="hot-ranking-drawer-field">查找帖子<Input.Search aria-label="搜索本校帖子" placeholder="按标题或帖子 ID 查找"
-            maxLength={100} loading={candidates.isFetching} disabled={busy} onSearch={value => setSearch(value.trim())} /></div>
-          {candidates.isError && <Alert type="error" title={errorMessage(candidates.error)} action={<Button onClick={() => void candidates.refetch()}>重试</Button>} />}
-          <div className="hot-ranking-drawer-field">推荐帖子<Select aria-label="推荐帖子" placeholder="从搜索结果选择帖子" value={selected?.id} disabled={busy}
-            notFoundContent={search ? '没有找到匹配的帖子' : '请先查找帖子'} loading={candidates.isFetching}
-            options={options.map(candidate => ({ value: candidate.id, label: `${candidate.title || candidate.id}${candidate.eligible ? '' : '（当前不可公开推荐）'}`, disabled: !candidate.eligible }))}
-            onChange={id => setSelected(options.find(candidate => candidate.id === id))} /></div>
+          <div className="hot-ranking-drawer-field">推荐帖子<Select<{ value: string; label: string }>
+            aria-label="推荐帖子" placeholder="输入帖子标题或 ID 搜索" disabled={busy} labelInValue
+            value={selected && { value: selected.id, label: selected.title || selected.id }}
+            showSearch={{ searchValue: search, onSearch: value => setSearch(value.slice(0, 100)), filterOption: false }}
+            loading={searching}
+            notFoundContent={searching ? '正在搜索…' : searchFailed ? '搜索失败' : keyword ? '没有找到匹配的帖子' : '请输入帖子标题或 ID'}
+            options={candidateList.map(candidate => ({ value: candidate.id, label: `${candidate.title || candidate.id}${candidate.eligible ? '' : '（当前不可公开推荐）'}`, disabled: !candidate.eligible }))}
+            onChange={({ value }) => {
+              setSelected(candidateList.find(candidate => candidate.id === value))
+              setSearch('')
+            }} /></div>
+          {searchFailed && <Alert type="error" title={errorMessage(candidates.error)} action={<Button onClick={() => void candidates.refetch()}>重试</Button>} />}
         </>}
         <label className="hot-ranking-drawer-field">开始时间（北京时间）<Input type="datetime-local" value={form.start} disabled={disabled}
           onChange={event => setForm({ ...form, start: event.target.value })} />
