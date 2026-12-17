@@ -152,7 +152,7 @@ export function PostManagement({
       {orderConflict && (
         <Alert type="warning" title="排序未保存，已恢复原顺序。请重新加载列表后再排序。" />
       )}
-      <div className="post-management-toolbar">
+      <div className="content-management-toolbar">
         {sorting ? (
           <Space wrap>
             <p>

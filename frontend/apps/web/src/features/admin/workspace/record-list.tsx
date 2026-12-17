@@ -17,6 +17,7 @@ export interface RecordDetailProps<T extends Row = Row> {
   record: T
   close: () => void
   reload: () => Promise<boolean>
+  footer?: HTMLDivElement | null
 }
 
 /** Shared list mechanics; columns, filters and detail actions belong to each business page. */
@@ -30,7 +31,9 @@ interface RecordListProps<T extends Row = Row> {
   onStatusChange?: (value: string) => void
   filters?: (changeStatus: (value: string) => void) => ReactNode
   actions?: ReactNode
-  rowActions?: (record: T, close: () => void) => ReactNode
+  rowActions?: (record: T, reloadList: () => Promise<boolean>) => ReactNode
+  hasDetailFooter?: boolean
+  compact?: boolean
   paginated?: boolean
   loader?: (school: string, query: string, signal?: AbortSignal) => ReturnType<typeof workspace.list<T>>
   detailLoader?: (school: string, id: string, signal?: AbortSignal) => Promise<T>
@@ -43,11 +46,12 @@ interface RecordListProps<T extends Row = Row> {
 
 export function RecordList<T extends Row = Row>({
   school, resource, columns, detail, status, onStatusChange, filters, actions, extraQuery,
-  rowActions, paginated = true, scrollWidth = 1030, actionWidth = 150, loader, detailLoader, loadDetailsFor, showCreatedAt = true, searchPlaceholder = '搜索标题或正文',
+  rowActions, hasDetailFooter, compact, paginated = true, scrollWidth = 1030, actionWidth = 150, loader, detailLoader, loadDetailsFor, showCreatedAt = true, searchPlaceholder = '搜索标题或正文',
 }: RecordListProps<T>) {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string>()
+  const [detailFooter, setDetailFooter] = useState<HTMLDivElement | null>(null)
   const query = `?${new URLSearchParams({
     'page[number]': String(page), 'page[size]': '30',
     ...(search ? { search } : {}), ...(status ? { status } : {}), ...extraQuery,
@@ -65,45 +69,52 @@ export function RecordList<T extends Row = Row>({
     enabled: shouldLoadDetail,
   })
   const detailRecord = shouldLoadDetail ? detailQuery.data : selected
+  const reloadList = async () => (await q.refetch()).isSuccess
   const reload = async () => {
-    if (!shouldLoadDetail) return (await q.refetch()).isSuccess
+    if (!shouldLoadDetail) return reloadList()
     const [list, item] = await Promise.all([q.refetch(), detailQuery.refetch()])
     return list.isSuccess && item.isSuccess
   }
+  const toolbar = <>
+    <Input.Search aria-label="搜索内容" placeholder={searchPlaceholder} onSearch={value => { setSearch(value); setPage(1); close() }} />
+    {filters?.(value => { onStatusChange?.(value); setPage(1); close() })}
+    <Button onClick={() => void q.refetch()} loading={q.isFetching}>刷新</Button>
+  </>
+  const pagination = paginated && <PaginationControls page={page} more={q.data?.page?.has_more} busy={q.isFetching} change={setPage} />
+  const table = (
+    <Table<T>
+      className="linjian-data-table"
+      tableLayout="fixed"
+      rowKey="id"
+      loading={q.isFetching}
+      dataSource={q.data?.items ?? []}
+      pagination={false}
+      scroll={{ x: scrollWidth }}
+      columns={[
+        ...columns(setSelectedId),
+        ...(showCreatedAt ? [{ title: '创建时间', key: 'created', width: 180, render: (_: unknown, row: T) => formatAdminDateTime(row.created_at) }] : []),
+        { title: '操作', key: 'actions', width: actionWidth, fixed: 'right', render: (_, row) => <Space size={0}>
+          <Button type="link" onClick={() => setSelectedId(row.id)}>详情</Button>
+          {rowActions?.(row, reloadList)}
+        </Space> },
+      ]}
+    />
+  )
   return (
     <>
       {q.error && <Alert type="error" title={q.error.message} />}
-      <ListPanel
-        filters={<Space wrap>
-          <Input.Search aria-label="搜索内容" placeholder={searchPlaceholder} onSearch={value => { setSearch(value); setPage(1); close() }} />
-          {filters?.(value => { onStatusChange?.(value); setPage(1); close() })}
-          <Button onClick={() => void q.refetch()} loading={q.isFetching}>刷新</Button>
-        </Space>}
-        actions={actions}
-        footer={paginated && <PaginationControls page={page} more={q.data?.page?.has_more} busy={q.isFetching} change={setPage} />}
-      >
-        <Table<T>
-          className="linjian-data-table"
-          tableLayout="fixed"
-          rowKey="id"
-          loading={q.isFetching}
-          dataSource={q.data?.items ?? []}
-          pagination={false}
-          scroll={{ x: scrollWidth }}
-          columns={[
-            ...columns(setSelectedId),
-            ...(showCreatedAt ? [{ title: '创建时间', key: 'created', width: 180, render: (_: unknown, row: T) => formatAdminDateTime(row.created_at) }] : []),
-            { title: '操作', key: 'actions', width: actionWidth, fixed: 'right', render: (_, row) => <Space size={0}>
-              <Button type="link" onClick={() => setSelectedId(row.id)}>详情</Button>
-              {rowActions?.(row, close)}
-            </Space> },
-          ]}
-        />
-      </ListPanel>
-      {selected && <Drawer key={selected.id} open size="large" title={recordName(selected)} onClose={close}>
+      {compact ? <Space orientation="vertical" className="full-width">
+        <div className="content-management-toolbar">{toolbar}{actions}</div>
+        {table}
+        {pagination}
+      </Space> : <ListPanel filters={<Space wrap>{toolbar}</Space>} actions={actions} footer={pagination}>
+        {table}
+      </ListPanel>}
+      {selected && <Drawer key={selected.id} open size="large" title={recordName(selected)} onClose={close}
+        footer={hasDetailFooter && detailRecord ? <div ref={setDetailFooter} /> : undefined}>
         {shouldLoadDetail && detailQuery.error && <Alert type="error" title={detailQuery.error.message} action={<Button onClick={() => void detailQuery.refetch()}>重试</Button>} />}
         {shouldLoadDetail && detailQuery.isPending && !detailQuery.error && <p role="status">正在加载详情…</p>}
-        {detailRecord && detail({ record: detailRecord, close, reload })}
+        {detailRecord && detail({ record: detailRecord, close, reload, footer: detailFooter })}
       </Drawer>}
     </>
   )

@@ -1044,7 +1044,8 @@ code {
 .post-title-with-pin .post-pin[aria-pressed="true"]:not(:disabled) { color: var(--ant-color-primary, #1677ff); }
 .review-list-preview { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.post-management-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.content-management-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.content-management-toolbar > .ant-input-search,
 .post-search-tools .ant-input-search { width: min(240px, 48vw); }
 .post-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: min(460px, calc(100vw - 64px)); }
 .post-filter-fields label { display: flex; flex-direction: column; gap: 4px; }
