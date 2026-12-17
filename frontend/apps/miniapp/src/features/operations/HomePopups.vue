@@ -8,14 +8,12 @@ import { session } from '../identity/session'
 import { imagePath, invalidateImage, releaseImages } from '../media/files'
 import { executeBannerAction } from './banner-actions'
 import type { HomeOverlay } from './use-home-overlay'
-import HomeContactActions from './HomeContactActions.vue'
 import ImagePreview from './ImagePreview.vue'
 
 const props = defineProps<{ snapshot: Display; active: boolean; autoEnabled: boolean; entry: number; offset: number; overlay: HomeOverlay }>()
 const emit = defineEmits<{ refresh: [] }>()
 const overlayId = 'home-operation-popups'
 const owner = {}
-const contacts = shallowRef<InstanceType<typeof HomeContactActions>>()
 const selected = shallowRef<HomePopupCandidate>()
 const source = ref(''), error = ref(''), loading = ref(false), rendered = ref(false)
 const clock = ref(0)
@@ -160,18 +158,15 @@ async function action() {
 function reset() {
   generation++; choosing = false; opportunityUsed = false; skipped.clear()
   entryCandidates = undefined
-  for (const timer of retryTimers) clearTimeout(timer)
-  retryTimers.clear(); clearTimeout(expiry)
+  for (const timer of retryTimers) globalThis.clearTimeout(timer)
+  retryTimers.clear(); globalThis.clearTimeout(expiry)
   resetDetail(); props.overlay.cancelQr(overlayId)
 }
 
 watch(() => props.entry, reset, { flush: 'sync' })
-watch([() => props.active, () => props.snapshot], ([active]) => {
-  if (active) void nextTick(() => { if (props.active) void contacts.value?.show({ state: 'ready', school: schoolContext.id }, props.snapshot) })
-  else { reset(); contacts.value?.hide() }
-}, { immediate: true })
+watch(() => props.active, active => { if (!active) reset() }, { immediate: true })
 watch([() => props.snapshot, () => props.active, () => props.offset, clock], () => {
-  clearTimeout(expiry)
+  globalThis.clearTimeout(expiry)
   if (!props.active) return
   if (selected.value && !current(selected.value)) close()
   const stamp = now()
@@ -185,7 +180,6 @@ onUnmounted(reset)
 
 <template>
   <view>
-    <HomeContactActions ref="contacts" :overlay="overlay" />
     <view v-if="visible && selected" class="popup-mask" @touchmove.stop.prevent @tap="close">
       <view class="popup-dialog" role="dialog" aria-modal="true" :aria-label="selected.title" @tap.stop>
         <view class="popup-heading"><text>{{ selected.title }}</text><button class="lj-button--plain" @tap="close">关闭</button></view>

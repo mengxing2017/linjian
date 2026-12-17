@@ -6,7 +6,6 @@ import { useHomeOverlay } from './use-home-overlay'
 import { schoolContext, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
 import HomeBannerCarousel from './HomeBannerCarousel.vue'
-import SchoolGroupQr from './SchoolGroupQr.vue'
 import HomePopups from './HomePopups.vue'
 import { homeForeground } from '../../app/home-foreground'
 import HomeEntries from './HomeEntries.vue'
@@ -46,7 +45,6 @@ defineExpose({ show, hide, refresh, obscured: overlay.obscured })
   <view>
     <HomeBannerCarousel :banners="banners" :active="active" :entry="entry" :offset="offset" :overlay="overlay" />
     <HomePopups v-if="snapshot?.home_popups !== undefined" :snapshot="snapshot" :active="active" :auto-enabled="autoEnabled" :entry="entry" :offset="offset" :overlay="overlay" @refresh="refresh" />
-    <SchoolGroupQr v-else :qrcode="snapshot?.qrcode ?? null" :snapshot-ready="!!snapshot" :active="active" :entry="entry" :offset="offset" :overlay="overlay" />
     <view :class="{ 'home-entry-card': entriesVisible || servicesVisible }">
       <HomeEntries :config="snapshot?.home_entries" :active="active" :offset="offset" :overlay="overlay" @visibility="entriesVisible = $event" />
       <view v-if="entriesVisible && servicesVisible" class="home-entry-divider" />
