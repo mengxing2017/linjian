@@ -64,3 +64,33 @@ it('ticks posts, root comments and replies together without remounting media or 
   mounted.unmount()
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it('keeps dual badges beside the nickname and preserves the timestamp when the badges change', async () => {
+  const published = '2026-12-06T09:54:30+08:00'
+  const post = ref({ id: 'post', author_id: 'author', author_name: '在图书馆复习到闭馆的同学 LongName 📚', content: '正文', images: [], tags: [], display_published_at: published, verification_badges: ['merchant', 'student', 'merchant'] } as unknown as CommunityPost)
+  const mounted = mount(defineComponent({ setup: () => () => h(card, { post: post.value }) }))
+  const row = findAll(mounted.root, node => node.props.class === 'feed-author-row')[0]
+  const date = findAll(mounted.root, node => node.props.class === 'feed-time')[0]
+  expect(row?.parent).toBe(date?.parent)
+  expect(text(row)).toBe(post.value.author_name)
+  expect(findAll(row, node => node.type === 'image').map(node => node.props['aria-label'])).toEqual(['学生认证', '商户认证'])
+  post.value = { ...post.value, verification_badges: [] }
+  await nextTick()
+  expect(findAll(row, node => node.type === 'image')).toHaveLength(0)
+  expect(findAll(mounted.root, node => node.props.class === 'feed-time')[0]).toBe(date)
+  mounted.unmount()
+})
+
+it('keeps comment badges beside the author and suppresses them for cancelled authors', async () => {
+  const item = ref({ id: 'reply', parent_id: 'comment', author_id: 'author', author_name: '作者', content: '回复', created_at: '2026-12-06T09:54:30+08:00', audit_status: 'approved', visibility: 'visible', verification_badges: ['merchant'], reply_context: { state: 'available', author_name: '很长的被回复昵称', excerpt: '原评论', id: 'comment' } } as Comment)
+  const mounted = mount(defineComponent({ setup: () => () => h(comment, { item: item.value, busy: false, canInteract: true }) }))
+  const author = findAll(mounted.root, node => node.props.class === 'comment-author')[0]
+  const target = findAll(mounted.root, node => String(node.props.class).startsWith('reply-target'))[0]
+  expect(findAll(author, node => node.type === 'image').map(node => node.props['aria-label'])).toEqual(['商户认证'])
+  expect(target.parent).toBe(author.parent?.parent)
+  item.value = { ...item.value, account_state: 'cancelled' }
+  await nextTick()
+  expect(findAll(author, node => node.type === 'image')).toHaveLength(0)
+  expect(findAll(mounted.root, node => node.props.class === 'comment-date')).toHaveLength(1)
+  mounted.unmount()
+})

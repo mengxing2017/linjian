@@ -12,9 +12,9 @@ const school = '11111111-1111-4111-8111-111111111111'
 const user = '22222222-2222-4222-8222-222222222222'
 const blank = defineComponent({ setup: () => () => h('view') })
 async function flush() { for (let turn = 0; turn < 8; turn++) await nextTick() }
-function setup(own = false, canFollow = !own) {
+function setup(own = false, canFollow = !own, badges?: UserProfile['verification_badges']) {
   const value: UserProfile = {
-    id: user, school_id: school, nickname: '小林', school_name: '邻间大学', avatar_url: null, avatar_version: null,
+    id: user, school_id: school, nickname: '小林', school_name: '邻间大学', avatar_url: null, avatar_version: null, verification_badges: badges,
     stats: { post_count: 12, collection_count: 8, received_like_count: 24, received_collect_count: 6, following_count: 3, follower_count: 9 },
     viewer: { is_self: own, following: false, followed_by: false, can_follow: canFollow, can_view_likes: own, likes_visibility: 'private' },
     ...(own ? { preference_revision: 0 } : {}),
@@ -44,6 +44,17 @@ function setup(own = false, canFollow = !own) {
 function button(root: ReturnType<typeof mount>['root'], label: string) {
   return findAll(root, node => node.type === 'button' && text(node).trim() === label)[0]
 }
+it('shows certification icons after the name and both identity labels before the school', async () => {
+  const { mounted } = setup(false, true, ['merchant', 'student'])
+  await mounted.exposed.value.show(); await flush()
+  const heading = findAll(mounted.root, node => node.props.class === 'profile-heading')[0]
+  expect(text(heading)).toBe('小林')
+  expect(findAll(heading, node => node.type === 'image').map(node => node.props['aria-label'])).toEqual(['学生认证', '商户认证'])
+  const labels = findAll(mounted.root, node => node.props.class === 'verification-labels')[0]
+  expect(labels.parent).toBe(heading.parent)
+  expect(labels.children.filter(node => node.type === 'text').map(text)).toEqual(['本校学生', '认证商户'])
+  mounted.unmount()
+})
 it('renders six metrics, keeps other collections private and lazily shows private likes', async () => {
   const { mounted, api, showToast, navigate } = setup()
   await mounted.exposed.value.show(); await flush()
