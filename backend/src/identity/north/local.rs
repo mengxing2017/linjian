@@ -186,6 +186,20 @@ impl<
         actor.platform()?;
         self.0.delete_platform_admin(actor, target).await
     }
+    pub async fn set_platform_admin_active(
+        &self,
+        actor: &Actor,
+        target: Uuid,
+        active: bool,
+    ) -> Result<()> {
+        actor.platform()?;
+        if actor.id == target {
+            return Err(Error::CannotChangeOwnAccountStatus);
+        }
+        self.0
+            .set_platform_admin_active(actor, target, active)
+            .await
+    }
     pub async fn bootstrap(
         &self,
         username: &str,

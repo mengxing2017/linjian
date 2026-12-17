@@ -25,6 +25,7 @@ pub enum Error {
     PostAdminHidden,
     Conflict,
     CannotDeleteSelf,
+    CannotChangeOwnAccountStatus,
     LastPlatformAdmin,
     AccountUsernameConflict,
     BannerLimitExceeded,

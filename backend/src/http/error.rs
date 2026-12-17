@@ -248,6 +248,11 @@ impl IntoResponse for Error {
                 "cannot_delete_self",
                 "不能删除自己的管理员账号".into(),
             ),
+            Self::CannotChangeOwnAccountStatus => (
+                StatusCode::FORBIDDEN,
+                "cannot_change_own_account_status",
+                "不能启用或停用自己的管理员账号".into(),
+            ),
             Self::LastPlatformAdmin => (
                 StatusCode::CONFLICT,
                 "last_platform_admin",

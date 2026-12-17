@@ -108,11 +108,7 @@ impl Repository {
         .fetch_optional(&mut *transaction)
         .await?
         .ok_or(Error::NotFound)?;
-        let effective_count = sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT count(*) FROM accounts WHERE {EFFECTIVE_ADMIN}"
-        )))
-        .fetch_one(&mut *transaction)
-        .await?;
+        let effective_count = Self::effective_admin_count(&mut transaction).await?;
         if let Some(block) = delete_block(actor.id, target, effective_count) {
             return Err(block.into());
         }
@@ -123,13 +119,67 @@ impl Repository {
         .bind(target)
         .execute(&mut *transaction)
         .await?;
-        Self::revoke_account_in(&mut transaction, target, "platform_admin_deleted").await?;
-        sqlx::query("DELETE FROM sessions WHERE account_id=$1")
-            .bind(target)
-            .execute(&mut *transaction)
-            .await?;
+        Self::revoke_admin_sessions(&mut transaction, target, "platform_admin_deleted").await?;
         Self::audit_admin_change(&mut transaction, actor, target, "platform_admin.delete").await?;
         transaction.commit().await?;
+        Ok(())
+    }
+
+    pub(super) async fn set_platform_admin_active(
+        &self,
+        actor: &Actor,
+        target: Uuid,
+        active: bool,
+    ) -> Result<()> {
+        let mut transaction = self.managed_account_transaction(actor).await?;
+        let current: bool = sqlx::query_scalar(
+            "SELECT active FROM accounts WHERE id=$1 AND platform_admin AND lifecycle_state='active' \
+             AND account_kind='ordinary' AND password_hash IS NOT NULL FOR UPDATE",
+        )
+        .bind(target)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(Error::NotFound)?;
+        if current != active {
+            if !active && Self::effective_admin_count(&mut transaction).await? < 2 {
+                return Err(Error::LastPlatformAdmin);
+            }
+            sqlx::query("UPDATE accounts SET active=$2 WHERE id=$1")
+                .bind(target)
+                .bind(active)
+                .execute(&mut *transaction)
+                .await?;
+            let action = if active {
+                "platform_admin.enable"
+            } else {
+                Self::revoke_admin_sessions(&mut transaction, target, "platform_admin_disabled")
+                    .await?;
+                "platform_admin.disable"
+            };
+            Self::audit_admin_change(&mut transaction, actor, target, action).await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    async fn effective_admin_count(transaction: &mut Transaction<'_, Postgres>) -> Result<i64> {
+        Ok(sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT count(*) FROM accounts WHERE {EFFECTIVE_ADMIN}"
+        )))
+        .fetch_one(&mut **transaction)
+        .await?)
+    }
+
+    async fn revoke_admin_sessions(
+        transaction: &mut Transaction<'_, Postgres>,
+        target: Uuid,
+        reason: &str,
+    ) -> Result<()> {
+        Self::revoke_account_in(transaction, target, reason).await?;
+        sqlx::query("DELETE FROM sessions WHERE account_id=$1")
+            .bind(target)
+            .execute(&mut **transaction)
+            .await?;
         Ok(())
     }
 

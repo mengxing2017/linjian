@@ -61,6 +61,12 @@ pub trait Store: Clone + Send + Sync + 'static {
         actor: &Actor,
         id: Uuid,
     ) -> impl std::future::Future<Output = Result<()>> + Send;
+    fn set_platform_admin_active(
+        &self,
+        actor: &Actor,
+        target: Uuid,
+        active: bool,
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
     fn list(&self, actor: Uuid) -> impl std::future::Future<Output = Result<Vec<Value>>> + Send;
     fn update(
         &self,

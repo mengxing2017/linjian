@@ -291,6 +291,14 @@ impl crate::identity::south::port::Store for Repository {
     async fn delete_platform_admin(&self, actor: &Actor, id: Uuid) -> Result<()> {
         Repository::delete_platform_admin(self, actor, id).await
     }
+    async fn set_platform_admin_active(
+        &self,
+        actor: &Actor,
+        target: Uuid,
+        active: bool,
+    ) -> Result<()> {
+        Repository::set_platform_admin_active(self, actor, target, active).await
+    }
     async fn list(&self, actor: Uuid) -> Result<Vec<Value>> {
         Repository::list(self, actor).await
     }

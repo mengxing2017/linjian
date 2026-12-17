@@ -313,6 +313,24 @@ async fn delete_platform_admin(
     app.identity.delete_platform_admin(&actor, target).await?;
     Ok(completed())
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlatformAdminStatus {
+    active: bool,
+}
+
+async fn set_platform_admin_status(
+    State(app): State<Application>,
+    actor: Actor,
+    Path(target): Path<Uuid>,
+    input: Input,
+) -> Result<ApiResponse> {
+    let status = input.decode::<PlatformAdminStatus>("accounts")?;
+    app.identity
+        .set_platform_admin_active(&actor, target, status.active)
+        .await?;
+    Ok(completed())
+}
 async fn update(
     State(a): State<Application>,
     actor: Actor,
@@ -379,6 +397,10 @@ pub fn router() -> Router<Application> {
         .route(
             "/api/v1/platform-admins/{id}",
             delete(delete_platform_admin),
+        )
+        .route(
+            "/api/v1/platform-admins/{id}/status",
+            put(set_platform_admin_status),
         )
         .route("/api/v1/accounts/{id}", put(update))
         .route("/api/v1/accounts/{id}/password", post(reset))
