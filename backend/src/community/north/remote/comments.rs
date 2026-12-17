@@ -1,5 +1,18 @@
 use super::*;
 
+pub(super) async fn comment_like(
+    State(app): State<Application>,
+    actor: Actor,
+    Path((school, comment)): Path<(Uuid, Uuid)>,
+    method: axum::http::Method,
+) -> Result<ApiResponse> {
+    let state = app
+        .community
+        .set_comment_like(&actor, school, comment, method == axum::http::Method::PUT)
+        .await?;
+    Ok(resource("comment-like-states", state))
+}
+
 pub(super) async fn comment_visibility(
     State(a): State<Application>,
     actor: Actor,

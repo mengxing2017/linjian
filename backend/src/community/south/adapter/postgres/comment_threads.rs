@@ -22,8 +22,16 @@ impl Repository {
             return Ok(Vec::new());
         }
         let (limit, offset) = page.fetch_bounds()?;
-        let rows:Vec<Value>=sqlx::query_scalar("SELECT linjian_comment_thread(r,$3) FROM comments r JOIN posts p ON p.id=r.post_id AND p.school_id=r.school_id JOIN accounts owner ON owner.id=p.author_id WHERE (p.visibility<>'deleted' AND (p.author_id=$3 OR linjian_post_public(p))) AND owner.lifecycle_state='active' AND r.school_id=$1 AND r.post_id=$2 AND r.parent_id IS NULL AND (linjian_comment_list_readable(r,$3) OR EXISTS(SELECT 1 FROM comments c WHERE c.school_id=r.school_id AND c.post_id=r.post_id AND c.root_id=r.id AND c.id<>r.id AND linjian_comment_list_readable(c,$3))) ORDER BY r.created_at DESC,r.id DESC LIMIT $4 OFFSET $5")
-            .bind(school).bind(post).bind(actor.id).bind(limit).bind(offset).fetch_all(&self.0).await?;
+        let mut rows: Vec<Value> = sqlx::query_scalar(include_str!("comment_thread_list.sql"))
+            .bind(school)
+            .bind(post)
+            .bind(actor.id)
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&self.0)
+            .await?;
+        self.project_comment_likes(actor, school, post, &mut rows, true)
+            .await?;
         Ok(rows.into_iter().map(project).collect())
     }
     pub async fn comment_replies(
@@ -40,8 +48,10 @@ impl Repository {
             return Ok(Vec::new());
         }
         let (limit, offset) = page.fetch_bounds()?;
-        let rows:Vec<Value>=sqlx::query_scalar("SELECT linjian_comment_list_document(c,$4) FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts owner ON owner.id=p.author_id WHERE (p.visibility<>'deleted' AND (p.author_id=$4 OR linjian_post_public(p))) AND owner.lifecycle_state='active' AND c.school_id=$1 AND c.post_id=$2 AND c.root_id=$3 AND c.id<>$3 AND linjian_comment_list_readable(c,$4) ORDER BY c.created_at,c.id LIMIT $5 OFFSET $6")
+        let mut rows:Vec<Value>=sqlx::query_scalar("SELECT linjian_comment_list_document(c,$4) FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts owner ON owner.id=p.author_id WHERE (p.visibility<>'deleted' AND (p.author_id=$4 OR linjian_post_public(p))) AND owner.lifecycle_state='active' AND c.school_id=$1 AND c.post_id=$2 AND c.root_id=$3 AND c.id<>$3 AND linjian_comment_list_readable(c,$4) ORDER BY c.created_at,c.id LIMIT $5 OFFSET $6")
             .bind(school).bind(post).bind(root).bind(actor.id).bind(limit).bind(offset).fetch_all(&self.0).await?;
+        self.project_comment_likes(actor, school, post, &mut rows, false)
+            .await?;
         Ok(rows.into_iter().map(project).collect())
     }
     pub async fn comment_context(
@@ -92,6 +102,10 @@ impl Repository {
         thread["id"] = target.to_string().into();
         thread["root_id"] = root.to_string().into();
         thread["target_id"] = target.to_string().into();
+        if let Some(root) = thread.get_mut("root") {
+            self.project_comment_likes(actor, school, post, std::slice::from_mut(root), false)
+                .await?;
+        }
         thread["replies"] = json!(replies);
         thread["page"] = json!({"number":number,"size":30,"has_more":more});
         Ok(project(thread))

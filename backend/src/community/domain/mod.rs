@@ -19,7 +19,7 @@ pub mod post_recommendation;
 
 mod comment;
 mod post;
-pub use comment::{CommentInput, CommentVisibility, SetCommentVisibility};
+pub use comment::{CommentInput, CommentLikeState, CommentVisibility, SetCommentVisibility};
 pub use post::{CreatePostInput, PostAudience, PostInput, SetPostAudience, UpdatePostInput};
 
 pub mod comment_projection;

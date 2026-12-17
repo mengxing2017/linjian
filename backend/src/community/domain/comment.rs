@@ -1,6 +1,15 @@
 use serde::Deserialize;
 use uuid::Uuid;
 
+#[derive(Debug, serde::Serialize)]
+pub struct CommentLikeState {
+    pub id: Uuid,
+    pub school_id: Uuid,
+    pub post_id: Uuid,
+    pub liked: bool,
+    pub like_count: i64,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommentInput {

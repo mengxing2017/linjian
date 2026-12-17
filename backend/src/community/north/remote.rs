@@ -110,6 +110,10 @@ pub fn router() -> Router<Application> {
             post(moderate_comment),
         )
         .route(
+            "/api/v1/schools/{school}/comments/{id}/reactions/like",
+            put(comments::comment_like).delete(comments::comment_like),
+        )
+        .route(
             "/api/v1/schools/{school}/posts/{id}/reactions/{kind}",
             put(reaction).delete(reaction),
         )

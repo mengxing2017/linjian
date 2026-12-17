@@ -3,7 +3,7 @@ use crate::business::Actor;
 use crate::business::Result;
 use crate::business::require;
 use crate::business::text;
-use crate::community::domain::CommentInput;
+use crate::community::domain::{CommentInput, CommentLikeState};
 use crate::community::south::port::{CommentStore, ContentPolicy};
 use serde_json::Value;
 use uuid::Uuid;
@@ -18,6 +18,16 @@ impl<R: CommentStore + ContentPolicy> Service<R> {
 }
 
 impl<R: CommentStore> Service<R> {
+    pub async fn set_comment_like(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        comment: Uuid,
+        liked: bool,
+    ) -> Result<CommentLikeState> {
+        actor.authorize(school, "member")?;
+        self.0.set_comment_like(actor, school, comment, liked).await
+    }
     pub async fn comment_threads(
         &self,
         a: &Actor,

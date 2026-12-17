@@ -1,11 +1,18 @@
 use crate::business::Actor;
 use crate::business::Page;
 use crate::business::Result;
-use crate::community::domain::CommentInput;
+use crate::community::domain::{CommentInput, CommentLikeState};
 use serde_json::Value;
 use uuid::Uuid;
 
 pub trait CommentStore: Clone + Send + Sync + 'static {
+    fn set_comment_like(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        comment: Uuid,
+        liked: bool,
+    ) -> impl std::future::Future<Output = Result<CommentLikeState>> + Send;
     fn comment_threads(
         &self,
         a: &Actor,

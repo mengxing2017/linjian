@@ -183,6 +183,15 @@ impl Repository {
 }
 
 impl crate::community::south::port::CommentStore for Repository {
+    async fn set_comment_like(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        comment: Uuid,
+        liked: bool,
+    ) -> Result<crate::community::domain::CommentLikeState> {
+        Repository::set_comment_like(self, actor, school, comment, liked).await
+    }
     async fn comment_threads(
         &self,
         a: &Actor,
