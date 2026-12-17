@@ -1,4 +1,6 @@
-use crate::{Body, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, to_bytes};
+use crate::{
+    Body, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, json, to_bytes,
+};
 use axum::{Router, response::Response};
 use linjian_api::business::{Error, SessionKind};
 
@@ -101,6 +103,40 @@ async fn platform_admin_accounts_enforce_authorization_and_serialize_deletion() 
     ))
     .unwrap();
     let create = &fixture["create"];
+    let status = |target, session: &(String, String), input: &Value| {
+        let router = router.clone();
+        let session = session.clone();
+        let input = input.clone();
+        async move {
+            request(
+                &router,
+                "PUT",
+                &format!("{COLLECTION}/{target}/status"),
+                &session,
+                Some(ORIGIN),
+                Some(&session.1),
+                Some(&input),
+            )
+            .await
+        }
+    };
+    let disable = &fixture["disable"];
+    let enable = json!({"data":{"type":"accounts","attributes":{"active":true}}});
+    for input in [disable, &enable] {
+        let rejected = document(
+            status(root, &root_session, input).await,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+        assert_eq!(
+            rejected["errors"][0]["code"],
+            "cannot_change_own_account_status"
+        );
+    }
+    assert_eq!(
+        status(root, &ordinary_session, disable).await.status(),
+        StatusCode::FORBIDDEN
+    );
     let delete = |target, session: &(String, String)| {
         let router = router.clone();
         let session = session.clone();
@@ -237,6 +273,49 @@ async fn platform_admin_accounts_enforce_authorization_and_serialize_deletion() 
     )
     .await;
     assert_eq!(duplicate["errors"][0]["code"], "account_username_conflict");
+    let second_session = login(&router, &pool, "second-admin").await;
+    assert_eq!(
+        document(status(second, &root_session, disable).await, StatusCode::OK).await,
+        fixture["deleted"]
+    );
+    assert_eq!(
+        request(
+            &router,
+            "GET",
+            "/api/v1/auth/session",
+            &second_session,
+            None,
+            None,
+            None
+        )
+        .await
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        super::admin_login_tests::login(&router, &pool, "second-admin", PASSWORD, ORIGIN)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        status(second, &root_session, &enable).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(
+            &router,
+            "GET",
+            "/api/v1/auth/session",
+            &second_session,
+            None,
+            None,
+            None
+        )
+        .await
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
     let second_session = login(&router, &pool, "second-admin").await;
     assert_eq!(
         delete(second, &second_session).await.status(),
