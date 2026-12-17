@@ -37,6 +37,149 @@ pub(super) async fn actor(app: &bootstrap::Application, name: &str) -> Actor {
 }
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn service_order_save_reorders_featured_and_directory() {
+    let admin = PgPool::connect(&std::env::var("LINJIAN_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let schema = format!("service_order_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &schema).await;
+    database::migrate(&pool).await.unwrap();
+    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
+    let root = actor(&app, "order-root").await;
+    let add_school = |name| {
+        app.schools
+            .create(&root, name, 23.1, 113.3, ["广东省", "广州市", "天河区"])
+    };
+    let school: Uuid = add_school("服务排序学校").await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let other: Uuid = add_school("其他服务学校").await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let ops = Service(Repository(pool.clone(), Default::default()));
+    let input = |title, order| {
+        json!({
+            "revision":0,"title":title,"subtitle":"","badge":"","image_ref":{"kind":"builtin","name":"posts"},
+            "note":null,"action":{"kind":"external","config":{"action":{"kind":"mini_program","short_link":"mp://OrderFixture"}}},
+            "active":true,"featured":true,"sort_order":order,"starts_at":null,"ends_at":null
+        })
+    };
+    let mut entries = Vec::new();
+    for (scope, title, order, active, featured) in [
+        (None, "平台四十", 40, true, true),
+        (Some(school), "本校四十", 40, true, true),
+        (Some(school), "本校同分", 40, true, true),
+        (Some(school), "本校十", 10, true, true),
+        (Some(school), "未精选", 60, true, false),
+        (Some(school), "停用", 70, false, true),
+        (Some(other), "他校", 80, true, true),
+    ] {
+        let mut payload = input(title, order);
+        let created = ops
+            .execute(&root, scope, save("home-shortcuts", payload.clone(), None))
+            .await
+            .unwrap();
+        assert_eq!(created["sort_order"], order);
+        assert_eq!(created["active"], false);
+        assert_eq!(created["featured"], false);
+        let id = created["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+        payload["revision"] = created["revision"].clone();
+        payload["active"] = json!(active);
+        payload["featured"] = json!(featured);
+        let saved = ops
+            .execute(
+                &root,
+                scope,
+                save("home-shortcuts", payload.clone(), Some(id)),
+            )
+            .await
+            .unwrap();
+        payload["revision"] = saved["revision"].clone();
+        entries.push((id, payload, saved));
+    }
+    let mut tied = [entries[1].0, entries[2].0];
+    tied.sort();
+    let original = json!([tied[0], tied[1], entries[0].0]);
+    let catalog = || {
+        ops.execute(
+            &root,
+            Some(school),
+            Command::Services(ServiceCommand::Catalog(CatalogQuery::default())),
+        )
+    };
+    let ids = |rows: &Value| {
+        Value::Array(
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["id"].clone())
+                .collect(),
+        )
+    };
+    assert_eq!(ids(&catalog().await.unwrap()["featured"]), original);
+
+    let (promoted, mut payload, previous) = entries[3].clone();
+    payload["sort_order"] = json!(50);
+    let saved = ops
+        .execute(
+            &root,
+            Some(school),
+            save("home-shortcuts", payload.clone(), Some(promoted)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(saved["sort_order"], 50);
+    assert_eq!(saved["target_version_id"], previous["target_version_id"]);
+    assert!(matches!(
+        ops.execute(
+            &root,
+            Some(school),
+            save("home-shortcuts", payload, Some(promoted))
+        )
+        .await,
+        Err(Error::Conflict)
+    ));
+    let snapshot: Value = sqlx::query_scalar("SELECT snapshot FROM operation_resource_publications WHERE resource_id=$1 ORDER BY id DESC LIMIT 1")
+        .bind(promoted).fetch_one(&pool).await.unwrap();
+    assert_eq!(snapshot["sort_order"], 50);
+    let updated = catalog().await.unwrap();
+    assert_eq!(
+        ids(&updated["featured"]),
+        json!([promoted, tied[0], tied[1]])
+    );
+    assert_eq!(
+        ids(&updated["items"]),
+        json!([entries[4].0, promoted, tied[0], tied[1], entries[0].0])
+    );
+
+    ops.execute(
+        &root,
+        Some(school),
+        Command::Services(ServiceCommand::SetShortcutStatus {
+            id: promoted,
+            input: ShortcutStatusInput {
+                revision: saved["revision"].as_i64().unwrap(),
+                active: false,
+            },
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ids(&catalog().await.unwrap()["featured"]), original);
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&admin)
+        .await
+        .unwrap();
+    admin.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn platform_manages_service_status_versions_and_metrics() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
