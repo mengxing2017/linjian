@@ -59,8 +59,8 @@ const keyboardHeight = ref(0)
 watch(() => phone.value?.visible, visible => { if (visible) closeEditor() }, { flush: 'sync' })
 let commentsLocated = false
 const native = (globalThis as { wx?: { enableAlertBeforeUnload?: (options: { message: string }) => void; disableAlertBeforeUnload?: () => void } }).wx
-watch(content, draft => {
-  if (draft.trim()) native?.enableAlertBeforeUnload?.({ message: '评论尚未发送，离开将丢失草稿' })
+watch(() => !!content.value.trim(), hasDraft => {
+  if (hasDraft) native?.enableAlertBeforeUnload?.({ message: '评论尚未发送，离开将丢失草稿' })
   else native?.disableAlertBeforeUnload?.()
 })
 const reason = ref('')
@@ -172,8 +172,9 @@ async function submitComment(value: string) {
   if (busy.value || !canInteract.value || commentUnconfirmed.value) return
   content.value = value
   const target = key(), epoch = displayEpoch
-  const result = await detail.comment()
-  if (result && target === key() && epoch === displayEpoch && visible && !content.value) closeEditor()
+  await detail.comment(() => {
+    if (target === key() && epoch === displayEpoch && visible && !content.value) closeEditor()
+  })
 }
 async function changeAudience() {
   if (!post.value || auxiliaryBusy.value || busy.value) return

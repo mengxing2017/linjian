@@ -246,7 +246,7 @@ export function createPostDetail(env: Environment) {
     const desired = !interaction.value?.author_followed
     return write('follow', () => env.api.follow(env.school(), author, desired))
   }
-  async function comment() {
+  async function comment(onCommitted?: () => void) {
     if (commentUnconfirmed.value) { error.value = '发送结果待核对，请勿重复发送；草稿已保留'; return }
     if (parent.value && !replyValid.value) { error.value = '请重新选择回复对象；草稿已保留'; return }
     if (!content.value.trim()) { error.value = '请填写评论内容'; return }
@@ -257,7 +257,7 @@ export function createPostDetail(env: Environment) {
     const revision = draftRevision, display = displayGeneration
     const result = await write('comment', () => env.api.comment(env.school(), env.id(), draft.trim(), reply?.id), result => {
       if (draftRevision === revision && content.value === draft && parent.value?.id === reply?.id) {
-        if (visible.value && display === displayGeneration) { content.value = ''; parent.value = undefined }
+        if (visible.value && display === displayGeneration) { content.value = ''; parent.value = undefined; onCommitted?.() }
         else { commentUnconfirmed.value = true; error.value = '评论已提交，请核对结果，不要重复发送；草稿已保留' }
       }
       if (visible.value) env.notify((result as Comment).audit_status === 'approved' ? '评论发布成功' : '已提交，等待审核')
