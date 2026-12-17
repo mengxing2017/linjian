@@ -455,6 +455,7 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
     let post: Uuid = rows[0]["id"].as_str().unwrap().parse().unwrap();
     let approved = approve_post(&pool, &actor, post).await;
     assert_eq!(approved["audit_status"], "approved");
+    assert_eq!(approve_post(&pool, &actor, post).await, approved);
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM forum_publication_snapshots WHERE post_id=$1")
             .bind(post)
@@ -462,18 +463,18 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
             .await
             .unwrap();
     assert_eq!(count, 1);
-    for table in [
-        "forum_outbox",
-        "forum_source_versions",
-        "forum_publication_preparations",
-        "forum_post_recommendations",
+    for (table, expected) in [
+        ("forum_outbox", 1),
+        ("forum_source_versions", 1),
+        ("forum_publication_preparations", 1),
+        ("forum_post_recommendations", 0),
     ] {
         let count: i64 =
             sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(count, 0, "{table}");
+        assert_eq!(count, expected, "{table}");
     }
     let view = app.community.0.detail(&actor, school, post).await.unwrap();
     assert!(
@@ -506,7 +507,7 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(count, 1);
     for field in [
         "seed_batch_id",
         "created_by",
@@ -694,7 +695,7 @@ async fn seed_auto_review_revalidates_policy_content_and_permissions() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(count, 2);
     let mut bad = preview_input();
     let author_id = result["preview_payload"]["authors"][0]["id"]
         .as_str()

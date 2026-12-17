@@ -10,9 +10,41 @@ use linjian_api::{
         post_seed::{CommitInput, PreviewInput, RevokeInput},
         user_profile::ProfileList,
     },
+    content_publication::{
+        domain::{Failure, Link, Preparation},
+        north::local::Worker as PreparationWorker,
+        south::port::MiniappLinkProvider,
+    },
+    outbox::{
+        north::local::Worker as DeliveryWorker,
+        south::port::{Delivery, DeliveryResult, ReceiptResult, SourceTransport},
+    },
+    source_access::{north::local::BindingInput, south::adapter::postgres::Repository},
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
+
+struct NoLink;
+
+impl MiniappLinkProvider for NoLink {
+    async fn generate(&self, _: &Preparation) -> Result<Link, Failure> {
+        panic!("simulated post requested a miniapp link")
+    }
+}
+
+#[derive(Default)]
+struct Receiver(std::sync::Mutex<Vec<Uuid>>);
+
+impl SourceTransport for Receiver {
+    async fn deliver(&self, delivery: &Delivery) -> DeliveryResult {
+        self.0.lock().unwrap().push(delivery.id);
+        Ok(ReceiptResult {
+            id: Uuid::new_v4(),
+            status: "received".into(),
+            summary: json!({}),
+        })
+    }
+}
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
@@ -65,6 +97,33 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     assert_eq!(posts.len(), 2);
     let scheduled = posts[0];
     let due = posts[1];
+    let (connection, version, source) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO source_connections(id,name,source_id,origin,key_id,checked_at) VALUES($1,'test',$2,'https://keeper.example.com','test-key',now())")
+        .bind(connection).bind(source).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO source_connection_versions(id,connection_id,revision,source_id,origin) VALUES($1,$2,1,$3,'https://keeper.example.com')")
+        .bind(version).bind(connection).bind(source).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE source_active_configuration SET connection_id=$1")
+        .bind(connection)
+        .execute(&pool)
+        .await
+        .unwrap();
+    Repository(pool.clone())
+        .bind(
+            &manager,
+            school,
+            connection,
+            BindingInput {
+                route_id: "seed-route".into(),
+                active: true,
+            },
+            0,
+            1,
+        )
+        .await
+        .unwrap();
+    let preparation = PreparationWorker::new(pool.clone()).unwrap();
+    let delivery = DeliveryWorker::from_env(pool.clone()).unwrap().unwrap();
+    let receiver = Receiver::default();
     let member_id = app
         .identity
         .bootstrap(
@@ -100,11 +159,35 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
         Err(Error::NotFound)
     ));
     approve_post(&pool, &manager, scheduled).await;
+    assert!(!preparation.run_with(&NoLink).await.unwrap());
+    assert!(!delivery.run_with(&receiver).await.unwrap());
     assert!(matches!(
         app.community.user_profile(&reader, school, author).await,
         Err(Error::NotFound)
     ));
     approve_post(&pool, &manager, due).await;
+    assert!(app.community.detail(&reader, school, due).await.is_ok());
+    assert!(preparation.run_with(&NoLink).await.unwrap());
+    assert!(delivery.run_with(&receiver).await.unwrap());
+    assert!(!preparation.run_with(&NoLink).await.unwrap());
+    assert!(!delivery.run_with(&receiver).await.unwrap());
+    let events: Vec<(Uuid, String, Option<String>, i32)> = sqlx::query_as(
+        "SELECT id,delivery_state,receipt_status,attempts FROM forum_outbox
+         WHERE school_id=$1 AND post_id=ANY($2) AND trigger_type='review_publication'
+         ORDER BY CASE WHEN post_id=$3 THEN 0 ELSE 1 END",
+    )
+    .bind(school)
+    .bind(&posts)
+    .bind(due)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].1, "accepted");
+    assert_eq!(events[0].2.as_deref(), Some("received"));
+    assert_eq!(events[1].1, "preparing_content");
+    assert_eq!(events[1].3, 0);
+    assert_eq!(*receiver.0.lock().unwrap(), vec![events[0].0]);
     let profile = app
         .community
         .user_profile(&reader, school, author)
@@ -317,7 +400,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(outbox, 0);
+    assert_eq!(outbox, 2);
     let batch_view: Value = app
         .post_seeds
         .read(&manager, school, "detail", Some(batch), Default::default())
