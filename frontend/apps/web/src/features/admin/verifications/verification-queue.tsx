@@ -1,22 +1,33 @@
-import { Alert, Button, Drawer, Image, Input, Select, Space, Table } from 'antd'
+import { Alert, Button, Drawer, Input, Select, Space, Table } from 'antd'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { verifications, type Application } from './api/client'
+import { MaterialPreview } from './material-preview'
 
 const statusNames = { pending: '待审核', approved: '已通过', rejected: '已驳回', withdrawn: '已撤回' }
 const materialNames = { student: '学生证明', license: '营业执照', portrait: '身份证人像面', emblem: '身份证国徽面' }
 const errorText = (value: unknown) => value instanceof Error ? value.message : '操作失败，请重试'
 
-export function VerificationQueue({ reviewer, schools }: { reviewer: string; schools: { id: string; name: string }[] }) {
+type QueueProps = { reviewer: string; schools: { id: string; name: string }[] }
+
+export function VerificationQueue(props: QueueProps) {
+  return <ReviewerQueue key={props.reviewer} {...props} />
+}
+
+function ReviewerQueue({ reviewer, schools }: QueueProps) {
   const [filters, setFilters] = useState({ status: 'pending', kind: '', school: '', page: 1 })
   const [selected, setSelected] = useState<Application>()
   const [reason, setReason] = useState('')
   const [number, setNumber] = useState('')
-  const [preview, setPreview] = useState('')
+  const [materialId, setMaterialId] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const queue = useQuery({ queryKey: ['verifications', reviewer, filters], queryFn: () => verifications.list(filters) })
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
+  const materials = selected?.status === 'pending' ? selected.materials : []
+  const materialNamesById = new Map(materials.map((material, index) => [material.id,
+    material.purpose === 'student' && materials.length > 1 ? `学生证明 ${index + 1}` : materialNames[material.purpose],
+  ]))
+  const previewName = materialId ? materialNamesById.get(materialId) : undefined
 
   function run(action: () => Promise<void>) {
     setBusy(true)
@@ -26,14 +37,15 @@ export function VerificationQueue({ reviewer, schools }: { reviewer: string; sch
 
   function close() {
     setSelected(undefined)
-    setPreview('')
+    setMaterialId(undefined)
     setNumber('')
     setReason('')
   }
 
   async function inspect(id: string) {
-    setPreview('')
+    setMaterialId(undefined)
     setNumber('')
+    if (selected?.id !== id) setReason('')
     setSelected(await verifications.detail(id, true))
   }
 
@@ -76,8 +88,11 @@ export function VerificationQueue({ reviewer, schools }: { reviewer: string; sch
         {selected.business && <dl><dt>主体名称</dt><dd>{selected.business.name}</dd><dt>税号</dt><dd>{selected.business.tax_number}</dd><dt>营业地址</dt><dd>{selected.business.address}</dd><dt>经营范围</dt><dd>{selected.business.scope}</dd></dl>}
         {selected.kind === 'student' && (selected.status === 'pending' || selected.qualification_id) && <Button disabled={busy} onClick={() => run(async () => setNumber((await verifications.number(selected.id)).student_number))}>查看学号</Button>}
         {number && <span>{number}</span>}
-        <Space wrap>{selected.materials.map(material => <Button key={material.id} disabled={busy} onClick={() => run(async () => setPreview(URL.createObjectURL(new Blob([await verifications.preview(material.id, true)], { type: 'image/png' }))))}>{materialNames[material.purpose]}</Button>)}</Space>
-        {preview && <Image src={preview} alt="认证材料" />}
+        {materials.length ? <Space wrap>{materials.map(material => <Button key={material.id} disabled={busy} aria-pressed={materialId === material.id}
+          onClick={() => setMaterialId(material.id)}>{materialNamesById.get(material.id)}</Button>)}</Space>
+          : <span>{selected.status === 'pending' ? '暂无可查看的认证材料' : '审核已结束，材料已不可查看'}</span>}
+        {materialId && previewName && <MaterialPreview key={`${selected.id}:${materialId}`} materialId={materialId} name={previewName} busy={busy}
+          onRefresh={() => run(() => inspect(selected.id))} />}
         {(selected.status === 'pending' || selected.qualification_id) && <Input.TextArea aria-label="处理原因" placeholder="驳回或撤销时填写原因，请勿填写证件号码" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />}
         {selected.status === 'pending' && <Space><Button type="primary" disabled={busy} onClick={() => decide('approved')}>通过</Button><Button danger disabled={busy || !reason.trim()} onClick={() => decide('rejected')}>驳回</Button></Space>}
         {selected.qualification_id && <Button danger disabled={busy || !reason.trim()} onClick={() => decide('revoked')}>撤销资格</Button>}
