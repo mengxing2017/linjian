@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { shallowRef } from 'vue'
 import { createPostListActions } from '../src/features/community/use-post-list-actions'
 import { clearPostInvalidations, maskPostList, isPostHidden, markPostHidden, mergePostState, postStateVersion, publishPostState } from '../src/features/community/post-invalidations'
@@ -22,6 +22,42 @@ function setup(readable?: (post: CommunityPost) => boolean) {
   return { posts, api, beforePublicAction, actions, setScope: (value: string) => { scope = value }, hide: () => { visible = false } }
 }
 beforeEach(clearPostInvalidations)
+afterEach(() => vi.unstubAllGlobals())
+
+it.each([false, true])('reads the current collection state and toggles it when collected=%s', async collected => {
+  const { posts, api, actions, beforePublicAction } = setup()
+  Object.assign(posts.value[0], { author_id: 'other' })
+  const showActionSheet = vi.fn().mockResolvedValue({ tapIndex: 0 })
+  vi.stubGlobal('uni', { showActionSheet })
+  api.interactionState.mockResolvedValueOnce({ ...state(), collected }).mockResolvedValueOnce({ ...state(), collected: !collected })
+  await actions.more(posts.value[0], 'user')
+  expect(showActionSheet).toHaveBeenCalledWith({ itemList: [collected ? '取消收藏' : '收藏', '不感兴趣（屏蔽这条帖子，仅对你生效）'] })
+  expect(api.react).toHaveBeenCalledExactlyOnceWith('school', 'one', 'collect', !collected)
+  expect(posts.value[0].collected).toBe(!collected)
+  expect(beforePublicAction).not.toHaveBeenCalled()
+})
+
+it('does not apply a menu selection after the account changes', async () => {
+  const { posts, api, actions, setScope } = setup()
+  const choice = deferred<{ tapIndex: number }>()
+  vi.stubGlobal('uni', { showActionSheet: vi.fn().mockReturnValue(choice.promise) })
+  const request = actions.more(posts.value[0], 'user')
+  await vi.waitFor(() => expect(uni.showActionSheet).toHaveBeenCalledOnce())
+  setScope('other:user'); actions.reset(); choice.resolve({ tapIndex: 0 })
+  await request
+  expect(api.react).not.toHaveBeenCalled()
+})
+
+it('keeps collection writes disabled until an uncertain result is checked', async () => {
+  const { posts, api, actions } = setup()
+  vi.stubGlobal('uni', { showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 0 }) })
+  api.react.mockRejectedValueOnce({ status: 0 })
+  await actions.more(posts.value[0], 'user')
+  expect(actions.errors.value.one).toContain('结果待确认')
+  await actions.retry(posts.value[0])
+  expect(api.react).toHaveBeenCalledOnce()
+  expect(posts.value[0].can_interact).toBe(true)
+})
 
 it('serializes each post but allows independent posts and only updates after server confirmation', async () => {
   const { posts, api, actions } = setup()

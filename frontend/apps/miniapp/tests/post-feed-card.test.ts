@@ -232,6 +232,16 @@ it('keeps list actions separate from card navigation and carries the native shar
   mounted.unmount()
 })
 
+it('opens more actions for an interactive post including the author own post without navigating', () => {
+  const open = vi.fn(), more = vi.fn()
+  const item = { ...post, liked: false, can_interact: true, can_share: true }
+  const mounted = mount(card, { post: item, school: 'school', userId: 'author', mine: true, onOpen: open, onMore: more })
+  tap(findAll(mounted.root, node => node.props['aria-label'] === '更多操作')[0])
+  expect(more).toHaveBeenCalledExactlyOnceWith(item)
+  expect(open).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
 it('keeps zero counts out of the action labels and shows the first like', async () => {
   const mounted = mount(actions, { likeCount: 0, commentCount: 0, canLike: true })
   const labels = () => findAll(mounted.root, node => node.type === 'button').map(text)
