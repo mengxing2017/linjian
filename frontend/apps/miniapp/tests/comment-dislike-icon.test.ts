@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { isPersonallyHidden, type Comment } from '../src/features/community/api'
@@ -7,49 +6,83 @@ import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
 const blank = defineComponent({ setup: () => () => h('view') })
-const icon = defineComponent({ props: ['name', 'size'], setup: props => () => h('image', { name: props.name, size: props.size }) })
+const icon = defineComponent({ props: ['name', 'size', 'selected'], setup: props => () => h('image', { name: props.name, size: props.size, selected: props.selected }) })
 const commentItem = component(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), {
   './api': { isPersonallyHidden }, './user-home-navigation': { openUserHome: vi.fn() },
   '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: icon },
 })
 const item = { id: 'comment', author_id: 'author', author_name: '作者', audit_status: 'approved', visibility: 'visible', content: '评论正文', created_at: '2026-12-05T00:00:00Z' } as Comment
 
-it.each([undefined, 'parent'])('renders an upright semantic dislike control for parent %s', async parent => {
+const more = (root: Parameters<typeof findAll>[0]) => findAll(root, node => node.props['aria-label'] === '更多评论操作')[0]
+const likes = (root: Parameters<typeof findAll>[0]) => findAll(root, node => node.type === 'button' && typeof node.props['aria-pressed'] === 'boolean')
+
+it.each([undefined, 'parent'])('puts disinterest in the menu for parent %s', async parent => {
+  const showActionSheet = vi.fn().mockResolvedValue({ tapIndex: 1 })
+  vi.stubGlobal('uni', { showActionSheet })
   const dislike = vi.fn()
   const mounted = mount(commentItem, { item: { ...item, parent_id: parent }, userId: 'viewer', busy: false, canInteract: true, onDislike: dislike })
-  const button = () => findAll(mounted.root, node => node.props['aria-label'] === '不喜欢此评论')[0]
-  expect(findAll(button(), node => node.type === 'image' && node.props.name === 'dislike')[0].props.size).toBe(36)
-  tap(button())
-  expect(dislike).toHaveBeenCalledWith(expect.objectContaining({ id: 'comment' }))
+  expect(findAll(mounted.root, node => node.type === 'image' && node.props.name === 'dislike')).toHaveLength(0)
+  tap(more(mounted.root))
+  await nextTick()
+  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话', '不感兴趣（仅对你屏蔽此条）'] })
+  expect(dislike).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'comment' }))
   mounted.props.preferenceBusy = true
   await nextTick()
-  expect(button().props.disabled).toBe(true)
-  mounted.props.preferenceBusy = false
-  mounted.props.busy = true
+  tap(more(mounted.root))
   await nextTick()
-  expect(button().props.disabled).toBe(true)
+  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话'] })
+  expect(dislike).toHaveBeenCalledTimes(1)
   mounted.unmount()
 })
 
-it('preserves owner and audit visibility rules and never rotates the dislike icon', async () => {
-  const mounted = mount(commentItem, { item, userId: 'author', busy: false, canInteract: true })
-  expect(findAll(mounted.root, node => node.props['aria-label'] === '不喜欢此评论')).toHaveLength(0)
+it('keeps the owner delete action and omits disinterest for pending comments', async () => {
+  const showActionSheet = vi.fn().mockResolvedValue({ tapIndex: 1 })
+  vi.stubGlobal('uni', { showActionSheet })
+  const remove = vi.fn()
+  const mounted = mount(commentItem, { item, userId: 'author', busy: false, canInteract: true, onRemove: remove })
+  tap(more(mounted.root))
+  await nextTick()
+  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话', '删除'] })
+  expect(remove).toHaveBeenCalledExactlyOnceWith(item)
   mounted.props.userId = 'viewer'
   mounted.props.item = { ...item, audit_status: 'pending' }
   await nextTick()
-  expect(findAll(mounted.root, node => node.props['aria-label'] === '不喜欢此评论')).toHaveLength(0)
-  const source = readFileSync(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), 'utf8')
-  expect(source).not.toMatch(/rotate\(\s*180deg\s*\)/)
-  expect(source).toContain('min-height: 44px; min-width: 44px;')
+  tap(more(mounted.root))
+  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话'] })
+  expect(likes(mounted.root)).toHaveLength(0)
   mounted.unmount()
 })
 
-it('shows only a context-local restore control, not the hidden authors identity or content', () => {
+it('distinguishes unknown, zero, selected and disabled comment likes', async () => {
+  const like = vi.fn()
+  const mounted = mount(commentItem, { item, userId: 'viewer', busy: false, canInteract: true, onLike: like })
+  const button = () => likes(mounted.root)[0]
+  expect(text(button())).toBe('—')
+  expect(button().props).toMatchObject({ disabled: true, 'aria-pressed': false, 'aria-label': '评论点赞暂不可用，点赞数未知' })
+  expect(findAll(button(), node => node.type === 'image' && node.props.name === 'like')[0].props.size).toBe(36)
+  tap(button())
+  expect(like).not.toHaveBeenCalled()
+  mounted.props.item = { ...item, author_id: null, like_count: 0, liked: false, can_like: true }
+  await nextTick()
+  expect(text(button())).toBe('0')
+  expect(button().props.disabled).toBe(false)
+  tap(button())
+  expect(like).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ like_count: 0 }))
+  mounted.props.item = { ...item, parent_id: 'parent', like_count: 12, liked: true, can_like: false }
+  await nextTick()
+  expect(text(button())).toBe('12')
+  expect(button().props).toMatchObject({ disabled: true, 'aria-pressed': true })
+  expect(findAll(button(), node => node.type === 'image' && node.props.name === 'like')[0].props.selected).toBe(true)
+  mounted.unmount()
+})
+
+it('shows a restore control on the hidden comment', () => {
   const restore = vi.fn()
   const mounted = mount(commentItem, { item: { ...item, state: 'personally_hidden' }, userId: 'viewer', busy: false, canInteract: true, onRestore: restore })
   expect(text(mounted.root)).not.toContain('作者')
   expect(text(mounted.root)).not.toContain('评论正文')
-  expect(findAll(mounted.root, node => node.props['aria-label'] === '不喜欢此评论')).toHaveLength(0)
+  expect(more(mounted.root)).toBeUndefined()
+  expect(likes(mounted.root)).toHaveLength(0)
   tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '取消屏蔽')[0])
   expect(restore).toHaveBeenCalledExactlyOnceWith('comment')
   mounted.unmount()
