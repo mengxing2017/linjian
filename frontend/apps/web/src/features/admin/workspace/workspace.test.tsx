@@ -24,7 +24,7 @@ vi.mock('../../school-context/api', async () => ({ schoolsApi: (await import('./
 vi.mock('../../identity/api', async importOriginal => ({ ...await importOriginal<typeof import('../../identity/api')>(), identity: { ...(await import('./api')).identity, adminLoginCaptcha: async () => ({ id: 'challenge', image_data_url: 'data:image/png;base64,cG5n', expires_at: new Date(Date.now() + 120000).toISOString() }) }, subscribeUnauthorized: () => () => {} }))
 const permissions = vi.hoisted(() => ({ mine: vi.fn(), catalog: vi.fn(), members: vi.fn(), candidates: vi.fn(), detail: vi.fn(), save: vi.fn(), action: vi.fn(), recommendation: vi.fn() }))
 const blockedWords = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), remove: vi.fn(), order: vi.fn(), commitImport: vi.fn() }))
-vi.mock('./api', async original => ({ ...await original<typeof import('./api')>(), browserClient: {}, createSchoolPermissionsClient: () => permissions, createBlockedWordsClient: () => blockedWords, requestMultipart: vi.fn(), identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), createPlatformAdmin: vi.fn(), deletePlatformAdmin: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
+vi.mock('./api', async original => ({ ...await original<typeof import('./api')>(), browserClient: {}, createSchoolPermissionsClient: () => permissions, createBlockedWordsClient: () => blockedWords, requestMultipart: vi.fn(), identity: { session: vi.fn(), accounts: vi.fn(), create: vi.fn(), createPlatformAdmin: vi.fn(), deletePlatformAdmin: vi.fn(), setPlatformAdminActive: vi.fn(), profile: vi.fn(), update: vi.fn(), reset: vi.fn(), logout: vi.fn() }, workspace: { postManagement: {list: vi.fn()}, schools: vi.fn(), cases: vi.fn(), resolveCase: vi.fn(), reviews: vi.fn(), review: vi.fn(), list: vi.fn(), schoolProfiles:{platform:vi.fn(),detail:vi.fn(),create:vi.fn(),update:vi.fn(),artwork:vi.fn(),branding:vi.fn()}, createSchool: vi.fn(), updateSchool: vi.fn(), setCommentVisibility: vi.fn(), mutate: vi.fn() } }))
 class TestResizeObserver { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal('ResizeObserver', TestResizeObserver)
 configure({ asyncUtilTimeout: 5000 })
@@ -231,6 +231,46 @@ it('rejects a school administrator opening school management directly', async ()
   expect(screen.queryByRole('menuitem', { name: '学校管理' })).toBeNull()
   expect(screen.queryByRole('button', { name: /^新\s*建$/ })).toBeNull()
   expect(workspace.schoolProfiles.platform).not.toHaveBeenCalled()
+})
+
+it('toggles another administrator from the list and blocks changing own status', async () => {
+  showManagement('administrators')
+  const current = { id: 'u', username: 'root', platform_admin: true, active: true }
+  const other = { id: 'second', username: 'second-admin', platform_admin: true, active: true }
+  vi.mocked(identity.accounts).mockResolvedValue([current, other])
+  vi.mocked(identity.setPlatformAdminActive).mockImplementation(async (_, active) => {
+    vi.mocked(identity.accounts).mockResolvedValue([current, { ...other, active }])
+    return null
+  })
+  expect((await screen.findByRole<HTMLButtonElement>('button', { name: '停用 root' })).disabled).toBe(true)
+  for (const [action, active] of [['停用', false], ['启用', true]] as const) {
+    const toggle = await screen.findByRole<HTMLButtonElement>('button', { name: `${action} second-admin` })
+    await waitFor(() => expect(toggle.disabled).toBe(false))
+    fireEvent.click(toggle)
+    const confirmation = within(await screen.findByRole('dialog'))
+    fireEvent.click(confirmation.getByRole('button', { name: `确认${action}` }))
+    await waitFor(() => expect(identity.setPlatformAdminActive).toHaveBeenLastCalledWith('second', active))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+})
+
+it('updates the current nickname through the personal center', async () => {
+  showManagement('administrators')
+  await screen.findByText('平台管理员列表')
+  fireEvent.click(screen.getByRole('button', { name: '账号菜单' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '个人中心' }))
+  const form = within(await screen.findByRole('dialog'))
+  const nickname = form.getByLabelText('昵称')
+  expect(nickname).toHaveProperty('value', 'Root')
+  fireEvent.change(nickname, { target: { value: '新昵称' } })
+  vi.mocked(identity.profile).mockImplementation(async display_name => {
+    const session = await identity.session()
+    vi.mocked(identity.session).mockResolvedValue({ ...session, user: { ...session.user, display_name } })
+    return { display_name }
+  })
+  fireEvent.click(form.getByRole('button', { name: '保存昵称' }))
+  await waitFor(() => expect(identity.profile).toHaveBeenCalledWith('新昵称'))
+  await waitFor(() => expect(within(screen.getByRole('button', { name: '账号菜单' })).getByText('新昵称')).toBeTruthy())
 })
 
 it('searches and paginates schools, and opens school profile for the selected row', async () => {
