@@ -64,7 +64,12 @@ it('loads read-only settings without loading recommendations or preview until op
 it('previews a configuration draft in Beijing time and publishes its revision', async () => {
   const setUnsaved = vi.fn()
   show(<HotRankingConfiguration school="school" />, [read, manage], setUnsaved)
-  fireEvent.click(await screen.findByRole('switch', { name: '启用月榜' }))
+  const monthToggle = await screen.findByRole('switch', { name: '启用月榜' })
+  const monthLimit = screen.getByRole('spinbutton', { name: '月榜展示条数' })
+  expect(monthLimit.closest('.hot-ranking-inline-field')?.querySelector('.required-label-mark')).toBeNull()
+  fireEvent.click(monthToggle)
+  expect(monthLimit.getAttribute('aria-required')).toBe('true')
+  expect(monthLimit.closest('.hot-ranking-inline-field')?.querySelector('.required-label-tail')?.textContent).toBe('数')
   expect(setUnsaved).toHaveBeenLastCalledWith(true)
   expect(api.previewDraft).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '榜单预览' }))
@@ -126,10 +131,10 @@ it('resets pagination when switching period and preserves a new recommendation a
   const reason = screen.getByRole('textbox', { name: '推荐理由' })
   for (const field of [search, end, priority, reason]) {
     expect(field.getAttribute('aria-required')).toBe('true')
-    expect(field.closest('.hot-ranking-drawer-field')?.querySelector('.hot-ranking-required-mark')?.textContent).toBe('*')
+    expect(field.closest('.hot-ranking-drawer-field')?.querySelector('.required-label-mark')).not.toBeNull()
   }
   expect(start.hasAttribute('aria-required')).toBe(false)
-  expect(start.closest('label')?.querySelector('.hot-ranking-required-mark')).toBeNull()
+  expect(start.closest('label')?.querySelector('.required-label-mark')).toBeNull()
   fireEvent.mouseDown(search)
   fireEvent.change(search, { target: { value: '校园' } })
   await screen.findByText('校园公告', { selector: '.ant-select-item-option-content' })

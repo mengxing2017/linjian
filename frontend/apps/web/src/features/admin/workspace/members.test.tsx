@@ -36,7 +36,7 @@ async function previewAndConfirm(editor: Awaited<ReturnType<typeof open>>, reaso
   const dialog = within(await screen.findByRole('dialog', { name: '核对并保存权限' }))
   const confirm = dialog.getByRole('button', { name: '确认保存' })
   expect(confirm).toHaveProperty('disabled', true)
-  fireEvent.change(dialog.getByLabelText('变更原因（必填）'), { target: { value: reason } })
+  fireEvent.change(dialog.getByLabelText('变更原因'), { target: { value: reason } })
   fireEvent.click(confirm)
 }
 it('confirms authorization before refreshing and retries only the failed read', async () => {
@@ -92,7 +92,7 @@ it('keeps a conflict draft and never retries a versioned save automatically', as
   expect(api.save).toHaveBeenCalledTimes(1)
   fireEvent.click(editor.getByRole('button', { name: '预览变更' }))
   const dialog = within(await screen.findByRole('dialog', { name: '核对并保存权限' }))
-  expect(dialog.getByLabelText('变更原因（必填）')).toHaveProperty('value', '调整职责')
+  expect(dialog.getByLabelText('变更原因')).toHaveProperty('value', '调整职责')
   fireEvent.click(dialog.getByRole('button', { name: '确认保存' }))
   await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2))
   expect(api.save).toHaveBeenLastCalledWith('school', 'operator', expect.objectContaining({expected_revision:latestRevision,overrides:expect.arrayContaining([{permission_key:'content.post.review',effect:'deny'},{permission_key:'post.recommend',effect:'allow'}])}))
@@ -149,7 +149,7 @@ it('uses an independent confirmation and reason for management removal', async (
   fireEvent.click(within(danger).getByRole('button', { name: '取消后台职责' }))
   const dialog = within(await screen.findByRole('dialog', { name: '取消后台职责' }))
   expect(dialog.getByText(/此操作不保存当前草稿/)).toBeTruthy()
-  fireEvent.change(dialog.getByLabelText('变更原因（必填）'), { target: { value: '不再担任运营' } })
+  fireEvent.change(dialog.getByLabelText('变更原因'), { target: { value: '不再担任运营' } })
   fireEvent.click(dialog.getByRole('button', { name: '确认取消后台职责' }))
   expect(api.action).toHaveBeenCalledWith('school', 'operator', { action: 'remove_management', expected_revision: '1', catalog_version: permissionCatalog.catalog_version, reason: '不再担任运营' })
   expect(api.save).not.toHaveBeenCalled()
