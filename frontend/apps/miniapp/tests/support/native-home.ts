@@ -42,8 +42,7 @@ export function nativeHome(load: () => Promise<unknown>) {
     '../media/files': { releaseImages() {}, invalidateImage() {}, imagePath: async () => '/local-image' },
     '../school-context/context': context, '../identity/session': session,
     './banner-actions': { executeBannerAction: async () => {} },
-    './BannerPreview.vue': { default: {} }, './SchoolGroupQr.vue': { default: {} },
-    './HomeContactActions.vue': { default: {} },
+    './BannerPreview.vue': { default: {} },
     './HomeShortcuts.vue': { default: {} },
     '../../shared/concurrency': { mapConcurrent: async (items: unknown[], read: (item: unknown) => unknown) => Promise.all(items.map(read)) },
   }
