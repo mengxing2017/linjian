@@ -133,7 +133,7 @@ function OwnedServices({ school, active }: { school?: string; active: boolean })
       <Button type="primary" disabled={writeDisabled} onClick={() => { setEditing(undefined); setOpen(true) }}>新增服务入口</Button>
     </Space>
     {(writes.error || query.error) && <Alert type="error" title={writes.error || query.error?.message} />}
-    <Table<RecordValue> rowKey={row => String(row.id)} dataSource={rows.slice(0, pageSize)} loading={query.isFetching} pagination={false} scroll={{ x: 820 }}
+    <Table<RecordValue> rowKey={row => String(row.id)} dataSource={rows.slice(0, pageSize)} loading={query.isFetching} pagination={false} scroll={{ x: 920 }}
       locale={{ emptyText: query.isFetching || query.isError ? null : search.trim() ? `没有匹配的${name}，请调整关键词。` : `暂无${name}` }}
       columns={[
       { title: '入口名称', render: (_, row) => String(row.title ?? row.name ?? '') },
@@ -147,6 +147,7 @@ function OwnedServices({ school, active }: { school?: string; active: boolean })
         <span>{row.active ? '已启用' : '已停用'}</span>
       </Space> },
       { title: '首页精选', render: (_, row) => <Switch aria-label={`${row.title}首页精选`} disabled={writeDisabled} checked={Boolean(row.featured)} onChange={() => void setFeatured(row)} /> },
+      { title: '服务排序', dataIndex: 'sort_order' },
       { title: '操作', render: (_, row) => {
         const menu: NonNullable<MenuProps['items']> = []
         const { id, revision } = row
@@ -169,7 +170,7 @@ function initial(item?: RecordValue, school?: string): RecordValue {
   if (item) return Object.fromEntries(['revision','title','subtitle','badge','image_ref','icon_tone','note','action','active','featured','sort_order','starts_at','ends_at','category_tag_id'].map(key => [key, item[key]]))
   return { revision: 0, title: '', subtitle: '', badge: '', image_ref: { kind: 'builtin', name: 'service' }, note: null, action: school ? { kind: 'internal_page', page: 'post', object_id: null } : externalAction(), active: false, featured: false, sort_order: 0, starts_at: null, ends_at: null }
 }
-type Field = 'title' | 'icon' | 'action' | 'post' | 'shortLink'
+type Field = 'title' | 'icon' | 'sortOrder' | 'action' | 'post' | 'shortLink'
 
 function validateFields(form: RecordValue, school?: string) {
   const errors: Partial<Record<Field, string>> = {}
@@ -177,6 +178,11 @@ function validateFields(form: RecordValue, school?: string) {
   if (!title) errors.title = '请填写入口名称'
   else if (Array.from(title).length > 40) errors.title = '入口名称不能超过 40 字'
   if (!(form.image_ref as ShortcutInput['image_ref'] | undefined)?.name) errors.icon = '请选择服务图标'
+  const sortOrder = String(form.sort_order ?? '').trim()
+  if (!sortOrder) errors.sortOrder = '请填写服务排序'
+  else if (!/^-?\d+$/.test(sortOrder) || Number(sortOrder) < -2147483648 || Number(sortOrder) > 2147483647) {
+    errors.sortOrder = '请输入 -2147483648 至 2147483647 之间的整数'
+  }
   const action = form.action as ShortcutInput['action']
   if (action.kind === 'none') errors.action = '请选择点击后打开的去向'
   if (action.kind === 'internal_page') {
@@ -259,7 +265,7 @@ function ServiceEditor({ school, item, saved, close }: { school?: string; item?:
     const active = capture()
     pending.current = true; setBusy(true); setError('')
     try {
-      const payload = { ...form, title, note: String(form.note ?? '').trim() || null } as unknown as ShortcutInput
+      const payload = { ...form, title, sort_order: Number(form.sort_order), note: String(form.note ?? '').trim() || null } as unknown as ShortcutInput
       if (action.kind === 'external' && action.config.action.kind === 'mini_program') {
         const destination = action.config.action
         payload.action = { kind: 'external', config: { action: { kind: 'mini_program', short_link: destination.short_link.trim() } } }
@@ -271,7 +277,11 @@ function ServiceEditor({ school, item, saved, close }: { school?: string; item?:
       setDirty(false)
       notifySuccess(item?.id ? '服务入口已保存' : '服务入口已创建，可在列表启用')
       await saved()
-    } catch (cause) { if (active()) setError(message(cause)) }
+    } catch (cause) {
+      if (active()) setError(cause && typeof cause === 'object' && 'status' in cause && cause.status === 409
+        ? '记录已变更，请关闭编辑并刷新列表后重试'
+        : message(cause))
+    }
     finally { if (active()) { pending.current = false; setBusy(false) } }
   }
   const schoolName = schools.data?.find(entry => entry.id === school)?.name
@@ -292,6 +302,12 @@ function ServiceEditor({ school, item, saved, close }: { school?: string; item?:
             <ServiceIconPicker label="服务图标" value={(form.image_ref as ShortcutInput['image_ref'] | undefined)?.name} tone={form.icon_tone as ShortcutInput['icon_tone']} title={String(form.title ?? '')} external={action.kind === 'external'} feedback={feedback.props('icon')} hint={feedback.hint('icon')} disabled={busy} onChange={name => patch({ image_ref: { kind: 'builtin', name } })} />
           </div>
           <IconTonePicker value={form.icon_tone as ShortcutInput['icon_tone']} disabled={busy} onChange={icon_tone => patch({ icon_tone })} />
+          <label className="service-editor-field">{required('服务排序')}
+            <Input aria-label="服务排序" required {...feedback.props('sortOrder', `${prefix}-sort-order-help`)}
+              value={String(form.sort_order ?? '')} onChange={event => patch({ sort_order: event.target.value })} />
+            {feedback.hint('sortOrder')}
+            <Typography.Text id={`${prefix}-sort-order-help`} type="secondary">数值越大越靠前，影响首页精选及更多服务同分类内的顺序。</Typography.Text>
+          </label>
           <label className="service-editor-field"><span className="service-editor-label">服务分类（可选）</span>
             <Select aria-label="服务分类" placeholder="未分类" allowClear showSearch={{ optionFilterProp: 'label' }} loading={tags.isFetching} disabled={busy || tagBusy || tags.isError}
               value={typeof form.category_tag_id === 'string' ? form.category_tag_id : undefined}
