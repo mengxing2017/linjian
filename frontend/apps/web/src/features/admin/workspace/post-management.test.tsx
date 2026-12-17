@@ -377,7 +377,7 @@ it.each(['web', 'seed'] as const)(
     const drawer = within(await screen.findByRole('dialog'))
     await drawer.findByText('正文')
     expect(drawer.getByText('公开昵称')).toBeTruthy()
-    expect(drawer.queryByText('仿真发帖仅站内展示，不允许来源推送。')).toBeNull()
+    expect(drawer.queryByText('仿真发帖不支持人工推荐。')).toBeNull()
     expect(
       drawer.queryByText('质量由学校管理员、运营人员人工判断。已受理不代表实际发送成功。'),
     ).toBeNull()
