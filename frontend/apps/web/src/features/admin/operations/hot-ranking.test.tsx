@@ -108,7 +108,9 @@ it('loads only recommendation records for read-only users', async () => {
 
 it('resets pagination when switching period and preserves a new recommendation after closing preview', async () => {
   vi.mocked(api.recommendations).mockResolvedValueOnce({ items: [], page: { number: 1, size: 20, has_more: true } })
-  vi.mocked(api.candidates).mockResolvedValue({ items: [{ id: 'post', title: '校园活动', eligible: true, reason: null }] })
+  vi.mocked(api.candidates)
+    .mockResolvedValueOnce({ items: [{ id: 'other', title: '校园公告', eligible: true, reason: null }] })
+    .mockResolvedValue({ items: [{ id: 'post', title: '校园活动', eligible: true, reason: null }] })
   vi.mocked(api.saveRecommendation).mockResolvedValue(record)
   show(<HotRankingRecommendations school="school" />)
   fireEvent.click(await screen.findByRole('button', { name: '下一页' }))
@@ -117,10 +119,14 @@ it('resets pagination when switching period and preserves a new recommendation a
   await waitFor(() => expect(api.recommendations).toHaveBeenLastCalledWith('school', 'month', 1, undefined, expect.any(AbortSignal)))
 
   fireEvent.click(screen.getByRole('button', { name: '新增推荐' }))
-  const search = screen.getByLabelText('搜索本校帖子')
+  const search = screen.getByRole('combobox', { name: '推荐帖子' })
+  fireEvent.mouseDown(search)
   fireEvent.change(search, { target: { value: '校园' } })
-  fireEvent.keyDown(search, { key: 'Enter', code: 'Enter' })
-  await selectOption(screen.getByRole('combobox', { name: '推荐帖子' }), '校园活动')
+  await screen.findByText('校园公告', { selector: '.ant-select-item-option-content' })
+  fireEvent.change(search, { target: { value: '校园活动' } })
+  expect(screen.queryByText('校园公告', { selector: '.ant-select-item-option-content' })).toBeNull()
+  fireEvent.click(await screen.findByText('校园活动', { selector: '.ant-select-item-option-content' }))
+  expect(api.candidates).toHaveBeenLastCalledWith('school', '校园活动', expect.any(AbortSignal))
   fireEvent.change(screen.getByLabelText('开始时间（北京时间）', { exact: false }), { target: { value: '2099-12-17T10:00' } })
   fireEvent.change(screen.getByLabelText('结束时间（北京时间）'), { target: { value: '2099-12-18T10:00' } })
   fireEvent.change(screen.getByRole('textbox', { name: '推荐理由' }), { target: { value: '活动报名' } })
