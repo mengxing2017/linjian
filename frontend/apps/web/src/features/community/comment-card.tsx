@@ -2,7 +2,7 @@ import { textExcerpt } from '@linjian/emoji-data'
 import { EmojiText } from '../../shared/emoji/emoji-text'
 import { useState } from 'react'
 import { Button, Dropdown, Tag } from 'antd'
-import { DislikeOutlined, MoreOutlined } from '@ant-design/icons'
+import { DislikeOutlined, HeartFilled, HeartOutlined, MoreOutlined } from '@ant-design/icons'
 import { isPersonallyHidden, type Comment, type CommentListItem } from './api'
 import { formatContentDate } from '../../shared/content-date'
 import { AuthorAvatar } from './author-avatar'
@@ -16,7 +16,13 @@ export function commentExcerpt(content: string) {
   return [...cleaned].length > 80 ? textExcerpt(cleaned, 79) : cleaned
 }
 
-export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web-comment-', onReply, onDelete, onContext, preferences }: {
+export interface CommentLikeActions {
+  state: (item: Comment) => Pick<Comment, 'liked' | 'like_count'>
+  busy: (id: string) => boolean
+  toggle: (item: Comment) => Promise<void>
+}
+
+export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web-comment-', onReply, onDelete, onContext, preferences, likes }: {
   item: CommentListItem
   userId: string
   busy: boolean
@@ -26,6 +32,7 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
   onDelete: (item: Comment) => void
   onContext: (id: string) => void
   preferences?: ContentPreferences
+  likes: CommentLikeActions
 }) {
   const [quoteOpen, setQuoteOpen] = useState(false)
   if (isPersonallyHidden(item) || preferences?.hidden('comment', item.id)) return <article id={`${anchorPrefix}${item.id}`} className="community-comment">
@@ -39,6 +46,7 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
   const personallyHidden = locallyHidden || reference?.state === 'personally_hidden'
   const available = !personallyHidden && reference?.state === 'available' && reference.account_state !== 'cancelled'
   const canReply = item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted && item.account_state !== 'cancelled'
+  const like = likes.state(item)
   return <article id={`${anchorPrefix}${item.id}`} className={`community-comment${highlight === item.id ? ' community-comment-highlight' : ''}`} tabIndex={highlight === item.id ? -1 : undefined}>
     <AuthorAvatar school={item.school_id} userId={userId} authorId={item.account_state === 'cancelled' ? null : item.author_id} source={item.author_avatar_url} version={item.author_avatar_version} size={item.parent_id ? 24 : 36} />
     <div className="community-comment-main">
@@ -62,6 +70,10 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
       <div className="community-comment-actions">
         <time className="community-comment-meta" dateTime={item.created_at}>{formatContentDate(item.created_at)}</time>
         {canReply && <Button type="text" disabled={busy} onClick={() => onReply(item)}>回复</Button>}
+        {canReply && like.like_count !== undefined && <Button type="text" danger={like.liked}
+          icon={like.liked ? <HeartFilled /> : <HeartOutlined />} aria-pressed={like.liked}
+          aria-label={like.liked ? '取消评论点赞' : '点赞评论'} disabled={busy || !item.can_like || likes.busy(item.id)}
+          onClick={() => void likes.toggle(item)}>{like.like_count}</Button>}
         {personallyHidden && reference && 'id' in reference && preferences && <Button type="text" disabled={preferences.busy('comment', reference.id)} onClick={() => void preferences.set('comment', reference.id, false)}>取消屏蔽原评论</Button>}
       </div>
       {preferences?.failure('comment', item.id) && <p role="alert">{preferences.failure('comment', item.id)}<Button onClick={() => void preferences.set('comment', item.id, true)}>重试屏蔽</Button></p>}

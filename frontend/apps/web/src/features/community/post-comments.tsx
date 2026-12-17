@@ -12,6 +12,7 @@ import { notifySuccess } from '../../shared/notify'
 import { useOperationScope } from '../../shared/use-operation-scope'
 import { CommentThreadView } from './comment-thread'
 import { commentExcerpt } from './comment-card'
+import type { CommentLikeActions } from './comment-card'
 import { HiddenContent, useContentPreferences } from './content-preferences'
 import './post-comments.css'
 
@@ -40,7 +41,35 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
   refreshVersion?: number
 }) {
   const capture = useOperationScope(`${s}:${postId}:${user.id}`)
+  const captureLike = useOperationScope(`${s}:${postId}:${user.id}:${refreshVersion}`)
   const preferences = useContentPreferences(s, user.id)
+  const [likeStates, setLikeStates] = useState<Record<string, { version: number; liked: boolean; like_count: number }>>({})
+  const pendingLikes = useRef(new Set<string>())
+  const [likePending, setLikePending] = useState<string[]>([])
+  const [likeError, setLikeError] = useState('')
+  const likes: CommentLikeActions = {
+    state: item => {
+      const state = likeStates[item.id]
+      return item.like_count !== undefined && state?.version === refreshVersion ? state : item
+    },
+    busy: id => likePending.includes(id),
+    toggle: async item => {
+      if (busy || readOnly || !item.can_like || pendingLikes.current.has(item.id)) return
+      const active = capture(), sameList = captureLike()
+      pendingLikes.current.add(item.id)
+      setLikePending([...pendingLikes.current])
+      setLikeError('')
+      try {
+        const state = await communityApi.setCommentLike(s, postId, item.id, !likes.state(item).liked)
+        if (active() && sameList()) setLikeStates(previous => ({ ...previous, [item.id]: { ...state, version: refreshVersion } }))
+      } catch {
+        if (active() && sameList()) setLikeError('评论点赞操作失败，请重试')
+      } finally {
+        pendingLikes.current.delete(item.id)
+        if (active()) setLikePending([...pendingLikes.current])
+      }
+    },
+  }
   const [parentId, setParentId] = useState('')
   const [targetSuspended, setTargetSuspended] = useState(false)
   const [replyDraft, setReplyDraft] = useState('')
@@ -140,6 +169,7 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
         <Button type="primary" htmlType="submit" loading={disabled}>提交评论</Button>
       </div>
     </Form>
+    {likeError && <Alert type="error" title={likeError} />}
     {contextTarget && <section aria-label="定位的评论对话">
       <h3>查看对话</h3>
       <Button onClick={() => setContextTarget('')}>关闭对话</Button>
@@ -149,12 +179,12 @@ function ScopedPostComments({ form: commentForm, school: s, postId, user, thread
       {contextData && <CommentThreadView key={`${s}:${postId}:${user.id}:context:${contextData.target_id}:${context.dataUpdatedAt}`}
         school={s} postId={postId} userId={user.id} busy={disabled} context={contextData}
         thread={{ id: contextData.root_id, school_id: s, post_id: postId, root: contextData.root, root_state: contextData.root_state, has_more_replies: contextData.has_more_replies, replies: contextData.replies, reply_count: contextData.reply_count }}
-        onReply={openReply} onDelete={remove} onContext={openContext} preferences={preferences} />}
+        onReply={openReply} onDelete={remove} onContext={openContext} preferences={preferences} likes={likes} />}
     </section>}
     {!fetching && !threads.length && <p>还没有评论，来说两句</p>}
     {threads.map(thread => <CommentThreadView key={`${s}:${postId}:${user.id}:${thread.id}:${refreshVersion}`}
       thread={thread} school={s} postId={postId} userId={user.id} busy={disabled}
-      onReply={openReply} onDelete={remove} onContext={openContext} preferences={preferences} />)}
+      onReply={openReply} onDelete={remove} onContext={openContext} preferences={preferences} likes={likes} />)}
     <PaginationControls page={page} more={more} busy={fetching} change={onPage} subject="评论" />
     <Modal title={validTarget ? `回复 ${validTarget.author_name || '校园成员'}` : '回复评论'} open={!!parentId}
       okText="发送回复" cancelText="取消回复" confirmLoading={sending}

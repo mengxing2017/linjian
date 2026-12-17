@@ -3,16 +3,17 @@ import { Alert, Button, Space } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { PaginationControls } from '../../shared/pagination-controls'
 import { communityApi, isPersonallyHidden, type Comment, type CommentListItem, type CommentThread, type CommentContext } from './api'
-import { CommentCard } from './comment-card'
+import { CommentCard, type CommentLikeActions } from './comment-card'
 import { HiddenContent, type ContentPreferences } from './content-preferences'
 
-export function CommentThreadView({ thread, school, postId, userId, busy, context, onReply, onDelete, onContext, preferences }: {
+export function CommentThreadView({ thread, school, postId, userId, busy, context, onReply, onDelete, onContext, preferences, likes }: {
   thread: CommentThread
   school: string
   postId: string
   userId: string
   busy: boolean
   preferences?: ContentPreferences
+  likes: CommentLikeActions
   context?: CommentContext
   onReply: (item: Comment) => void
   onDelete: (item: Comment) => void
@@ -33,7 +34,7 @@ export function CommentThreadView({ thread, school, postId, userId, busy, contex
   const canExpand = thread.has_more_replies ?? (remaining > 0 || thread.replies.some(item => !isPersonallyHidden(item) && item.audit_status !== 'approved'))
   const card = (item: CommentListItem) => <CommentCard key={item.id} item={item} userId={userId} busy={busy}
     highlight={context?.target_id} anchorPrefix={context ? 'web-context-comment-' : 'web-comment-'}
-    onReply={onReply} onDelete={onDelete} onContext={onContext} preferences={preferences} />
+    onReply={onReply} onDelete={onDelete} onContext={onContext} preferences={preferences} likes={likes} />
   return <section className="community-comment-thread" aria-label="评论对话">
     {thread.root ? card(thread.root) : thread.root_state === 'personally_hidden' && preferences
       ? <HiddenContent type="comment" id={thread.id} preferences={preferences} /> : <p className="community-comment-unavailable">原评论已不可用</p>}
