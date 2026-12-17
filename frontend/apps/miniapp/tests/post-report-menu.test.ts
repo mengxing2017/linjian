@@ -50,6 +50,7 @@ async function setup(intent = '', comment = '') {
   const phoneVisible = ref(false)
   const phone = defineComponent({ setup: (_, { expose }) => { expose({ close: () => { phoneVisible.value = false }, open: () => { phoneVisible.value = true }, visible: phoneVisible, ensure }); return () => h('view') } })
   const status = defineComponent({ props: ['error'], setup: props => () => h('text', props.error) })
+  const navigate = vi.fn()
   const screen = component(new URL('../src/pages/index/features/community/Detail.vue', import.meta.url), {
     '../../../../features/community/post-presentation/post-actions/PostActions.vue': { default: blank },
     './CommentComposer.vue': { default: component(new URL('../src/pages/index/features/community/CommentComposer.vue', import.meta.url), { './comment-composer-layout': composerLayout }) },
@@ -65,8 +66,9 @@ async function setup(intent = '', comment = '') {
     '../school-context/context': { requireSchool: async () => true, scopeKey: () => 'scope', onScopeChange: () => vi.fn() },
     '../identity/session': { restoreSession: vi.fn(), session: { user: { id: 'user', bound_school_id: 'school' } } },
     '../identity/return-target': { saveReturnTarget: vi.fn(), validPostTarget: () => true },
-    '../../shared/use-page': { confirm: vi.fn(), navigate: vi.fn(), handlePageError: (cause: Error) => cause.message },
+    '../../shared/use-page': { confirm: vi.fn(), navigate, handlePageError: (cause: Error) => cause.message },
     './use-post-detail': postDetail,
+    './report-preview': { setReportPreview: vi.fn() },
     './sharing': sharing,
     './post-invalidations': invalidations,
     '../media/files': { invalidateImage: vi.fn() },
@@ -87,7 +89,7 @@ async function setup(intent = '', comment = '') {
     const input = findAll(mounted.root, target => target.type === 'input')[0]
     ;(input.props['onUpdate:modelValue'] as (value: string) => void)(value)
   }
-  return { mounted, api, uni, button, openReport, reason, ensure, phoneVisible }
+  return { mounted, api, uni, button, openReport, reason, ensure, phoneVisible, navigate }
 }
 
 it('copies full text with emoji codes on long press and handles failure', async () => {
@@ -214,14 +216,14 @@ it('hides approved status and only displays nonpublic audit labels for the autho
 })
 
 it('hides reporting by default and requires choosing it from the post more menu', async () => {
-  const { mounted, api, uni, button, openReport } = await setup()
+  const { mounted, api, uni, button, openReport, navigate } = await setup()
   expect(text(button('更多操作'))).toBe('⋯')
   expect(text(mounted.root)).not.toContain('举报')
   expect(findAll(mounted.root, target => target.type === 'input')).toHaveLength(0)
   await openReport()
   expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '不感兴趣（屏蔽这条帖子，仅对你生效）', '举报', '查看发布时间'] })
-  expect(text(mounted.root)).toContain('提交举报')
-  expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#post-detail-page >>> #post-report-form', duration: 200 })
+  expect(navigate).toHaveBeenCalledWith('/pages/index/report?school=school&id=post&kind=post')
+  expect(text(mounted.root)).not.toContain('提交举报')
   expect(api.report).not.toHaveBeenCalled()
   mounted.unmount()
 })
@@ -234,59 +236,6 @@ it('shows the exact Beijing publication time without entering the reporting flow
   expect(uni.showModal).toHaveBeenCalledExactlyOnceWith({ title: '发布时间', content: '2026-12-06 09:50（北京时间）', showCancel: false })
   expect(text(mounted.root)).not.toContain('提交举报')
   expect(api.report).not.toHaveBeenCalled()
-  mounted.unmount()
-})
-
-it('requires a reason and an explicit submission before reporting, then closes the form', async () => {
-  const { mounted, api, uni, button, openReport, reason } = await setup()
-  await openReport()
-  tap(button('提交举报'))
-  await nextTick()
-  expect(text(mounted.root)).toContain('请填写举报原因')
-  expect(api.report).not.toHaveBeenCalled()
-  reason('垃圾广告')
-  tap(button('提交举报'))
-  await nextTick()
-  await nextTick()
-  expect(api.report).toHaveBeenCalledExactlyOnceWith('school', 'post', '垃圾广告')
-  expect(uni.showToast).toHaveBeenCalledWith({ title: '已提交举报', icon: 'none' })
-  expect(button('提交举报')).toBeUndefined()
-  mounted.unmount()
-})
-
-it('allows cancelling the form or the more menu without submitting', async () => {
-  const { mounted, api, uni, button, openReport, reason } = await setup()
-  await openReport()
-  reason('不提交的草稿')
-  tap(button('取消'))
-  await nextTick()
-  expect(button('提交举报')).toBeUndefined()
-  uni.showActionSheet.mockRejectedValueOnce({ errMsg: 'showActionSheet:fail cancel' })
-  await openReport()
-  expect(button('提交举报')).toBeUndefined()
-  expect(api.report).not.toHaveBeenCalled()
-  await openReport()
-  tap(button('提交举报'))
-  await nextTick()
-  expect(api.report).not.toHaveBeenCalled()
-  mounted.unmount()
-})
-
-it('retains the form and reason after a failed submission so the user can retry', async () => {
-  const { mounted, api, button, openReport, reason } = await setup()
-  api.report.mockRejectedValueOnce(new Error('举报提交失败'))
-  await openReport()
-  reason('垃圾广告')
-  tap(button('提交举报'))
-  await nextTick()
-  await nextTick()
-  expect(text(mounted.root)).toContain('举报提交失败')
-  expect(button('提交举报')).toBeDefined()
-  tap(button('提交举报'))
-  await nextTick()
-  await nextTick()
-  expect(api.report).toHaveBeenLastCalledWith('school', 'post', '垃圾广告')
-  expect(button('提交举报')).toBeUndefined()
   mounted.unmount()
 })
 
