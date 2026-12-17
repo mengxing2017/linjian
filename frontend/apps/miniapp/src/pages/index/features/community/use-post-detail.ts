@@ -250,7 +250,7 @@ export function createPostDetail(env: Environment) {
     return state ? { ...item, ...state } : item
   }
   async function toggleCommentLike(item: Comment) {
-    if (!env.api.setCommentLike || !canInteract.value || busy.value || !item.can_like || commentLikePending.value.has(item.id)) return
+    if (!env.api.setCommentLike || !canInteract.value || busy.value || item.like_count === undefined || !item.can_like || commentLikePending.value.has(item.id)) return
     const current = token()
     const school = env.school(), postId = env.id()
     commentLikePending.value = new Set(commentLikePending.value).add(item.id)

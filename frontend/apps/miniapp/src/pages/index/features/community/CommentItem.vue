@@ -13,17 +13,32 @@ const props = defineProps<{ item: CommentListItem; userId?: string; busy: boolea
 const emit = defineEmits<{ reply: [item: Comment]; copy: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string]; like: [item: Comment] }>()
 const quoteOpen = ref(false)
 const available = computed(() => !isPersonallyHidden(props.item) && props.item.reply_context?.state === 'available' && props.item.reply_context.account_state !== 'cancelled')
-const canReply = computed(() => !isPersonallyHidden(props.item) && props.item.audit_status === 'approved' && props.item.visibility === 'visible' && !props.item.deleted && !!props.item.author_id && props.item.account_state !== 'cancelled')
+const showLike = computed(() => !isPersonallyHidden(props.item) && props.item.audit_status === 'approved' &&
+  props.item.visibility === 'visible' && !props.item.deleted && props.item.account_state !== 'cancelled')
+const canReply = computed(() => showLike.value && !!props.item.author_id)
+const likeCount = computed(() => !isPersonallyHidden(props.item) ? props.item.like_count : undefined)
+const liked = computed(() => !isPersonallyHidden(props.item) && likeCount.value !== undefined && props.item.liked === true)
+const canLike = computed(() => showLike.value && likeCount.value !== undefined && !isPersonallyHidden(props.item) &&
+  props.item.can_like === true && props.canInteract && !props.busy && !props.likeBusy)
+
+function likeComment() {
+  if (canLike.value && !isPersonallyHidden(props.item)) emit('like', props.item)
+}
+
 async function openMore() {
   const item = props.item, user = props.userId
-  if (isPersonallyHidden(item)) return
-  const options = item.author_id === props.userId ? ['查看对话', '删除'] : item.audit_status === 'approved' ? ['查看对话', '屏蔽这条评论（仅对你生效）'] : ['查看对话']
+  if (props.busy || isPersonallyHidden(item)) return
+  const options = ['查看对话']
+  const removal = !!user && item.author_id === user
+  const canDislike = showLike.value && !removal && !props.preferenceBusy
+  if (removal) options.push('删除')
+  else if (canDislike) options.push('不感兴趣（仅对你屏蔽此条）')
   try {
     const result = await uni.showActionSheet({ itemList: options })
-    if (item !== props.item || user !== props.userId || props.busy) return
+    if (item !== props.item || user !== props.userId || props.busy || !options[result.tapIndex]) return
     if (result.tapIndex === 0) emit('context', item.id)
-    else if (result.tapIndex === 1 && item.author_id === user && props.canInteract) emit('remove', item)
-    else if (result.tapIndex === 1 && item.author_id !== user && !props.preferenceBusy) emit('dislike', item)
+    else if (removal && props.canInteract) emit('remove', item)
+    else if (canDislike && !props.preferenceBusy) emit('dislike', item)
   } catch { /* The action sheet was dismissed. */ }
 }
 </script>
@@ -55,12 +70,11 @@ async function openMore() {
       <view class="comment-actions">
         <text class="comment-date" :aria-label="`发布于${formatContentTimestamp(item.created_at)}`">{{ formatContentTime(item.created_at, new Date(now)) }}</text>
         <button class="text-action" v-if="canReply" :disabled="busy || !canInteract" @tap="emit('reply', item)">回复</button>
-        <button v-if="canReply && item.like_count !== undefined" class="text-action comment-like lj-button--plain"
-          :aria-label="`${item.liked ? '取消评论点赞' : '点赞评论'}，${item.like_count} 个赞`" :aria-pressed="!!item.liked"
-          :disabled="busy || likeBusy || !canInteract || !item.can_like" @tap.stop="emit('like', item)">
-          <AppIcon name="like" :selected="item.liked" :size="30" /><text>{{ item.like_count }}</text>
+        <button v-if="showLike" class="text-action comment-like lj-button--plain"
+          :class="{ 'comment-liked': liked }" :aria-pressed="liked" :disabled="!canLike"
+          :aria-label="likeCount === undefined ? '评论点赞暂不可用，点赞数未知' : `${liked ? '取消评论点赞' : '点赞评论'}，${likeCount} 个赞`" @tap.stop="likeComment">
+          <AppIcon name="like" :selected="liked" :size="36" /><text>{{ likeCount ?? '—' }}</text>
         </button>
-        <button v-if="item.author_id !== userId && item.audit_status === 'approved'" class="dislike-action" aria-label="不喜欢此评论" :disabled="busy || preferenceBusy" @tap.stop="emit('dislike', item)"><view class="dislike-icon"><AppIcon name="dislike" :size="36" /></view></button>
       </view>
     </view>
   </view>
@@ -81,13 +95,11 @@ async function openMore() {
 .comment-body { display: block; white-space: pre-wrap; font-size: 30rpx; line-height: 1.5; color: #24252a; }
 .comment-context-state { font-size: 24rpx; color: #737780; }
 .comment-quote { margin-top: 8rpx; padding: 8rpx 16rpx; border-left: 3rpx solid #cbd5e1; color: #64748b; background: #f8fafc; font-size: 24rpx; }
-.comment-actions { display: flex; align-items: center; gap: 8rpx; color: #8b8e97; font-size: 24rpx; }
+.comment-actions { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8rpx; color: #8b8e97; font-size: 24rpx; }
 .comment-date { flex-shrink: 0; }
-.comment-item .text-action, .comment-item .dislike-action { min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; display: inline-flex; align-items: center; justify-content: center; color: #737780; background: transparent; border: 0; border-radius: 0; font-size: 14px; line-height: 20px; }
-.comment-item .dislike-action { margin-left: auto; }
-.comment-item .comment-like { gap: 4rpx; }
-.dislike-icon { display: flex; }
-.dislike-icon :deep(.app-icon) { margin-right: 0; }
-.comment-item .author-home-button::after, .comment-item .comment-more::after, .comment-item .reply-target::after, .comment-item .text-action::after, .comment-item .dislike-action::after { border: 0; }
+.comment-item .text-action { min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; display: inline-flex; align-items: center; justify-content: center; color: #737780; background: transparent; border: 0; border-radius: 0; font-size: 14px; line-height: 20px; }
+.comment-item .comment-like { flex: none; gap: 4rpx; white-space: nowrap; }
+.comment-item .comment-liked { color: #ad2446; }
+.comment-item .author-home-button::after, .comment-item .comment-more::after, .comment-item .reply-target::after, .comment-item .text-action::after { border: 0; }
 .restore-reference { text-align: left; }
 </style>
