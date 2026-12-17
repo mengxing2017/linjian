@@ -33,6 +33,8 @@ export const identity = {
     requestResource<ManagedAccount>('/api/v1/platform-admins', 'POST', body),
   deletePlatformAdmin: (id: string) =>
     requestResource<null>(`/api/v1/platform-admins/${part(id)}`, 'DELETE'),
+  setPlatformAdminActive: (id: string, active: boolean) =>
+    requestResource<null>(`/api/v1/platform-admins/${part(id)}/status`, 'PUT', { active }),
   update: (id: string, body: { display_name: string; active: boolean }) =>
     requestResource(`/api/v1/accounts/${part(id)}`, 'PUT', body),
   reset: (id: string, password: string) =>

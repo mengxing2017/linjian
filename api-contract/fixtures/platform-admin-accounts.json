@@ -23,6 +23,7 @@
     }
   },
   "deleted": { "data": null },
+  "disable": { "data": { "type": "accounts", "attributes": { "active": false } } },
   "last_admin": {
     "errors": [{ "status": "409", "code": "last_platform_admin", "title": "Conflict", "detail": "平台至少需要保留一位有效管理员" }]
   }

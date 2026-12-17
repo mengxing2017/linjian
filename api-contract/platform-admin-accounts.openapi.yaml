@@ -80,6 +80,46 @@ paths:
         '403': { description: 删除本人返回 cannot_delete_self。权限不足或 Origin、CSRF 校验失败返回 forbidden。 }
         '404': { description: 目标不存在、已删除或属于普通账号 }
         '409': { description: 有效平台管理员少于两位，错误码为 last_platform_admin }
+  /api/v1/platform-admins/{id}/status:
+    put:
+      description: 启用或停用其他平台管理员，停用后撤销现有会话。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: accounts }
+                    attributes:
+                      type: object
+                      required: [active]
+                      additionalProperties: false
+                      properties:
+                        active: { type: boolean }
+      responses:
+        '200':
+          description: 状态已保存
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: 'null' }
+        '401': { description: 会话无效 }
+        '403': { description: 无权操作或尝试修改本人状态，后者错误码为 cannot_change_own_account_status }
+        '404': { description: 平台管理员账号不可用 }
+        '409': { description: 停用将导致有效管理员不足，错误码为 last_platform_admin }
 components:
   securitySchemes:
     AdminSession: { type: apiKey, in: cookie, name: linjian_session }
