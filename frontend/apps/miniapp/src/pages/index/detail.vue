@@ -18,7 +18,7 @@ onLoad((query) => {
 })
 </script>
 <template>
-  <view :style="schoolTheme">
+  <view id="post-detail-page" :style="schoolTheme">
     <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
     <Screen v-if="allowed" ref="screen" :id="id" :school="school" :intent="intent" :comment="comment" />
   </view>

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import * as contentDate from '../src/shared/content-date'
 import * as postStatus from '../src/features/community/post-status'
@@ -220,7 +221,7 @@ it('hides reporting by default and requires choosing it from the post more menu'
   await openReport()
   expect(uni.showActionSheet).toHaveBeenCalledWith({ itemList: ['收藏', '关注作者', '不感兴趣（屏蔽这条帖子，仅对你生效）', '举报', '查看发布时间'] })
   expect(text(mounted.root)).toContain('提交举报')
-  expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#post-report-form', duration: 200 })
+  expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#post-detail-page >>> #post-report-form', duration: 200 })
   expect(api.report).not.toHaveBeenCalled()
   mounted.unmount()
 })
@@ -307,7 +308,7 @@ it.each(['hide', 'change-post'])('ignores stale menu selections after %s', async
 
 it('consumes the comments intent once without opening the editor or asking for phone verification', async () => {
   const { mounted, uni, ensure } = await setup('comments')
-  expect(uni.pageScrollTo).toHaveBeenCalledWith(expect.objectContaining({ selector: '#post-comments' }))
+  expect(uni.pageScrollTo).toHaveBeenCalledWith(expect.objectContaining({ selector: '#post-detail-page >>> #post-comments' }))
   expect(ensure).not.toHaveBeenCalled()
   const container = () => findAll(mounted.root, target => target.type === 'page-container')[0]
   expect(container().props.show).toBe(false)
@@ -459,10 +460,15 @@ it('loads and highlights a bounded comment context before scrolling from a messa
   await mounted.exposed.value.refresh()
   await nextTick()
   expect(api.commentContext).toHaveBeenCalledExactlyOnceWith('school', 'post', 'target')
-  expect(uni.pageScrollTo).toHaveBeenCalledWith(expect.objectContaining({ selector: '#comment-target' }))
+  expect(uni.pageScrollTo).toHaveBeenCalledWith(expect.objectContaining({ selector: '#post-detail-page >>> #comment-target' }))
   expect(findAll(mounted.root, node => node.props.id === 'comment-target' && String(node.props.class).includes('highlighted'))).toHaveLength(1)
   expect(api.commentThreads).toHaveBeenCalledTimes(2)
   mounted.unmount()
+})
+
+it('keeps the page-level anchor used to scroll into nested detail components', () => {
+  const page = readFileSync(new URL('../src/pages/index/detail.vue', import.meta.url), 'utf8')
+  expect(page).toContain('id="post-detail-page"')
 })
 
 it('reloads full detail after an invalidation overflow even if its own record was evicted', async () => {

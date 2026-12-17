@@ -156,8 +156,9 @@ async function focusComment(item?: Comment) {
   if (item && parent.value?.id !== item.id) { notify('回复对象已不可用，请重新选择'); return }
   editorOpen.value = true
 }
+const pageScrollSelector = (selector: string) => `#post-detail-page >>> ${selector}`
 function scrollComments(success?: () => void) {
-  uni.pageScrollTo({ selector: targetComment.value ? `#comment-${targetComment.value}` : '#post-comments', duration: 200, success })
+  uni.pageScrollTo({ selector: pageScrollSelector(targetComment.value ? `#comment-${targetComment.value}` : '#post-comments'), duration: 200, success })
 }
 async function viewConversation(id: string) {
   const target = key()
@@ -275,7 +276,7 @@ async function openMore() {
   choices.push({ label: '举报', action: async () => {
     reporting.value = true
     await nextTick()
-    if (target === key() && turn === displayEpoch && visible) uni.pageScrollTo({ selector: '#post-report-form', duration: 200 })
+    if (target === key() && turn === displayEpoch && visible) uni.pageScrollTo({ selector: pageScrollSelector('#post-report-form'), duration: 200 })
   } })
   const publishedAt = post.value.display_published_at
   choices.push({ label: '查看发布时间', action: () => uni.showModal({ title: '发布时间', content: formatContentTimestamp(publishedAt), showCancel: false }) })
@@ -340,7 +341,7 @@ defineExpose({
         <text class="title">评论{{ post.comment_count > 0 ? ` ${formatPostCount(post.comment_count)}` : '' }}</text>
         <view v-if="!threads.length && !busy"><text class="muted">还没有评论，来说两句</text><button class="mini-button lj-button--plain" size="mini" :disabled="!canInteract" @tap="focusComment()">写评论</button></view>
         <view id="post-comments-anchor" />
-        <PageWindow :page="page" :busy="busy || loadingMore" anchor="#post-comments-anchor" @previous="detail.loadComments" />
+        <PageWindow :page="page" :busy="busy || loadingMore" :anchor="pageScrollSelector('#post-comments-anchor')" @previous="detail.loadComments" />
         <view v-if="hiddenComment" class="hidden-content"><text class="muted">该评论已被你屏蔽</text><button class="text-action lj-button--plain" :disabled="locating" @tap="viewConversation(hiddenComment)">查看折叠位置</button></view>
         <text v-if="locating" class="muted">正在定位评论…</text>
         <view v-if="locateError" class="error"><text>评论定位失败：{{ locateError }}</text><button v-if="props.comment" class="mini-button lj-button--plain" size="mini" :disabled="locating" @tap="viewConversation(props.comment)">重试定位</button></view>
