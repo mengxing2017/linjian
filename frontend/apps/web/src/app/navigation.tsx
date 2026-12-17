@@ -31,6 +31,7 @@ import {
   CompassOutlined,
   FundOutlined,
   MessageOutlined,
+  PictureOutlined,
   FileProtectOutlined,
 } from '@ant-design/icons'
 
@@ -85,7 +86,7 @@ export const navigation: NavigationItem[] = [
   { key: 'platform-blocked-words', icon: <GlobalOutlined />, label: '平台屏蔽词管理', description: '管理所有学校共用的屏蔽词。', domain: 'forum', scope: 'global', capability: 'global.manage' },
   { key: 'group-qrcodes', label: '首页运营弹窗', description: '管理公告、海报及二维码弹窗。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <QrcodeOutlined /> },
   { key: 'home-entry-config', label: '首页快捷入口', description: '管理小程序首页单行快捷入口。', domain: 'operations', scope: 'school', capability: 'global.manage', icon: <CompassOutlined /> },
-  { key: 'home-banners', label: '首页广告位', description: '管理首页广告及曝光点击统计。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <SlidersOutlined /> },
+  { key: 'home-banners', label: '首页广告位', description: '管理首页广告及曝光点击统计。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <PictureOutlined /> },
   { key: 'hot-ranking', label: '热榜推荐', description: '管理本校周榜和月榜的限时推荐。', domain: 'operations', scope: 'school', capability: 'resources.read', icon: <FundOutlined /> },
   { key: 'hot-ranking-settings', label: '热榜设置', description: '配置周榜、月榜及首页默认榜。', domain: 'operations', scope: 'school', capability: 'resources.read', icon: <SlidersOutlined /> },
   { key: 'home-shortcuts', label: '服务入口', description: '首页宫格、更多服务及学校覆盖。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <CompassOutlined /> },
