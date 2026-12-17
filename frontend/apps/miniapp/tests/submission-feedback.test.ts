@@ -300,7 +300,8 @@ const feedbackValues = { feedback_type: 'bug_report', contact: 'wechat-account',
 it('keeps required labels visible, puts content first and uses only native form submission', async () => {
   const { view, fill } = feedbackForm()
   fill('标签不会消失'); await settle()
-  for (const label of ['反馈类型（必填）', '联系方式（必填）', '反馈内容（必填）']) expect(text(view.root)).toContain(label)
+  const labels = findAll(view.root, target => target.props.class === 'lj-required-label')
+  expect(labels.map(text)).toEqual(['反馈类型*', '反馈内容*', '联系方式*'])
   expect(text(view.root)).toContain('为必填项')
   expect(text(view.root)).toContain('选填')
   expect(findAll(view.root, target => target.type === 'picker')).toHaveLength(0)
