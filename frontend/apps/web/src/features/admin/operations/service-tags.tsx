@@ -69,7 +69,7 @@ export function ServiceTagManager() {
       { title: '操作', render: (_, tag) => <Button type="link" disabled={busy} onClick={() => edit(tag)}>编辑</Button> },
     ]} />
     {editing !== undefined && <Drawer title={editing ? '编辑分类标签' : '新增分类标签'} open onClose={close}
-      footer={<Space><Button disabled={busy} onClick={close}>取消</Button><Button type="primary" htmlType="submit" form="service-tag-form" disabled={!form.name.trim()} loading={busy}>保存标签</Button></Space>}>
+      footer={<div className="drawer-actions"><Button disabled={busy} onClick={close}>取消</Button><Button type="primary" htmlType="submit" form="service-tag-form" disabled={!form.name.trim()} loading={busy}>保存标签</Button></div>}>
       <form id="service-tag-form" onSubmit={event => { event.preventDefault(); void save() }}>
         <Space orientation="vertical" className="full-width">
         <label className="service-editor-field">标签名称<Input aria-label="标签名称" maxLength={20} value={form.name} disabled={busy} onChange={event => setForm({ ...form, name: event.target.value })} /></label>

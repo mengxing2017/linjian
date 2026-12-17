@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Select, Space, Table, Tag } from 'antd'
 import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { LocalDateTimePicker } from '../../../shared/date-picker'
 import { PaginationControls } from '../../../shared/pagination-controls'
 import { useOperationScope } from '../../../shared/use-operation-scope'
@@ -101,12 +102,11 @@ export function HomePopups({ school, platformAdmin }: { school?: string; platfor
       </Space> },
     ]} />
     <PaginationControls page={page} more={query.data?.page?.has_more} busy={query.isFetching} subject="首页运营弹窗" change={setPage} />
-    {editing !== undefined && <Drawer open size="large" onClose={() => setEditing(undefined)} title={editing ? title(editing) : '新建首页运营弹窗'}>
-      <Editor key={`${scope}:${editing?.id ?? 'new'}`} school={scope} item={editing ?? undefined}
-        generic={generic(editing ? 'update' : 'create')} canEdit={editing ? allowed('update', editing) : allowed('create')}
-        canPublish={editing ? allowed('update', editing) || !editing.publication && allowed('create', editing) : allowed('create')}
-        onChange={() => void query.refetch()} />
-    </Drawer>}
+    {editing !== undefined && <Editor key={`${scope}:${editing?.id ?? 'new'}`} school={scope} item={editing ?? undefined}
+      generic={generic(editing ? 'update' : 'create')} canEdit={editing ? allowed('update', editing) : allowed('create')}
+      canPublish={editing ? allowed('update', editing) || !editing.publication && allowed('create', editing) : allowed('create')}
+      onChange={() => void query.refetch()} onClose={() => setEditing(undefined)} />}
+
     <Modal open={!!preview} title="校园公告候选" onCancel={() => setPreview(undefined)} footer={null}>
       <p>按无展示历史预览，实际自动弹出还取决于设备上的频率记录。</p>
       {preview && <>
@@ -128,9 +128,10 @@ export function HomePopups({ school, platformAdmin }: { school?: string; platfor
   </section>
 }
 
-function Editor({ school, item, generic, canEdit, canPublish, onChange }: {
-  school?: string; item?: HomePopupRecord; generic: boolean; canEdit: boolean; canPublish: boolean; onChange: () => void
+function Editor({ school, item, generic, canEdit, canPublish, onChange, onClose }: {
+  school?: string; item?: HomePopupRecord; generic: boolean; canEdit: boolean; canPublish: boolean; onChange: () => void; onClose: () => void
 }) {
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null)
   const [record, setRecord] = useState(item)
   const [config, setConfig] = useState<HomePopupConfiguration>(() => item?.draft ?? item?.configuration ?? {
     style: generic ? 'text' : 'qrcode', title: '', content: '', image_asset_id: null, alt: '', action_label: '', action: { kind: 'none' },
@@ -166,7 +167,13 @@ function Editor({ school, item, generic, canEdit, canPublish, onChange }: {
     } finally { pending.current = false; if (current()) setBusy(false) }
   }
 
-  return <>
+  function close() {
+    if (pending.current || uploading) return
+    if (dirty && canEdit && !globalThis.confirm('放弃未保存的修改？')) return
+    onClose()
+  }
+
+  return <Drawer open size="large" onClose={close} title={item ? canEdit ? '编辑运营弹窗' : '查看运营弹窗' : '新增运营弹窗'} footer={<div ref={setFooter} />}>
     {error && <Alert type="error" title={error} />}
     {message && <Alert type="success" title={message} />}
     <Form layout="vertical" disabled={!canEdit || busy}>
@@ -200,14 +207,15 @@ function Editor({ school, item, generic, canEdit, canPublish, onChange }: {
         <Form.Item label="结束时间"><LocalDateTimePicker value={localDate(config.ends_at)} onChange={value => update({ ends_at: iso(value) })} /></Form.Item>
       </Space>
     </Form>
-    <Space wrap>
+    {footer && createPortal(<div className="drawer-actions">
+      <Button disabled={busy || uploading} onClick={close}>{canEdit ? '取消' : '关闭'}</Button>
       <Button onClick={() => setPreview(true)}>预览弹窗</Button>
       {canEdit && <Button disabled={!dirty || uploading} loading={busy} onClick={() => void write(false)}>保存草稿</Button>}
       {canPublish && record?.draft && <>
         {!!record.publication && <Checkbox checked={remind} onChange={event => setRemind(event.target.checked)}>再次提醒</Checkbox>}
         <Button type="primary" disabled={dirty || uploading} loading={busy} onClick={() => setConfirmPublish(true)}>发布</Button>
       </>}
-    </Space>
+    </div>, footer)}
     <Modal open={confirmPublish} title={`发布「${config.title}」？`} okText="确认" cancelText="取消"
       confirmLoading={busy} onCancel={() => setConfirmPublish(false)} onOk={() => {
         setConfirmPublish(false)
@@ -219,5 +227,5 @@ function Editor({ school, item, generic, canEdit, canPublish, onChange }: {
         src={`${artworkRoot}/resource-artwork/${config.image_asset_id}${school ? `?context=${encodeURIComponent(canEdit ? artwork : artwork.replace(/\.(create|update)$/, '.read'))}` : ''}`} alt={config.alt || config.title} />}
       {action !== 'none' && <Button disabled>{config.action_label || '查看详情'}</Button>}
     </Modal>
-  </>
+  </Drawer>
 }

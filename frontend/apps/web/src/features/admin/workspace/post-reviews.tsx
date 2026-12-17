@@ -139,7 +139,22 @@ export function ReviewDetail({
     }
   }
   return (
-    <Drawer open title="全文审核" size="large" onClose={close}>
+    <Drawer open title="全文审核" size="large" onClose={close} footer={post && <div className="drawer-actions">
+            <Button
+              disabled={disabled || !imagesReady || !can('content.post.review')}
+              loading={busy}
+              type="primary"
+              onClick={() => void act('approved')}
+            >
+              通过审核
+            </Button>
+            <Button disabled={disabled || !can('content.post.review')} danger onClick={() => void act('rejected')}>
+              拒绝
+            </Button>
+            <Button disabled={disabled || !can('content.post.review')} onClick={() => void act('pending')}>
+              撤销审核
+            </Button>
+          </div>}>
       {(error || q.error) && <Alert type={written ? 'warning' : 'error'} title={error || q.error?.message} />}
       {written && <Button loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button>}
       {conflict && (
@@ -190,22 +205,7 @@ export function ReviewDetail({
             maxLength={2000}
             onChange={(e) => setReason(e.target.value)}
           />
-          <Space wrap>
-            <Button
-              disabled={disabled || !imagesReady || !can('content.post.review')}
-              loading={busy}
-              type="primary"
-              onClick={() => void act('approved')}
-            >
-              通过审核
-            </Button>
-            <Button disabled={disabled || !can('content.post.review')} danger onClick={() => void act('rejected')}>
-              拒绝
-            </Button>
-            <Button disabled={disabled || !can('content.post.review')} onClick={() => void act('pending')}>
-              撤销审核
-            </Button>
-          </Space>
+
           {!management && <Space wrap>
             <Button disabled={disabled || !can('content.post.visibility')} onClick={() => void visibility('visible')}>
               展示

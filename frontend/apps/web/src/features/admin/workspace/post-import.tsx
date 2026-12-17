@@ -127,7 +127,28 @@ export function PostImport({
     }
   }
   return (
-    <Drawer open title="导入" size="large" onClose={close}>
+    <Drawer open title="导入" size="large" onClose={close} footer={<div className="drawer-actions">
+            {job?.state !== 'committed' && <Button disabled={busy} onClick={close}>取消</Button>}
+            {(job || actionError) && (
+            job?.state === 'committed' ? (
+              <Button type="primary" onClick={close}>完成</Button>
+            ) : (
+              <>
+                <Button
+                  type="primary"
+                  disabled={!job || job.state !== 'preview' || !!job.errors.length || !job.rows.length}
+                  loading={busy}
+                  onClick={() => void commit()}
+                >
+                  {uncertain ? '重试同一次导入' : '确认全部导入'}
+                </Button>
+                <Button disabled={busy} onClick={() => void lookup()}>
+                  查询导入结果
+                </Button>
+              </>
+            )
+            )}
+          </div>}>
       <p>{context}</p>
       <p>
         支持 UTF-8 CSV、XLS、XLSX，最多 200 条、5
@@ -206,25 +227,7 @@ export function PostImport({
           {job?.state === 'committed' && (
             <Alert type="success" role="status" title={`导入完成，共 ${job.result.length} 条帖子`} />
           )}
-          <Space>
-            {job?.state === 'committed' ? (
-              <Button type="primary" onClick={close}>完成</Button>
-            ) : (
-              <>
-                <Button
-                  type="primary"
-                  disabled={!job || job.state !== 'preview' || !!job.errors.length || !job.rows.length}
-                  loading={busy}
-                  onClick={() => void commit()}
-                >
-                  {uncertain ? '重试同一次导入' : '确认全部导入'}
-                </Button>
-                <Button disabled={busy} onClick={() => void lookup()}>
-                  查询导入结果
-                </Button>
-              </>
-            )}
-          </Space>
+
         </div>
       )}
     </Drawer>

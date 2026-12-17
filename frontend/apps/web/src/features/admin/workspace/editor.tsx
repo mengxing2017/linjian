@@ -1,7 +1,8 @@
 import { DatePicker } from '../../../shared/date-picker'
 import dayjs from 'dayjs'
 import { parseDate } from '../../../shared/format-date'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Button, ColorPicker, Form, Input, InputNumber, Select } from 'antd'
 import { FormFeedback } from '../../../shared/form-feedback'
 import { notifySuccess } from '../../../shared/notify'
@@ -26,6 +27,10 @@ export function Editor({
   success = '已保存',
   submit = '保存',
   columns = false,
+  footer,
+  onCancel,
+  onDirtyChange,
+  onBusyChange,
 }: {
   fields: Field[]
   onSave: (v: Record<string, string>) => Promise<unknown>
@@ -33,11 +38,16 @@ export function Editor({
   success?: string
   submit?: string
   columns?: boolean
+  footer?: HTMLElement | null
+  onCancel?: () => void
+  onDirtyChange?: (dirty: boolean) => void
+  onBusyChange?: (busy: boolean) => void
 }) {
   const formName = useId()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [written, setWritten] = useState(false)
+  useEffect(() => { onBusyChange?.(busy) }, [busy, onBusyChange])
   const pending = useRef(false)
   const capture = useOperationScope(formName)
   async function refresh() {
@@ -64,6 +74,7 @@ export function Editor({
       )
       if (!active()) return
       setWritten(true)
+      onDirtyChange?.(false)
       notifySuccess(success)
       if (await refresh() && active()) setWritten(false)
     } catch (error) {
@@ -77,6 +88,8 @@ export function Editor({
     <Form
       name={formName}
       layout="vertical"
+      id={formName}
+      onValuesChange={() => onDirtyChange?.(true)}
       onFinish={save}
       className={columns ? 'business-form form-grid' : 'business-form'}
       disabled={busy || written}
@@ -124,9 +137,9 @@ export function Editor({
           feedback={error ? { type: written ? 'warning' : 'error', message: error } : null}
           action={written && onSaved ? <Button disabled={false} loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button> : undefined}
         />
-        <Button type="primary" htmlType="submit" loading={busy}>
+        {footer ? createPortal(<div className="drawer-actions"><Button disabled={busy} onClick={onCancel}>取消</Button><Button type="primary" htmlType="submit" form={formName} loading={busy} disabled={written}>{submit}</Button></div>, footer) : <Button type="primary" htmlType="submit" loading={busy}>
           {busy ? '正在保存…' : submit}
-        </Button>
+        </Button>}
       </div>
     </Form>
   )

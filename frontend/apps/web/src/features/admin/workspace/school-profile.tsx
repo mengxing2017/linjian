@@ -2,7 +2,8 @@ import { useSchoolPermission } from './permissions-context'
 import { ImageThumbnail, ThumbnailGallery } from '../../../shared/image-thumbnail'
 import { MediaPicker } from '../operations/media-picker'
 import { AuditModeFields } from './audit-modes'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useId } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -167,12 +168,17 @@ export function SchoolForm({
   platform = false,
   onSaved,
   onDirtyChange,
+  footer,
+  onCancel,
 }: {
   school?: School
   platform?: boolean
   onSaved: (school?: School) => Promise<unknown>
   onDirtyChange?: (dirty: boolean) => void
+  footer?: HTMLElement | null
+  onCancel?: () => void
 }) {
+  const formId = useId()
   const can = useSchoolPermission()
   const canProfile = platform || can('school.profile.update')
   const canPolicy = platform || can('school.review_settings.update')
@@ -268,6 +274,7 @@ export function SchoolForm({
   }
   return (
     <Form
+      id={formId}
       form={form}
       disabled={!canProfile || busy}
       layout="vertical"
@@ -426,9 +433,9 @@ export function SchoolForm({
           feedback={feedback}
           action={receipt ? <Button disabled={false} loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button> : conflict ? <Button onClick={() => void reload()}>重新加载资料</Button> : undefined}
         />
-        <Button type="primary" htmlType="submit" loading={busy} disabled={!!receipt || conflict || busy || (!canProfile && !canPolicy)}>
+        {footer ? createPortal(<div className="drawer-actions"><Button disabled={busy} onClick={onCancel}>取消</Button><Button type="primary" htmlType="submit" form={formId} loading={busy} disabled={!!receipt || conflict || busy || (!canProfile && !canPolicy)}>创建</Button></div>, footer) : <Button type="primary" htmlType="submit" loading={busy} disabled={!!receipt || conflict || busy || (!canProfile && !canPolicy)}>
           {school ? (busy ? '正在保存…' : '保存资料') : busy ? '正在创建…' : '创建学校'}
-        </Button>
+        </Button>}
       </div>
     </Form>
   )
@@ -480,6 +487,7 @@ export function Schools({
     setDirty(false)
     setCreating(true)
   }
+  const [createFooter, setCreateFooter] = useState<HTMLDivElement | null>(null)
   function closeCreate() {
     if (!dirty) {
       setCreating(false)
@@ -649,10 +657,11 @@ export function Schools({
         size="large"
         title="新建学校"
         onClose={closeCreate}
+        footer={<div ref={setCreateFooter} />}
         destroyOnHidden
       >
         {creating ? (
-          <SchoolForm key="new" platform onSaved={created} onDirtyChange={setDirty} />
+          <SchoolForm key="new" platform onSaved={created} onDirtyChange={setDirty} footer={createFooter} onCancel={closeCreate} />
         ) : null}
       </Drawer>
       <Drawer

@@ -77,7 +77,10 @@ function ReviewerQueue({ reviewer, schools }: QueueProps) {
       { title: '操作', render: (_, item) => <Button disabled={busy} onClick={() => run(() => inspect(item.id))}>查看</Button> },
     ]} />
     <Space><Button disabled={filters.page === 1} onClick={() => setFilters({ ...filters, page: filters.page - 1 })}>上一页</Button><Button disabled={!queue.data?.page?.has_more} onClick={() => setFilters({ ...filters, page: filters.page + 1 })}>下一页</Button></Space>
-    <Drawer title="认证申请" open={!!selected} onClose={busy ? undefined : close} width={580}>
+    <Drawer title="认证申请" open={!!selected} onClose={busy ? undefined : close} width={580} footer={selected && (selected.status === 'pending' || selected.qualification_id) && <div className="drawer-actions">
+      {selected.status === 'pending' && <><Button danger disabled={busy || !reason.trim()} onClick={() => decide('rejected')}>驳回</Button><Button type="primary" disabled={busy} onClick={() => decide('approved')}>通过</Button></>}
+      {selected.qualification_id && <Button danger disabled={busy || !reason.trim()} onClick={() => decide('revoked')}>撤销资格</Button>}
+    </div>}>
       {selected && <Space direction="vertical" style={{ width: '100%' }}>
         <strong>{selected.applicant} · {selected.school_name}</strong>
         <span>{statusNames[selected.status]} {selected.reason}</span>
@@ -94,8 +97,6 @@ function ReviewerQueue({ reviewer, schools }: QueueProps) {
         {materialId && previewName && <MaterialPreview key={`${selected.id}:${materialId}`} materialId={materialId} name={previewName} busy={busy}
           onRefresh={() => run(() => inspect(selected.id))} />}
         {(selected.status === 'pending' || selected.qualification_id) && <Input.TextArea aria-label="处理原因" placeholder="驳回或撤销时填写原因，请勿填写证件号码" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />}
-        {selected.status === 'pending' && <Space><Button type="primary" disabled={busy} onClick={() => decide('approved')}>通过</Button><Button danger disabled={busy || !reason.trim()} onClick={() => decide('rejected')}>驳回</Button></Space>}
-        {selected.qualification_id && <Button danger disabled={busy || !reason.trim()} onClick={() => decide('revoked')}>撤销资格</Button>}
       </Space>}
     </Drawer>
   </Space>

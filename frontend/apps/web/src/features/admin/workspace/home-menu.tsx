@@ -342,9 +342,9 @@ function SchoolHomeMenu({ school, scope, access }: { school: string; scope: stri
         </Space></Flex></li>)}</ol>
     </>}
     <Drawer open={!!drawer} title={drawerTitle} size={480} destroyOnHidden keyboard={!busy} mask={{ closable: !busy }} closable={!busy}
-      onClose={() => { if (!pending.current) setDrawer(undefined) }} footer={<Space>
+      onClose={() => { if (!pending.current) setDrawer(undefined) }} footer={<div className="drawer-actions">
         <Button disabled={busy} onClick={() => setDrawer(undefined)}>{drawer?.kind === 'settings' && !access.settings ? '关闭' : '取消'}</Button>{drawerAction}
-      </Space>}>
+      </div>}>
       {drawerError && <Alert type="error" title={drawerError} />}
       {drawerContent}
     </Drawer>

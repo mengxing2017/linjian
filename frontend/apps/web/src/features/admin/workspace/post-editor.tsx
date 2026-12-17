@@ -1,5 +1,6 @@
 import { EmojiTextarea } from '../../../shared/emoji/emoji-textarea'
-import { useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Form, Input, Modal, Select, Space, Upload } from 'antd'
 import { workspace, browserClient, createHomeMenuClient, normalizePostContent, postFieldError, postImageAssetIds, type PostContentInput } from './api'
@@ -21,6 +22,9 @@ function ContentForm({
   reload,
   blocked,
   onDirtyChange,
+  footer,
+  requestClose,
+  onBlockingChange,
 }: {
   school: string
   id?: string
@@ -30,7 +34,11 @@ function ContentForm({
   reload?: () => void
   blocked: boolean
   onDirtyChange?: (dirty: boolean) => void
+  footer: HTMLElement | null
+  requestClose: () => void
+  onBlockingChange: (blocked: boolean) => void
 }) {
+  const formId = useId()
   const [form] = Form.useForm<EditorContent>()
   const tags = useQuery({
     queryKey: ['linjian', 'post-editor-tags', school],
@@ -49,6 +57,7 @@ function ContentForm({
     [uploading, setUploading] = useState(false),
     [error, setError] = useState(''),
     [conflict, setConflict] = useState(false)
+  useEffect(() => { onBlockingChange(busy || uploading) }, [busy, uploading, onBlockingChange])
   const imageLocked = blocked || busy || uploading || conflict || written
   function updateImages(next: string[]) {
     form.setFieldValue('images', next)
@@ -107,6 +116,7 @@ function ContentForm({
   }
   return (
     <Form
+      id={formId}
       disabled={blocked || busy || uploading}
       form={form}
       layout="vertical"
@@ -208,7 +218,7 @@ function ContentForm({
         <p className="post-gallery-hint">支持 PNG、JPEG、GIF、WebP，单张最大 5 MiB。上传后转为不超过 1 MiB 的静态 JPEG；动图转为静态，透明背景转为白色。</p>
         {imageError && <Alert type="error" title={imageError} />}
       </section>
-      <div className="form-actions form-actions-sticky">
+      <div>
         {error && <Alert type={written ? 'warning' : 'error'} title={error} />}
         {written && <Button loading={busy} onClick={() => void retryRefresh()}>重试刷新</Button>}
         {conflict && (
@@ -218,14 +228,7 @@ function ContentForm({
             action={<Button onClick={reload}>重新加载编辑（替换草稿）</Button>}
           />
         )}
-        <Button
-          type="primary"
-          htmlType="submit"
-          loading={busy}
-          disabled={blocked || conflict || uploading || written}
-        >
-          保存帖子
-        </Button>
+        {footer && createPortal(<div className="drawer-actions"><Button disabled={busy || uploading} onClick={requestClose}>取消</Button><Button type="primary" htmlType="submit" form={formId} loading={busy} disabled={blocked || conflict || uploading || written}>保存</Button></div>, footer)}
       </div>
     </Form>
   )
@@ -244,6 +247,8 @@ export function PostEditor({
   context?: string
 }) {
   const [dirty, setDirty] = useState(false)
+  const [blocking, setBlocking] = useState(false)
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null)
   const q = useQuery({
     queryKey: ['linjian', 'post-edit', school, id],
     queryFn: ({ signal }) => workspace.postManagement.detail(school, id!, signal),
@@ -253,6 +258,7 @@ export function PostEditor({
     refetchOnReconnect: false,
   })
   function closeDrawer() {
+    if (blocking) return
     if (!dirty) {
       close()
       return
@@ -267,7 +273,7 @@ export function PostEditor({
     })
   }
   return (
-    <Drawer open title={id ? '编辑帖子' : '添加帖子'} size="large" onClose={closeDrawer}>
+    <Drawer open title={id ? '编辑帖子' : '添加帖子'} size="large" onClose={closeDrawer} closable={!blocking} mask={{ closable: !blocking }} keyboard={!blocking} footer={<div ref={setFooter} />}>
       <p>
         {q.data
           ? `学校：${q.data.school_name}；发布人：${q.data.author_nickname}；正文变更将按当前审核模式重新审核。`
@@ -301,6 +307,9 @@ export function PostEditor({
           saved={saved}
           reload={() => void q.refetch()}
           onDirtyChange={setDirty}
+          footer={footer}
+          requestClose={closeDrawer}
+          onBlockingChange={setBlocking}
         />
       )}
     </Drawer>

@@ -40,7 +40,7 @@ export function RegistrationBlocks({ search, onSearch, onLocate, onReviews }: {
         { title: '操作', fixed: 'right', width: 115, render: (_, block) => <Button size="small" onClick={() => setViewing(block)}>查看并核对</Button> },
       ]} />
     <GovernancePageControls page={page} change={next => onSearch({ ...search, page: next })} count={query.data?.length} busy={query.isFetching} error={query.isError} subject="禁令" />
-    {viewing && !revoking && <Drawer open title="禁令核对" onClose={() => setViewing(undefined)}>
+    {viewing && !revoking && <Drawer open title="禁令核对" onClose={() => setViewing(undefined)} footer={resolvedSubject(subject) && viewing.status === 'active' && viewing.origin !== 'timed_account_ban' && <div className="drawer-actions"><Button danger disabled={query.isError || query.isFetching} onClick={() => setRevoking(viewing)}>解除禁令</Button></div>}>
       <GovernanceSubjectView subject={subject} detail />
       <p>禁令编号：{viewing.id}</p><p>来源：{originLabel[viewing.origin]}</p>
       <p>状态：{statusLabel[viewing.status]}</p>
@@ -50,7 +50,6 @@ export function RegistrationBlocks({ search, onSearch, onLocate, onReviews }: {
       {resolvedSubject(subject) ? <Space wrap>
         {subject.lifecycle === 'active' && <Button onClick={() => onLocate(subject.account_id)}>查看原账号</Button>}
         <Button onClick={() => onReviews(subject.account_id)}>查询同原账号的注销复核</Button>
-        {viewing.status === 'active' && viewing.origin !== 'timed_account_ban' && <Button danger disabled={query.isError || query.isFetching} onClick={() => setRevoking(viewing)}>解除禁令</Button>}
       </Space> : <Alert type="warning" title="无法核对原账号，不允许解除。请按禁令编号走平台人工调查。" />}
     </Drawer>}
     {revoking && <RegistrationBlockConfirmation target={{ kind: 'revoke', block: revoking, origin: originLabel[revoking.origin] }}

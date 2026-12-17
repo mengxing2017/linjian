@@ -32,6 +32,14 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   const [governanceAccount, setGovernanceAccount] = useState<string>()
   const [leavingSession, setLeavingSession] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [profileFooter, setProfileFooter] = useState<HTMLDivElement | null>(null)
+  const [profileDirty, setProfileDirty] = useState(false)
+  const [profileBusy, setProfileBusy] = useState(false)
+  function closeProfile() {
+    if (profileBusy) return
+    if (profileDirty) Modal.confirm({ title: '放弃未保存的修改？', okText: '放弃修改', cancelText: '继续编辑', onOk: () => { setProfileDirty(false); setProfileOpen(false) } })
+    else setProfileOpen(false)
+  }
   const dirty = useRef(false)
   const setDirty = useCallback((value: boolean) => {
     dirty.current = value
@@ -245,10 +253,11 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
       >
         {q.error && <Alert type="error" title={q.error.message} showIcon />}
         {renderPage()}
-        <Drawer open={profileOpen} title="个人中心" onClose={() => setProfileOpen(false)} destroyOnHidden>
+        <Drawer open={profileOpen} title="个人中心" onClose={closeProfile} closable={!profileBusy} keyboard={!profileBusy} mask={{ closable: !profileBusy }} footer={<div ref={setProfileFooter} />} destroyOnHidden>
           <Editor
             fields={[{ name: 'display_name', title: '昵称', value: user.display_name }]}
-            submit="保存昵称"
+            submit="保存"
+            footer={profileFooter} onCancel={closeProfile} onDirtyChange={setProfileDirty} onBusyChange={setProfileBusy}
             success="昵称已更新"
             onSave={({ display_name }) => identity.profile(display_name)}
             onSaved={async () => {
@@ -256,6 +265,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
                 cache.invalidateQueries({ queryKey: ['session'] }, { throwOnError: true }),
                 cache.invalidateQueries({ queryKey: ['accounts'] }, { throwOnError: true }),
               ])
+              setProfileDirty(false)
               setProfileOpen(false)
             }}
           />

@@ -78,14 +78,11 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
     </Card>
     <Drawer
       open={editing !== undefined}
-      size="large"
+      size="min(480px, 100vw)"
       title={editing ? '编辑屏蔽词' : '添加屏蔽词'}
       onClose={() => setEditing(undefined)}
       footer={
-        <Space orientation="vertical" className="full-width">
-          {drawerError && <Alert type="error" title={drawerError} />}
-          {!school && active && editing !== undefined && <span>保存后，启用状态的词条对所有学校生效。</span>}
-          <Space>
+        <div className="drawer-actions">
             <Button onClick={() => setEditing(undefined)}>取消</Button>
             <Button
               type="primary"
@@ -105,10 +102,11 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
             >
               保存
             </Button>
-          </Space>
-        </Space>
+        </div>
       }
     >
+      {drawerError && <Alert type="error" title={drawerError} />}
+      {!school && active && editing !== undefined && <p>保存后，启用状态的词条对所有学校生效。</p>}
       <div className="form-grid">
         <label>屏蔽词<Input value={word} maxLength={100} onChange={e=>setWord(e.target.value)} /></label>
         <label>启用 <Switch checked={active} onChange={setActive}/></label>
@@ -121,10 +119,7 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
       title="导入预检"
       onClose={() => setPreview(undefined)}
       footer={
-        <Space orientation="vertical" className="full-width">
-          {drawerError && <Alert type="error" title={drawerError} />}
-          {!school && preview?.rows.some(row => row.active) && <span>导入后，启用状态的词条对所有学校生效。</span>}
-          <Space>
+        <div className="drawer-actions">
             <Button onClick={() => setPreview(undefined)}>取消</Button>
             <Button
               type="primary"
@@ -142,10 +137,11 @@ export function BlockedWords({ school, schoolName, canEdit, platformAdmin = fals
             >
               确认导入
             </Button>
-          </Space>
-        </Space>
+        </div>
       }
     >
+      {drawerError && <Alert type="error" title={drawerError} />}
+      {!school && preview?.rows.some(row => row.active) && <p>导入后，启用状态的词条对所有学校生效。</p>}
       <p>有效词条 {preview?.rows.length ?? 0} 条；错误 {preview?.errors.length ?? 0} 条。全部通过后才能提交。</p>
       {preview?.errors.map((e,i)=><p key={i}>第 {e.row} 行：{e.message}</p>)}
     </Drawer>

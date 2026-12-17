@@ -101,6 +101,23 @@ export function Accounts({
       (!status || String(a.active) === status),
   )
   const account = records.find((a) => a.id === selected)
+  const [createFooter, setCreateFooter] = useState<HTMLDivElement | null>(null)
+  const [createDirty, setCreateDirty] = useState(false)
+  const [createBusy, setCreateBusy] = useState(false)
+  const [accountFooter, setAccountFooter] = useState<HTMLDivElement | null>(null)
+  const [accountDirty, setAccountDirty] = useState(false)
+  const [accountBusy, setAccountBusy] = useState(false)
+  function closeAccount() {
+    if (accountBusy) return
+    if (accountDirty) Modal.confirm({ title: '放弃未保存的修改？', okText: '放弃修改', cancelText: '继续编辑', onOk: () => { setAccountDirty(false); setSelected(undefined) } })
+    else setSelected(undefined)
+  }
+  function closeCreate() {
+    if (createBusy) return
+    if (createDirty) {
+      Modal.confirm({ title: '放弃未保存的修改？', okText: '放弃修改', cancelText: '继续编辑', onOk: () => { setCreateDirty(false); setCreating(false) } })
+    } else setCreating(false)
+  }
   const accountLabel = administrators ? '平台管理员' : '后台账号'
   const createAccount = administrators ? identity.createPlatformAdmin : identity.create
   const askConfirmation = (account: ManagedAccount, action: '删除' | '启用' | '停用') => {
@@ -131,6 +148,7 @@ export function Accounts({
     }
   }
   const open = (a: Row, next: typeof action) => {
+    setAccountDirty(false)
     setSelected(a.id)
     setAction(next)
     setCreating(false)
@@ -263,7 +281,11 @@ export function Accounts({
           open
           size="large"
           title={`新建${accountLabel}`}
-          onClose={() => setCreating(false)}
+          onClose={closeCreate}
+          closable={!createBusy}
+          keyboard={!createBusy}
+          mask={{ closable: !createBusy }}
+          footer={<div ref={setCreateFooter} />}
           destroyOnHidden
         >
           <Editor
@@ -273,7 +295,11 @@ export function Accounts({
               { name: 'display_name', title: '昵称' },
               { name: 'password', title: '初始密码（至少12个字符）', type: 'password', wide: true },
             ]}
-            submit={`创建${accountLabel}`}
+            submit="创建"
+            footer={createFooter}
+            onCancel={closeCreate}
+            onDirtyChange={setCreateDirty}
+            onBusyChange={setCreateBusy}
             success={`${accountLabel}已创建`}
             onSave={async (v) => {
               await createAccount({
@@ -282,7 +308,7 @@ export function Accounts({
                 password: v.password,
               })
             }}
-            onSaved={async () => { await refresh(); setCreating(false) }}
+            onSaved={async () => { await refresh(); setCreateDirty(false); setCreating(false) }}
           />
         </Drawer>
       )}
@@ -314,7 +340,11 @@ export function Accounts({
           open
           size="large"
           title={`${value(account, 'display_name')} · ${value(account, 'username')}`}
-          onClose={() => setSelected(undefined)}
+          onClose={closeAccount}
+          closable={!accountBusy}
+          keyboard={!accountBusy}
+          mask={{ closable: !accountBusy }}
+          footer={action === 'edit' || action === 'password' ? <div ref={setAccountFooter} /> : undefined}
         >
           <Descriptions
             title="基本信息"
@@ -345,6 +375,7 @@ export function Accounts({
           {action === 'edit' && !administrators && (
             <Editor
               key={`${account.id}:edit`}
+              footer={accountFooter} onCancel={closeAccount} onDirtyChange={setAccountDirty} onBusyChange={setAccountBusy}
               success="账号资料已更新"
               fields={[
                 { name: 'display_name', title: '昵称', value: value(account, 'display_name') },
@@ -372,6 +403,7 @@ export function Accounts({
               </p>
               <Editor
                 key={`${account.id}:password`}
+                footer={accountFooter} onCancel={closeAccount} onDirtyChange={setAccountDirty} onBusyChange={setAccountBusy}
                 fields={[{ name: 'password', title: '新密码（至少12个字符）', type: 'password' }]}
                 submit="确认重置密码"
                 success={account.id === user.id ? '密码已重置，请重新登录' : '密码已重置'}

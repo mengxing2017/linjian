@@ -1047,3 +1047,5 @@ code {
 @media (max-width: 480px) {
   .post-filter-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+.drawer-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; }
