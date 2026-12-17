@@ -100,8 +100,9 @@ defineExpose({ show, hide })
       <text>历史讨论结构不会无差别删除，作者显示“账号已注销”。涉及个人信息的正文和附件会限制展示并复核处理；依法留存和外部副本处理会单独记录。</text>
       <text>普通退出登录不等于永久注销。无法登录或被封禁的账号请联系平台人工受理，微信注册禁令不会因注销解除。</text>
       <button class="lj-button--multiline" :loading="busy" :disabled="busy" @tap="verify">{{ challenge ? '重新验证本人' : '验证当前微信身份' }}</button>
-      <label @tap="!busy && (acknowledged = !acknowledged)"><checkbox :checked="acknowledged" :disabled="busy" />我已阅读并理解不可恢复的后果</label>
-      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="confirmation" placeholder="请输入：确认注销" :disabled="busy" /></view>
+      <label @tap="!busy && (acknowledged = !acknowledged)"><checkbox :checked="acknowledged" :disabled="busy" />我已阅读并理解<text class="lj-required-label">不可恢复的后果<text class="lj-required-mark" aria-hidden="true">*</text></text></label>
+      <view><text class="lj-required-label">最终确认词<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="confirmation" aria-label="最终确认词" aria-required="true" placeholder="请输入：确认注销" :disabled="busy" /></view>
       <button :disabled="!canSubmit" :loading="busy" @tap="submit">永久注销当前账号</button>
       </template>
       <button v-else :disabled="busy" @tap="result">查询已提交的注销结果</button>

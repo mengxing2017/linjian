@@ -1,3 +1,6 @@
+.lj-required-label { display: inline-block; white-space: nowrap; }
+.lj-required-mark { color: #b42318; margin-left: 4rpx; }
+
 page {
   --linjian-font-heading: 36rpx;
   --linjian-font-title: 30rpx;

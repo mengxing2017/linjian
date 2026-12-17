@@ -372,6 +372,7 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); editorActiv
     <EmojiEditor ref="emojiEditor" :key="`${scopeKey()}:${session.user?.id}:${schoolContext.id}:${props.id ?? 'new'}`" v-model="content" mode="post" post-canvas :submit-label="props.id ? '保存' : '发布'" :active="editorActive" :school="schoolContext.id" :limit="DRAFT_CONTENT_LIMIT" :disabled="busy || submitting || pickerOpen || !loaded || !!error" :submitting="submitting" :submit-disabled="uploading || pendingImages > 0 || submissionUnconfirmed" placeholder="分享此刻的想法，或说说你想问的事……" @keyboard-height="keyboardHeight = $event" @submit="submit">
       <template #before-input>
         <input v-if="titleExpanded" class="publish-title" placeholder-class="lj-placeholder" :value="title" :focus="titleFocus" :disabled="busy || submitting || pickerOpen" :maxlength="-1" :cursor-spacing="80" placeholder="标题（选填，最多 200 字）" aria-label="动态标题" @input="inputTitle" @blur="titleFocus = false" />
+        <view><text class="lj-required-label">正文<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
       </template>
       <template #after-input>
         <ImageUploads ref="imageUploads" v-model="images" purpose="post_image" asset-ids composer :before-upload="ensurePhone" :disabled="busy || submitting || pickerOpen || !loaded || !!error" @busy="uploading = $event" @pending="pendingImages = $event" />

@@ -191,15 +191,21 @@ defineExpose({ show: load, refresh: load, hide })
     <view v-if="canApply && policy" class="card lj-control-stack">
       <text>当前归属：{{ currentSchoolName }}</text>
       <text>仅受理目标学校在读学生、新生；其他学生关系不予受理。审核期限 {{ policy.review_working_days }} 个工作日，提交次日起按北京时间计算，超期自动驳回。</text>
+      <view><text class="lj-required-label">学生关系<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
       <button class="lj-button--multiline" :disabled="busy" @tap="relationship = 'enrolled'">{{ relationship === 'enrolled' ? '✓ ' : '' }}在读</button>
       <button class="lj-button--multiline" :disabled="busy" @tap="relationship = 'new_student'">{{ relationship === 'new_student' ? '✓ ' : '' }}新生</button>
+      <view><text class="lj-required-label">目标学校<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
       <SearchControls v-model="search" placeholder="搜索目标学校" :disabled="busy" search-label="查询正常学校目录" @submit="findSchools()" />
       <text v-if="!schools.length">请搜索目标学校；若目录中没有该学校，请联系平台。</text>
       <button class="lj-choice" v-for="school in schools" :key="school.id" :disabled="busy" @tap="target = school.id">{{ target === school.id ? '✓ ' : '' }}{{ school.name }}</button>
       <button v-if="more" :disabled="busy" @tap="findSchools(false)">加载更多</button>
-      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="studentName" maxlength="100" placeholder="证明材料中的姓名" /></view>
-      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="studentNumber" maxlength="100" :placeholder="policy.student_number_required ? '学生编号（必填）' : '学生编号（按材料需要填写）'" /></view>
-      <textarea v-model="reason" class="input" maxlength="500" placeholder="选错学校、转学、升学等原因；勿填写无关个人信息" />
+      <view><text class="lj-required-label">姓名<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="studentName" aria-label="姓名" aria-required="true" maxlength="100" placeholder="证明材料中的姓名" /></view>
+      <view><text class="lj-required-label">学生编号<text v-if="policy.student_number_required" class="lj-required-mark" aria-hidden="true">*</text></text></view>
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="studentNumber" aria-label="学生编号" :aria-required="policy.student_number_required" maxlength="100" :placeholder="policy.student_number_required ? '学生编号（必填）' : '学生编号（按材料需要填写）'" /></view>
+      <view><text class="lj-required-label">申请原因<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
+      <textarea v-model="reason" aria-label="申请原因" aria-required="true" class="input" maxlength="500" placeholder="选错学校、转学、升学等原因；勿填写无关个人信息" />
+      <view><text class="lj-required-label">证明材料<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
       <text>材料仅用于本次审核，审核通过后自动删除。请提供能证明目标学校在读或新生关系的材料，具体要求见处理告知，可遮盖无关信息。格式 JPEG/PNG/WebP，单张 {{ Math.floor(policy.max_file_bytes / 1024) }} KiB，最多 {{ policy.max_documents }} 张。</text>
       <view v-for="document in documents" :key="document.id">
         <image v-if="previews[document.id]" :src="previews[document.id]" mode="aspectFit" style="width: 200rpx; height: 200rpx" aria-label="查看完整证明材料" @tap="previewUpload(document.id)" />
@@ -208,6 +214,7 @@ defineExpose({ show: load, refresh: load, hide })
       <button :disabled="busy || documents.length >= policy.max_documents" @tap="upload">上传证明</button>
       <text v-if="uploadResult">{{ uploadResult }}</text>
       <text>{{ policy.notice }}</text>
+      <view><text class="lj-required-label">处理告知确认<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
       <button class="lj-button--multiline" :disabled="busy" @tap="consent = !consent">{{ consent ? '✓ 已阅读并确认' : '阅读后点击确认处理告知' }}</button>
       <button class="primary lj-button--block" :disabled="busy || !consent" @tap="submit">提交换校申请</button>
     </view>

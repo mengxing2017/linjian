@@ -90,12 +90,12 @@ onUnmounted(hide)
       <button v-if="canChooseAvatar" open-type="chooseAvatar" :disabled="locked" @chooseavatar="chooseAvatar">选择自己的头像</button>
       <text v-else class="muted">当前微信版本可使用系统头像；升级后可在个人资料中更换头像。</text>
       <button v-if="avatarPath" :disabled="locked" @tap="form.useDefaultAvatar">使用系统头像</button>
-      <text>昵称</text>
-      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="nickname" :type="nicknameInputType" @blur="updateNickname" :maxlength="-1" :disabled="locked" placeholder="填写你在校园社区展示的昵称" /></view>
+      <view><text class="lj-required-label">昵称<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
+      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="nickname" aria-label="昵称" aria-required="true" :type="nicknameInputType" @blur="updateNickname" :maxlength="-1" :disabled="locked" placeholder="填写你在校园社区展示的昵称" /></view>
       <text class="muted">{{ nicknameLength }}/100 个字符，昵称允许重名。</text>
     </view>
     <view v-if="progress && !bound" class="card">
-      <text class="title">选择学校</text>
+      <view class="title"><text class="lj-required-label">选择学校<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
       <text class="muted">微信身份已验证，选择学校并完成入驻后才会绑定学校。</text>
       <SchoolRecommendations ref="recommendations" :request="recommend" :disabled="locked" @choose="chooseRecommendation" />
       <SearchControls v-model="query" placeholder="搜索学校名称、简称或地区" :disabled="locked" search-label="搜索学校" @submit="find()" />
@@ -105,7 +105,7 @@ onUnmounted(hide)
       <text v-if="selected" class="muted">已选择：{{ schools.find(row => row.id === selected)?.name || recommendedName }}</text>
     </view>
     <view v-if="progress?.first_login && !bound && documents.length" class="card">
-      <text class="title">协议与政策</text>
+      <view class="title"><text class="lj-required-label">协议与政策<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
       <checkbox-group @change="toggle">
         <view v-for="document in documents" :key="`${document.kind}:${document.revision}`" class="row">
           <label><checkbox :value="document.kind" :checked="checked[document.kind] === document.revision" :disabled="locked" />我已阅读并同意</label>

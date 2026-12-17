@@ -372,20 +372,20 @@ defineExpose({ show, refresh, hide })
     </view>
     <view v-if="canApply" class="verification-panel">
       <label v-if="kind === 'student'" class="verification-field">
-        <text>本人学号</text>
-        <input v-model="studentNumber" class="verification-input" aria-label="本人学号" maxlength="64" placeholder="填写学校发放的学号" />
+        <text class="lj-required-label">本人学号<text class="lj-required-mark" aria-hidden="true">*</text></text>
+        <input v-model="studentNumber" class="verification-input" aria-label="本人学号" aria-required="true" maxlength="64" placeholder="填写学校发放的学号" />
       </label>
       <view v-else class="verification-fields">
         <view class="verification-tabs full" role="group" aria-label="经营主体类型">
           <button v-for="subject in subjects" :key="subject.value" class="verification-tab" :class="{ selected: subject.value === business.subject }" :aria-pressed="subject.value === business.subject" @tap="business.subject = subject.value">{{ subject.label }}</button>
         </view>
-        <label class="verification-field full"><text>主体名称</text><input v-model="business.name" class="verification-input" aria-label="主体名称" maxlength="200" placeholder="填写营业执照上的名称" /></label>
-        <label class="verification-field"><text>税号</text><input v-model="business.tax_number" class="verification-input" aria-label="税号" maxlength="64" placeholder="填写税号" /></label>
-        <label class="verification-field"><text>营业地址</text><input v-model="business.address" class="verification-input" aria-label="营业地址" maxlength="300" placeholder="填写营业地址" /></label>
-        <label class="verification-field full"><text>经营范围</text><textarea v-model="business.scope" class="verification-input" aria-label="经营范围" maxlength="1000" auto-height placeholder="填写营业执照上的经营范围" /></label>
+        <label class="verification-field full"><text class="lj-required-label">主体名称<text class="lj-required-mark" aria-hidden="true">*</text></text><input v-model="business.name" class="verification-input" aria-label="主体名称" aria-required="true" maxlength="200" placeholder="填写营业执照上的名称" /></label>
+        <label class="verification-field"><text class="lj-required-label">税号<text class="lj-required-mark" aria-hidden="true">*</text></text><input v-model="business.tax_number" class="verification-input" aria-label="税号" aria-required="true" maxlength="64" placeholder="填写税号" /></label>
+        <label class="verification-field"><text class="lj-required-label">营业地址<text class="lj-required-mark" aria-hidden="true">*</text></text><input v-model="business.address" class="verification-input" aria-label="营业地址" aria-required="true" maxlength="300" placeholder="填写营业地址" /></label>
+        <label class="verification-field full"><text class="lj-required-label">经营范围<text class="lj-required-mark" aria-hidden="true">*</text></text><textarea v-model="business.scope" class="verification-input" aria-label="经营范围" aria-required="true" maxlength="1000" auto-height placeholder="填写营业执照上的经营范围" /></label>
       </view>
       <view class="verification-section-title">
-        <text class="verification-heading">{{ kind === 'student' ? '学生证明' : '审核材料' }}</text>
+        <view class="verification-heading"><text class="lj-required-label">{{ kind === 'student' ? '学生证明' : '审核材料' }}<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
         <text class="verification-hint">{{ materials.length }} / {{ slots.length }}</text>
       </view>
       <text v-if="kind === 'student'" class="verification-hint">发放学号后方可申请，至少一张图片须清晰显示本人学号。</text>
@@ -409,7 +409,7 @@ defineExpose({ show, refresh, hide })
           <button v-else class="verification-tile" :aria-label="`添加${slot.name}`" :disabled="busy" @tap="upload(index)">
             <text class="verification-plus" aria-hidden="true">+</text><text>{{ uploadSlot === index ? '处理中…' : '添加图片' }}</text>
           </button>
-          <text class="verification-slot-name">{{ slot.name }}</text>
+          <view class="verification-slot-name"><text class="lj-required-label">{{ slot.name }}<text v-if="kind === 'merchant'" class="lj-required-mark" aria-hidden="true">*</text></text></view>
           <view v-if="slot.material" class="verification-slot-actions">
             <button class="verification-action" :disabled="busy" :aria-label="`替换${slot.name}`" @tap="upload(index)">{{ uploadSlot === index ? '处理中…' : '替换' }}</button>
             <button class="verification-action" :disabled="busy" :aria-label="`移除${slot.name}`" @tap="removeMaterial(slot.material.id)">移除</button>

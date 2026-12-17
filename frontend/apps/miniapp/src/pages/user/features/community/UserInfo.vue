@@ -52,8 +52,8 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
           </button>
           <text class="info-hint info-inset" role="status">{{ uploadResult || (operation === 'uploading' ? '头像正在上传，请稍候；成功后仍需保存。' : '头像修改后，保存才能更新展示。') }}</text>
           <view class="info-divider" />
-          <label for="info-nickname" class="info-field-label">昵称</label>
-          <view class="input lj-field info-input"><input id="info-nickname" class="lj-field__input" placeholder-class="lj-placeholder" v-model="name" type="nickname" :maxlength="-1" :disabled="!canEdit" :aria-invalid="length === 0 || length > 100" aria-describedby="info-nickname-hint info-nickname-error" placeholder="昵称" /></view>
+          <label for="info-nickname" class="info-field-label"><text class="lj-required-label">昵称<text v-if="canEdit" class="lj-required-mark" aria-hidden="true">*</text></text></label>
+          <view class="input lj-field info-input"><input id="info-nickname" :aria-required="canEdit" class="lj-field__input" placeholder-class="lj-placeholder" v-model="name" type="nickname" :maxlength="-1" :disabled="!canEdit" :aria-invalid="length === 0 || length > 100" aria-describedby="info-nickname-hint info-nickname-error" placeholder="昵称" /></view>
           <text id="info-nickname-hint" class="info-hint info-inset">{{ length }}/100 个字符，昵称允许重名。</text>
           <text v-if="length === 0 || length > 100" id="info-nickname-error" class="error info-message" role="alert">{{ length === 0 ? '请填写昵称，不能仅包含空白。' : '昵称最多 100 个字符，请调整后再保存。' }}</text>
           <view v-if="error || conflict || writeUncertain" class="info-recovery-area">

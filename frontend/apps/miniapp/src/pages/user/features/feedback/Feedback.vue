@@ -194,8 +194,8 @@ defineExpose({ show: load, hide })
       <view class="card feedback-fields">
         <text class="muted"><text class="required">*</text> 为必填项，联系方式仅用于跟进本次反馈</text>
         <view id="feedback-type-field">
-          <text id="feedback-type-label" class="field-label"><text class="required">*</text> 反馈类型（必填）</text>
-          <radio-group name="feedback_type" class="type-options" aria-labelledby="feedback-type-label" :aria-invalid="!!fieldErrors.feedback_type" aria-describedby="feedback-type-error" @change="chooseType">
+          <text id="feedback-type-label" class="field-label"><text class="lj-required-label">反馈类型<text class="lj-required-mark" aria-hidden="true">*</text></text></text>
+          <radio-group name="feedback_type" aria-required="true" class="type-options" aria-labelledby="feedback-type-label" :aria-invalid="!!fieldErrors.feedback_type" aria-describedby="feedback-type-error" @change="chooseType">
             <label v-for="type in types" :key="type.value" class="type-option" :class="{ selected: feedbackType === type.value }">
               <radio class="type-option-radio" :value="type.value" :checked="feedbackType === type.value" :disabled="locked" />{{ type.label }}
             </label>
@@ -203,14 +203,14 @@ defineExpose({ show: load, hide })
           <text v-if="fieldErrors.feedback_type" id="feedback-type-error" class="error">{{ fieldErrors.feedback_type }}</text>
         </view>
         <view id="feedback-content-field">
-          <label for="feedback-content" class="field-label"><text class="required">*</text> 反馈内容（必填）</label>
-          <textarea id="feedback-content" :value="content" name="content" class="input feedback-editor" placeholder="请描述你的意见或遇到的问题" :maxlength="-1" :disabled="locked" :focus="focused === 'content'" :adjust-position="false" :hold-keyboard="true" :show-confirm-bar="false" :cursor-spacing="160" aria-label="反馈内容，必填" :aria-invalid="!!fieldErrors.content" aria-describedby="feedback-content-error" @input="input('content', $event)" @focus="activeField = 'content'" @keyboardheightchange="keyboardChange" />
+          <label for="feedback-content" class="field-label"><text class="lj-required-label">反馈内容<text class="lj-required-mark" aria-hidden="true">*</text></text></label>
+          <textarea id="feedback-content" :value="content" name="content" aria-required="true" class="input feedback-editor" placeholder="请描述你的意见或遇到的问题" :maxlength="-1" :disabled="locked" :focus="focused === 'content'" :adjust-position="false" :hold-keyboard="true" :show-confirm-bar="false" :cursor-spacing="160" aria-label="反馈内容，必填" :aria-invalid="!!fieldErrors.content" aria-describedby="feedback-content-error" @input="input('content', $event)" @focus="activeField = 'content'" @keyboardheightchange="keyboardChange" />
           <text class="muted" :class="{ error: count > 500 }">{{ count }} / 500 字{{ count >= 450 ? '，请留意字数限制' : '' }}</text>
           <text v-if="fieldErrors.content" id="feedback-content-error" class="error">{{ fieldErrors.content }}</text>
         </view>
         <view id="feedback-contact-field">
-          <label for="feedback-contact" class="field-label"><text class="required">*</text> 联系方式（必填）</label>
-          <view class="input lj-field"><input id="feedback-contact" :value="contact" name="contact" class="lj-field__input" placeholder-class="lj-placeholder" placeholder="邮箱 / 微信号 / 手机号，任选一种" :maxlength="-1" :disabled="locked" :focus="focused === 'contact'" confirm-type="next" :hold-keyboard="true" :adjust-position="false" :cursor-spacing="160" aria-label="联系方式，必填" :aria-invalid="!!fieldErrors.contact" aria-describedby="feedback-contact-error" @input="input('contact', $event)" @focus="activeField = 'contact'" @confirm="focusField('content')" @keyboardheightchange="keyboardChange" /></view>
+          <label for="feedback-contact" class="field-label"><text class="lj-required-label">联系方式<text class="lj-required-mark" aria-hidden="true">*</text></text></label>
+          <view class="input lj-field"><input id="feedback-contact" :value="contact" name="contact" aria-required="true" class="lj-field__input" placeholder-class="lj-placeholder" placeholder="邮箱 / 微信号 / 手机号，任选一种" :maxlength="-1" :disabled="locked" :focus="focused === 'contact'" confirm-type="next" :hold-keyboard="true" :adjust-position="false" :cursor-spacing="160" aria-label="联系方式，必填" :aria-invalid="!!fieldErrors.contact" aria-describedby="feedback-contact-error" @input="input('contact', $event)" @focus="activeField = 'contact'" @confirm="focusField('content')" @keyboardheightchange="keyboardChange" /></view>
           <text v-if="fieldErrors.contact" id="feedback-contact-error" class="error">{{ fieldErrors.contact }}</text>
         </view>
       </view>
