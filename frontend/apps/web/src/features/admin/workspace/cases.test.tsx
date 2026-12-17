@@ -6,7 +6,7 @@ import { Cases } from './cases'
 import { workspace, ApiError, type CaseManagementView, type PostReview } from './api'
 import { selectOption } from '../../../test/select-option'
 import { SchoolPermissionsContext } from './permissions-context'
-vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), workspace: { cases: vi.fn(), resolveCase: vi.fn(), review: vi.fn(), reviewImage: vi.fn() } }))
+vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), workspace: { cases: vi.fn(), caseDetail: vi.fn(), resolveCase: vi.fn(), review: vi.fn(), reviewImage: vi.fn() } }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.resetAllMocks() })
 const record: CaseManagementView = { id: 'case', school_id: 'school', account_id: 'reporter', kind: 'feedback', post_id: null, content: '完整反馈原因', contact: '联系信息', images: [], state: 'open', resolution: '', revision: 1, created_at: '2026-11-10T01:00:00Z', title: '意见反馈', post_display_label: null, reporter_name: '提交人昵称', school_name: '甲学校', handled_at: null, handled_by: null }
 const report: CaseManagementView = { ...record, id: 'report', kind: 'report', post_id: 'post', content: '举报原因正文', post_display_label: '帖子概览' }
@@ -26,12 +26,12 @@ function show(permissions?: string[]) {
   const view = render(page('school', permissions))
   return (school: string, effective = permissions) => view.rerender(<PermissionFixture>{page(school, effective)}</PermissionFixture>)
 }
-it('uses exactly the seven business columns and applies state and search queries', async () => {
+it('shows the report target and applies state and search queries', async () => {
   vi.mocked(workspace.cases).mockResolvedValue({ items: [record] })
   show()
   await screen.findByText('完整反馈原因')
   expect(screen.queryByRole('button', { name: '查看原文' })).toBeNull()
-  expect(screen.getAllByRole('columnheader').map(h => h.textContent)).toEqual(['内容概览 / 名称', '举报原因', '举报人', '学校', '处理状态', '举报时间', '处理时间', '操作'])
+  expect(screen.getAllByRole('columnheader').map(h => h.textContent)).toEqual(['内容概览 / 名称', '举报目标', '举报原因', '举报人', '学校', '处理状态', '举报时间', '处理时间', '操作'])
   expect(screen.getByText('提交人昵称')).toBeTruthy()
   expect(screen.getByText('—')).toBeTruthy()
   await selectOption(screen.getByLabelText('处理状态'), '已驳回')
@@ -43,6 +43,28 @@ it('uses exactly the seven business columns and applies state and search queries
     expect(query.get('search')).toBe('提交人昵称')
     expect(query.get('page[number]')).toBe('1')
   })
+})
+
+it('loads protected comment evidence and sends both revisions when hiding and resolving', async () => {
+  const commentCase: CaseManagementView = { ...report, comment_id: 'reply', target_type: 'comment', reason_category: 'harassment' }
+  vi.mocked(workspace.cases).mockResolvedValue({ items: [commentCase] })
+  vi.mocked(workspace.caseDetail).mockResolvedValue({ ...commentCase,
+    comment_evidence: { comment_id: 'reply', post_id: 'post', root_id: 'root', content: '举报时的原文', revision: 4, captured_at: record.created_at },
+    comment_current: { id: 'reply', root_id: 'root', revision: 7, visibility: 'visible', audit_status: 'approved', deleted: false },
+  })
+  vi.mocked(workspace.resolveCase).mockResolvedValue({ ...commentCase, state: 'resolved' })
+  show(['content.case.read', 'content.case.resolve', 'content.comment.read', 'content.comment.visibility'])
+  fireEvent.click(await screen.findByRole('button', { name: /详\s*情/ }))
+  const drawer = within(await screen.findByRole('dialog'))
+  await drawer.findByText('举报时的原文')
+  expect(drawer.queryByRole('button', { name: '删除并结案' })).toBeNull()
+  fireEvent.change(drawer.getByLabelText('处理说明'), { target: { value: '已核实' } })
+  await selectOption(drawer.getByLabelText('处理结果'), '已处理')
+  fireEvent.click(drawer.getByRole('button', { name: '隐藏并结案' }))
+  fireEvent.click(await screen.findByRole('button', { name: /确\s*认/ }))
+  await waitFor(() => expect(workspace.resolveCase).toHaveBeenCalledWith('school', 'report', {
+    revision: 1, state: 'resolved', resolution: '已核实', comment_action: 'hide', comment_revision: 7,
+  }))
 })
 
 it('opens the latest read-only original from the list and preserves the filtered page', async () => {

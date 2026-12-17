@@ -1,5 +1,5 @@
 import { PermissionFixture } from '../../../test/permissions'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { CommentReviews } from './comment-reviews'
@@ -8,12 +8,18 @@ import { schoolDefaults } from '../../../test/school'
 import { SchoolPermissionsContext } from './permissions-context'
 
 const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }))
-vi.mock('./api', () => ({ workspace: { list: vi.fn(), mutate: vi.fn(), setCommentVisibility: vi.fn(), deleteComment: vi.fn() } }))
+vi.mock('./api', () => ({ workspace: { list: vi.fn(), commentDetail: vi.fn(), mutate: vi.fn(), setCommentVisibility: vi.fn(), deleteComment: vi.fn() } }))
 vi.mock('../../../shared/use-dialogs', () => ({
   useDialogs: () => ({ contextHolder: null, prompt: async () => '已核对评论', confirm }),
 }))
 
 afterEach(() => { cleanup(); vi.resetAllMocks() })
+beforeEach(() => {
+  vi.mocked(workspace.commentDetail).mockImplementation(async () => {
+    const latest = vi.mocked(workspace.list).mock.results.at(-1)?.value
+    return (await latest).items[0]
+  })
+})
 
 it('keeps a comment identifiable when its parent post is unavailable', async () => {
   vi.mocked(workspace.list).mockResolvedValue({ items: [{ id: 'comment', post_display_label: null, content: '保留的评论', audit_status: 'pending', revision: 1 }] })
@@ -38,7 +44,7 @@ it('requires reloading a conflicted comment before submitting its new revision',
   fireEvent.click(row.getByRole('button', { name: /详\s*情/ }))
   const drawer = await screen.findByRole('dialog')
   const detail = within(drawer)
-  fireEvent.click(detail.getByRole('button', { name: '已拒绝' }))
+  fireEvent.click(await detail.findByRole('button', { name: '已拒绝' }))
   await detail.findByText('内容已变更，请重新加载并核对全文。')
   expect(detail.getByRole('button', { name: '已拒绝' })).toHaveProperty('disabled', true)
   expect(refresh).not.toHaveBeenCalled()
@@ -71,9 +77,9 @@ it.each([
   const row = within((await screen.findByText('评论正文')).closest('tr')!)
   fireEvent.click(row.getByRole('button', { name: /详\s*情/ }))
   const drawer = await screen.findByRole('dialog')
-  fireEvent.click(within(drawer).getByRole('button', { name: action }))
-  await waitFor(() => expect(workspace.setCommentVisibility).toHaveBeenCalledWith('school', 'comment', { revision: 7, visibility: target }))
-  await waitFor(() => expect(drawer.isConnected).toBe(false))
+  fireEvent.click(await within(drawer).findByRole('button', { name: action }))
+  await waitFor(() => expect(workspace.setCommentVisibility).toHaveBeenCalledWith('school', 'comment', { revision: 7, visibility: target, reason: '已核对评论' }))
+  await waitFor(() => expect(workspace.commentDetail).toHaveBeenCalledTimes(2))
   expect(workspace.mutate).not.toHaveBeenCalled()
   expect(refresh).toHaveBeenCalledOnce()
 })
@@ -93,6 +99,7 @@ async function openDeletionDetail({ refresh = vi.fn().mockResolvedValue(undefine
   </SchoolPermissionsContext.Provider>)
   fireEvent.click(within((await screen.findByText('待删除评论')).closest('tr')!).getByRole('button', { name: /详\s*情/ }))
   const drawer = await screen.findByRole('dialog')
+  await within(drawer).findByRole('button', { name: '删除评论' })
   return { drawer, detail: within(drawer), refresh }
 }
 
@@ -101,7 +108,7 @@ it('deletes a confirmed comment with its current revision and refreshes the list
   vi.mocked(workspace.deleteComment).mockResolvedValue(null)
   const { drawer, detail, refresh } = await openDeletionDetail()
   fireEvent.click(detail.getByRole('button', { name: '删除评论' }))
-  await waitFor(() => expect(workspace.deleteComment).toHaveBeenCalledWith('school', { id: 'comment', revision: 7 }))
+  await waitFor(() => expect(workspace.deleteComment).toHaveBeenCalledWith('school', { id: 'comment', revision: 7, reason: '已核对评论' }))
   await waitFor(() => expect(drawer.isConnected).toBe(false))
   expect(refresh).toHaveBeenCalledOnce()
 })
@@ -136,7 +143,7 @@ it('requires reloading after a deletion conflict and uses the updated revision',
   await detail.findByText('更新的评论')
   await waitFor(() => expect(detail.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', false))
   fireEvent.click(detail.getByRole('button', { name: '删除评论' }))
-  await waitFor(() => expect(workspace.deleteComment).toHaveBeenLastCalledWith('school', { id: 'comment', revision: 8 }))
+  await waitFor(() => expect(workspace.deleteComment).toHaveBeenLastCalledWith('school', { id: 'comment', revision: 8, reason: '已核对评论' }))
   await waitFor(() => expect(drawer.isConnected).toBe(false))
 })
 
