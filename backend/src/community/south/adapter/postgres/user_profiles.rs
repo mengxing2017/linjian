@@ -89,6 +89,7 @@ impl UserProfileStore for Repository {
                         .bind(actor.id)
                         .bind(limit)
                         .bind(offset)
+                        .bind(identity["write_allowed"].as_bool().unwrap_or(false))
                         .fetch_all(&mut *tx)
                         .await?;
                 rows.into_iter()
