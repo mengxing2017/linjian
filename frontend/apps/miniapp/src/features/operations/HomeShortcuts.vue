@@ -9,7 +9,12 @@ import { uuid } from './policy'
 import { recordInternalServiceClick, sendServiceEvent } from './service-metrics'
 import { createServiceNavigation } from './service-navigation'
 import ServiceNavigationPanel from './ServiceNavigationPanel.vue'
+import { displayDenied } from '../../shared/display-snapshots'
 const items = shallowRef<EffectiveService[]>([])
+type Card = Pick<EffectiveService, 'id' | 'title' | 'icon' | 'icon_visual'> & { expires: number }
+const preview = shallowRef<Card[]>([])
+let snapshot: { scope: string; expires: number; cards: Card[] } | undefined
+let previewTimer: ReturnType<typeof setTimeout> | undefined
 const hasServices = ref(false), error = ref('')
 const emit = defineEmits<{ visibility: [visible: boolean] }>()
 watch([hasServices, error], ([available, failure]) => emit('visibility', available || !!failure))
@@ -25,10 +30,20 @@ function disconnect() {
 }
 function hide() {
   active = false; loadedScope = ''; error.value = ''; generation++; navigation.reset()
+  clearPreview()
   items.value = []; hasServices.value = false; disconnect(); impressions.clear()
 }
-const stop = onScopeChange(hide)
+const stop = onScopeChange(() => { snapshot = undefined; hide() })
 onUnmounted(() => { stop(); hide() })
+function clearPreview() { globalThis.clearTimeout(previewTimer); preview.value = [] }
+function showPreview(scope: string) {
+  clearPreview()
+  const now = Date.now(), cached = snapshot
+  if (!cached || cached.scope !== scope || cached.expires <= now) return
+  preview.value = cached.cards.filter(card => card.expires > now)
+  const until = Math.min(cached.expires, ...preview.value.map(card => card.expires))
+  if (preview.value.length) previewTimer = setTimeout(() => { showPreview(scope); hasServices.value = preview.value.length > 0 }, until - now)
+}
 async function show() {
   if (!schoolContext.id || !session.user) return
   if (!active) cycle = uuid()
@@ -36,18 +51,29 @@ async function show() {
   error.value = ''
   disconnect()
   const scope = scopeKey(), turn = ++generation, school = schoolContext.id
+  const account = session.user.id, displayScope = JSON.stringify([scope, account, school])
+  const current = () => active && scope === scopeKey() && turn === generation && account === session.user?.id && school === schoolContext.id
+  loadedScope = ''; items.value = []
+  navigation.reset()
+  showPreview(displayScope)
+  hasServices.value = preview.value.length > 0
   try {
     const data = await serviceApi.catalog(school)
-    if (!active || scope !== scopeKey() || turn !== generation) return
+    if (!current()) return
     loadedScope = scope
     const timestamp = Date.parse(data.server_time)
-    if (Number.isFinite(timestamp)) offset = timestamp - Date.now()
+    offset = Number.isFinite(timestamp) ? timestamp - Date.now() : 0
     items.value = data.featured.filter(valid).slice(0, 3)
+    const expires = Date.now() + 5 * 60_000
+    snapshot = Number.isFinite(timestamp) ? { scope: displayScope, expires, cards: items.value.map(({ id, title, icon, icon_visual, ends_at }) => ({
+      id, title, icon, icon_visual, expires: ends_at ? Math.min(expires, Date.parse(ends_at) - offset) : expires,
+    })) } : undefined
+    clearPreview()
     hasServices.value = data.items.length > 0 || items.value.length > 0
-  } catch {
-    if (!active || scope !== scopeKey() || turn !== generation) return
-    items.value = items.value.filter(valid)
-    error.value = '服务加载失败，点击重试'
+  } catch (cause) {
+    if (!current()) return
+    if (displayDenied(cause)) { snapshot = undefined; clearPreview(); hasServices.value = false }
+    if (!preview.value.length) error.value = '服务加载失败，点击重试'
   }
   for (const item of items.value) void observe(item)
 }
@@ -85,7 +111,9 @@ function more() { uni.navigateTo({ url: '/pages/operations/services' }) }
 defineExpose({ show, hide, refresh: show })
 </script>
 <template>
-  <view><view v-if="error" @tap="show">{{ error }}</view><view v-if="hasServices" class="services-home">
+  <view><view v-if="error" @tap="show">{{ error }}</view><view v-if="preview.length" class="services-home">
+    <view class="services-grid" aria-label="校园服务"><view v-for="item in preview" :key="item.id" class="service-card" aria-disabled="true"><ServiceIcon :name="item.icon" :visual="item.icon_visual" :label="item.title" /><text class="service-title">{{ item.title }}</text></view></view>
+  </view><view v-else-if="hasServices" class="services-home">
     <view class="services-grid" aria-label="校园服务"><button v-for="item in items" :id="`service-${item.id}`" :key="item.id" class="service-card lj-button--plain" :aria-label="item.title + (item.action.kind === 'external' ? '，第三方小程序' : '')" @tap="open(item)">
       <ServiceIcon :name="item.icon" :visual="item.icon_visual" :label="item.title" />
       <text class="service-title">{{ item.title }}{{ item.action.kind === 'external' ? ' ↗' : '' }}</text>
