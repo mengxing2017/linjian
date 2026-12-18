@@ -5,6 +5,7 @@ import { redirectToLogin } from '../../app/auth-navigation'
 import { wechatLoginCode } from '../../app/wechat-login'
 import { createCancellation } from '../../shared/cancellation'
 import { identityApi, type User, type OnboardingResult, type OnboardingReady } from './api'
+import { clearHomeFeed } from '../community/home-feed-cache'
 type SessionState =
   | 'guest'
   | 'restoring'
@@ -135,6 +136,7 @@ export async function logout() {
   } catch (error) {
     storageError = error
   }
+  clearHomeFeed()
   const epoch = credentials.revision
   try {
     if (refresh) await identityApi.logoutMiniapp(refresh)

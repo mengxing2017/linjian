@@ -6,6 +6,7 @@ import { mergePageWindow } from '../../shared/page-window'
 import PageWindow from '../../shared/PageWindow.vue'
 import { isListPostReadable } from './post-status'
 import { feedSummary } from './post-feed-card'
+import { clearHomeFeed, readHomeFeed, writeHomeFeed } from './home-feed-cache'
 import { mapConcurrent } from '../../shared/concurrency'
 import { recordPage } from '../statistics/activity'
 import HomeOperations from '../operations/HomeOperations.vue'
@@ -83,6 +84,9 @@ const search = ref(''),
   selectedTag = ref('')
 const menuError = ref('')
 const menuLoading = ref(false)
+const silentEntry = ref(false)
+const defaultHomeFeed = computed(() => !!props.homePage && !props.searchPage && !selectedTag.value && !submittedSearch.value)
+const showingCachedFeed = computed(() => silentEntry.value && posts.value.length > 0)
 const actions = createPostListActions({
   api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
   school: () => schoolContext.id, visible: () => pageVisible.value,
@@ -115,6 +119,7 @@ const { busy, error, run, cancel } = usePage(() => {
   menuTurn++
   menuError.value = ''
   menuLoading.value = false
+  silentEntry.value = false
 })
 const popupReady = computed(() => pageVisible.value && loaded.value && !preparing.value && !busy.value && !error.value && !preparationError.value && (!discoveryPage.value || (!!menu.value && !menuLoading.value && !menuError.value)))
 const selectedFilterAnchor = computed(() => {
@@ -160,8 +165,9 @@ function filterForPage(page: number): FeedFilter {
     tag: discoveryPage.value ? selectedTag.value : '',
   }
 }
-function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, schoolReady = false, timeoutMs = 15000, forceSchool = false): Promise<void> {
+function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, schoolReady = false, timeoutMs = 15000, forceSchool = false, silent = false): Promise<void> {
   preparationError.value = ''
+  silentEntry.value = silent
   const started = Date.now()
   let ownRequest: ReturnType<typeof createFileCancellation> | undefined
   let preferenceReload = false
@@ -183,6 +189,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
     if (validateTag) await loadMenu(true)
     if (!current() || visibilityTurn !== pageTurn || generation !== schoolContext.generation || id !== schoolContext.id || user !== session.user?.id) return
     const next = targetPage ?? (reset ? 1 : page.value + 1)
+    const cachePage = defaultHomeFeed.value && next === 1
     const stateVersion = postStateVersion()
     const followsVersion = followVersion(scope, id), refreshVersion = postRefreshVersion()
     request?.abort()
@@ -191,14 +198,14 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
     ownRequest = cancellation
     const pending = communityApi.postSummaries(id, filterForPage(next), cancellation.signal)
     if (refreshMenu && !validateTag) void loadMenu()
-    const response = await pending
-    if (
-      current() &&
-      visibilityTurn === pageTurn &&
-      generation === schoolContext.generation &&
-      id === schoolContext.id &&
-      user === session.user?.id
-    ) {
+    const valid = () => current() && visibilityTurn === pageTurn && generation === schoolContext.generation && id === schoolContext.id && user === session.user?.id
+    const response = await pending.catch((cause: unknown) => {
+      if (defaultHomeFeed.value && valid() && cause && typeof cause === 'object' && 'status' in cause && [401, 403, 404].includes(Number(cause.status))) {
+        clearHomeFeed(); posts.value = []; loaded.value = false; more.value = false
+      }
+      throw cause
+    })
+    if (valid()) {
       if (refreshVersion !== postRefreshVersion()) { preferenceReload = true; return }
       if (reset) loadedRefreshVersion = refreshVersion
       loaded.value = true
@@ -207,11 +214,16 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       page.value = next
       more.value = !!response.page?.has_more
       loadedFollowVersion = followsVersion
+      if (cachePage && user) {
+        const visibleIds = new Set(posts.value.map(post => post.id))
+        const changed = new Set(invalidatedPosts(scope, id, visibleIds).filter(item => item.contentVersion > stateVersion).map(item => item.id))
+        writeHomeFeed(user, id, response.items.filter(item => visibleIds.has(item.id) && !changed.has(item.id)), more.value)
+      }
       if (reset) dirty.forEach(item => acknowledgePost(scope, id, item.id, item.version))
     }
   }, timeoutMs).finally(() => {
     ownRequest?.abort()
-    if (preferenceReload && pageVisible.value) void Promise.resolve().then(() => load())
+    if (preferenceReload && pageVisible.value) void Promise.resolve().then(() => load(true, true, undefined, false, 15000, false, silent))
     recordPerformance({ stage: 'feed_load', durationMs: Date.now() - started, outcome: error.value ? 'error' : 'settled' })
   })
 }
@@ -298,19 +310,31 @@ function show() {
     if (error.value) return
     if (!schoolReady || !schoolContext.id) { preparationError.value = '学校检查未完成，请重试'; return }
     preparationError.value = ''
-    const activeSchool = schoolContext.id
+    const activeSchool = schoolContext.id, user = session.user?.id
     // Backend pin changes are not represented in local interaction invalidations.
     const returning = !pageVisible.value
     pageVisible.value = true
     uni.hideShareMenu?.({ hideShareItems: ['shareAppMessage', 'shareTimeline'] })
 
-    const scope = `${scopeKey()}:${session.user?.id ?? ''}`
+    const scope = `${scopeKey()}:${user ?? ''}`
     const dirty = invalidatedPosts(scope, activeSchool)
+    if (returning && defaultHomeFeed.value && user) {
+      const changed = new Set(dirty.filter(item => item.content).map(item => item.id))
+      const readable = (post: CommunityPost) => post.school_id === activeSchool && !changed.has(post.id) && isListPostReadable(post)
+      if (!posts.value.length) {
+        const cached = readHomeFeed(user, activeSchool)
+        if (cached?.items.length) {
+          posts.value = cached.items.map(item => feedSummary({ ...item, can_interact: false, can_share: false }))
+          page.value = 1; more.value = cached.more
+        }
+      }
+      posts.value = filterVisiblePosts(scope, activeSchool, posts.value.filter(readable))
+    }
     const ids = new Set(posts.value.map(post => post.id))
     const queryChanged = loadedRefreshVersion !== postRefreshVersion() || (followingPage.value && loadedFollowVersion !== followVersion(scope, activeSchool)) || dirty.some(item => item.content || (mode.value === 'following' && item.authorId) || (mode.value === 'collect' && !ids.has(item.id)))
     await (posts.value.length && !queryChanged && !returning
       ? run(syncInvalidated, Math.max(1, 15000 - (Date.now() - started)))
-      : load(true, true, undefined, true, Math.max(1, 15000 - (Date.now() - started))))
+      : load(true, true, undefined, true, Math.max(1, 15000 - (Date.now() - started)), false, returning && defaultHomeFeed.value && posts.value.length > 0))
     if (turn !== pageTurn || activeSchool !== schoolContext.id || error.value) return
     await nextTick()
     if (turn !== pageTurn || activeSchool !== schoolContext.id) return
@@ -348,7 +372,7 @@ defineExpose({
       学校暂不可用，请联系管理员
     </text>
     <HotPosts v-if="homePage" ref="hotPosts" :active="hotPostsActive" />
-    <view v-if="menuError" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
+    <view v-if="menuError && !showingCachedFeed" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
     <text v-if="personalPostsPage" class="muted">{{ ownPostsPage ? '仅展示本人在本校的发布' : '仅展示本人在本校收藏的帖子' }}</text>
     <view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" :class="{ 'home-filter-dock': homePage }" :style="homePage ? { top: `${stickyTop ?? 0}px` } : undefined">
     <scroll-view scroll-x class="feed-filters" :show-scrollbar="false" :scroll-into-view="homePage ? selectedFilterAnchor : ''">
@@ -369,7 +393,7 @@ defineExpose({
       <PageWindow :page="page" :busy="busy" :custom-position="homePage" @position="positionFeed" @previous="target => load(false, true, target)" />
       <PostCard v-for="post in posts" :key="post.id" :post="post" :show-tags="homePage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(post.id)" :uncertain="actions.unconfirmed.value.includes(post.id)" :error="actions.errors.value[post.id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @more="actions.more($event, session.user?.id)" @restore="actions.restore" @open-author="openUserHome" />
     </view>
-    <PageStatus :busy="busy || preparing" :error="error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
+    <PageStatus :busy="!showingCachedFeed && (homePage ? busy && !preparing : busy || preparing)" :error="showingCachedFeed ? '' : error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
     <view v-if="loaded && followingPage && !busy && !preparing && !error && !preparationError && !posts.length && pageVisible" class="following-empty">
       <template v-if="submittedSearch">
         <text>没有匹配的关注内容</text>

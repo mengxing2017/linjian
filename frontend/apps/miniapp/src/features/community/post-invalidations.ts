@@ -1,5 +1,6 @@
 import { recordPerformance } from '../../shared/performance'
 import { isPersonallyHidden, type PostListItem, type PostInteractionState } from './api'
+import { forgetHomeFeedPost } from './home-feed-cache'
 
 type Interaction = Pick<PostInteractionState, 'audience' | 'id' | 'school_id' | 'audit_status' | 'visibility' | 'liked' | 'like_count' | 'comment_count' | 'can_interact' | 'can_share' | 'phone_verification_required'>
 const snapshots = new Map<string, { version: number; state: Interaction }>()
@@ -51,6 +52,7 @@ export function invalidateFollow(scope: string, school: string) {
   boundScopes(follows)
 }
 export function invalidatePost(scope: string, school: string, id: string, content = false, authorId?: string) {
+  if (content) forgetHomeFeedPost(school, id)
   if (authorId) invalidateFollow(scope, school)
   const scopeKey = key(scope, school)
   const items = pending.get(scopeKey) ?? new Map<string, Invalidation>()
@@ -92,7 +94,7 @@ export function clearPostInvalidations() {
 const hiddenPosts = new Map<string, boolean>()
 const preferenceKey = (scope: string, school: string, id: string) => JSON.stringify([scope, school, id])
 export function markPostHidden(scope: string, school: string, id: string, hidden: boolean) {
-  if (hidden) snapshots.delete(JSON.stringify([scope, school, id]))
+  if (hidden) { snapshots.delete(JSON.stringify([scope, school, id])); forgetHomeFeedPost(school, id) }
   const key = preferenceKey(scope, school, id)
   hiddenPosts.delete(key)
   hiddenPosts.set(key, hidden)
