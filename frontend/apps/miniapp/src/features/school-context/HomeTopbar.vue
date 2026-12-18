@@ -2,7 +2,7 @@
 import AppIcon from '../../shared/AppIcon.vue'
 import type { SchoolDisplay } from './api'
 import type { homeTopbarLayout } from '../../shared/home-topbar-layout'
-defineProps<{ school?: SchoolDisplay; layout: ReturnType<typeof homeTopbarLayout> }>()
+defineProps<{ school?: Pick<SchoolDisplay, 'name' | 'short_name'>; layout: ReturnType<typeof homeTopbarLayout> }>()
 const emit = defineEmits<{ search: [] }>()
 </script>
 <template>

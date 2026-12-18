@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { onHide, onPageScroll, onReady, onShow } from '@dcloudio/uni-app'
-import { schoolTheme } from '../../features/school-context/theme'
+import { schoolThemeStyle } from '../../features/school-context/theme'
+import { visibleSchoolDisplay } from '../../features/school-context/school-display-cache'
+import { session } from '../../features/identity/session'
 import { schoolContext } from '../../features/school-context/context'
 import HomeTopbar from '../../features/school-context/HomeTopbar.vue'
 import { homeTopbarLayout } from '../../shared/home-topbar-layout'
@@ -10,6 +12,9 @@ import { useProtectedScreen } from '../../app/page-lifecycle'
 import PageStatus from '../../shared/PageStatus.vue'
 const { screen, allowed, checking, error, retry } = useProtectedScreen(true)
 import Screen from '../../features/community/Feed.vue'
+const display = computed(() => allowed.value && session.ready
+  ? visibleSchoolDisplay(session.user?.id, session.user?.bound_school_id ?? '') ?? (schoolContext.loaded ? schoolContext.school : undefined)
+  : undefined)
 const layout = ref(homeTopbarLayout())
 const showBackTop = ref(false)
 const returningTop = ref(false)
@@ -41,7 +46,7 @@ function scheduleMeasure() {
   }, 0)
 }
 function search() {
-  if (visible && allowed.value) navigate('/pages/index/search')
+  if (visible && allowed.value && schoolContext.loaded && schoolContext.school) navigate('/pages/index/search')
 }
 function backTop() {
   if (!visible || !allowed.value || !showBackTop.value || returningTop.value) return
@@ -75,8 +80,8 @@ uni.onWindowResize?.(onWindowResize)
 onUnmounted(() => { visible = false; visibilityTurn++; if (pendingMeasure !== undefined) { globalThis.clearTimeout(pendingMeasure); pendingMeasure = undefined }; uni.offWindowResize?.(onWindowResize) })
 </script>
 <template>
-  <view class="root-page" :style="schoolTheme">
-    <HomeTopbar :school="allowed ? schoolContext.school : undefined" :layout="layout" @search="search" />
+  <view class="root-page" :style="schoolThemeStyle(display)">
+    <HomeTopbar :school="display" :layout="layout" @search="search" />
     <view class="home-topbar-spacer" :style="{ height: `${layout.totalHeight}px` }" aria-hidden="true" />
     <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
     <Screen v-if="allowed" ref="screen" initial="feed" home-page :sticky-top="layout.totalHeight" :show-back-top="showBackTop" :returning-top="returningTop" @back-top="backTop" />
