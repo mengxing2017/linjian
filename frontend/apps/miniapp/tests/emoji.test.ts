@@ -92,8 +92,7 @@ it('keeps the same textarea and emoji panel for continuous insertion and sends w
   expect(textarea.props.focus).toBe(false)
   expect(findAll(view.root, node => node.props['aria-label'] === '返回键盘')).toHaveLength(1)
   expect(text(view.root)).not.toContain('预览')
-  const form = findAll(view.root, node => node.type === 'form')[0]
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '滞后的原生值' } } })
+  tap(findAll(view.root, node => node.type === 'button' && text(node) === '发送')[0])
   expect(submit).toHaveBeenCalledExactlyOnceWith('正文😀❤️')
   expect(textarea.props['hold-keyboard']).toBe(true)
   expect(textarea.props['show-confirm-bar']).toBe(false)
@@ -101,30 +100,41 @@ it('keeps the same textarea and emoji panel for continuous insertion and sends w
   view.unmount(); vi.unstubAllGlobals()
 })
 
-it('submits the latest native form snapshot after blur without using Enter as send', async () => {
+it.each(['', '滞后的旧值'])('sends the latest input on the first tap with the keyboard open and ignores a native snapshot of %j', async nativeValue => {
   vi.stubGlobal('uni', { hideKeyboard: vi.fn() })
   const submit = vi.fn()
   const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
-  const view = mount(screen, { modelValue: '旧值', school: 'school', limit: 2000, mode: 'comment', onSubmit: submit })
+  const view = mount(screen, { modelValue: '', school: 'school', limit: 2000, mode: 'comment', focus: true, onSubmit: submit })
   const textarea = findAll(view.root, node => node.type === 'textarea')[0]
-  ;(textarea.props.onBlur as (event: unknown) => void)({ detail: { cursor: 4 } })
+  const input = textarea.props.onInput as (event: unknown) => void
+  input({ detail: { value: '最新\n正' } })
+  input({ detail: { value: '最新\n正文' } })
+  await nextTick()
   const form = findAll(view.root, node => node.type === 'form')[0]
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '最新\n正文' } } })
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '重复点击不得覆盖' } } })
+  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: nativeValue } } })
+  expect(submit).not.toHaveBeenCalled()
+  expect(textarea.props.focus).toBe(true)
+  const send = findAll(view.root, node => node.type === 'button' && text(node) === '发送')[0]
+  tap(send)
+  tap(send)
   expect(submit).toHaveBeenCalledExactlyOnceWith('最新\n正文')
+  expect(textarea.props.value).toBe('最新\n正文')
   expect(textarea.props.onConfirm).toBeUndefined()
-  expect(findAll(view.root, node => node.props['form-type'] === 'submit')).toHaveLength(1)
+  expect(send.props['form-type']).toBeUndefined()
   view.unmount(); vi.unstubAllGlobals()
 })
 
-it.each(['   ', '字'.repeat(2001)])('rejects an invalid native snapshot without trimming input', async value => {
+it.each(['', '   ', '字'.repeat(2001)])('rejects an invalid edited draft without rewriting it', async value => {
   vi.stubGlobal('uni', {})
   const submit = vi.fn()
   const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
   const view = mount(screen, { modelValue: '旧值', school: 'school', limit: 2000, mode: 'comment', onSubmit: submit })
-  const form = findAll(view.root, node => node.type === 'form')[0]
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: value } } })
+  const textarea = findAll(view.root, node => node.type === 'textarea')[0]
+  ;(textarea.props.onInput as (event: unknown) => void)({ detail: { value } })
   await nextTick()
+  const send = findAll(view.root, node => node.type === 'button' && text(node) === '发送')[0]
+  expect(send.props.disabled).toBe(true)
+  tap(send)
   expect(submit).not.toHaveBeenCalled()
   expect(findAll(view.root, node => node.type === 'textarea')[0].props.value).toBe(value)
   view.unmount(); vi.unstubAllGlobals()
@@ -172,11 +182,11 @@ it('grows comment input from two to five lines without growing the toolbar', asy
   expect(textarea.props.style).toMatchObject({ height: '9.5em' })
   change({ detail: { lineCount: 1 } }); await nextTick()
   expect(textarea.props.style).toMatchObject({ height: '4.7em' })
-  expect(findAll(view.root, node => node.props['form-type'] === 'submit')).toHaveLength(1)
+  expect(findAll(view.root, node => node.type === 'button' && text(node) === '发送')).toHaveLength(1)
   view.unmount(); vi.unstubAllGlobals()
 })
 
-it('delegates keyboard and safe-area layout to the external comment composer without changing native submission', async () => {
+it('sends the latest input with the external comment composer and the keyboard open', async () => {
   let keyboard!: (event: { height: number }) => void
   vi.stubGlobal('uni', { onKeyboardHeightChange: (callback: typeof keyboard) => { keyboard = callback }, offKeyboardHeightChange: vi.fn() })
   const submit = vi.fn()
@@ -190,7 +200,8 @@ it('delegates keyboard and safe-area layout to the external comment composer wit
   expect(text(view.root)).toContain('2/2000')
   ;(textarea.props.onLinechange as (event: unknown) => void)({ detail: { lineCount: 10 } }); await nextTick()
   expect(textarea.props.style).toEqual({ height: '100px' })
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '输入法最后的文字' } } })
+  ;(textarea.props.onInput as (event: unknown) => void)({ detail: { value: '输入法最后的文字' } })
+  tap(findAll(view.root, node => node.type === 'button' && text(node) === '发送')[0])
   expect(submit).toHaveBeenCalledExactlyOnceWith('输入法最后的文字')
   view.unmount(); vi.unstubAllGlobals()
 })

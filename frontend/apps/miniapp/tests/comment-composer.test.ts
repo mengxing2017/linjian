@@ -105,7 +105,8 @@ it('keeps unconfirmed sends disabled after reopening without clearing the suppli
   view.props.unconfirmed = true
   view.props.open = true
   await nextTick()
-  expect(findAll(view.root, node => node.props['form-type'] === 'submit')[0].props.disabled).toBe(true)
+  const send = findAll(view.root, node => node.type === 'button' && text(node) === '发送')[0]
+  expect(send.props.disabled).toBe(true)
   expect(input().props.value).toBe('保留草稿')
   expect(text(view.root)).toContain('4/2000')
   view.unmount()
@@ -121,9 +122,9 @@ it('supports completing an empty report draft without sending a comment', async 
   await nextTick(); await enter()
   expect(text(view.root)).toContain('补充说明')
   expect(text(view.root)).toContain('0/482')
-  expect(findAll(view.root, node => node.props['form-type'] === 'submit')[0].props.disabled).toBe(false)
-  const form = findAll(view.root, node => node.type === 'form')[0]
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '' } }, preventDefault() {} })
+  const complete = findAll(view.root, node => node.type === 'button' && text(node) === '完成')[0]
+  expect(complete.props.disabled).toBe(false)
+  tap(complete)
   expect(submit).toHaveBeenCalledWith('')
   expect(input().props.value).toBe('')
   view.unmount()
