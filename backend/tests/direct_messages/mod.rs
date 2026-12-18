@@ -217,7 +217,7 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
             .await
             .unwrap();
     }
-    let (_, school_manager) = app
+    let (school_admin_token, school_manager) = app
         .identity
         .0
         .session(
@@ -721,6 +721,86 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     assert_ne!(renewed, conversation);
     let router = linjian_api::http::app_router(app.clone());
     use tower::ServiceExt;
+    sqlx::query(
+        "INSERT INTO accounts(id, username, display_name, platform_admin, active, lifecycle_state)
+         SELECT gen_random_uuid(), 'dm-roster-' || lpad(number::text, 2, '0'), '同名监管员',
+                number <> 24, number <> 22, CASE WHEN number = 23 THEN 'closing' ELSE 'active' END
+         FROM generate_series(1, 24) AS members(number)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let roster_path = "/api/v1/platform/direct-message-moderators";
+    let first_page = router
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(format!("{roster_path}?search=%20DM-ROSTER%20&filter%5Bstatus%5D=ungranted"))
+                .header("cookie", format!("linjian_session={admin_token}"))
+                .header("origin", "http://localhost:5173")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first_page.status(), 200);
+    let page: Value = serde_json::from_slice(
+        &axum::body::to_bytes(first_page.into_body(), 65_536)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(page["data"].as_array().unwrap().len(), 20);
+    assert_eq!(page["data"][0]["type"], "direct-message-moderators");
+    assert_eq!(
+        page["data"][0]["attributes"],
+        serde_json::json!({"username":"dm-roster-01","display_name":"同名监管员","can_view":false})
+    );
+    let roster_cursor = page["meta"]["next_cursor"].as_str().unwrap();
+    for (status, expected) in [("ungranted", 200), ("granted", 422)] {
+        let next_page = router
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(format!("{roster_path}?search=dm-roster&filter%5Bstatus%5D={status}&page%5Bafter%5D={roster_cursor}"))
+                    .header("cookie", format!("linjian_session={admin_token}"))
+                    .header("origin", "http://localhost:5173")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(next_page.status(), expected);
+        if expected == 200 {
+            let page: Value = serde_json::from_slice(
+                &axum::body::to_bytes(next_page.into_body(), 65_536)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(page["data"].as_array().unwrap().len(), 1);
+            assert_eq!(page["data"][0]["attributes"]["username"], "dm-roster-21");
+            assert!(page["meta"]["next_cursor"].is_null());
+        }
+    }
+    for (token, origin) in [
+        (&school_admin_token, "http://localhost:5173"),
+        (&admin_token, "https://wrong.example"),
+    ] {
+        let forbidden = router
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(roster_path)
+                    .header("cookie", format!("linjian_session={token}"))
+                    .header("origin", origin)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden.status(), 403);
+    }
     service
         .execute(
             &manager,

@@ -24,6 +24,21 @@ it('uses plain Unicode text and rejects empty, controls, unpaired surrogates and
   expect(normalizeMessageText('<img src=x>')).toBe('<img src=x>')
   for (const text of [' ', '\0', 'a\rb', '\u007f', '\ud800', '😀'.repeat(1001)]) expect(() => normalizeMessageText(text)).toThrow()
 })
+it('reads moderator identities and grants and forwards filters, cursor and access errors', async () => {
+  const fixturePage = fixture('direct-message-moderators')
+  const { api, transport } = setup(fixturePage)
+  expect(await api.moderators({ search: '林晓', status: 'granted' }, 'page-token')).toEqual({
+    items: fixturePage.data.map((resource: { id: string; attributes: Record<string, unknown> }) => ({ id: resource.id, ...resource.attributes })),
+    next_cursor: null,
+  })
+  const request = new URL(transport.mock.lastCall![0].path, 'https://example.test')
+  expect(request.pathname).toBe('/api/v1/platform/direct-message-moderators')
+  expect(Object.fromEntries(request.searchParams)).toEqual({ search: '林晓', 'filter[status]': 'granted', 'page[after]': 'page-token' })
+  transport.mockResolvedValueOnce({ status: 403, headers: { 'content-type': 'application/vnd.api+json' }, body: fixture('direct-message-moderators-forbidden') })
+  await expect(api.moderators()).rejects.toMatchObject({ status: 403, code: 'forbidden' })
+  fixturePage.data[0].attributes.can_view = 'yes'
+  await expect(api.moderators()).rejects.toMatchObject({ code: 'invalid_document' })
+})
 it('reads cursor pages with explicit identity and official discriminator validation', async () => {
   const { api } = setup(fixture('direct-message-conversations'))
   expect(await api.list()).toMatchObject({ next_cursor: null, items: [{ kind: 'peer', official: false }] })
