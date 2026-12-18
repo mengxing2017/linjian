@@ -5,7 +5,7 @@ import LegalLinks from '../legal-documents/LegalLinks.vue'
 import MenuItem from '../../shared/MenuItem.vue'
 import Avatar from '../miniapp-users/Avatar.vue'
 import { openUserHome } from './user-home-navigation'
-import { miniappUserApi, type MiniappUser } from '../miniapp-users/api'
+import { cachedProfileDisplay, readProfileDisplay } from '../miniapp-users/profile-display'
 import { session, restoreSession, logout } from '../identity/session'
 import { schoolContext, loadSchool, scopeKey, onScopeChange } from '../school-context/context'
 import { credentials } from '../../app/credentials'
@@ -15,7 +15,7 @@ import PageStatus from '../../shared/PageStatus.vue'
 import { createContactsPage } from './use-contacts-page'
 const contacts = shallowRef<InstanceType<typeof CustomerContacts>>()
 const policies = shallowRef<InstanceType<typeof LegalLinks>>()
-const profile = shallowRef<MiniappUser>()
+const profile = shallowRef<ReturnType<typeof cachedProfileDisplay>>()
 const page = createContactsPage({
   contacts: () => contacts.value,
   restore: restoreSession,
@@ -25,8 +25,14 @@ const page = createContactsPage({
   revision: () => credentials.revision,
   key: scopeKey,
   profile: async current => {
-    const value = await miniappUserApi.profile()
-    if (current()) profile.value = value
+    if (current()) profile.value = cachedProfileDisplay()
+    try {
+      const value = await readProfileDisplay()
+      if (current()) profile.value = value
+    } catch (cause) {
+      if (current()) profile.value = cachedProfileDisplay()
+      throw cause
+    }
   },
   failure: handlePageError,
 })

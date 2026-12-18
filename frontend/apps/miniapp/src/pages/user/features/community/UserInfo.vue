@@ -3,6 +3,7 @@ import { onUnmounted, ref } from 'vue'
 import { restoreSession, refreshUser, session } from '../../../../features/identity/session'
 import { miniappUserApi } from '../../../../features/miniapp-users/api'
 import { uploadAvatar } from '../../../../features/miniapp-users/avatar-files'
+import { updateProfileDisplay } from '../../../../features/miniapp-users/profile-display'
 import Avatar from '../../../../features/miniapp-users/Avatar.vue'
 import PhoneBindingPanel from '../../../../features/miniapp-users/PhoneBindingPanel.vue'
 import { confirm, handlePageError, navigate } from '../../../../shared/use-page'
@@ -14,7 +15,7 @@ const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 
 const info = createUserInfo({
   api: miniappUserApi,
-  saved: invalidatePostLists,
+  saved: value => { updateProfileDisplay(value); invalidatePostLists() },
   restore: async () => { await restoreSession(); return !!session.user },
   refreshUser,
   upload: uploadAvatar,

@@ -10,7 +10,7 @@ interface Environment {
   failure: (cause: unknown) => string
   confirm: (message: string) => Promise<boolean>
   notify: (message: string) => void
-  saved?: () => void
+  saved?: (profile: MiniappUser) => void
 }
 
 function status(cause: unknown) {
@@ -203,7 +203,7 @@ export function createUserInfo(env: Environment) {
       apply(value)
       conflict.value = false
       writeUncertain.value = false
-      env.saved?.()
+      env.saved?.(value)
       env.notify('已更新')
       await refresh(current)
     })

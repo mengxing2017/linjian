@@ -2,7 +2,7 @@
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue'
 import { directMessagesApi, normalizeMessageText, type Conversation, type DirectMessage, type MessageDraft } from '../../../../features/direct-messages/api'
 import { session } from '../../../../features/identity/session'
-import { miniappUserApi } from '../../../../features/miniapp-users/api'
+import { cachedProfileDisplay, readProfileDisplay } from '../../../../features/miniapp-users/profile-display'
 import { credentials } from '../../../../app/credentials'
 import { scopeKey } from '../../../../features/school-context/context'
 import { handlePageError, confirm } from '../../../../shared/use-page'
@@ -272,7 +272,10 @@ function hide() {
 }
 function startConversation() {
   const turn = generation, key = scope()
-  void miniappUserApi.profile().then(profile => { if (current(turn, key)) ownAvatar.value = profile.avatar_url }, () => {})
+  ownAvatar.value = cachedProfileDisplay()?.avatar_url ?? null
+  void readProfileDisplay().then(profile => { if (current(turn, key)) ownAvatar.value = profile?.avatar_url ?? null }, () => {
+    if (current(turn, key)) ownAvatar.value = cachedProfileDisplay()?.avatar_url ?? null
+  })
   return poll.start()
 }
 function show() {
