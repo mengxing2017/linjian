@@ -304,13 +304,38 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
             .unwrap()["items"],
         serde_json::json!([])
     );
-    assert_eq!(
-        service
-            .execute(alice, Operation::Relationship(school, bob.id))
-            .await
-            .unwrap()["can_message"],
-        false
+    let relation = service
+        .execute(alice, Operation::Relationship(school, bob.id))
+        .await
+        .unwrap();
+    assert_eq!(relation["can_message"], false);
+    let expected_avatar = format!(
+        "/api/v1/schools/{school}/community-users/{}/avatar?v=student-v1-07",
+        bob.id
     );
+    assert_eq!(relation["avatar_url"], expected_avatar);
+    let following = service
+        .execute(
+            alice,
+            Operation::Relationships(
+                school,
+                Query {
+                    kind: Some("following".into()),
+                    ..Default::default()
+                },
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(following["items"][0]["avatar_url"], expected_avatar);
+    assert_eq!(following["items"][0]["can_message"], false);
+    let (mime, bytes) = app
+        .community_avatars
+        .user_avatar(alice, school, bob.id, "student-v1-07")
+        .await
+        .unwrap();
+    assert_eq!(mime, "image/png");
+    assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert!(matches!(
         service.execute(&school_manager, Operation::Settings).await,
         Err(Error::Forbidden)
