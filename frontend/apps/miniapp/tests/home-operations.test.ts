@@ -76,7 +76,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
       return () => null
     } }) },
   })
-  const mounted = mount(operations)
+  const mounted = mount(operations, { popupReady: true })
   cleanup.push(mounted.unmount)
   const change = () => { scope += ':next'; context.schoolContext.id = 'next-school'; session.user = { id: 'next-user' }; scopeListeners.forEach(callback => callback()) }
   return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, homePopupEvent, executeBannerAction, resolveHomeEntry, executeMiniProgram, pruneBannerImages }
@@ -89,29 +89,64 @@ function deferred<T>() {
 }
 async function settle() { await vi.advanceTimersByTimeAsync(0) }
 
-it('loads and previews the published popup QR without leaving permanent homepage entries', async () => {
-  const id = '50000000-0000-0000-0000-000000000001'
-  const image_url = `/api/v1/schools/school/home-popup-images/${id}?revision=2`
-  const popup: HomePopupCandidate = {
-    id, school_id: 'school', image_url, style: 'qrcode', title: '迎新活动', content: '扫码加入',
+function popupCandidate(overrides: Partial<HomePopupCandidate> = {}): HomePopupCandidate {
+  const id = overrides.id ?? '50000000-0000-0000-0000-000000000001'
+  return {
+    id, school_id: 'school', image_url: `/api/v1/schools/school/home-popup-images/${id}?revision=2`, style: 'qrcode', title: '迎新活动', content: '扫码加入',
     publication: 2, reminder: 1, priority: 0, sort_order: 0, starts_at: null, ends_at: null,
-    strategy: 'daily', interval_days: 1, alt: '', action_label: '', action: { kind: 'none' }, action_available: true,
+    strategy: 'daily', interval_days: 1, alt: '', action_label: '', action: { kind: 'none' }, action_available: true, ...overrides,
   }
+}
+
+function popupImageEvent(image: TestNode, type: 'onLoad' | 'onError') {
+  ;(image.props[type] as (event: unknown) => void)({ currentTarget: { dataset: { turn: image.props['data-turn'] } } })
+}
+
+it.each([false, true])('preloads the popup QR and waits for both feed and image readiness (feed first: %s)', async (feedFirst) => {
+  const popup = popupCandidate()
   const env = setup(null, [], [], [popup])
   env.getStorageSync.mockReturnValue(0)
+  env.mounted.props.popupReady = false
+  const download = deferred<string>()
+  env.imagePath.mockReturnValueOnce(download.promise)
   await env.mounted.exposed.value.show(); await settle()
-  expect(text(env.mounted.root)).toContain(popup.title)
-  expect(env.imagePath).toHaveBeenCalledWith('school', image_url, expect.any(Object), undefined, 'visible')
+  expect(text(env.mounted.root)).not.toContain(popup.title)
+  expect(env.imagePath).toHaveBeenCalledExactlyOnceWith('school', popup.image_url, expect.any(Object), undefined, 'background')
+  if (feedFirst) { env.mounted.props.popupReady = true; await settle() }
+  expect(findAll(env.mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
+  download.resolve('/local-qr'); await settle()
+  expect(findAll(env.mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
   const image = findAll(env.mounted.root, node => node.type === 'image' && node.props.src === '/local-qr')[0]
   expect(image.props['show-menu-by-longpress']).toBe(true)
   expect(env.homePopupEvent).not.toHaveBeenCalled()
-  ;(image.props.onLoad as (event: unknown) => void)({ currentTarget: { dataset: { turn: image.props['data-turn'] } } })
-  expect(env.homePopupEvent).toHaveBeenCalledWith('school', expect.objectContaining({ resource_id: id, publication: 2, entry: 'auto', event_type: 'view' }))
+  popupImageEvent(image, 'onLoad'); await settle()
+  if (!feedFirst) {
+    expect(findAll(env.mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
+    expect(env.homePopupEvent).not.toHaveBeenCalled()
+    env.mounted.props.popupReady = true; await settle()
+  }
+  expect(env.imagePath).toHaveBeenCalledOnce()
+  expect(text(env.mounted.root)).toContain(popup.title)
+  expect(text(env.mounted.root)).toContain(popup.content)
+  expect(env.homePopupEvent).toHaveBeenCalledWith('school', expect.objectContaining({ resource_id: popup.id, publication: 2, entry: 'auto', event_type: 'view' }))
   tap(image); await settle()
   expect(text(env.mounted.root)).toContain('返回弹窗')
   tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '返回弹窗')[0]); await settle()
   tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '关闭')[0]); await settle()
   expect(text(env.mounted.root)).not.toMatch(/校园公告|校内互助群|迎新活动/)
+})
+
+it('skips a popup whose image fails to render and shows an eligible text-only fallback', async () => {
+  const popup = popupCandidate(), fallback = popupCandidate({ id: 'fallback', priority: -1, title: '文字通知', style: 'text', image_url: null })
+  const env = setup(null, [], [], [popup, fallback])
+  env.getStorageSync.mockReturnValue(0)
+  await env.mounted.exposed.value.show(); await settle()
+  const image = bannerImage(env.mounted.root)
+  popupImageEvent(image, 'onError'); await settle()
+  popupImageEvent(image, 'onLoad'); await settle()
+  expect(text(env.mounted.root)).not.toContain(popup.title)
+  expect(text(env.mounted.root)).toContain(fallback.title)
+  expect(env.homePopupEvent.mock.calls.map(([, event]) => [event.resource_id, event.event_type])).toEqual([[popup.id, 'asset_failure'], [fallback.id, 'view']])
 })
 function imageEvent(image: TestNode, type: 'onLoad' | 'onError') {
   const handler = image.props[type] as (event: unknown) => void

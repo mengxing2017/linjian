@@ -39,11 +39,12 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   const manual = vi.fn()
   let announceQrcode = (_available: boolean) => {}
   const operations = defineComponent({
+    props: { popupReady: Boolean },
     emits: ['qrcodeAvailable'],
-    setup: (_, { emit, expose }) => {
+    setup: (props, { emit, expose }) => {
       announceQrcode = available => emit('qrcodeAvailable', available)
       expose({ show: operationsShow, hide: () => announceQrcode(false), refresh: vi.fn(), manual, obscured })
-      return () => h('view')
+      return () => h('view', { 'data-popup-ready': props.popupReady })
     },
   })
   const card = defineComponent({ props: ['post', 'mine', 'showTags'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine, 'data-show-tags': props.showTags }, props.post.content) })
@@ -100,6 +101,23 @@ function positionQuery() {
   Object.assign(uni, { createSelectorQuery: vi.fn(() => query) })
   return { query, callbacks, finish: () => callbacks.shift()?.([{ top: -100 }, { height: 60 }, { scrollTop: 1000 }]) }
 }
+
+it('allows homepage popups only after both the feed and its menu load successfully', async () => {
+  const state = setup()
+  const ready = () => findAll(state.mounted.root, node => 'data-popup-ready' in node.props)[0].props['data-popup-ready']
+  let finishMenu!: (menu: unknown) => void
+  state.homeMenu.mockReturnValueOnce(new Promise(resolve => { finishMenu = resolve }))
+  await state.mounted.exposed.value.show(); await nextTick()
+  expect(ready()).toBe(false)
+  finishMenu({ tags: [], settings: { latest_visible: true, latest_label: '最新' } })
+  await vi.waitFor(() => expect(ready()).toBe(true))
+  state.posts.mockRejectedValueOnce(new Error('加载失败'))
+  await state.mounted.exposed.value.refresh(); await nextTick()
+  expect(ready()).toBe(false)
+  state.mounted.exposed.value.hide(); await nextTick()
+  expect(ready()).toBe(false)
+  state.mounted.unmount()
+})
 
 it('keeps one stable filter row, enables home tags and hides the back button beneath overlays', async () => {
   const state = setup(undefined, { homePage: true, stickyTop: 93, showBackTop: true })
