@@ -79,14 +79,43 @@ it.each([false, true])('shows only lightweight tools and a single native submit 
   await mounted.exposed.value.show(); await settle()
   const headings = findAll(mounted.root, target => target.props.class === 'heading')
   expect(headings).toHaveLength(0)
-  for (const label of ['取消', '保存本地草稿', '丢弃草稿', '公开', '仅自己可见', '图片 / 设置', '表情', '更多']) expect(button(label)).toBeUndefined()
+  for (const label of ['取消', '保存本地草稿', '丢弃草稿', '公开', '仅自己可见', '图片 / 设置', '更多']) expect(button(label)).toBeUndefined()
   expect(button(edit ? '保存' : '发布')).toBeTruthy()
   expect(findAll(mounted.root, target => target.props['form-type'] === 'submit')).toHaveLength(1)
-  expect(findAll(findAll(mounted.root, target => target.props.class === 'publish-tools')[0], target => target.type === 'button')).toHaveLength(3)
+  const toolbar = findAll(mounted.root, target => target.props.class === 'emoji-toolbar')[0]
+  expect(findAll(toolbar, target => target.type === 'button').map(tool => tool.props['aria-label'] ?? text(tool)))
+    .toEqual(['添加图片', '选择标签', '添加标题', '选择表情', edit ? '保存' : '发布'])
   expect(findAll(mounted.root, target => target.type === 'navigator')).toHaveLength(0)
   expect(text(mounted.root)).not.toContain('网络中断')
   expect(text(mounted.root)).not.toContain('首次发布需')
   mounted.unmount()
+})
+
+it.each([false, true])('restores and submits an emoji from the post canvas with edit=%s', async edit => {
+  const first = setup({ edit })
+  await first.mounted.exposed.value.show(); await settle()
+  first.write('前后'); await settle()
+  const input = findAll(first.mounted.root, target => target.type === 'textarea')[0]
+  ;(input.props.onBlur as (event: unknown) => void)({ detail: { cursor: 1 } })
+  tap(findAll(first.mounted.root, target => target.props['aria-label'] === '选择表情')[0]); await settle()
+  tap(findAll(first.mounted.root, target => target.props['aria-label'] === '露齿笑')[0]); await settle()
+  first.mounted.exposed.value.hide(); await settle()
+  const draft = first.storage.get(draftState.postDraftKey('account', 'school', edit ? 'post' : undefined)) as Record<string, unknown>
+  expect(draft).toMatchObject({ content: '前😀后' })
+  first.mounted.unmount()
+
+  const restored = setup({ edit, draft })
+  await restored.mounted.exposed.value.show(); await settle()
+  expect(findAll(restored.mounted.root, target => target.type === 'textarea')[0].props.value).toBe('前😀后')
+  tap(findAll(restored.mounted.root, target => target.props['aria-label'] === '选择表情')[0]); await settle()
+  tap(findAll(restored.mounted.root, target => target.props['aria-label'] === '露齿笑')[0]); await settle()
+  const form = findAll(restored.mounted.root, target => target.type === 'form')[0]
+  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '前😀后' } } })
+  await settle()
+  const writeApi = edit ? restored.communityApi.update : restored.communityApi.create
+  expect(writeApi).toHaveBeenCalledOnce()
+  expect(writeApi.mock.calls[0][edit ? 2 : 1]).toMatchObject({ content: '前😀后😀' })
+  restored.mounted.unmount()
 })
 
 it('keeps candidates off the form and submits only confirmed names with IDs', async () => {

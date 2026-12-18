@@ -3,7 +3,7 @@ import { nextTick } from 'vue'
 import * as data from '@linjian/emoji-data'
 import { component, mount, findAll, tap, text } from './support/vue-component'
 
-it('uses an expanding post canvas without emoji controls and preserves native submission', async () => {
+it('keeps the post canvas expanding with one native submit and an emoji control', async () => {
   let keyboard!: (event: { height: number }) => void
   vi.stubGlobal('uni', { onKeyboardHeightChange: (callback: typeof keyboard) => { keyboard = callback }, offKeyboardHeightChange: vi.fn() })
   const submit = vi.fn()
@@ -12,7 +12,7 @@ it('uses an expanding post canvas without emoji controls and preserves native su
   const textarea = findAll(view.root, node => node.type === 'textarea')[0]
   expect(textarea.props['auto-height']).toBe(true)
   expect(textarea.props['adjust-position']).toBe(true)
-  expect(findAll(view.root, node => node.props['aria-label'] === '选择表情')).toHaveLength(0)
+  expect(findAll(view.root, node => node.props['aria-label'] === '选择表情')).toHaveLength(1)
   expect(findAll(view.root, node => node.props['form-type'] === 'submit')).toHaveLength(1)
   keyboard({ height: 300 }); await nextTick()
   const controls = findAll(view.root, node => String(node.props.class).includes('composer-controls-fixed'))[0]
@@ -25,6 +25,36 @@ it('uses an expanding post canvas without emoji controls and preserves native su
   expect(text(view.root)).toContain('保存中')
   keyboard({ height: 0 }); await nextTick()
   expect(controls.props.style).toMatchObject({ bottom: '0px', paddingBottom: 'env(safe-area-inset-bottom)' })
+  view.unmount(); vi.unstubAllGlobals()
+})
+
+it('focuses the post canvas repeatedly and returns from the emoji panel to the saved cursor', async () => {
+  vi.stubGlobal('uni', { hideKeyboard: vi.fn() })
+  const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
+  const view = mount(screen, { modelValue: '前后', school: 'school', limit: 20000, mode: 'post', postCanvas: true })
+  const textarea = findAll(view.root, node => node.type === 'textarea')[0]
+  const blank = findAll(view.root, node => node.props.class === 'composer-canvas-space')[0]
+
+  tap(blank); await nextTick()
+  expect(textarea.props.focus).toBe(true)
+  tap(blank); await nextTick()
+  expect(textarea.props.focus).toBe(false)
+  await nextTick()
+  expect(textarea.props.focus).toBe(true)
+
+  ;(textarea.props.onBlur as (event: unknown) => void)({ detail: { cursor: 1 } })
+  tap(findAll(view.root, node => node.props['aria-label'] === '选择表情')[0]); await nextTick()
+  expect(findAll(view.root, node => node.props['aria-label'] === '返回键盘')).toHaveLength(1)
+  tap(blank); await nextTick(); await nextTick()
+  expect(findAll(view.root, node => node.type === 'scroll-view')).toHaveLength(0)
+  expect(textarea.props.focus).toBe(true)
+  expect(textarea.props.cursor).toBe(1)
+
+  view.props.disabled = true; await nextTick()
+  tap(blank); await nextTick()
+  expect(textarea.props.focus).toBe(false)
+  expect(findAll(view.root, node => node.props['aria-label'] === '选择表情')[0].props.disabled).toBe(true)
+
   view.unmount(); vi.unstubAllGlobals()
 })
 
