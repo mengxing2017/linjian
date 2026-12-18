@@ -1,4 +1,7 @@
-const DEVTOOLS_WORKER_WARNING = '[worker] reportRealtimeAction:fail not support'
+const SUPPRESSED_WARNINGS = new Set([
+  '[worker] reportRealtimeAction:fail not support',
+  '[directAdHostInvoke] WeixinJSBridge.on unavailable, stop binding retries',
+])
 
 interface WarnTarget {
   warn: (...data: unknown[]) => void
@@ -7,7 +10,7 @@ interface WarnTarget {
 export function installDevtoolsWarningFilter(target: WarnTarget = console) {
   const original = target.warn
   const filtered = (...args: unknown[]) => {
-    if (args.length === 1 && args[0] === DEVTOOLS_WORKER_WARNING) return
+    if (args.length === 1 && typeof args[0] === 'string' && SUPPRESSED_WARNINGS.has(args[0])) return
     original.apply(target, args)
   }
   target.warn = filtered
