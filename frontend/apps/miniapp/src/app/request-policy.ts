@@ -1,3 +1,5 @@
+import { defaultAvatarKey } from '../shared/default-avatar-path'
+
 // Public endpoints must work even when a saved account cannot renew. Match the
 // pathname exactly so query parameters cannot turn a public read into a waiter.
 const publicPaths = new Set([
@@ -23,5 +25,5 @@ const publicPaths = new Set([
 
 export function requiresSession(path: string) {
   const pathname = path.split('?')[0]
-  return !publicPaths.has(pathname) && !/^\/api\/v1\/site-branding\/logos\/[a-f0-9]{64}\/(?:miniapp|web|web-large)\.png$/.test(pathname)
+  return !defaultAvatarKey(path) && !publicPaths.has(pathname) && !/^\/api\/v1\/site-branding\/logos\/[a-f0-9]{64}\/(?:miniapp|web|web-large)\.png$/.test(pathname)
 }

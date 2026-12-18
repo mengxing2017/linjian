@@ -3,13 +3,14 @@ import { miniappUserApi } from './api'
 import { onScopeChange, scopeKey } from '../school-context/context'
 import { createFileCache } from '../../shared/file-cache'
 import { readImageFile } from '../../shared/image-file'
+import { defaultAvatarFile, releaseDefaultAvatar } from '../../shared/default-avatar-files'
 let serial = 0
 function unlink(path: string) {
   uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} })
 }
 const files = createFileCache(unlink, 24, 16 * 1024 * 1024)
 onScopeChange(files.clear)
-export const releaseAvatars = files.release
+export function releaseAvatars(owner: object) { releaseDefaultAvatar(owner); files.release(owner) }
 export async function uploadAvatar(path: string) {
   const scope = scopeKey()
   const bytes = await readImageFile(path)
@@ -17,6 +18,8 @@ export async function uploadAvatar(path: string) {
   return miniappUserApi.uploadAvatar(bytes)
 }
 export function avatarFile(url: string, owner?: object) {
+  const shared = defaultAvatarFile(url, miniappUserApi.avatar, owner)
+  if (shared) return shared
   const scope = scopeKey()
   return files.read(`${scope}:${url}`, async signal => {
     const bytes = await miniappUserApi.avatar(url, signal)
