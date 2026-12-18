@@ -3,7 +3,7 @@ import { miniappUserApi } from './api'
 import { onScopeChange, scopeKey } from '../school-context/context'
 import { createFileCache } from '../../shared/file-cache'
 import { readImageFile } from '../../shared/image-file'
-import { defaultAvatarFile, releaseDefaultAvatar } from '../../shared/default-avatar-files'
+import { defaultAvatarFile, invalidateDefaultAvatar, releaseDefaultAvatar, retainDefaultAvatar } from '../../shared/default-avatar-files'
 let serial = 0
 function unlink(path: string) {
   uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} })
@@ -11,6 +11,12 @@ function unlink(path: string) {
 const files = createFileCache(unlink, 24, 16 * 1024 * 1024)
 onScopeChange(files.clear)
 export function releaseAvatars(owner: object) { releaseDefaultAvatar(owner); files.release(owner) }
+export function invalidateAvatar(source: string, path: string, owner: object) {
+  if (!invalidateDefaultAvatar(source, path, owner)) files.invalidate(`${scopeKey()}:${source}`, path)
+}
+export function retainAvatar(source: string, path: string, owner: object) {
+  return retainDefaultAvatar(path, owner) || files.retain(`${scopeKey()}:${source}`, path, owner)
+}
 export async function uploadAvatar(path: string) {
   const scope = scopeKey()
   const bytes = await readImageFile(path)

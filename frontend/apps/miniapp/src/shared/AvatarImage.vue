@@ -1,21 +1,17 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-const props = withDefaults(defineProps<{ source?: string | null; size?: number }>(), { size: 120 })
-const emit = defineEmits<{ failed: [] }>()
-const failed = ref(false)
-function fail() {
-  if (failed.value || !props.source) return
-  failed.value = true
-  emit('failed')
-}
-watch(() => props.source, () => { failed.value = false })
+import { computed } from 'vue'
+const props = withDefaults(defineProps<{ layers: { id: number; path: string; visible: boolean }[]; size?: number }>(), { size: 120 })
+const emit = defineEmits<{ loaded: [id: number]; failed: [id: number] }>()
+const style = computed(() => ({ width: `${props.size}rpx`, height: `${props.size}rpx` }))
 </script>
 <template>
-  <image
-    :src="!failed && source || '/static/images/avatar.png'"
-    mode="aspectFill"
-    aria-hidden="true"
-    :style="{ width: `${size}rpx`, height: `${size}rpx`, borderRadius: '50%', flexShrink: 0 }"
-    @error="fail"
-  />
+  <view class="avatar-frame" :style="style" aria-hidden="true">
+    <image v-if="!layers.some(layer => layer.visible)" class="avatar-layer" src="/static/images/avatar.png" mode="aspectFill" />
+    <image v-for="layer in layers" :key="layer.id" class="avatar-layer" :class="{ 'avatar-pending': !layer.visible }" :src="layer.path" mode="aspectFill" @load="emit('loaded', layer.id)" @error="emit('failed', layer.id)" />
+  </view>
 </template>
+<style scoped>
+.avatar-frame { position: relative; flex-shrink: 0; border-radius: 50%; overflow: hidden; }
+.avatar-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+.avatar-pending { opacity: 0; pointer-events: none; }
+</style>

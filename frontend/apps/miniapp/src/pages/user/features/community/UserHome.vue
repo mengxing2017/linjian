@@ -194,8 +194,8 @@ defineExpose({ show: () => show(), hide: () => { contentClock.stop(); home.hide(
     <template v-if="profile && !unavailable">
       <view class="card profile-card">
         <view class="identity">
-          <button v-if="profile.viewer.is_self" class="avatar-button lj-button--plain" aria-label="编辑我的头像" @tap="navigate('/pages/user/userInfo')"><CommunityUserAvatar :source="profile.avatar_url" /></button>
-          <CommunityUserAvatar v-else :source="profile.avatar_url" />
+          <button v-if="profile.viewer.is_self" class="avatar-button lj-button--plain" aria-label="编辑我的头像" @tap="navigate('/pages/user/userInfo')"><CommunityUserAvatar :source="profile.avatar_url" :user="user" /></button>
+          <CommunityUserAvatar v-else :source="profile.avatar_url" :user="user" />
           <view class="identity-copy">
             <view class="profile-heading">
               <text class="profile-name">{{ profile.nickname || '校园成员' }}</text>

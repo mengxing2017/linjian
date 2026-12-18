@@ -56,7 +56,7 @@ defineExpose({
   <view class="page compact-page profile-page">
     <view class="card">
       <view class="profile-summary">
-        <button class="profile-home-button lj-button--plain" :disabled="!session.user" aria-label="进入我的个人主页" @tap="openUserHome(session.user?.id)"><Avatar :source="profile?.avatar_url" /></button>
+        <button class="profile-home-button lj-button--plain" :disabled="!session.user" aria-label="进入我的个人主页" @tap="openUserHome(session.user?.id)"><Avatar :source="profile?.avatar_url" :user="session.user?.id" /></button>
         <view class="profile-copy">
           <button class="heading profile-home-button lj-button--plain" :disabled="!session.user" @tap="openUserHome(session.user?.id)">
             {{ profile?.nickname || session.user?.display_name || '校园成员' }}

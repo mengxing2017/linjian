@@ -80,7 +80,7 @@ defineExpose({ show: () => { visible = true; void directMessageAvailability.refr
     <text class="muted">仅展示本校有效成员。<template v-if="privateMessagesEnabled">互相关注后才能私信。获授权的平台或学校管理员可因监管查阅私信。</template></text>
     <view v-for="item in rows" :key="item.id" class="card">
       <button class="relationship-member lj-button--plain" :aria-label="`进入${item.nickname}的个人主页`" @tap="openUserHome(item.id)">
-        <CommunityUserAvatar :source="item.avatar_url" :size="80" />
+        <CommunityUserAvatar :source="item.avatar_url" :user="item.id" :size="80" />
         <text>{{ item.nickname }} · {{ item.is_mutual ? '已互关' : item.following ? '已关注' : '对方关注了你' }}</text>
       </button>
       <view class="row"><button v-if="privateMessagesEnabled && item.can_message" size="mini" :disabled="!!pending" @tap="message(item)">私信</button><button v-if="item.is_mutual" size="mini" :disabled="!!pending" :aria-label="`${item.nickname}的更多操作`" @tap="more(item)">更多</button><button v-else size="mini" :disabled="!!pending" @tap="follow(item)">{{ item.following ? '取消关注' : item.followed_by ? '回关' : '关注' }}</button></view>

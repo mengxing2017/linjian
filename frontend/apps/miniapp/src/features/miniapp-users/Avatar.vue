@@ -1,37 +1,16 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue'
 import AvatarImage from '../../shared/AvatarImage.vue'
-import { avatarFile, releaseAvatars } from './avatar-files'
-import { onScopeChange } from '../school-context/context'
-const props = withDefaults(defineProps<{ source?: string | null; size?: number }>(), { size: 120 })
-const local = ref('')
-const owner = {}
-let generation = 0
-const stop = onScopeChange(() => {
-  generation++
-  releaseAvatars(owner)
-  local.value = ''
+import { useAvatarDisplay } from '../../shared/use-avatar-display'
+import { avatarFile, invalidateAvatar, releaseAvatars, retainAvatar } from './avatar-files'
+import { onScopeChange, scopeKey } from '../school-context/context'
+
+const props = withDefaults(defineProps<{ source?: string | null; user?: string | null; size?: number }>(), { size: 120 })
+const { layers, loaded, failed } = useAvatarDisplay({
+  request: () => ({ source: props.source, identity: props.user }),
+  load: ({ source }, owner) => avatarFile(source, owner),
+  invalidate: ({ source }, path, owner) => invalidateAvatar(source, path, owner),
+  retain: ({ source }, path, owner) => retainAvatar(source, path, owner),
+  release: releaseAvatars, onScopeChange, scope: scopeKey,
 })
-onUnmounted(() => {
-  generation++
-  releaseAvatars(owner)
-  stop()
-})
-watch(
-  () => props.source,
-  async (url) => {
-    const turn = ++generation
-    releaseAvatars(owner)
-    local.value = ''
-    if (url)
-      try {
-        const path = await avatarFile(url, owner)
-        if (turn === generation) local.value = path
-      } catch {
-        /* Default avatar also covers a revoked private asset. */
-      }
-  },
-  { immediate: true },
-)
 </script>
-<template><AvatarImage :source="local" :size="size" /></template>
+<template><AvatarImage :layers="layers" :size="size" @loaded="loaded" @failed="failed" /></template>

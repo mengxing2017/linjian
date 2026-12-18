@@ -74,12 +74,19 @@ export function createFileCache(remove: (path: string) => void, maxEntries = 48,
     for (const entry of entries.values()) { entry.cancellation.abort(); if (entry.file) remove(entry.file.path) }
     entries.clear()
   }
-  function invalidate(key: string) {
+  function invalidate(key: string, expectedPath?: string) {
     const entry = entries.get(key)
-    if (!entry) return
+    if (!entry || (expectedPath !== undefined && entry.file?.path !== expectedPath)) return
     entries.delete(key)
     entry.cancellation.abort()
     if (entry.file) remove(entry.file.path)
+  }
+  function retain(key: string, path: string, owner: object) {
+    const entry = entries.get(key)
+    if (!entry?.file || entry.file.path !== path) return false
+    entry.owners.add(owner)
+    entries.delete(key); entries.set(key, entry)
+    return true
   }
   function snapshot() {
     const values = [...entries.values()]
@@ -87,5 +94,5 @@ export function createFileCache(remove: (path: string) => void, maxEntries = 48,
       pinned: values.filter(entry => entry.owners.size > 0).length, pending: values.filter(entry => !entry.file).length,
       maxEntries, maxBytes }
   }
-  return { read, release, clear, invalidate, snapshot }
+  return { read, release, clear, invalidate, snapshot, retain }
 }

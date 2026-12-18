@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue'
 import AvatarImage from '../../shared/AvatarImage.vue'
-import { userAvatarFile, releaseUserAvatars } from './user-avatar-files'
-import { onScopeChange } from '../school-context/context'
-const props = withDefaults(defineProps<{ source?: string | null; size?: number }>(), { size: 112 })
-const local = ref(''), owner = {}
-let generation = 0
-function clear() { generation++; local.value = ''; releaseUserAvatars(owner) }
-const stop = onScopeChange(clear)
-watch(() => props.source, async source => {
-  clear()
-  const turn = generation
-  if (source) try { const path = await userAvatarFile(source, owner); if (turn === generation) local.value = path } catch { if (turn === generation) local.value = '' }
-}, { immediate: true })
-onUnmounted(() => { clear(); stop() })
+import { useAvatarDisplay } from '../../shared/use-avatar-display'
+import { invalidateUserAvatar, userAvatarFile, releaseUserAvatars, retainUserAvatar } from './user-avatar-files'
+import { onScopeChange, scopeKey } from '../school-context/context'
+
+const props = withDefaults(defineProps<{ source?: string | null; user?: string | null; size?: number }>(), { size: 112 })
+const { layers, loaded, failed } = useAvatarDisplay({
+  request: () => ({ source: props.source, identity: props.user }),
+  load: ({ source }, owner) => userAvatarFile(source, owner),
+  invalidate: ({ source }, path, owner) => invalidateUserAvatar(source, path, owner),
+  retain: ({ source }, path, owner) => retainUserAvatar(source, path, owner),
+  release: releaseUserAvatars, onScopeChange, scope: scopeKey,
+})
 </script>
-<template><AvatarImage :source="local" :size="size" @failed="clear" /></template>
+<template><AvatarImage :layers="layers" :size="size" @loaded="loaded" @failed="failed" /></template>

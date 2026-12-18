@@ -10,12 +10,11 @@ import AppIcon from '../../../../shared/AppIcon.vue'
 import { onScopeChange, scopeKey } from '../../../../features/school-context/context'
 import { createUserInfo } from './use-user-info'
 import { invalidatePostLists } from '../../../../features/community/post-invalidations'
-import { clearAuthorAvatars } from '../../../../features/community/author-avatar-files'
 const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 
 const info = createUserInfo({
   api: miniappUserApi,
-  saved: () => { clearAuthorAvatars(); invalidatePostLists() },
+  saved: invalidatePostLists,
   restore: async () => { await restoreSession(); return !!session.user },
   refreshUser,
   upload: uploadAvatar,
@@ -48,7 +47,7 @@ defineExpose({ show: info.show, hide: () => { info.hide(); phone.value?.close() 
         <view class="card info-card">
           <button class="info-action" aria-label="更换头像" aria-haspopup="dialog" :disabled="!canEdit" @tap="info.openAvatarPicker">
             <view class="info-action-copy"><text class="info-action-title">更换头像</text><text class="info-hint">选择系统头像，或上传自己的头像</text></view>
-            <view class="info-avatar-preview"><Avatar :source="avatar" :size="84" /><AppIcon name="next" :size="28" /></view>
+            <view class="info-avatar-preview"><Avatar :source="avatar" :user="session.user?.id" :size="84" /><AppIcon name="next" :size="28" /></view>
           </button>
           <text class="info-hint info-inset" role="status">{{ uploadResult || (operation === 'uploading' ? '头像正在上传，请稍候；成功后仍需保存。' : '头像修改后，保存才能更新展示。') }}</text>
           <view class="info-divider" />

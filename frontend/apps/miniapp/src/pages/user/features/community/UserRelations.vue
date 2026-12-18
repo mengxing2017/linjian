@@ -72,7 +72,7 @@ defineExpose({ show, hide, refresh: show, loadMore: () => load(true) })
     <text class="muted relations-scope-note">仅展示本校有效成员</text>
     <PageWindow :page="page" :busy="busy" @previous="target => load(false, target)" />
     <view v-for="item in rows" :key="item.id" class="card relation-row">
-      <button class="member-button lj-button--plain" :aria-label="`进入${item.nickname}的个人主页`" @tap="openUserHome(item.id)"><CommunityUserAvatar :source="item.avatar_url" :size="80" /><text class="nickname">{{ item.nickname }}</text></button>
+      <button class="member-button lj-button--plain" :aria-label="`进入${item.nickname}的个人主页`" @tap="openUserHome(item.id)"><CommunityUserAvatar :source="item.avatar_url" :user="item.id" :size="80" /><text class="nickname">{{ item.nickname }}</text></button>
       <button v-if="item.id !== session.user?.id" class="follow-button lj-button--plain" :class="{ followed: item.following }" :disabled="busy || pending.includes(item.id) || !item.can_follow" @tap="follow(item)">{{ item.following ? (item.followed_by ? '互相关注' : '已关注') : '关注' }}</button>
       <text v-else class="muted">我自己</text>
     </view>
