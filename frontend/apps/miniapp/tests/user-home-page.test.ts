@@ -5,8 +5,8 @@ import { createUserHome } from '../src/pages/user/features/community/use-user-ho
 import type { UserProfile } from '../src/features/community/api'
 import { isPersonallyHidden } from '../src/features/community/api'
 import * as contentPreferences from '../src/features/community/content-preferences'
-import * as contentDeletion from '../src/features/community/content-deletion'
-import { useRowSwipe } from '../src/features/community/use-row-swipe'
+import * as contentDeletion from '../src/pages/user/features/community/content-deletion'
+import { useRowSwipe } from '../src/pages/user/features/community/use-row-swipe'
 
 vi.mock('../src/features/community/user-home-navigation', () => ({ validCommunityUserId: (value: string) => /^[0-9a-f-]{36}$/.test(value) }))
 afterEach(() => vi.unstubAllGlobals())
