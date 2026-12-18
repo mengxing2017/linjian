@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue'
-import { brandingFile, releaseBranding } from './branding'
-import { onScopeChange } from './context'
+import { getCurrentInstance, onMounted, onUnmounted, ref } from 'vue'
+import { brandingFile, invalidateBranding, releaseBranding, retainBranding } from './branding'
+import { onScopeChange, scopeKey } from './context'
+import { useAvatarDisplay } from '../../shared/use-avatar-display'
 const props = defineProps<{
   school: string
   purpose: 'logo' | 'header'
@@ -9,48 +10,49 @@ const props = defineProps<{
   enabled: boolean
   compact?: boolean
 }>()
-const path = ref('')
-const owner = {}
-let generation = 0
-const stop = onScopeChange(() => {
-  generation++
-  releaseBranding(owner)
-  path.value = ''
+const inView = ref(false)
+const instance = getCurrentInstance()
+let observer: ReturnType<typeof uni.createIntersectionObserver> | undefined
+onMounted(() => {
+  if (props.purpose !== 'header') return
+  if (!instance || typeof uni === 'undefined' || typeof uni.createIntersectionObserver !== 'function') { inView.value = true; return }
+  observer = uni.createIntersectionObserver(instance.proxy)
+  observer.relativeToViewport().observe('.school-brand-viewport', result => {
+    if (result.intersectionRatio <= 0) return
+    inView.value = true
+    observer?.disconnect()
+  })
 })
-onUnmounted(() => {
-  generation++
-  releaseBranding(owner)
-  stop()
+onUnmounted(() => observer?.disconnect())
+function slot(identity: string | null | undefined): 'logo' | 'header' { return identity?.endsWith(':header') ? 'header' : 'logo' }
+const { layers, loaded, failed } = useAvatarDisplay({
+  request: () => ({
+    source: props.enabled && (props.purpose === 'logo' || inView.value) ? props.school : undefined,
+    identity: `${props.school}:${props.purpose}`, version: String(props.revision),
+  }),
+  load: (item, owner) => brandingFile(item.source, slot(item.identity), Number(item.version), owner),
+  retain: (item, path, owner) => retainBranding(item.source, slot(item.identity), Number(item.version), path, owner),
+  invalidate: (item, path) => invalidateBranding(item.source, slot(item.identity), Number(item.version), path),
+  release: releaseBranding, scope: scopeKey, onScopeChange,
 })
-watch(
-  () => [props.school, props.purpose, props.revision, props.enabled],
-  async () => {
-    const turn = ++generation
-    releaseBranding(owner)
-    path.value = ''
-    if (!props.enabled) return
-    try {
-      const value = await brandingFile(props.school, props.purpose, props.revision, owner)
-      if (turn === generation) path.value = value
-    } catch {
-      /* Default branding remains visible. */
-    }
-  },
-  { immediate: true },
-)
 </script>
 <template>
+  <view class="school-brand-viewport" :class="purpose === 'header' ? 'brand-header' : 'school-brand-logo'" :style="purpose === 'logo' && compact ? { width: '64rpx', height: '64rpx' } : undefined">
+  <text v-if="purpose === 'logo' && !layers.some(layer => layer.visible)">校</text>
   <image
-    v-if="path"
-    :src="path"
+    v-for="layer in layers"
+    :key="layer.id"
+    :src="layer.path"
     mode="aspectFill"
-    :class="purpose === 'header' ? 'school-brand-background' : 'school-brand-logo'"
-    :style="purpose === 'logo' && compact ? { width: '64rpx', height: '64rpx' } : undefined"
+    class="school-brand-image"
+    :class="{ 'brand-hidden': !layer.visible }"
+    @load="loaded(layer.id)"
+    @error="failed(layer.id)"
   />
-  <view v-else-if="purpose === 'logo'" class="school-brand-logo" :style="compact ? { width: '64rpx', height: '64rpx' } : undefined">校</view>
+  </view>
 </template>
 <style scoped>
-.school-brand-background {
+.brand-header {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -58,7 +60,11 @@ watch(
   opacity: 0.45;
   pointer-events: none;
 }
+.school-brand-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+.brand-hidden { opacity: 0; }
 .school-brand-logo {
+  position: relative;
+  overflow: hidden;
   width: 96rpx;
   height: 96rpx;
   border-radius: 16rpx;
