@@ -36,7 +36,7 @@ function setup(beforePublicAction?: () => Promise<boolean>) {
     commentContext: vi.fn().mockImplementation(async (_s: string, _p: string, target: string) => ({ id: target, school_id: school, post_id: id, root_id: target, target_id: target, root: comment(target), reply_count: 0, replies: [], page: { number: 1, size: 30, has_more: false } })),
   }
   const invalidate = vi.fn(), notify = vi.fn(), confirm = vi.fn().mockResolvedValue(true)
-  const detail = createPostDetail({ api: threadedApi, school: () => school, id: () => id, key: () => key, invalidate, notify, confirm, beforePublicAction, failure: cause => cause instanceof Error ? cause.message : '失败' })
+  const detail = createPostDetail({ api: threadedApi, school: () => school, id: () => id, user: () => 'author', key: () => key, invalidate, notify, confirm, confirmCommentDeletion: confirm, beforePublicAction, failure: cause => cause instanceof Error ? cause.message : '失败' })
   detail.show()
   return { api, threadedApi, detail, invalidate, notify, confirm, changeScope: () => { key = 'another'; detail.reset() } }
 }
@@ -347,6 +347,23 @@ it('uses server capabilities rather than local publication state to enable inter
   expect(detail.canShare.value).toBe(false)
   await detail.react('like')
   expect(api.react).not.toHaveBeenCalled()
+})
+it('lets the author delete when public interactions are unavailable', async () => {
+  const { api, detail, confirm } = setup()
+  api.interactionState.mockResolvedValue({ ...snapshot, can_interact: false })
+  await detail.load()
+  await detail.removeComment({ ...comment(), author_id: 'other' })
+  expect(confirm).not.toHaveBeenCalled()
+  const confirmation = deferred<boolean>()
+  confirm.mockReturnValueOnce(confirmation.promise)
+  const pending = detail.removeComment(comment())
+  await detail.removeComment(comment())
+  expect(confirm).toHaveBeenCalledTimes(1)
+  api.comments.mockResolvedValueOnce({ items: [], page: { number: 1, size: 20, has_more: false } })
+  confirmation.resolve(true)
+  await pending
+  expect(api.deleteComment).toHaveBeenCalledExactlyOnceWith(school, comment())
+  expect(detail.comments.value).toEqual([])
 })
 it('coalesces initial loads and permits correction after a rejected comment without reloading the post', async () => {
   const { api, detail } = setup()

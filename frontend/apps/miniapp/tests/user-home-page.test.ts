@@ -5,12 +5,15 @@ import { createUserHome } from '../src/pages/user/features/community/use-user-ho
 import type { UserProfile } from '../src/features/community/api'
 import { isPersonallyHidden } from '../src/features/community/api'
 import * as contentPreferences from '../src/features/community/content-preferences'
+import * as contentDeletion from '../src/features/community/content-deletion'
+import { useRowSwipe } from '../src/features/community/use-row-swipe'
 
 vi.mock('../src/features/community/user-home-navigation', () => ({ validCommunityUserId: (value: string) => /^[0-9a-f-]{36}$/.test(value) }))
 afterEach(() => vi.unstubAllGlobals())
 const school = '11111111-1111-4111-8111-111111111111'
 const user = '22222222-2222-4222-8222-222222222222'
 const blank = defineComponent({ setup: () => () => h('view') })
+const card = defineComponent({ setup: (_props, { slots }) => () => h('view', slots.more?.()) })
 async function flush() { for (let turn = 0; turn < 8; turn++) await nextTick() }
 function setup(own = false, canFollow = !own, badges?: UserProfile['verification_badges']) {
   const value: UserProfile = {
@@ -22,25 +25,65 @@ function setup(own = false, canFollow = !own, badges?: UserProfile['verification
   const api = {
     userProfile: vi.fn().mockResolvedValue(value), userPosts: vi.fn().mockResolvedValue({ items: [] }),
     userComments: vi.fn().mockResolvedValue({ items: [] }), userLikedPosts: vi.fn().mockResolvedValue({ items: [] }),
+    remove: vi.fn().mockResolvedValue(null), deleteComment: vi.fn().mockResolvedValue(null),
     setProfilePreferences: vi.fn().mockResolvedValue({ ...value, preference_revision: 1, viewer: { ...value.viewer, likes_visibility: 'public' } }),
   }
   const confirm = vi.fn().mockResolvedValue(true), navigate = vi.fn(), showToast = vi.fn()
   const setUserFollow = vi.fn().mockResolvedValue({ ...value, viewer: { ...value.viewer, following: true } })
-  vi.stubGlobal('uni', { pageScrollTo: vi.fn(), showToast, showModal: vi.fn() })
+  vi.stubGlobal('uni', { pageScrollTo: vi.fn(), showToast, showModal: vi.fn(({ success }) => success?.({ confirm: true })), showActionSheet: vi.fn().mockResolvedValue({ tapIndex: 0 }) })
   const screen = component(new URL('../src/pages/user/features/community/UserHome.vue', import.meta.url), {
     './api': { communityApi: api, isPersonallyHidden }, './content-preferences': contentPreferences, '../identity/session': { session: { user: { id: own ? user : school } } },
     '../school-context/context': { scopeKey: () => 'scope', schoolContext: { id: school }, requireSchool: async () => true, onScopeChange: () => vi.fn() },
     '../../shared/use-page': { navigate, confirm, handlePageError: () => '请求失败' },
-    './use-user-home': { createUserHome }, './user-follow': { setUserFollow }, './post-invalidations': { invalidateFollow: vi.fn() },
+    './use-user-home': { createUserHome }, './user-follow': { setUserFollow }, './post-invalidations': { invalidateFollow: vi.fn(), invalidatePost: vi.fn() },
+    './content-deletion': contentDeletion, './use-row-swipe': { useRowSwipe },
+    './HomeDeletionRow.vue': { default: component(new URL('../src/pages/user/features/community/HomeDeletionRow.vue', import.meta.url), {}) },
     './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': { formatContentTime: () => '', formatContentTimestamp: () => '' },
     './use-post-list-actions': { createPostListActions: () => ({ reset: vi.fn(), pending: ref([]), errors: ref({}), unconfirmed: ref([]) }) },
-    './CommunityUserAvatar.vue': { default: blank }, './AuthorAvatar.vue': { default: blank }, '../../../../features/community/post-presentation/post-card/PostCard.vue': { default: blank },
+    './CommunityUserAvatar.vue': { default: blank }, './AuthorAvatar.vue': { default: blank }, '../../../../features/community/post-presentation/post-card/PostCard.vue': { default: card },
     '../../shared/PageStatus.vue': { default: blank }, '../../shared/PageWindow.vue': { default: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: blank },
   })
   const mounted = mount(screen, { school, user })
   return { mounted, api, confirm, navigate, showToast, setUserFollow }
 }
+it('deletes a versioned reply from its swipe action without opening the post', async () => {
+  const { mounted, api, navigate } = setup(true)
+  const reply = { id: 'reply', school_id: school, post_id: 'post', author_id: user, author_name: '小林', content: '简短回复', created_at: '2026-11-21T00:00:00Z', audit_status: 'pending', parent_id: 'parent', revision: 4, can_open_post: true, post: { id: 'post', title: '帖子', excerpt: '正文' } }
+  api.userComments.mockResolvedValueOnce({ items: [reply] })
+  await mounted.exposed.value.show()
+  tap(button(mounted.root, '评论'))
+  await flush()
+  const [row] = findAll(mounted.root, node => Array.isArray(node.props.class) ? node.props.class.includes('home-deletion-row') : String(node.props.class).includes('home-deletion-row'))
+  const touch = (clientX: number) => ({ touches: [{ clientX, clientY: 20 }] })
+  ;(row.props.onTouchstart as (event: unknown) => void)(touch(100))
+  ;(row.props.onTouchmove as (event: unknown) => void)(touch(30))
+  ;(row.props.onTouchend as () => void)()
+  await flush()
+  tap(button(mounted.root, '删除'))
+  await flush()
+  expect(api.deleteComment).toHaveBeenCalledExactlyOnceWith(school, { id: reply.id, revision: 4 })
+  expect(navigate).not.toHaveBeenCalled()
+  expect(text(mounted.root)).not.toContain('简短回复')
+  mounted.unmount()
+})
+it('deletes an own draft from the post list menu and hides the entry on the likes tab', async () => {
+  const { mounted, api, navigate } = setup(true)
+  const post = { id: 'post', school_id: school, author_id: user, excerpt: '草稿', image_previews: [], revision: 3, audit_status: 'pending', visibility: 'visible' }
+  api.userPosts.mockResolvedValueOnce({ items: [post] })
+  api.userLikedPosts.mockResolvedValue({ items: [post] })
+  await mounted.exposed.value.show()
+  await flush()
+  const [more] = findAll(mounted.root, node => node.props['aria-label'] === '更多帖子操作')
+  tap(more)
+  await flush()
+  expect(api.remove).toHaveBeenCalledExactlyOnceWith(school, { id: post.id, revision: 3 })
+  expect(navigate).not.toHaveBeenCalled()
+  tap(button(mounted.root, '赞同'))
+  await flush()
+  expect(findAll(mounted.root, node => node.props['aria-label'] === '更多帖子操作')).toHaveLength(0)
+  mounted.unmount()
+})
 function button(root: ReturnType<typeof mount>['root'], label: string) {
   return findAll(root, node => node.type === 'button' && text(node).trim() === label)[0]
 }

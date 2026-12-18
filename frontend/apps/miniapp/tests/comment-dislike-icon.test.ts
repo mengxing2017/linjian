@@ -49,10 +49,10 @@ it('keeps the owner delete action and omits disinterest for pending comments', a
   const showActionSheet = vi.fn().mockResolvedValue({ tapIndex: 1 })
   vi.stubGlobal('uni', { showActionSheet })
   const remove = vi.fn()
-  const mounted = mount(commentItem, { item, userId: 'author', busy: false, canInteract: true, onRemove: remove })
+  const mounted = mount(commentItem, { item, userId: 'author', busy: false, canInteract: false, canDelete: true, onRemove: remove })
   tap(more(mounted.root))
   await nextTick()
-  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话', '删除'] })
+  expect(showActionSheet).toHaveBeenLastCalledWith({ itemList: ['查看对话', '删除评论'] })
   expect(remove).toHaveBeenCalledExactlyOnceWith(item)
   mounted.props.userId = 'viewer'
   mounted.props.item = { ...item, audit_status: 'pending' }

@@ -6,6 +6,7 @@ import * as postStatus from '../src/features/community/post-status'
 import * as postDetail from '../src/pages/index/features/community/use-post-detail'
 import * as sharing from '../src/features/community/sharing'
 import * as invalidations from '../src/features/community/post-invalidations'
+import * as contentDeletion from '../src/features/community/content-deletion'
 import * as composerLayout from '../src/pages/index/features/community/comment-composer-layout'
 import { isPersonallyHidden } from '../src/features/community/api'
 import { ContentHiddenError } from '../src/features/community/api/contract'
@@ -71,6 +72,7 @@ async function setup(intent = '', comment = '') {
     './report-preview': { setReportPreview: vi.fn() },
     './sharing': sharing,
     './post-invalidations': invalidations,
+    './content-deletion': contentDeletion,
     '../media/files': { invalidateImage: vi.fn() },
     '../media/PostGallery.vue': { default: blank },
     '../../shared/PageStatus.vue': { default: status },
