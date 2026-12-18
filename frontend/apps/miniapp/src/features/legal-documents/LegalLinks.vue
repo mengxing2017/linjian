@@ -3,23 +3,33 @@ import { onUnmounted, ref } from 'vue'
 import MenuItem from '../../shared/MenuItem.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import { documentIcon } from '../../shared/icons'
-import { legalDocuments, legalTitles, type LegalSummary } from './api'
+import { legalTitles, type LegalSummary } from './api'
+import { cachedLegalDirectory, readLegalDirectory } from './directory-cache'
+import { displayDenied } from '../../shared/display-snapshots'
 withDefaults(defineProps<{ inline?: boolean; layout?: 'default' | 'rows' }>(), { inline: false, layout: 'default' })
-const documents = ref<LegalSummary[]>([])
+const documents = ref<Pick<LegalSummary, 'kind'>[]>([])
 const error = ref('')
 const loading = ref(false)
 const loaded = ref(false)
 let generation = 0
-async function show() {
+async function show(force = false) {
   if (loading.value) return
   const turn = ++generation
-  loading.value = true
   error.value = ''
+  const cached = cachedLegalDirectory()
+  if (cached) { documents.value = cached.value; loaded.value = true }
+  else { documents.value = []; loaded.value = false }
+  if (!force && cached && Date.now() - cached.savedAt < 60 * 60_000) return
+  loading.value = true
   try {
-    const result = await legalDocuments.list()
+    const result = await readLegalDirectory()
     if (turn === generation) { documents.value = result; loaded.value = true }
   }
-  catch (failure) { if (turn === generation) error.value = failure instanceof Error ? failure.message : '协议与政策加载失败' }
+  catch (failure) {
+    if (turn !== generation) return
+    if (displayDenied(failure)) { documents.value = []; loaded.value = false }
+    error.value = failure instanceof Error ? failure.message : '协议与政策加载失败'
+  }
   finally { if (turn === generation) loading.value = false }
 }
 function hide() { generation++; loading.value = false }
@@ -40,18 +50,18 @@ defineExpose({ show, hide })
       <text v-else class="legal-hint legal-inset error" role="alert">协议与政策加载失败，请稍后重试。</text>
     </view>
     <text v-else-if="loaded && !loading && !documents.length" class="legal-hint legal-inset" role="status">暂无可展示的协议与政策。</text>
-    <button v-if="error || (loaded && !documents.length)" class="legal-recovery" :disabled="loading" @tap="show">{{ loading ? '正在重新加载…' : '重新加载协议与政策' }}</button>
+    <button v-if="error || (loaded && !documents.length)" class="legal-recovery" :disabled="loading" @tap="show(true)">{{ loading ? '正在重新加载…' : '重新加载协议与政策' }}</button>
   </view>
   <template v-else-if="inline">
     <MenuItem v-for="document in documents" :key="document.kind" :title="legalTitles[document.kind]" :icon="documentIcon(document.kind)" @activate="open(document.kind)" />
     <text v-if="error" class="error">协议与政策加载失败：{{ error }}</text>
-    <button v-if="error" size="mini" @tap="show">重试</button>
+    <button v-if="error" size="mini" @tap="show(true)">重试</button>
   </template>
   <template v-else>
     <view v-if="documents.length" class="card menu">
       <MenuItem v-for="document in documents" :key="document.kind" :title="legalTitles[document.kind]" :icon="documentIcon(document.kind)" @activate="open(document.kind)" />
     </view>
-    <view v-if="error" class="card"><text class="error">协议与政策加载失败：{{ error }}</text><button @tap="show">重试</button></view>
+    <view v-if="error" class="card"><text class="error">协议与政策加载失败：{{ error }}</text><button @tap="show(true)">重试</button></view>
   </template>
 </template>
 <style scoped>
