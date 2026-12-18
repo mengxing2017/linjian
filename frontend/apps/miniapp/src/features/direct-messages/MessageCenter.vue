@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, onUnmounted, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, onUnmounted, provide, watch } from 'vue'
 import Notifications from '../community/Notifications.vue'
 import Conversations from './Conversations.vue'
 import { notificationSummary } from '../community/notification-state'
+import { registerNotificationScreen } from '../community/notification-screen'
 import { notificationBadge } from '../community/notification-summary'
 import { notificationTabs, notificationForeground, type NotificationTab } from '../community/notification-list'
 import { schoolContext, scopeKey, onScopeChange } from '../school-context/context'
@@ -26,6 +27,12 @@ interface MessageScreen {
 const active = ref<'notifications' | 'direct'>('notifications')
 const category = ref<NotificationTab>('all')
 const notificationScreen = shallowRef<MessageScreen>()
+provide(registerNotificationScreen, registered => {
+  notificationScreen.value = registered
+  return () => {
+    if (notificationScreen.value === registered) notificationScreen.value = undefined
+  }
+})
 const directScreen = shallowRef<MessageScreen>()
 const pending = ref(false)
 const error = ref('')
@@ -152,7 +159,7 @@ defineExpose({ show, hide, refresh, loadMore: () => visible && !pending.value ? 
     <view v-if="pending" class="message-status" role="status">正在准备{{ active === 'notifications' ? '通知' : '私信' }}…</view>
     <view v-if="error" class="message-status message-error" role="alert"><text>{{ error }}</text><button @tap="show">重试</button></view>
     <view :id="`message-panel-${active}`" role="tabpanel" :aria-labelledby="`message-center-${active}`">
-      <Notifications v-if="active === 'notifications'" :key="`notifications:${identityScope}`" ref="notificationScreen" />
+      <Notifications v-if="active === 'notifications'" :key="`notifications:${identityScope}`" />
       <Conversations v-else :key="`direct:${identityScope}`" ref="directScreen" />
     </view>
   </view>

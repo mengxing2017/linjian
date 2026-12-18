@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PageWindow from '../../shared/PageWindow.vue'
 import AppIcon from '../../shared/AppIcon.vue'
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 import { accountNotificationsApi } from './api'
 import type { Notification } from './api'
 import { openPage } from '../../app/navigation'
@@ -13,6 +13,7 @@ import { session } from '../identity/session'
 import { defaultTheme, themeColor } from '../school-context/branding'
 import { handlePageError } from '../../shared/use-page'
 import { notificationSummary } from './notification-state'
+import { registerNotificationScreen } from './notification-screen'
 import { createNotificationList, notificationTabs, formatNotificationTime, notificationForeground, type NotificationTab } from './notification-list'
 
 async function refreshSummary(force = false) {
@@ -221,13 +222,18 @@ async function show(force = false, category?: NotificationTab) {
   }
 }
 onUnmounted(() => { disposed = true; visible = false; openingEpoch++; preparation++ })
-defineExpose({
+const screen = {
   show,
   hide: () => { visible = false; resetActions(); preparation++; preparing.value = false; board.hide() },
   refresh: () => show(true),
   loadMore: () => board.loadMore(),
   selectCategory: select,
-})
+}
+const register = inject(registerNotificationScreen, undefined)
+let unregister: (() => void) | undefined
+onMounted(() => { unregister = register?.(screen) })
+onBeforeUnmount(() => { unregister?.() })
+defineExpose(screen)
 </script>
 <template>
   <view class="page compact-page notifications-page" :style="selectedStyle" @tap="resetSwipe">
