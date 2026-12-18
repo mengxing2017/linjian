@@ -7,6 +7,7 @@ import * as fileCache from '../src/shared/file-cache'
 import * as concurrency from '../src/shared/concurrency'
 import * as postStatus from '../src/features/community/post-status'
 import * as feedCopy from '../src/features/community/post-feed-card'
+import * as homeFeedCache from '../src/features/community/home-feed-cache'
 import * as invalidations from '../src/features/community/post-invalidations'
 import * as actions from '../src/features/community/use-post-list-actions'
 import { component, findAll, mount, tap, text } from './support/vue-component'
@@ -25,6 +26,7 @@ const personalViews = [
 ] as const
 
 function setup(schoolContext = reactive({ id: 'school', generation: 0, school: { id: 'school', name: '学校' } as { id: string; name: string } | undefined, loaded: true }), props: Record<string, unknown> = { homePage: true }) {
+  const storage = new Map<string, unknown>()
   const operationsShow = vi.fn()
   const hotPostsShow = vi.fn()
   const obscured = ref(false)
@@ -50,18 +52,19 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   const card = defineComponent({ props: ['post', 'mine', 'showTags'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine, 'data-show-tags': props.showTags }, props.post.content) })
   const requireSchool = vi.fn().mockResolvedValue(true)
   const posts = vi.fn(async (_school: string, query: { page: number }) => ({
-    items: [{ id: `page-${query.page}`, author_id: 'user', audit_status: 'approved', visibility: 'visible', title: '标题', excerpt: '长'.repeat(240) + '…', cover: null, image_previews: [], image_count: 0 }],
+    items: [{ id: `page-${query.page}`, school_id: _school, author_id: 'user', audit_status: 'approved', visibility: 'visible', title: '标题', excerpt: '长'.repeat(240) + '…', cover: null, image_previews: [], image_count: 0, tags: [] }],
     page: { has_more: true },
   }))
   const homeMenu = vi.fn().mockResolvedValue({ tags: [{ id: 'study', name: '学习交流' }], settings: { latest_visible: true, latest_label: '最新' } })
   const interactionState = vi.fn()
   const navigate = vi.fn()
-  vi.stubGlobal('uni', { pageScrollTo: vi.fn() })
+  vi.stubGlobal('uni', { pageScrollTo: vi.fn(), getStorageSync: (key: string) => storage.get(key), setStorageSync: (key: string, value: unknown) => storage.set(key, value), removeStorageSync: (key: string) => storage.delete(key) })
   const screen = component(new URL('../src/features/community/Feed.vue', import.meta.url), {
     './user-home-navigation': { openUserHome: vi.fn() },
     '../../shared/page-window': pageWindow,
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
     './post-feed-card': feedCopy,
+    './home-feed-cache': homeFeedCache,
     './post-status': postStatus,
     '../../shared/concurrency': concurrency,
     '../../shared/file-cache': fileCache,
@@ -93,6 +96,64 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   const mounted = mount(screen, props)
   return { mounted, requireSchool, posts, homeMenu, interactionState, operationsShow, hotPostsShow, manual, announceQrcode, navigate, obscured }
 }
+
+const feedCacheKey = 'linjian:miniapp:home-feed:v1'
+const cachedPost = { id: 'cached', school_id: 'school', title: '标题', excerpt: '缓存帖子', audit_status: 'approved', visibility: 'visible', audience: 'public', tags: [], image_previews: [] }
+
+it('renders the cached home feed before a silent refresh and persists the fresh first page', async () => {
+  const state = setup()
+  uni.setStorageSync(feedCacheKey, { user: 'user', school: 'school', savedAt: Date.now(), more: true, items: [cachedPost] })
+  let finish!: (value: Awaited<ReturnType<typeof state.posts>>) => void
+  state.posts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const opening = state.mounted.exposed.value.show()
+  await vi.waitFor(() => expect(text(state.mounted.root)).toContain('缓存帖子'))
+  expect(text(state.mounted.root)).not.toContain('正在加载')
+  expect(findAll(state.mounted.root, node => 'data-popup-ready' in node.props)[0].props['data-popup-ready']).toBe(false)
+  finish({ items: [{ ...cachedPost, id: 'fresh', excerpt: '最新帖子', author_id: 'user', cover: null, image_count: 0 }], page: { has_more: false } })
+  await opening; await nextTick()
+  expect(text(state.mounted.root)).toContain('最新帖子')
+  expect(text(state.mounted.root)).not.toContain('缓存帖子')
+  expect(homeFeedCache.readHomeFeed('user', 'school')?.items[0].id).toBe('fresh')
+  state.mounted.unmount()
+})
+
+it('keeps cached posts on a silent failure and allows a manual refresh', async () => {
+  const state = setup()
+  uni.setStorageSync(feedCacheKey, { user: 'user', school: 'school', savedAt: Date.now(), more: false, items: [cachedPost] })
+  state.posts.mockRejectedValueOnce(new Error('断网'))
+  await state.mounted.exposed.value.show(); await nextTick()
+  expect(text(state.mounted.root)).toContain('缓存帖子')
+  expect(text(state.mounted.root)).not.toContain('断网')
+  await state.mounted.exposed.value.refresh(); await nextTick()
+  expect(state.posts).toHaveBeenCalledTimes(2)
+  expect(text(state.mounted.root)).not.toContain('缓存帖子')
+  state.mounted.unmount()
+})
+
+it('does not retain cached posts when the server denies access', async () => {
+  const state = setup()
+  uni.setStorageSync(feedCacheKey, { user: 'user', school: 'school', savedAt: Date.now(), more: false, items: [cachedPost] })
+  state.posts.mockRejectedValueOnce(Object.assign(new Error('无权访问'), { status: 403 }))
+  await state.mounted.exposed.value.show(); await nextTick()
+  expect(text(state.mounted.root)).not.toContain('缓存帖子')
+  expect(text(state.mounted.root)).toContain('无权访问')
+  expect(homeFeedCache.readHomeFeed('user', 'school')).toBeUndefined()
+  state.mounted.unmount()
+})
+
+it('rejects expired or foreign cache and removes locally hidden posts from the saved page', () => {
+  const state = setup()
+  const snapshot = { user: 'user', school: 'school', savedAt: Date.now(), more: false, items: [cachedPost, { ...cachedPost, id: 'private', audience: 'author_only' }] }
+  uni.setStorageSync(feedCacheKey, { ...snapshot, savedAt: Date.now() - 16 * 60 * 1000 })
+  expect(homeFeedCache.readHomeFeed('user', 'school')).toBeUndefined()
+  uni.setStorageSync(feedCacheKey, snapshot)
+  expect(homeFeedCache.readHomeFeed('other-user', 'school')).toBeUndefined()
+  expect(homeFeedCache.readHomeFeed('user', 'other-school')).toBeUndefined()
+  expect(homeFeedCache.readHomeFeed('user', 'school')?.items.map(item => item.id)).toEqual(['cached'])
+  invalidations.markPostHidden('scope:user', 'school', 'cached', true)
+  expect(homeFeedCache.readHomeFeed('user', 'school')?.items).toEqual([])
+  state.mounted.unmount()
+})
 
 function positionQuery() {
   const callbacks: ((results: unknown[]) => void)[] = []
@@ -572,17 +633,21 @@ it('reloads on quick return without waiting for a hidden request', async () => {
   mounted.unmount()
 })
 
-it('shows preparation and recoverable school errors, and only shows empty after a successful list response', async () => {
+it('shows recoverable school errors and only shows uncached loading while fetching the list', async () => {
   const { mounted, requireSchool, posts } = setup()
   expect(text(mounted.root)).not.toContain('暂无内容')
-  expect(text(mounted.root)).toContain('正在加载')
+  expect(text(mounted.root)).not.toContain('正在加载')
   requireSchool.mockRejectedValueOnce(new Error('学校网络失败'))
   await mounted.exposed.value.show()
   expect(text(mounted.root)).toContain('学校网络失败')
   expect(text(mounted.root)).not.toContain('暂无内容')
   expect(posts).not.toHaveBeenCalled()
-  posts.mockResolvedValueOnce({ items: [], page: { has_more: false } })
-  await mounted.exposed.value.show(); await nextTick()
+  let finish!: (value: Awaited<ReturnType<typeof posts>>) => void
+  posts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const opening = mounted.exposed.value.show()
+  await vi.waitFor(() => expect(text(mounted.root)).toContain('正在加载'))
+  finish({ items: [], page: { has_more: false } })
+  await opening; await nextTick()
   expect(text(mounted.root)).toContain('暂无内容')
   mounted.unmount()
 })
