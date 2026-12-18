@@ -25,6 +25,10 @@ pub fn router() -> Router<Application> {
             get(settings).put(change_settings),
         )
         .route(
+            "/api/v1/platform/direct-message-moderators",
+            get(moderators),
+        )
+        .route(
             "/api/v1/platform/direct-message-moderators/{account}",
             get(moderator).put(set_moderator),
         )
@@ -197,6 +201,22 @@ async fn change_settings(
     )
     .await
 }
+async fn moderators(
+    State(app): State<Application>,
+    actor: Actor,
+    headers: HeaderMap,
+    HttpQuery(query): HttpQuery<ModeratorListQuery>,
+) -> Result<Response> {
+    browser(&headers, &app, &actor)?;
+    execute(
+        app,
+        actor,
+        Operation::Moderators(query),
+        "direct-message-moderators",
+    )
+    .await
+}
+
 async fn moderator(
     State(app): State<Application>,
     actor: Actor,

@@ -1,12 +1,13 @@
 import type { Client, Cancellation } from '../../http/client'
 import { decodeResource, invalidDocument } from '../../http/protocol'
 import type { Agent, Conversation, CursorPage, DirectMessage, DirectMessageReport, DirectMessageSummary, MessageDraft, OfficialContact, Relationship, RelationshipKind, Timeline } from './types'
-import type { DirectMessageAvailability, DirectMessageSettings, DirectMessageSettingsChange, ModerationConversation, ModerationFilter, ModerationTimeline } from './types'
+import type { DirectMessageAvailability, DirectMessageModerator, DirectMessageModeratorStatus, DirectMessageSettings, DirectMessageSettingsChange, ModerationConversation, ModerationFilter, ModerationTimeline } from './types'
 
 const root = '/api/v1/miniapp/direct-message-conversations'
 const officialRoot = '/api/v1/platform/official-direct-message-conversations'
 const settingsPath = '/api/v1/platform/direct-message-settings'
-const moderatorPath = (account: string) => `/api/v1/platform/direct-message-moderators/${part(account)}`
+const moderatorsPath = '/api/v1/platform/direct-message-moderators'
+const moderatorPath = (account: string) => `${moderatorsPath}/${part(account)}`
 const moderationPath = (school?: string) => `/api/v1/${school ? `schools/${part(school)}` : 'platform'}/direct-message-moderation/conversations`
 const part = encodeURIComponent
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -20,6 +21,10 @@ function readAvailability<T extends DirectMessageAvailability>(value: T): T {
 function readSettings(value: DirectMessageSettings): DirectMessageSettings {
   if (!object(value) || typeof value.changed_at !== 'string' || typeof value.include_prior_history !== 'boolean') return invalidDocument()
   return readAvailability(value)
+}
+function readModerator(value: unknown): DirectMessageModerator {
+  if (!object(value) || !id(value.id) || typeof value.username !== 'string' || !value.username.trim() || typeof value.display_name !== 'string' || typeof value.can_view !== 'boolean') return invalidDocument()
+  return value as unknown as DirectMessageModerator
 }
 function readModerationConversation(value: unknown): ModerationConversation {
   if (!object(value) || !id(value.id) || !id(value.low_account_id) || typeof value.updated_at !== 'string') return invalidDocument()
@@ -72,6 +77,8 @@ export function createDirectMessagesClient(client: Client) {
     availability: async (signal?: Cancellation) => readAvailability(await client.requestResource<DirectMessageAvailability>('/api/v1/miniapp/direct-message-availability', 'GET', undefined, signal)),
     settings: async (signal?: Cancellation) => readSettings(await client.requestResource<DirectMessageSettings>(settingsPath, 'GET', undefined, signal)),
     setSettings: async (value: DirectMessageSettingsChange) => readSettings(await client.requestResource<DirectMessageSettings>(settingsPath, 'PUT', value)),
+    moderators: (filter: { search?: string; status?: DirectMessageModeratorStatus } = {}, after?: string, signal?: Cancellation) =>
+      page(moderatorsPath + query({ search: filter.search, 'filter[status]': filter.status, 'page[after]': after }), 'direct-message-moderators', readModerator, signal),
     moderator: (account: string, signal?: Cancellation) => client.requestResource<{ id: string; can_view: boolean }>(moderatorPath(account), 'GET', undefined, signal),
     setModerator: (account: string, can_view: boolean) => client.requestResource<{ id: string; can_view: boolean }>(moderatorPath(account), 'PUT', { can_view }),
     moderationList: (school: string | undefined, filters: ModerationFilter, after?: string, signal?: Cancellation) => page(moderationPath(school) + query({ ...filters, 'page[after]': after }), 'direct-message-moderation-conversations', readModerationConversation, signal),

@@ -144,6 +144,16 @@ pub struct ModerationQuery {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ModeratorListQuery {
+    pub search: Option<String>,
+    #[serde(rename = "filter[status]")]
+    pub status: Option<String>,
+    #[serde(rename = "page[after]")]
+    pub cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ModerationView {
     pub reason: Option<String>,
     pub review_id: Option<Uuid>,
@@ -175,6 +185,7 @@ pub enum Operation {
     Availability,
     Settings,
     ChangeSettings(SettingsChange),
+    Moderators(ModeratorListQuery),
     Moderator(Uuid),
     SetModerator(Uuid, ModeratorGrant),
     ModerationList(Option<Uuid>, ModerationQuery),

@@ -273,6 +273,7 @@ impl DirectMessageStore for Repository {
             Operation::Availability
                 | Operation::Settings
                 | Operation::ChangeSettings(_)
+                | Operation::Moderators(_)
                 | Operation::Moderator(_)
                 | Operation::SetModerator(..)
                 | Operation::ModerationList(..)

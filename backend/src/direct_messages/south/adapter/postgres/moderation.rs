@@ -1,7 +1,9 @@
 use super::{Repository, Tx, audit, cursor, decode_cursor, lock_accounts, miniapp, platform};
 use crate::{
     business::{Actor, Error, Result, require, text},
-    direct_messages::domain::{ModerationQuery, ModerationView, Operation, Query, SettingsChange},
+    direct_messages::domain::{
+        ModerationQuery, ModerationView, ModeratorListQuery, Operation, Query, SettingsChange,
+    },
 };
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -84,6 +86,51 @@ async fn authorize(tx: &mut Tx<'_>, actor: &Actor, school: Option<Uuid>) -> Resu
         }
     }
     Ok(())
+}
+
+async fn moderators(tx: &mut Tx<'_>, actor: &Actor, filter: ModeratorListQuery) -> Result<Value> {
+    let search = filter.search.as_deref().unwrap_or_default().trim();
+    require(search.chars().count() <= 100, "搜索内容过长")?;
+    require(!search.contains('\0'), "搜索内容无效")?;
+    let status = filter.status.as_deref().unwrap_or("all");
+    let granted = match status {
+        "all" => None,
+        "granted" => Some(true),
+        "ungranted" => Some(false),
+        _ => return Err(Error::Invalid("授权状态筛选无效".into())),
+    };
+    let search: String = sqlx::query_scalar("SELECT lower($1::text)")
+        .bind(search)
+        .fetch_one(&mut **tx)
+        .await?;
+    let scope = json!(["platform_dm_moderators", status, search]).to_string();
+    let query = Query {
+        cursor: filter.cursor,
+        ..Query::default()
+    };
+    let (after_name, after_id) = decode_cursor(&query, actor.id, &scope)?.unzip();
+    let mut rows: Vec<(Uuid, String, String, bool, String)> =
+        sqlx::query_as(include_str!("moderators.sql"))
+            .bind(&search)
+            .bind(granted)
+            .bind(after_name)
+            .bind(after_id)
+            .fetch_all(&mut **tx)
+            .await?;
+    let next = if rows.len() > 20 {
+        rows.truncate(20);
+        rows.last()
+            .map(|(id, _, _, _, name)| cursor(name, *id, actor.id, &scope))
+    } else {
+        None
+    };
+    let items: Vec<_> = rows
+        .into_iter()
+        .map(|(id, username, display_name, can_view, _)| {
+            json!({"id": id, "username": username, "display_name": display_name, "can_view": can_view})
+        })
+        .collect();
+    Ok(json!({"items": items, "next_cursor": next}))
 }
 
 async fn is_moderator(tx: &mut Tx<'_>, account: Uuid) -> Result<bool> {
@@ -238,6 +285,10 @@ pub(super) async fn execute(
         Operation::ChangeSettings(change) => {
             platform(&mut tx, actor, None).await?;
             change_settings(&mut tx, actor, change).await?
+        }
+        Operation::Moderators(filter) => {
+            platform(&mut tx, actor, None).await?;
+            moderators(&mut tx, actor, filter).await?
         }
         Operation::Moderator(account) => {
             platform(&mut tx, actor, None).await?;

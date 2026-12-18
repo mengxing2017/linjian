@@ -63,6 +63,15 @@ export interface DirectMessageSettings extends DirectMessageAvailability {
 
 export type DirectMessageSettingsChange = Pick<DirectMessageSettings, 'enabled' | 'revision'> & Partial<Pick<DirectMessageSettings, 'include_prior_history'>>
 
+export type DirectMessageModeratorStatus = 'all' | 'granted' | 'ungranted'
+
+export interface DirectMessageModerator {
+  id: string
+  username: string
+  display_name: string
+  can_view: boolean
+}
+
 export interface ModerationFilter {
   school_id?: string
   account_id?: string

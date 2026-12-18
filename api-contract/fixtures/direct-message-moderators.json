@@ -1,0 +1,15 @@
+{
+  "data": [
+    {
+      "type": "direct-message-moderators",
+      "id": "00000000-0000-4000-8000-000000000103",
+      "attributes": { "display_name": "林晓", "username": "lin.xiao", "can_view": true }
+    },
+    {
+      "type": "direct-message-moderators",
+      "id": "00000000-0000-4000-8000-000000000104",
+      "attributes": { "display_name": "林晓", "username": "lin.xiao.ops", "can_view": false }
+    }
+  ],
+  "meta": { "next_cursor": null }
+}

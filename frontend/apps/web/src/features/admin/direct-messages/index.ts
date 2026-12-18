@@ -1,2 +1,3 @@
 export { OfficialWorkbench } from './official-workbench'
-export { DirectMessageModeration, DirectMessageSettingsPage, useDirectMessageModerator, useDirectMessageSettings } from './moderation'
+export { DirectMessageModeration } from './moderation'
+export { DirectMessageSettingsPage, useDirectMessageModerator, useDirectMessageSettings } from './settings'

@@ -1,0 +1,26 @@
+.direct-message-settings { display: grid; gap: 16px; min-width: 0; }
+.direct-message-settings h2 { margin: 0; font-size: 18px; }
+.direct-message-settings p { margin: 6px 0 0; color: var(--ant-color-text-secondary, #51665d); }
+.dm-settings-service { border-top: 3px solid var(--ant-color-primary, #256b53); }
+.dm-settings-title, .dm-settings-summary, .dm-settings-toolbar, .dm-settings-filters, .dm-settings-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dm-settings-summary, .dm-settings-toolbar { justify-content: space-between; gap: 12px; }
+.direct-message-settings .dm-settings-impact { border-top: 1px solid var(--ant-color-border-secondary, #e3eae5); padding-top: 12px; margin-top: 16px; }
+.dm-settings-service .ant-alert, .dm-settings-toolbar { margin-top: 14px; }
+.dm-settings-toolbar { margin-bottom: 12px; }
+.dm-settings-toolbar .ant-input-affix-wrapper { width: min(100%, 300px); }
+.dm-settings-roster { width: 100%; border-collapse: collapse; text-align: left; }
+.dm-settings-roster th, .dm-settings-roster td { padding: 10px 8px; border-bottom: 1px solid var(--ant-color-border-secondary, #e3eae5); overflow-wrap: anywhere; }
+.dm-settings-roster th { background: var(--ant-color-fill-alter, #f6f8f7); }
+.dm-settings-roster th:last-child, .dm-settings-roster td:last-child { text-align: right; }
+.dm-settings-roster .ant-btn { padding-inline: 0; white-space: normal; height: auto; min-height: 32px; }
+.dm-settings-username, .dm-settings-current { color: var(--ant-color-text-secondary, #51665d); font-size: 12px; }
+.dm-settings-username { display: block; }
+.dm-settings-pagination { justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 500px) {
+  .dm-settings-roster th, .dm-settings-roster td { padding-inline: 4px; }
+}

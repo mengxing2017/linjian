@@ -60,6 +60,50 @@ paths:
                         revision: { type: integer, minimum: 0 }
                         include_prior_history: { type: boolean }
       responses: *moderationResponses
+  /api/v1/platform/direct-message-moderators:
+    get:
+      operationId: listDirectMessageModerators
+      description: Lists active platform administrators and their configured platform review grants. Results are ordered by lowercased username and account ID. The cursor is scoped to the current administrator and normalized filters.
+      security: [{ adminCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - { name: search, in: query, description: Case-insensitive literal substring of username or display name; surrounding whitespace is ignored., schema: { type: string, maxLength: 100 } }
+        - { name: 'filter[status]', in: query, schema: { type: string, enum: [all, granted, ungranted], default: all } }
+        - { name: 'page[after]', in: query, schema: { type: string, maxLength: 2047 } }
+      responses:
+        '200':
+          description: One page of up to 20 eligible platform administrators.
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      required: [type, id, attributes]
+                      properties:
+                        type: { const: direct-message-moderators }
+                        id: { type: string, format: uuid }
+                        attributes:
+                          type: object
+                          required: [username, display_name, can_view]
+                          properties:
+                            username: { type: string, minLength: 1 }
+                            display_name: { type: string }
+                            can_view: { type: boolean }
+                  meta:
+                    type: object
+                    required: [next_cursor]
+                    properties:
+                      next_cursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/v1/platform/direct-message-moderators/{account}:
     parameters:
       - { name: account, in: path, required: true, schema: { type: string, format: uuid } }
