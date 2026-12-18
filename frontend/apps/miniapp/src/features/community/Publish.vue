@@ -5,7 +5,8 @@ import AppIcon from '../../shared/AppIcon.vue'
 import { DRAFT_CONTENT_LIMIT, draftWithinLimits } from './draft-limits'
 import { invalidatePost } from './post-invalidations'
 import { postDraftKey } from './post-draft'
-import { communityApi, homeMenuApi, normalizePostContent, type HomeMenuTag, type Post } from './api'
+import { communityApi, normalizePostContent, type HomeMenuTag, type Post } from './api'
+import { readHomeMenu } from './home-menu-display'
 import { schoolContext, requireSchool, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
 import { keepDraftImages } from '../media/files'
@@ -155,7 +156,7 @@ function loadData() {
     if (loaded.value === key) return true
     if (!session.user) return false
     draftScope = { key: draftKey(), school: schoolContext.id, account: session.user.id, scope: key }
-    const menu = await homeMenuApi.public(schoolContext.id)
+    const menu = await readHomeMenu(schoolContext.id)
     if (key !== scopeKey()) return false
     candidates.value = menu.tags
     let post: Post | undefined
@@ -345,7 +346,7 @@ async function submit(value: string) {
     const failureMessage = uncertain ? '网络连接异常，请稍后再试' : handlePageError(e)
     if (e && typeof e === 'object' && 'code' in e && e.code === 'validation' && failureMessage.includes('标签')) {
       try {
-        const menu = await homeMenuApi.public(schoolContext.id)
+        const menu = await readHomeMenu(schoolContext.id)
         if (submissionScope !== scopeKey()) return
         candidates.value = menu.tags
         tags.value = restorePublishTags(publishTagDraft(tags.value), menu.tags, originalTags.value)

@@ -19,7 +19,9 @@ const contentClock = provideContentClock()
 let pageTurn = 0
 const operations = shallowRef<InstanceType<typeof HomeOperations>>()
 import { shallowRef, ref, computed, getCurrentInstance, onUnmounted, nextTick, watch } from 'vue'
-import { isContentHidden, isPersonallyHidden, communityApi, homeMenuApi, type HomeMenu, type PostListItem as CommunityPost, type FeedFilter, type PostInteractionState } from './api'
+import { isContentHidden, isPersonallyHidden, communityApi, type PostListItem as CommunityPost, type FeedFilter, type PostInteractionState } from './api'
+import { cachedHomeMenu, readHomeMenu, type MenuDisplay } from './home-menu-display'
+import { displayDenied } from '../../shared/display-snapshots'
 import { requireSchool, schoolContext, scopeKey } from '../school-context/context'
 import { maskPostList as filterVisiblePosts, markPostHidden, invalidatedPosts, acknowledgePost, clearPostInvalidations, followVersion, postRefreshVersion } from './post-invalidations'
 import { session } from '../identity/session'
@@ -80,10 +82,11 @@ const search = ref(''),
   posts = shallowRef<CommunityPost[]>([]),
   page = ref(1),
   more = ref(false),
-  menu = shallowRef<HomeMenu>(),
+  menu = shallowRef<MenuDisplay>(),
   selectedTag = ref('')
 const menuError = ref('')
 const menuLoading = ref(false)
+const menuConfirmed = ref(false)
 const silentEntry = ref(false)
 const defaultHomeFeed = computed(() => !!props.homePage && !props.searchPage && !selectedTag.value && !submittedSearch.value)
 const showingCachedFeed = computed(() => silentEntry.value && posts.value.length > 0)
@@ -119,9 +122,10 @@ const { busy, error, run, cancel } = usePage(() => {
   menuTurn++
   menuError.value = ''
   menuLoading.value = false
+  menuConfirmed.value = false
   silentEntry.value = false
 })
-const popupReady = computed(() => pageVisible.value && loaded.value && !preparing.value && !busy.value && !error.value && !preparationError.value && (!discoveryPage.value || (!!menu.value && !menuLoading.value && !menuError.value)))
+const popupReady = computed(() => pageVisible.value && loaded.value && !preparing.value && !busy.value && !error.value && !preparationError.value && (!discoveryPage.value || (menuConfirmed.value && !menuLoading.value && !menuError.value)))
 const selectedFilterAnchor = computed(() => {
   const tag = menu.value?.tags.find(item => item.name === selectedTag.value)
   if (tag) return `home-tag-${tag.id}`
@@ -142,13 +146,19 @@ async function loadMenu(validateSelection = false) {
   menuRequest = cancellation
   menuError.value = ''
   menuLoading.value = true
+  if (!menuConfirmed.value) menu.value = cachedHomeMenu(school)?.value
+  menuConfirmed.value = false
   try {
-    const loaded = await homeMenuApi.public(school, cancellation.signal)
+    const loaded = await readHomeMenu(school, cancellation.signal)
     if (turn !== menuTurn || scope !== scopeKey()) return
     menu.value = loaded
+    menuConfirmed.value = true
     if (validateSelection && selectedTag.value && !loaded.tags.some(tag => tag.name === selectedTag.value)) selectedTag.value = ''
   } catch (cause) {
-    if (turn === menuTurn && scope === scopeKey()) menuError.value = handlePageError(cause)
+    if (turn === menuTurn && scope === scopeKey()) {
+      if (displayDenied(cause)) menu.value = undefined
+      menuError.value = handlePageError(cause)
+    }
   } finally {
     if (menuRequest === cancellation) { menuRequest = undefined; menuLoading.value = false }
   }
@@ -186,7 +196,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
     const dirty = invalidatedPosts(scope, id)
     const refreshMenu = reset && discoveryPage.value
     const validateTag = refreshMenu && !!selectedTag.value
-    if (validateTag) await loadMenu(true)
+    if (validateTag) { await loadMenu(true); if (!menuConfirmed.value) return }
     if (!current() || visibilityTurn !== pageTurn || generation !== schoolContext.generation || id !== schoolContext.id || user !== session.user?.id) return
     const next = targetPage ?? (reset ? 1 : page.value + 1)
     const cachePage = defaultHomeFeed.value && next === 1
@@ -228,13 +238,13 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
   })
 }
 async function selectTag(tag: string) {
-  if (busy.value) return
+  if (busy.value || !menuConfirmed.value) return
   const turn = ++positioningTurn, visibilityTurn = pageTurn, scope = scopeKey()
   const previousTag = selectedTag.value
   selectedTag.value = tag
   await load()
   if (turn !== positioningTurn || visibilityTurn !== pageTurn || scope !== scopeKey()) return
-  if (error.value || preparationError.value) {
+  if (error.value || preparationError.value || !menuConfirmed.value) {
     selectedTag.value = previousTag && menu.value?.tags.some(item => item.name === previousTag) ? previousTag : ''
     return
   }
@@ -348,7 +358,7 @@ function show() {
 }
 defineExpose({
   share: actions.share,
-  hide: () => { contentClock.stop(); pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); preparing.value = false; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide() },
+  hide: () => { contentClock.stop(); pageTurn++; menuTurn++; menuConfirmed.value = false; request?.abort(); menuRequest?.abort(); cancel?.(); preparing.value = false; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide() },
   show,
   refresh: async () => {
     menuTurn++; menuRequest?.abort(); request?.abort(); cancel?.()
@@ -377,8 +387,8 @@ defineExpose({
     <view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" :class="{ 'home-filter-dock': homePage }" :style="homePage ? { top: `${stickyTop ?? 0}px` } : undefined">
     <scroll-view scroll-x class="feed-filters" :show-scrollbar="false" :scroll-into-view="homePage ? selectedFilterAnchor : ''">
       <view class="filter-strip">
-        <button class="filter-button lj-button--multiline" v-if="menu.settings.latest_visible" :id="homePage ? 'home-tag-latest' : undefined" size="mini" :disabled="busy" :aria-pressed="!selectedTag" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
-        <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" :id="homePage ? `home-tag-${tag.id}` : undefined" size="mini" :disabled="busy" :aria-pressed="selectedTag === tag.name" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
+        <button class="filter-button lj-button--multiline" v-if="menu.settings.latest_visible" :id="homePage ? 'home-tag-latest' : undefined" size="mini" :disabled="busy || !menuConfirmed" :aria-pressed="!selectedTag" :class="{selected: !selectedTag}" @tap="selectTag('')">{{ menu.settings.latest_label }}</button>
+        <button class="filter-button" v-for="tag in menu.tags" :key="tag.id" :id="homePage ? `home-tag-${tag.id}` : undefined" size="mini" :disabled="busy || !menuConfirmed" :aria-pressed="selectedTag === tag.name" :class="{selected: selectedTag === tag.name}" @tap="selectTag(tag.name)"><text v-if="tag.menu_status === 'hot'" class="hot-tag">热</text>{{ tag.name }}</button>
       </view>
     </scroll-view>
     </view>
