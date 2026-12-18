@@ -94,6 +94,26 @@ export function createCommentThreads(env: Environment) {
     }
     target.value = ''
   }
+  function remove(id: string) {
+    suspend()
+    const remaining = (items: CommentListItem[]) => items.filter(item => item.id !== id).map(item => {
+      if (!isPersonallyHidden(item) && item.reply_context?.state === 'available' && item.reply_context.id === id) {
+        return { ...item, reply_context: { state: 'unavailable' as const } }
+      }
+      return item
+    })
+    const refresh = (thread: CommentThread): CommentThread => ({
+      ...thread,
+      root: thread.root?.id === id ? null : thread.root,
+      root_state: thread.root?.id === id ? 'unavailable' : thread.root_state,
+      replies: remaining(thread.replies),
+    })
+    const retain = (thread: CommentThread) => thread.id !== id || thread.reply_count > 0 || thread.replies.length > 0 || thread.has_more_replies
+    roots.value = roots.value.filter(retain).map(refresh)
+    if (pinned.value) pinned.value = retain(pinned.value) ? refresh(pinned.value) : undefined
+    for (const state of Object.values(replies)) state.items = remaining(state.items)
+    if (target.value === id) target.value = ''
+  }
   async function loadReplies(id: string, page = 1) {
     const state = replies[id]
     if (!state || state.loading || !env.allowed() || page < 1) return
@@ -149,5 +169,5 @@ export function createCommentThreads(env: Environment) {
       return false
     } finally { if (current()) locating.value = false }
   }
-  return { threads, roots, target, locating, locateError, apply, clear, suspend, mask, loadReplies, collapse, locate }
+  return { threads, roots, target, locating, locateError, apply, clear, suspend, mask, remove, loadReplies, collapse, locate }
 }

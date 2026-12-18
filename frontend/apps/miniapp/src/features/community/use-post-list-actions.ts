@@ -86,13 +86,13 @@ export function createPostListActions(env: Environment) {
       if (current()) pending.value = pending.value.filter(id => id !== post.id)
     }
   }
-  async function more(post: CommunityPost, userId?: string) {
+  async function more(post: CommunityPost, userId?: string, remove?: (post: CommunityPost) => void) {
     if (isPersonallyHidden(post) || !env.visible() || post.school_id !== env.school() || !env.posts.value.includes(post) || pending.value.includes(post.id)) return
     const scope = env.scope(), school = env.school(), turn = generation, started = postStateVersion()
     const current = () => turn === generation && scope === env.scope() && school === env.school() && env.visible()
     pending.value = [...pending.value, post.id]
     errors.value = { ...errors.value, [post.id]: '' }
-    let selected: 'collect' | 'dislike' | undefined
+    let selected: 'collect' | 'dislike' | 'delete' | undefined
     let updated: CommunityPost | undefined
     try {
       const state = mergePostState(scope, await env.api.interactionState(school, post.id), started)
@@ -101,9 +101,10 @@ export function createPostListActions(env: Environment) {
       applyState(post.id, state)
       updated = env.posts.value.find(item => item.id === post.id)
       if (!updated || isPersonallyHidden(updated)) return
-      const choices: { label: string; action: 'collect' | 'dislike' }[] = []
+      const choices: { label: string; action: 'collect' | 'dislike' | 'delete' }[] = []
       if (state.can_interact) choices.push({ label: state.collected ? '取消收藏' : '收藏', action: 'collect' })
       if (updated.author_id && updated.author_id !== userId) choices.push({ label: '不感兴趣（屏蔽这条帖子，仅对你生效）', action: 'dislike' })
+      if (remove && updated.author_id === userId) choices.push({ label: '删除帖子', action: 'delete' })
       if (!choices.length) return
       try {
         const choice = await uni.showActionSheet({ itemList: choices.map(item => item.label) })
@@ -114,6 +115,7 @@ export function createPostListActions(env: Environment) {
     } finally { if (current()) pending.value = pending.value.filter(id => id !== post.id) }
     if (selected === 'collect' && updated) await react(updated, 'collect')
     else if (selected === 'dislike' && updated) await preference(updated, true)
+    else if (selected === 'delete' && updated) remove?.(updated)
   }
   async function retry(post: CommunityPost) {
     if (preferenceRetries.has(post.id)) return preference(post, preferenceRetries.get(post.id)!)

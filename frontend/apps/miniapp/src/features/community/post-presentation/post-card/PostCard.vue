@@ -37,7 +37,7 @@ const publishedDate = computed(() => isPersonallyHidden(props.post) ? '' : forma
         </view>
         <text class="feed-time" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ publishedDate }}</text>
       </button>
-      <button v-if="post.can_interact || (!mine && post.author_id && post.author_id !== userId)" class="feed-more lj-button--plain" aria-label="更多操作" :disabled="busy" @tap.stop="emit('more', post)">⋯</button>
+      <slot name="more"><button v-if="post.can_interact || (!mine && post.author_id && post.author_id !== userId)" class="feed-more lj-button--plain" aria-label="更多操作" :disabled="busy" @tap.stop="emit('more', post)">⋯</button></slot>
     </view>
     <view class="feed-content">
       <view class="feed-copy">

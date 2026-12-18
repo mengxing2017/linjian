@@ -41,7 +41,7 @@ export function createUserHome(env: Environment) {
     profile.value = value
     if (!value.viewer.can_view_likes) Object.assign(lists.likes, listState(), { loaded: true })
   }
-  async function header() {
+  async function header(preserveOnError = false) {
     const active = capture(), turn = ++headerTurn
     const current = () => active() && turn === headerTurn
     if (!current()) return false
@@ -53,8 +53,8 @@ export function createUserHome(env: Environment) {
       return true
     } catch (cause) {
       if (current()) {
-        profile.value = undefined; clearLists()
         unavailable.value = !!cause && typeof cause === 'object' && 'status' in cause && [403, 404].includes(Number(cause.status))
+        if (!preserveOnError || unavailable.value) { profile.value = undefined; clearLists() }
         error.value = unavailable.value ? '该用户主页暂不可访问' : env.failure(cause)
       }
       return false
@@ -114,6 +114,24 @@ export function createUserHome(env: Environment) {
     while (current() && kind === tab.value && lists[kind].page < last && lists[kind].more && !lists[kind].busy && !lists[kind].error) await load(kind, true)
   }
   async function select(kind: UserHomeTab) { syncPreferences(); tab.value = kind; if (!lists[kind].loaded) await loadWindow(kind) }
+  function removeDeleted(kind: 'posts' | 'comments', id: string) {
+    const affected = kind === 'posts' ? ['posts', 'comments', 'likes'] as const : ['comments'] as const
+    for (const name of affected) {
+      const state = lists[name]
+      state.turn++
+      state.busy = false
+      state.loaded = false
+      if (kind === 'posts') {
+        state.posts = state.posts.filter(item => item.id !== id)
+        state.comments = state.comments.filter(item => item.post_id !== id)
+      } else state.comments = state.comments.filter(item => item.id !== id)
+    }
+  }
+  async function reconcileDeletion(kind: 'posts' | 'comments') {
+    const current = capture()
+    await Promise.all([header(true), loadWindow(kind)])
+    return current() && !error.value && !lists[kind].error
+  }
   function refresh() { lists[tab.value].page = 0; lists[tab.value].scroll = 0; return show() }
-  return { profile, tab, lists, loading, error, unavailable, show, hide, reset, header, accept, capture, select, load, retry: (kind = tab.value) => load(kind, false, lists[kind].retryPage), loadMore: () => load(tab.value, true), refresh, isVisible: () => visible }
+  return { profile, tab, lists, loading, error, unavailable, show, hide, reset, header, accept, capture, select, load, removeDeleted, reconcileDeletion, retry: (kind = tab.value) => load(kind, false, lists[kind].retryPage), loadMore: () => load(tab.value, true), refresh, isVisible: () => visible }
 }

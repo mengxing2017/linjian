@@ -3,6 +3,7 @@ import { setPreference, preferenceChanged } from '../../../../features/community
 import { commentExcerpt } from './comment-excerpt'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { mergePageWindow } from '../../../../shared/page-window'
+import { deletionFailure } from '../../../../features/community/content-deletion'
 import { createCommentThreads } from './comment-threads'
 import { contentPreferenceVersion, isPostHidden, mergePostState, postStateVersion, publishPostState } from '../../../../features/community/post-invalidations'
 import { isPersonallyHidden, type communityApi, type CommunityPost, type Comment, type CommentListItem, type PostInteractionState } from '../../../../features/community/api'
@@ -12,12 +13,14 @@ interface Environment {
   api: DetailApi
   school: () => string
   id: () => string
+  user: () => string | undefined
   key: () => string
   scope?: () => string
   invalidate: (kind?: string) => void
   failure: (error: unknown) => string
   notify: (message: string) => void
   confirm: (message: string) => Promise<boolean>
+  confirmCommentDeletion: (reply: boolean) => Promise<boolean>
   beforePublicAction?: () => Promise<boolean>
 }
 export function createPostDetail(env: Environment) {
@@ -40,6 +43,7 @@ export function createPostDetail(env: Environment) {
   const loading = ref(false)
   const loadingMore = ref(false)
   const operation = ref('')
+  const confirmingDeletion = ref(false)
   const more = ref(false)
   const visible = ref(false)
   const validated = ref(false)
@@ -51,7 +55,7 @@ export function createPostDetail(env: Environment) {
   let disposed = false
   let fullLoad: Promise<void> | undefined
   let preferenceRevision = contentPreferenceVersion()
-  const busy = computed(() => loading.value || !!operation.value)
+  const busy = computed(() => loading.value || !!operation.value || confirmingDeletion.value)
   const canInteract = computed(() => visible.value && validated.value && !!interaction.value?.can_interact)
   const canShare = computed(() => visible.value && validated.value && !!interaction.value?.can_share)
   const board = createCommentThreads({ api: env.api, school: env.school, post: env.id, key: env.key, allowed: () => visible.value && validated.value && !!post.value && (interaction.value?.audience === 'author_only' || (interaction.value?.audit_status === 'approved' && interaction.value.visibility === 'visible')), failure: env.failure, onHidden: (id, type) => { if (type === 'post') { personallyHidden.value = true; post.value = undefined; interaction.value = undefined; clearComments() } else hiddenComment.value = id } })
@@ -189,7 +193,7 @@ export function createPostDetail(env: Environment) {
     }
   }
   async function write(kind: string, action: () => Promise<unknown>, after?: (result: unknown) => void, resetComments = false, publicAction = false, valid?: () => boolean) {
-    if (busy.value || !canInteract.value) return
+    if (busy.value || (kind === 'delete' ? !valid?.() : !canInteract.value)) return
     const current = token()
     const turn = ++writeSequence
     operation.value = kind
@@ -290,11 +294,43 @@ export function createPostDetail(env: Environment) {
     if (result && current() && (result as Comment).id && visible.value) await board.locate((result as Comment).id)
     return current() ? result : undefined
   }
+  function canDeleteComment(item: Comment) {
+    return visible.value && validated.value && !!post.value && !!env.user() && item.author_id === env.user() &&
+      item.school_id === env.school() && item.post_id === env.id() && !item.deleted && item.account_state !== 'cancelled'
+  }
   async function removeComment(item: Comment) {
-    if (item.school_id !== env.school() || item.post_id !== env.id()) return
+    if (busy.value || !canDeleteComment(item)) return
     const current = token()
-    if (!(await env.confirm('确认删除评论？')) || !current()) return
-    return write('delete', () => env.api.deleteComment(env.school(), item), undefined, true)
+    const display = displayGeneration
+    confirmingDeletion.value = true
+    let confirmed: boolean
+    try { confirmed = await env.confirmCommentDeletion(!!item.parent_id) }
+    finally { if (current() && display === displayGeneration) confirmingDeletion.value = false }
+    const valid = () => current() && display === displayGeneration && canDeleteComment(item)
+    if (!confirmed || !valid()) return
+    stateGeneration++
+    commentGeneration++
+    return write('delete', async () => {
+      try { return await env.api.deleteComment(env.school(), item) }
+      catch (cause) {
+        if (!deletionFailure(cause).uncertain || !valid()) throw cause
+        try { await env.api.commentContext(env.school(), env.id(), item.id) }
+        catch (readCause) {
+          if (readCause && typeof readCause === 'object' && 'status' in readCause && readCause.status === 404) {
+            throw Object.assign(new Error('目标已不可用，请刷新核对。'), { status: 409 })
+          }
+          throw Object.assign(new Error('删除结果待确认，请刷新核对。'), { status: 409 })
+        }
+        throw Object.assign(new Error('评论仍可访问，请核对后重新确认删除。'), { status: 409 })
+      }
+    }, () => {
+      board.remove(item.id)
+      comments.value = comments.value.filter(row => row.id !== item.id)
+      if (parent.value?.id === item.id) {
+        parent.value = { id: item.id, authorName: '原评论', excerpt: '回复对象已删除，请重新选择' }
+        replyValid.value = false
+      }
+    }, true, false, valid)
   }
   async function loadComments(target: number) {
     if (loadingMore.value || busy.value || !validated.value || target < 1) return
@@ -340,6 +376,7 @@ export function createPostDetail(env: Environment) {
     loading.value = false
     loadingMore.value = false
     operation.value = ''
+    confirmingDeletion.value = false
     validated.value = false
     more.value = false
     error.value = ''
@@ -393,7 +430,7 @@ export function createPostDetail(env: Environment) {
   return {
     post, interaction, comments, content, parent, error, personallyHidden, hiddenComment, preferencePending, preferenceUnconfirmed, replyValid, commentUnconfirmed, preference, loading, loadingMore, operation, more, busy, canInteract, canShare, page,
     restorePreference: (type: 'post' | 'comment', id: string) => preference(type, id, preferenceUnconfirmed.value.includes(`${type}:${id}`)),
-    load, resume, react, follow, comment, removeComment, next, loadComments, reply, reset,
+    load, resume, react, follow, comment, canDeleteComment, removeComment, next, loadComments, reply, reset,
     commentWithLike, commentLikePending, toggleCommentLike,
     threads: board.threads, targetComment: board.target, locating: board.locating, locateError: board.locateError,
     loadReplies: board.loadReplies, collapseThread: board.collapse, locateComment: (id: string) => { hiddenComment.value = ''; return board.locate(id) },
@@ -408,7 +445,7 @@ export function createPostDetail(env: Environment) {
         post.value = undefined; interaction.value = undefined; clearComments(); parent.value = undefined
       }
     },
-    hide: () => { displayGeneration++; visible.value = false; validated.value = false; board.suspend() },
+    hide: () => { displayGeneration++; confirmingDeletion.value = false; visible.value = false; validated.value = false; board.suspend() },
     dispose: () => { reset(); stopDraftWatch(); disposed = true; visible.value = false },
   }
 }

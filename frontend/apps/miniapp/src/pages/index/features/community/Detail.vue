@@ -22,6 +22,7 @@ import { requireSchool, scopeKey, onScopeChange } from '../../../../features/sch
 import { session, restoreSession } from '../../../../features/identity/session'
 import { saveReturnTarget, validPostTarget } from '../../../../features/identity/return-target'
 import { confirm, navigate, handlePageError } from '../../../../shared/use-page'
+import { confirmDeletion, deletionFailure } from '../../../../features/community/content-deletion'
 import { createPostDetail } from './use-post-detail'
 import { postShare, formatPostCount } from '../../../../features/community/sharing'
 import { invalidatePost, invalidatedPosts, clearPostInvalidations, postRefreshVersion } from '../../../../features/community/post-invalidations'
@@ -39,13 +40,13 @@ const invalidationScope = () => `${scopeKey()}:${session.user?.id ?? ''}`
 const key = () => `${invalidationScope()}:${props.school}:${props.id}`
 const notify = (title: string) => uni.showToast({ title, icon: 'none' })
 const detail = createPostDetail({
-  api: communityApi, school: () => props.school, id: () => props.id, key,
+  api: communityApi, school: () => props.school, id: () => props.id, user: () => session.user?.id, key,
   scope: invalidationScope,
   invalidate: kind => invalidatePost(invalidationScope(), props.school, props.id, false, kind === 'follow' ? post.value?.author_id ?? undefined : undefined),
   failure: cause => {
     if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'phone_verification_required') { closeEditor(); void phone.value?.open() }
     return handlePageError(cause)
-  }, notify, confirm,
+  }, notify, confirm, confirmCommentDeletion: reply => confirmDeletion(reply ? 'reply' : 'comment'),
   beforePublicAction: () => phone.value?.ensure() ?? Promise.resolve(false),
 })
 const { post, interaction, threads, targetComment, locating, locateError, content, parent, error, busy, loadingMore, operation, more, canInteract, canShare, page, personallyHidden, hiddenComment, preferencePending, preferenceUnconfirmed, replyValid, commentUnconfirmed } = detail
@@ -196,19 +197,37 @@ async function changeAudience() {
   } finally { if (target === key()) auxiliaryBusy.value = false }
 }
 async function remove() {
-  if (!post.value || auxiliaryBusy.value || busy.value) return
-  const target = key()
   const item = post.value
-  if (!(await confirm('确认删除这条动态？')) || target !== key() || !visible) return
+  if (!item || !visible || !session.user?.id || item.author_id !== session.user.id || auxiliaryBusy.value || busy.value) return
+  const target = key(), turn = displayEpoch, scope = invalidationScope(), school = props.school
+  const current = () => target === key() && turn === displayEpoch && visible
   auxiliaryBusy.value = true
   try {
-    await communityApi.remove(props.school, item)
-    if (target !== key()) return
-    invalidatePost(invalidationScope(), props.school, props.id, true)
+    if (!await confirmDeletion('post') || !current()) return
+    if (post.value?.revision !== item.revision || post.value.author_id !== session.user?.id) {
+      error.value = '帖子已更新，请核对后重新确认删除。'
+      return
+    }
+    await communityApi.remove(school, item)
+    invalidatePost(scope, school, item.id, true)
+    if (!current()) return
     detail.reset()
-    if (visible) uni.navigateBack()
+    if (getCurrentPages().length > 1) uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/tabs/home' }) })
+    else uni.switchTab({ url: '/pages/tabs/home' })
   } catch (cause) {
-    if (target === key()) { const message = handlePageError(cause); if (target === key()) error.value = message }
+    if (!current()) return
+    const { conflict, uncertain } = deletionFailure(cause)
+    if (conflict || uncertain) {
+      invalidatePost(scope, school, item.id, true)
+      error.value = uncertain ? '删除结果待确认，正在核对。' : '帖子状态已变更，正在刷新。'
+      await detail.load()
+      if (!current()) return
+      if (detail.post.value && !error.value) error.value = '请核对最新帖子后重新确认删除。'
+      else if (uncertain && !detail.post.value && !error.value) error.value = '删除结果待确认，请刷新核对。'
+    } else {
+      const message = handlePageError(cause)
+      if (current()) error.value = message
+    }
   } finally { if (target === key()) auxiliaryBusy.value = false }
 }
 async function copyTextMenu(label: string, current: () => { content: string; content_segments?: Comment['content_segments'] } | undefined) {
@@ -250,7 +269,7 @@ async function openMore() {
   if (post.value.author_id === session.user?.id) {
     if (!post.value.admin_author_only || post.value.audience !== 'author_only') choices.push({ label: post.value.audience === 'author_only' ? '恢复公开' : '设为仅自己可见', action: changeAudience })
     choices.push({ label: '编辑', action: () => navigate(`/pages/community/edit?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(props.id)}`) })
-    choices.push({ label: '删除', action: remove })
+    choices.push({ label: '删除帖子', action: remove })
   }
   if (post.value.author_id !== session.user?.id) choices.push({ label: '不感兴趣（屏蔽这条帖子，仅对你生效）', action: () => detail.preference('post', props.id, true) })
   choices.push({ label: '举报', action: () => openReport() })
@@ -320,10 +339,10 @@ defineExpose({
         <text v-if="locating" class="muted">正在定位评论…</text>
         <view v-if="locateError" class="error"><text>评论定位失败：{{ locateError }}</text><button v-if="props.comment" class="mini-button lj-button--plain" size="mini" :disabled="locating" @tap="viewConversation(props.comment)">重试定位</button></view>
         <view v-for="thread in threads" :key="thread.id" class="comment-thread">
-          <CommentItem v-if="thread.root" :item="commentWithLike(thread.root)" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === thread.root.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${thread.root.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${thread.root.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" :like-busy="commentLikePending.has(thread.root.id)" @like="toggleCommentLike" @report="openReport" />
+          <CommentItem v-if="thread.root" :item="commentWithLike(thread.root)" :user-id="session.user?.id" :busy="busy || auxiliaryBusy" :can-interact="canInteract" :can-delete="!isPersonallyHidden(thread.root) && detail.canDeleteComment(thread.root)" :highlighted="targetComment === thread.root.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${thread.root.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${thread.root.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" :like-busy="commentLikePending.has(thread.root.id)" @like="toggleCommentLike" @report="openReport" />
           <text v-else class="muted unavailable-root">原评论已不可用</text>
           <view class="thread-replies">
-            <CommentItem v-for="item in thread.view.items" :key="item.id" :item="commentWithLike(item)" :user-id="session.user?.id" :busy="busy" :can-interact="canInteract" :highlighted="targetComment === item.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${item.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${item.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" :like-busy="commentLikePending.has(item.id)" @like="toggleCommentLike" @report="openReport" />
+            <CommentItem v-for="item in thread.view.items" :key="item.id" :item="commentWithLike(item)" :user-id="session.user?.id" :busy="busy || auxiliaryBusy" :can-interact="canInteract" :can-delete="!isPersonallyHidden(item) && detail.canDeleteComment(item)" :highlighted="targetComment === item.id" @reply="focusComment" @copy="longPressComment" @remove="detail.removeComment" :preference-busy="preferencePending.includes(`comment:${item.id}`)" :uncertain="preferenceUnconfirmed.includes(`comment:${item.id}`)" @dislike="item => detail.preference('comment', item.id, true)" @restore="id => detail.restorePreference('comment', id)" @context="viewConversation" :like-busy="commentLikePending.has(item.id)" @like="toggleCommentLike" @report="openReport" />
             <text v-if="thread.view.error" class="error">回复加载失败：{{ thread.view.error }}</text>
             <PageWindow v-if="thread.view.expanded" :page="thread.view.page" :busy="thread.view.loading || busy" @previous="page => detail.loadReplies(thread.id, page)" />
             <view class="row thread-controls">
