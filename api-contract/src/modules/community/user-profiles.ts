@@ -61,6 +61,7 @@ export interface VisibleUserProfileComment {
   created_at: string
   audit_status: 'pending' | 'approved' | 'rejected'
   parent_id: string | null
+  revision?: number
   can_open_post: boolean
   post: { id: string; title: string; excerpt: string; title_segments?: EmojiSegment[] | null; excerpt_segments?: EmojiSegment[] | null }
 }
@@ -110,6 +111,7 @@ function readComment(resource: ResourceObject, school: string, user: string): Us
       typeof value.author_name !== 'string' || typeof value.content !== 'string' || !validEmojiFields(value) || !validAuthorAvatar(value, school, 'comments') ||
       typeof value.created_at !== 'string' || !Number.isFinite(Date.parse(value.created_at)) ||
       !['pending', 'approved', 'rejected'].includes(String(value.audit_status)) || !(value.parent_id === null || uuid(value.parent_id)) ||
+      (value.revision !== undefined && (!count(value.revision) || value.revision === 0)) ||
       value.can_open_post !== true || !object(post) || post.id !== value.post_id || typeof post.title !== 'string' || typeof post.excerpt !== 'string' ||
       Array.from(post.title).length > 80 || Array.from(post.excerpt).length > 80 || !validEmojiFields(post)) return invalidDocument()
   return value as unknown as UserProfileComment

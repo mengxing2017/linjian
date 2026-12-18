@@ -12,6 +12,7 @@
       "content": "二楼靠窗的位置很安静。",
       "created_at": "2026-12-04T01:00:00Z",
       "audit_status": "approved",
+      "revision": 1,
       "parent_id": null,
       "can_open_post": true,
       "post": { "id": "33333333-3333-4333-8333-333333333333", "title": "哪里适合自习？", "excerpt": "想找一个安静的角落。" }
