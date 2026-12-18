@@ -27,7 +27,6 @@ const phone = ref<InstanceType<typeof PhoneBindingPanel>>()
 const ensurePhone = () => phone.value?.ensure() ?? Promise.resolve(false)
 const titleExpanded = ref(false)
 const titleFocus = ref(false)
-const keyboardHeight = ref(0)
 const title = ref(''),
   content = ref(''),
   tags = ref(emptyPublishTags()),
@@ -61,7 +60,6 @@ const { busy, error, run } = usePage(() => {
   title.value = ''
   titleExpanded.value = false
   titleFocus.value = false
-  keyboardHeight.value = 0
   content.value = ''
   tags.value = emptyPublishTags()
   originalTags.value = []
@@ -365,12 +363,12 @@ async function submit(value: string) {
 defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); editorActive.value = false; displayEpoch++; visible = false; pickerOpen.value = false; exit.saveOnHide(); phone.value?.close() }, cancel })
 </script>
 <template>
-  <view class="publish-page" :style="{ paddingBottom: `calc(${keyboardHeight + 100}px + env(safe-area-inset-bottom))` }">
-    <text class="publish-school">{{ schoolContext.school?.name }}</text>
-    <text v-if="audience === 'author_only'" class="publish-private-note">本次编辑保留原私密状态</text>
-    <PageStatus :busy="busy" :error="error" @retry="load" />
-    <EmojiEditor ref="emojiEditor" :key="`${scopeKey()}:${session.user?.id}:${schoolContext.id}:${props.id ?? 'new'}`" v-model="content" mode="post" post-canvas :submit-label="props.id ? '保存' : '发布'" :active="editorActive" :school="schoolContext.id" :limit="DRAFT_CONTENT_LIMIT" :disabled="busy || submitting || pickerOpen || !loaded || !!error" :submitting="submitting" :submit-disabled="uploading || pendingImages > 0 || submissionUnconfirmed" placeholder="分享此刻的想法，或说说你想问的事……" @keyboard-height="keyboardHeight = $event" @submit="submit">
+  <view class="publish-page">
+    <EmojiEditor ref="emojiEditor" :key="`${scopeKey()}:${session.user?.id}:${schoolContext.id}:${props.id ?? 'new'}`" v-model="content" mode="post" post-canvas :submit-label="props.id ? '保存' : '发布'" :active="editorActive" :school="schoolContext.id" :limit="DRAFT_CONTENT_LIMIT" :disabled="busy || submitting || pickerOpen || !loaded || !!error" :submitting="submitting" :submit-disabled="uploading || pendingImages > 0 || submissionUnconfirmed" placeholder="分享此刻的想法，或说说你想问的事……" @submit="submit">
       <template #before-input>
+        <text class="publish-school">{{ schoolContext.school?.name }}</text>
+        <text v-if="audience === 'author_only'" class="publish-private-note">本次编辑保留原私密状态</text>
+        <PageStatus :busy="busy" :error="error" @retry="load" />
         <input v-if="titleExpanded" class="publish-title" placeholder-class="lj-placeholder" :value="title" :focus="titleFocus" :disabled="busy || submitting || pickerOpen" :maxlength="-1" :cursor-spacing="80" placeholder="标题（选填，最多 200 字）" aria-label="动态标题" @input="inputTitle" @blur="titleFocus = false" />
         <view><text class="lj-required-label">正文<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
       </template>
@@ -393,7 +391,7 @@ defineExpose({ show: load, hide: () => { emojiEditor.value?.close(); editorActiv
   </view>
 </template>
 <style scoped>
-.publish-page { box-sizing: border-box; min-height: 100vh; padding: 20px 16px 100px; background: #fff; }
+.publish-page { background: #fff; }
 .publish-school { display: block; margin-bottom: 22px; color: #777b8c; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .publish-private-note { display: block; margin-bottom: 12px; color: #777b8c; font-size: 12px; }
 .publish-title { box-sizing: border-box; width: 100%; height: 48px; margin-bottom: 14px; padding: 0 0 12px; border: 0; border-bottom: 1px solid #eeeef3; border-radius: 0; background: transparent; font-size: 18px; font-weight: 500; }
