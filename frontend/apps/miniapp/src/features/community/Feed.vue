@@ -82,6 +82,7 @@ const search = ref(''),
   menu = shallowRef<HomeMenu>(),
   selectedTag = ref('')
 const menuError = ref('')
+const menuLoading = ref(false)
 const actions = createPostListActions({
   api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
   school: () => schoolContext.id, visible: () => pageVisible.value,
@@ -113,7 +114,9 @@ const { busy, error, run, cancel } = usePage(() => {
   search.value = ''; submittedSearch.value = ''; loadedFollowVersion = 0
   menuTurn++
   menuError.value = ''
+  menuLoading.value = false
 })
+const popupReady = computed(() => pageVisible.value && loaded.value && !preparing.value && !busy.value && !error.value && !preparationError.value && (!discoveryPage.value || (!!menu.value && !menuLoading.value && !menuError.value)))
 const selectedFilterAnchor = computed(() => {
   const tag = menu.value?.tags.find(item => item.name === selectedTag.value)
   if (tag) return `home-tag-${tag.id}`
@@ -133,6 +136,7 @@ async function loadMenu(validateSelection = false) {
   const cancellation = createFileCancellation()
   menuRequest = cancellation
   menuError.value = ''
+  menuLoading.value = true
   try {
     const loaded = await homeMenuApi.public(school, cancellation.signal)
     if (turn !== menuTurn || scope !== scopeKey()) return
@@ -141,7 +145,7 @@ async function loadMenu(validateSelection = false) {
   } catch (cause) {
     if (turn === menuTurn && scope === scopeKey()) menuError.value = handlePageError(cause)
   } finally {
-    if (menuRequest === cancellation) menuRequest = undefined
+    if (menuRequest === cancellation) { menuRequest = undefined; menuLoading.value = false }
   }
 }
 async function retryMenu() {
@@ -339,7 +343,7 @@ defineExpose({
 <template>
   <PhoneBindingPanel ref="phone" />
   <view class="page compact-page feed-page" :class="{ 'following-feed': followingPage }">
-    <HomeOperations v-if="homePage && !searchPage" ref="operations" />
+    <HomeOperations v-if="homePage && !searchPage" ref="operations" :popup-ready="popupReady" />
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
       学校暂不可用，请联系管理员
     </text>
