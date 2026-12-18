@@ -53,7 +53,11 @@ it('decodes comment and relation fixtures and refuses cross-school or wrong-auth
   const { api, transport } = setup()
   const respond = (resource: unknown) => transport.mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: { data: [resource], meta: { page: { number: 1, size: 20, has_more: false } } } })
   respond(comment.data)
-  expect((await api.userComments(school, user)).items[0]).toMatchObject({ author_id: user, can_open_post: true })
+  expect((await api.userComments(school, user)).items[0]).toMatchObject({ author_id: user, can_open_post: true, revision: 1 })
+  comment.data.attributes.revision = '1'
+  await expect(api.userComments(school, user)).rejects.toThrow()
+  delete comment.data.attributes.revision
+  expect((await api.userComments(school, user)).items[0]).not.toHaveProperty('revision')
   comment.data.attributes.author_id = school
   respond(comment.data)
   await expect(api.userComments(school, user)).rejects.toThrow()
