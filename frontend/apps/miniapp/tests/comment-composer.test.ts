@@ -36,7 +36,7 @@ it('focuses only after the native panel enters and keeps one owner for keyboard 
   const textarea = input()
   await height(300)
   expect(shell().props.style).toMatchObject({ paddingBottom: '300px' })
-  expect(findAll(view.root, node => node.type === 'form')[0].props.style).toBeUndefined()
+  expect(findAll(view.root, node => String(node.props.class).includes('platform-emoji-editor'))[0].props.style).toBeUndefined()
   expect(input().props['adjust-position']).toBe(false)
   expect(input().props.fixed).toBe(true)
   window.windowHeight = 424

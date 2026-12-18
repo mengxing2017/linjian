@@ -74,14 +74,14 @@ function setup(options: { draft?: Record<string, unknown>; edit?: boolean; ensur
   return { mounted, button, openTags, write, communityApi, menu, storage, leave, redirect, ensure, imageEvents, chooseImages, changeScope: () => { scope = 'next'; listeners.forEach(callback => callback()) } }
 }
 
-it.each([false, true])('shows only lightweight tools and a single native submit with edit=%s', async edit => {
+it.each([false, true])('shows only lightweight tools and a single submit button with edit=%s', async edit => {
   const { mounted, button } = setup({ edit })
   await mounted.exposed.value.show(); await settle()
   const headings = findAll(mounted.root, target => target.props.class === 'heading')
   expect(headings).toHaveLength(0)
   for (const label of ['取消', '保存本地草稿', '丢弃草稿', '公开', '仅自己可见', '图片 / 设置', '更多']) expect(button(label)).toBeUndefined()
   expect(button(edit ? '保存' : '发布')).toBeTruthy()
-  expect(findAll(mounted.root, target => target.props['form-type'] === 'submit')).toHaveLength(1)
+  expect(findAll(mounted.root, target => target.type === 'form')).toHaveLength(0)
   const toolbar = findAll(mounted.root, target => target.props.class === 'emoji-toolbar')[0]
   expect(findAll(toolbar, target => target.type === 'button').map(tool => tool.props['aria-label'] ?? text(tool)))
     .toEqual(['添加图片', '选择标签', '添加标题', '选择表情', edit ? '保存' : '发布'])
@@ -109,8 +109,7 @@ it.each([false, true])('restores and submits an emoji from the post canvas with 
   expect(findAll(restored.mounted.root, target => target.type === 'textarea')[0].props.value).toBe('前😀后')
   tap(findAll(restored.mounted.root, target => target.props['aria-label'] === '选择表情')[0]); await settle()
   tap(findAll(restored.mounted.root, target => target.props['aria-label'] === '露齿笑')[0]); await settle()
-  const form = findAll(restored.mounted.root, target => target.type === 'form')[0]
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '前😀后' } } })
+  tap(restored.button(edit ? '保存' : '发布'))
   await settle()
   const writeApi = edit ? restored.communityApi.update : restored.communityApi.create
   expect(writeApi).toHaveBeenCalledOnce()
@@ -271,13 +270,14 @@ it('retains restored privacy without exposing an audience control', async () => 
   mounted.unmount()
 })
 
-it.each([false, true])('sends the native snapshot once and navigates without a success modal with edit=%s', async edit => {
-  const { mounted, communityApi, leave, redirect, storage } = setup({ edit })
+it.each([false, true])('sends the latest draft once and navigates without a success modal with edit=%s', async edit => {
+  const { mounted, button, write, communityApi, leave, redirect, storage } = setup({ edit })
   await mounted.exposed.value.show(); await settle()
-  const form = findAll(mounted.root, target => target.type === 'form')[0]
-  const submit = form.props.onSubmit as (event: unknown) => void
-  submit({ detail: { value: { content: '最后输入的\n正文😀' } } })
-  submit({ detail: { value: { content: '重复点击' } } })
+  write('先前的正文'); await nextTick()
+  const submit = button(edit ? '保存' : '发布')
+  write('最后输入的\n正文😀')
+  tap(submit)
+  tap(submit)
   await settle()
   const writeApi = edit ? communityApi.update : communityApi.create
   expect(writeApi).toHaveBeenCalledOnce()
@@ -312,8 +312,7 @@ it.each([0, 503])('retains a durable unknown marker and blocks blind retries aft
   expect(button('发布').props.disabled).toBe(true)
   const key = draftState.postDraftKey('account', 'school')
   expect(storage.get(key)).toMatchObject({ content: '结果需要核对', submission_unconfirmed: true })
-  const form = findAll(mounted.root, target => target.type === 'form')[0]
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '结果需要核对' } } })
+  tap(button('发布'))
   expect(communityApi.create).toHaveBeenCalledOnce()
   const draft = storage.get(key) as Record<string, unknown>
   mounted.unmount()

@@ -3,7 +3,7 @@ import { nextTick } from 'vue'
 import * as data from '@linjian/emoji-data'
 import { component, mount, findAll, tap, text } from './support/vue-component'
 
-it('keeps the post canvas expanding with one native submit and an emoji control', async () => {
+it('submits the post draft directly while the canvas is expanded above the keyboard', async () => {
   let keyboard!: (event: { height: number }) => void
   vi.stubGlobal('uni', { onKeyboardHeightChange: (callback: typeof keyboard) => { keyboard = callback }, offKeyboardHeightChange: vi.fn() })
   const submit = vi.fn()
@@ -13,13 +13,14 @@ it('keeps the post canvas expanding with one native submit and an emoji control'
   expect(textarea.props['auto-height']).toBe(true)
   expect(textarea.props['adjust-position']).toBe(true)
   expect(findAll(view.root, node => node.props['aria-label'] === '选择表情')).toHaveLength(1)
-  expect(findAll(view.root, node => node.props['form-type'] === 'submit')).toHaveLength(1)
+  const save = findAll(view.root, node => node.type === 'button' && text(node) === '保存')[0]
+  expect(save.props['form-type']).toBeUndefined()
   keyboard({ height: 300 }); await nextTick()
   const controls = findAll(view.root, node => String(node.props.class).includes('composer-controls-fixed'))[0]
   expect(controls.props.style).toMatchObject({ bottom: '300px', paddingBottom: '0px' })
   expect(textarea.props.style).toMatchObject({ maxHeight: undefined })
-  const form = findAll(view.root, node => node.type === 'form')[0]
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '最后输入的正文' } } })
+  ;(textarea.props.onInput as (event: unknown) => void)({ detail: { value: '最后输入的正文' } })
+  tap(save)
   expect(submit).toHaveBeenCalledExactlyOnceWith('最后输入的正文')
   view.props.submitting = true; await nextTick()
   expect(text(view.root)).toContain('保存中')
@@ -130,7 +131,7 @@ it('keeps the same textarea and emoji panel for continuous insertion and sends w
   view.unmount(); vi.unstubAllGlobals()
 })
 
-it.each(['', '滞后的旧值'])('sends the latest input on the first tap with the keyboard open and ignores a native snapshot of %j', async nativeValue => {
+it('sends the latest comment on the first tap with the keyboard open', async () => {
   vi.stubGlobal('uni', { hideKeyboard: vi.fn() })
   const submit = vi.fn()
   const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
@@ -140,8 +141,7 @@ it.each(['', '滞后的旧值'])('sends the latest input on the first tap with t
   input({ detail: { value: '最新\n正' } })
   input({ detail: { value: '最新\n正文' } })
   await nextTick()
-  const form = findAll(view.root, node => node.type === 'form')[0]
-  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: nativeValue } } })
+  expect(findAll(view.root, node => node.type === 'form')).toHaveLength(0)
   expect(submit).not.toHaveBeenCalled()
   expect(textarea.props.focus).toBe(true)
   const send = findAll(view.root, node => node.type === 'button' && text(node) === '发送')[0]
@@ -180,15 +180,15 @@ it('uses one keyboard offset and ignores late height and selection callbacks whi
   })
   const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
   const view = mount(screen, { modelValue: '前后', school: 'school', limit: 2000, mode: 'comment', active: true, 'onUpdate:modelValue': (value: string) => { view.props.modelValue = value } })
-  const form = findAll(view.root, node => node.type === 'form')[0]
+  const editor = findAll(view.root, node => String(node.props.class).includes('platform-emoji-editor'))[0]
   keyboard({ height: 300 }); await nextTick()
-  expect(form.props.style).toMatchObject({ paddingBottom: '300px' })
+  expect(editor.props.style).toMatchObject({ paddingBottom: '300px' })
   tap(findAll(view.root, node => node.props['aria-label'] === '选择表情')[0]); await nextTick()
   keyboard({ height: 300 }); await nextTick()
-  expect(form.props.style).toMatchObject({ paddingBottom: 'env(safe-area-inset-bottom)' })
+  expect(editor.props.style).toMatchObject({ paddingBottom: 'env(safe-area-inset-bottom)' })
   view.props.active = false; await nextTick()
   keyboard({ height: 280 }); selection({ start: 0, end: 2 }); await nextTick()
-  expect(form.props.style).toMatchObject({ paddingBottom: 'env(safe-area-inset-bottom)' })
+  expect(editor.props.style).toMatchObject({ paddingBottom: 'env(safe-area-inset-bottom)' })
   expect(findAll(view.root, node => node.props['aria-label'] === '露齿笑')).toHaveLength(0)
   view.props.active = true; await nextTick()
   tap(findAll(view.root, node => node.props['aria-label'] === '选择表情')[0]); await nextTick()
@@ -222,10 +222,10 @@ it('sends the latest input with the external comment composer and the keyboard o
   const submit = vi.fn()
   const screen = component(new URL('../src/shared/emoji/EmojiEditor.vue', import.meta.url))
   const view = mount(screen, { modelValue: '正文', school: 'school', limit: 2000, mode: 'comment', layout: 'external', inputMaxHeight: 100, onSubmit: submit })
-  const form = findAll(view.root, node => node.type === 'form')[0]
+  const editor = findAll(view.root, node => String(node.props.class).includes('platform-emoji-editor'))[0]
   const textarea = findAll(view.root, node => node.type === 'textarea')[0]
   keyboard({ height: 390 }); await nextTick()
-  expect(form.props.style).toBeUndefined()
+  expect(editor.props.style).toBeUndefined()
   expect(textarea.props.style).toEqual({ height: '80px' })
   expect(text(view.root)).toContain('2/2000')
   ;(textarea.props.onLinechange as (event: unknown) => void)({ detail: { lineCount: 10 } }); await nextTick()
