@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RowTouch } from '../../../../features/community/use-row-swipe'
+import type { RowTouch } from './use-row-swipe'
 
 defineProps<{ enabled: boolean; expanded: boolean; busy: boolean; label: string }>()
 const emit = defineEmits<{ start: [event: RowTouch]; move: [event: RowTouch]; end: []; cancel: []; remove: [] }>()

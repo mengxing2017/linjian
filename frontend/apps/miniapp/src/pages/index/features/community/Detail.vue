@@ -22,7 +22,7 @@ import { requireSchool, scopeKey, onScopeChange } from '../../../../features/sch
 import { session, restoreSession } from '../../../../features/identity/session'
 import { saveReturnTarget, validPostTarget } from '../../../../features/identity/return-target'
 import { confirm, navigate, handlePageError } from '../../../../shared/use-page'
-import { confirmDeletion, deletionFailure } from '../../../../features/community/content-deletion'
+import { confirmDeletion, deletionFailure } from './content-deletion'
 import { createPostDetail } from './use-post-detail'
 import { postShare, formatPostCount } from '../../../../features/community/sharing'
 import { invalidatePost, invalidatedPosts, clearPostInvalidations, postRefreshVersion } from '../../../../features/community/post-invalidations'

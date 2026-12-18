@@ -3,7 +3,7 @@ import { setPreference, preferenceChanged } from '../../../../features/community
 import { commentExcerpt } from './comment-excerpt'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { mergePageWindow } from '../../../../shared/page-window'
-import { deletionFailure } from '../../../../features/community/content-deletion'
+import { deletionFailure } from './content-deletion'
 import { createCommentThreads } from './comment-threads'
 import { contentPreferenceVersion, isPostHidden, mergePostState, postStateVersion, publishPostState } from '../../../../features/community/post-invalidations'
 import { isPersonallyHidden, type communityApi, type CommunityPost, type Comment, type CommentListItem, type PostInteractionState } from '../../../../features/community/api'
