@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createDisplaySnapshots } from '../src/shared/display-snapshots'
-import { schoolDirectoryDisplay } from '../src/features/school-context/school-directory-display'
+import { schoolDirectoryDisplay } from '../src/pages/user/features/school-context/school-directory-display'
 import { cachedHomeMenu, readHomeMenu } from '../src/features/community/home-menu-display'
 import { cachedProfileDisplay, readProfileDisplay, updateProfileDisplay } from '../src/features/miniapp-users/profile-display'
 import { cachedLegalDirectory, readLegalDirectory } from '../src/features/legal-documents/directory-cache'
