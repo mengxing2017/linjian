@@ -1,6 +1,6 @@
 SELECT jsonb_build_object(
     'id',a.id,'nickname',u.nickname,'school_id',a.bound_school_id,
-    'avatar_url',CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/miniapp/avatar-assets/'||u.avatar_asset_id WHEN u.default_avatar_key IS NOT NULL THEN '/api/v1/miniapp/default-avatar-assets/'||u.default_avatar_key ELSE NULL END,
+    'avatar_url',linjian_community_user_avatar($1,a.id)->>'avatar_url',
     'following',r.following,'followed_by',r.followed_by,'is_mutual',r.following AND r.followed_by,
     'blocked_by_me',r.blocked_by_me,
     'can_message',r.following AND r.followed_by AND NOT r.blocked AND linjian_miniapp_status(u.status,u.ban_expires_at,statement_timestamp())='normal',

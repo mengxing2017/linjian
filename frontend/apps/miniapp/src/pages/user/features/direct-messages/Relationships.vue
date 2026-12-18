@@ -8,6 +8,7 @@ import { session } from '../../../../features/identity/session'
 import { credentials } from '../../../../app/credentials'
 import { handlePageError, navigate, confirm } from '../../../../shared/use-page'
 import { invalidateFollow } from '../../../../features/community/post-invalidations'
+import { openUserHome } from '../../../../features/community/user-home-navigation'
 import SelectionTabs from '../shared/SelectionTabs.vue'
 import SearchControls from '../../../../shared/SearchControls.vue'
 import CommunityUserAvatar from '../../../../features/community/CommunityUserAvatar.vue'
@@ -78,7 +79,10 @@ defineExpose({ show: () => { visible = true; void directMessageAvailability.refr
     <SearchControls v-model="search" placeholder="搜索昵称" :maxlength="100" :disabled="busy || !!pending" @submit="searchNow" />
     <text class="muted">仅展示本校有效成员。<template v-if="privateMessagesEnabled">互相关注后才能私信。获授权的平台或学校管理员可因监管查阅私信。</template></text>
     <view v-for="item in rows" :key="item.id" class="card">
-      <view class="row"><CommunityUserAvatar :source="item.avatar_url" :size="80" /><text class="grow">{{ item.nickname }} · {{ item.is_mutual ? '已互关' : item.following ? '已关注' : '对方关注了你' }}</text></view>
+      <button class="relationship-member lj-button--plain" :aria-label="`进入${item.nickname}的个人主页`" @tap="openUserHome(item.id)">
+        <CommunityUserAvatar :source="item.avatar_url" :size="80" />
+        <text>{{ item.nickname }} · {{ item.is_mutual ? '已互关' : item.following ? '已关注' : '对方关注了你' }}</text>
+      </button>
       <view class="row"><button v-if="privateMessagesEnabled && item.can_message" size="mini" :disabled="!!pending" @tap="message(item)">私信</button><button v-if="item.is_mutual" size="mini" :disabled="!!pending" :aria-label="`${item.nickname}的更多操作`" @tap="more(item)">更多</button><button v-else size="mini" :disabled="!!pending" @tap="follow(item)">{{ item.following ? '取消关注' : item.followed_by ? '回关' : '关注' }}</button></view>
       <text v-if="privateMessagesEnabled && !item.can_message" class="muted">{{ item.message_disabled_reason === 'mutual_follow_required' ? (item.following ? '对方回关后可私信' : '互相关注后可私信') : '当前无法发送私信' }}</text>
     </view>
@@ -86,3 +90,13 @@ defineExpose({ show: () => { visible = true; void directMessageAvailability.refr
     <text v-if="loaded && !rows.length && !error" class="status">暂无匹配的成员</text><button v-if="next" :disabled="busy" @tap="load(true)">加载更多</button><button v-if="rows.length >= 60" @tap="reset(); load()">返回第一页</button>
   </view>
 </template>
+<style scoped>
+.relationship-member {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+  text-align: left;
+}
+</style>
