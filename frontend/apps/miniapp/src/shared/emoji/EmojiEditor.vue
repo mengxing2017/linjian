@@ -88,9 +88,9 @@ function focusInput() {
   if (!props.active || props.disabled) return
   open.value = false; choosing = false; selectionRequest++; focused.value = true
 }
-function submit(raw: unknown) {
+function submit(raw?: unknown) {
   if (props.disabled || props.submitDisabled || props.submitting || submitLocked.value || !props.active) return
-  const value = (raw as { detail?: { value?: { content?: string } } }).detail?.value?.content
+  const value = (raw as { detail?: { value?: { content?: string } } } | undefined)?.detail?.value?.content
   if (!open.value && typeof value === 'string') update(value)
   if ((!props.allowEmptySubmit && !draft.value.trim()) || over.value) return
   submitLocked.value = true
@@ -112,7 +112,7 @@ defineExpose({ close })
 onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
 </script>
 <template>
-  <form class="platform-emoji-editor" :class="[`composer-${mode}`, { 'composer-canvas': postCanvas, 'composer-external': external }]" :style="mode === 'comment' && !external ? { paddingBottom: keyboardHeight && !open ? bottom : 'env(safe-area-inset-bottom)' } : undefined" @submit="submit">
+  <form class="platform-emoji-editor" :class="[`composer-${mode}`, { 'composer-canvas': postCanvas, 'composer-external': external }]" :style="mode === 'comment' && !external ? { paddingBottom: keyboardHeight && !open ? bottom : 'env(safe-area-inset-bottom)' } : undefined" @submit="mode === 'post' && submit($event)">
     <slot name="before-input" />
     <textarea name="content" :aria-label="mode === 'post' ? '正文' : undefined" :aria-required="mode === 'post' ? true : undefined" :value="draft" :disabled="disabled || !active" :focus="focused" :cursor="cursor" :selection-start="selectionStart" :selection-end="selectionEnd" :auto-height="postCanvas" :adjust-position="postCanvas" :cursor-spacing="postCanvas ? 80 : 0" :fixed="mode === 'comment'" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" class="input emoji-input" :style="inputStyle" :placeholder="placeholder" @linechange="lineChange" @input="input" @focus="focusInput" @blur="blur" />
     <slot name="after-input" />
@@ -121,7 +121,7 @@ onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
         <button v-if="!postCanvas" class="emoji-toolbar-button" size="mini" :disabled="disabled || submitting" :aria-label="open ? '返回键盘' : '选择表情'" @touchstart="captureSelection" @tap="toggle">{{ open ? '键盘' : '表情' }}</button>
         <slot name="tools" />
         <text v-if="!postCanvas && (external || count > limit * .9)" class="composer-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
-        <button v-if="mode !== 'plain'" class="emoji-toolbar-button primary composer-submit" form-type="submit" :disabled="disabled || submitDisabled || submitting || (!allowEmptySubmit && !draft.trim()) || over" :loading="submitting">{{ submitting ? (postCanvas ? `${submitLabel}中` : '发送中…') : submitLabel }}</button>
+        <button v-if="mode !== 'plain'" class="emoji-toolbar-button primary composer-submit" :form-type="mode === 'post' ? 'submit' : undefined" :disabled="disabled || submitDisabled || submitting || (!allowEmptySubmit && !draft.trim()) || over" :loading="submitting" @tap="mode === 'comment' && submit()">{{ submitting ? (postCanvas ? `${submitLabel}中` : '发送中…') : submitLabel }}</button>
       </view>
       <text v-if="postCanvas && count > limit * .9" class="composer-canvas-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
       <text v-if="over || error" class="error">{{ over ? `最多 ${limit} 字，请删减后提交` : error }}</text>
