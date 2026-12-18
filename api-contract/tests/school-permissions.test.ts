@@ -7,14 +7,20 @@ const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/$
 it('provides all current leaves with valid dependencies and separate role defaults', () => {
   const catalog = fixture('school-permission-catalog').data.attributes
   const keys = new Set(catalog.permissions.map((item: { key: string }) => item.key))
-  expect(keys.size).toBe(54)
+  expect(keys.size).toBe(55)
+  expect(catalog.permissions).toContainEqual(expect.objectContaining({
+    key: 'content.direct_message.read', applicable_roles: ['admin'],
+    default_by_role: { admin: false, operator: false }, high_risk: true,
+  }))
   expect([...keys].filter((key) => String(key).startsWith('operation.shortcut.'))).toEqual([])
   expect([...keys]).not.toContain('operation.marketing.read')
   expect([...keys]).not.toContain('operation.marketing.update')
   expect([...keys]).not.toContain('operation.home_entry.read')
   expect([...keys]).not.toContain('operation.home_entry.publish')
   for (const definition of catalog.permissions) {
-    expect(definition.default_by_role.admin).toBe(definition.key !== 'operation.report.export' && !definition.key.startsWith('operation.banner.') && !definition.key.startsWith('operation.popup.') && !definition.key.startsWith('operation.hot-ranking.'))
+    const explicitGrant = ['operation.report.export', 'content.direct_message.read'].includes(definition.key)
+      || ['operation.banner.', 'operation.popup.', 'operation.hot-ranking.'].some(prefix => definition.key.startsWith(prefix))
+    expect(definition.default_by_role.admin).toBe(!explicitGrant)
     for (const dependency of definition.requires) expect(keys.has(dependency)).toBe(true)
   }
   expect(catalog.permissions.find((item: { id: string }) => item.id === 'P43').applicable_roles).toEqual(['admin'])

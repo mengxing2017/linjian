@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { nextTick, reactive } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 import { normalizeMessageText } from '../src/features/direct-messages/api/contract'
 import { createSubmissionKeys } from '../src/pages/user/features/school-changes/submission'
@@ -31,6 +31,7 @@ function setup() {
     send: vi.fn(), read: vi.fn().mockResolvedValue({}), preferences: vi.fn(), block: vi.fn(), report: vi.fn(),
   }
   const refresh = vi.fn(), stop = vi.fn(), summary = { invalidate: vi.fn() }
+  const status = ref('enabled')
   let callback: () => Promise<void>
   const screen = component(new URL('Conversation.vue', folder), {
     './api': { directMessagesApi: api, normalizeMessageText },
@@ -39,6 +40,8 @@ function setup() {
     '../school-changes/submission': { createSubmissionKeys },
     './poll': { createVisiblePoll: (read: () => Promise<void>) => { callback = read; refresh.mockImplementation(read); return { start: refresh, refresh, stop } } },
     './summary': { directMessageSummary: summary },
+    '../../../../features/direct-messages/availability': { directMessageAvailability: { status, enabled: computed(() => status.value === 'enabled'), refresh: vi.fn(), reject: (cause: { code?: string }) => { if (cause.code !== 'direct_messages_disabled') return false; status.value = 'disabled'; return true } } },
+    '../../../../app/navigation': { switchRoot: vi.fn() },
     '../../../../features/miniapp-users/api': { miniappUserApi: { profile: vi.fn().mockResolvedValue({ avatar_url: null }) } },
     './MessageComposer.vue': { default: component(new URL('MessageComposer.vue', folder), { '../../../../features/direct-messages/api': { normalizeMessageText } }) },
     './MessageAvatar.vue': { default: component(new URL('MessageAvatar.vue', folder), { '../../../../features/miniapp-users/avatar-files': { releaseAvatars: vi.fn(), avatarFile: vi.fn() } }) },
@@ -50,8 +53,20 @@ function setup() {
   const button = (label: string) => findAll(page.root, node => node.type === 'button' && text(node).includes(label))[0]
   const field = () => findAll(page.root, node => node.type === 'textarea')[0].props as Record<string, (...args: unknown[]) => void>
   const scroll = () => findAll(page.root, node => node.type === 'scroll-view')[0].props as Record<string, (...args: unknown[]) => void>
-  return { ...page, api, session, summary, poll: () => callback(), stop, button, field, scroll }
+  return { ...page, api, session, summary, poll: () => callback(), stop, button, field, scroll, status }
 }
+it('clears visible history and prevents more reads when messaging closes', async () => {
+  const page = setup()
+  await page.exposed.value.show(); await settle()
+  expect(text(page.root)).toContain('<img src=https://example.test/a.png>')
+  page.status.value = 'disabled'; await settle()
+  const calls = page.api.messages.mock.calls.length
+  await page.poll()
+  expect(page.api.messages).toHaveBeenCalledTimes(calls)
+  expect(text(page.root)).toContain('私信功能已关闭')
+  expect(text(page.root)).not.toContain('<img src=')
+  page.unmount()
+})
 it('renders private messages as text only, and does not mark a mere load as read', async () => {
   const page = setup()
   await page.exposed.value.show(); await settle()

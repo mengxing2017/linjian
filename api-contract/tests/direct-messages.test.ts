@@ -7,6 +7,17 @@ function setup(body: unknown) {
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
   return { transport, api: createDirectMessagesClient(createClient(transport)) }
 }
+it('reads the availability fixture and writes moderation and settings resource types', async () => {
+  const availability = fixture('direct-message-availability')
+  expect(await setup(availability).api.availability()).toMatchObject({ enabled: false, revision: 1 })
+  const { api, transport } = setup({ data: { type: 'direct-message-settings', id: availability.data.id, attributes: { enabled: false, revision: 1, include_prior_history: false, changed_at: '2026-12-18T00:00:00Z' } } })
+  await api.setSettings({ enabled: false, revision: 0 })
+  expect(JSON.parse(transport.mock.lastCall![0].body).data.type).toBe('direct-message-settings')
+  transport.mockResolvedValueOnce({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: { data: { type: 'direct-message-moderation-views', id: availability.data.id, attributes: { review_id: availability.data.id, messages: [], next_before_seq: null } } } })
+  await api.moderationView('school', 'conversation', { reason: '核查报告' })
+  expect(transport.mock.lastCall![0].path).toBe('/api/v1/schools/school/direct-message-moderation/conversations/conversation/view')
+  expect(JSON.parse(transport.mock.lastCall![0].body).data.type).toBe('direct-message-moderation-views')
+})
 it('uses plain Unicode text and rejects empty, controls, unpaired surrogates and over-limit drafts', () => {
   expect(normalizeMessageText(' 你好\r\n😀 ')).toBe('你好\n😀')
   expect(normalizeMessageText('😀'.repeat(1000))).toBe('😀'.repeat(1000))

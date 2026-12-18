@@ -172,6 +172,197 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     assert_eq!(sent["seq"], 1);
     assert_eq!(sent["text"], "你好\n<img src=x>😀");
     assert!(sent.get("operator_account_id").is_none());
+    let moderation_query = || ModerationQuery {
+        school_id: None,
+        account_id: Some(alice.id),
+        kind: None,
+        updated_from: None,
+        updated_to: None,
+        cursor: None,
+    };
+    let review = || ModerationView {
+        reason: Some("核查涉嫌违规的私信".into()),
+        review_id: None,
+        before_seq: None,
+    };
+    assert!(matches!(
+        service
+            .execute(
+                &manager,
+                Operation::ModerationList(None, moderation_query())
+            )
+            .await,
+        Err(Error::Forbidden)
+    ));
+    service
+        .execute(
+            &manager,
+            Operation::SetModerator(manager.id, ModeratorGrant { can_view: true }),
+        )
+        .await
+        .unwrap();
+    let scoped_admin = app
+        .identity
+        .bootstrap(
+            "dm-school-admin",
+            "学校监管员",
+            "test-password-at-least-12",
+            false,
+        )
+        .await
+        .unwrap();
+    for managed_school in [school, other] {
+        app.schools
+            .grant(&manager, managed_school, scoped_admin, "admin")
+            .await
+            .unwrap();
+    }
+    let (_, school_manager) = app
+        .identity
+        .0
+        .session(
+            scoped_admin,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        service
+            .execute(
+                &school_manager,
+                Operation::ModerationList(Some(school), moderation_query())
+            )
+            .await,
+        Err(Error::Forbidden)
+    ));
+    sqlx::query("INSERT INTO school_member_permission_overrides(school_id,account_id,permission_key,effect,updated_by) SELECT managed_school,$2,'content.direct_message.read','allow',$3 FROM unnest($1::uuid[]) AS managed_school")
+        .bind(vec![school, other]).bind(scoped_admin).bind(manager.id).execute(&pool).await.unwrap();
+    let listed = service
+        .execute(
+            &school_manager,
+            Operation::ModerationList(Some(school), moderation_query()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(id(&listed["items"][0]), conversation);
+    assert!(listed["items"][0].get("text").is_none());
+    assert!(matches!(
+        service
+            .execute(
+                &school_manager,
+                Operation::ModerationView(Some(other), conversation, review())
+            )
+            .await,
+        Err(Error::NotFound)
+    ));
+    let mut fence = pool.begin().await.unwrap();
+    sqlx::query("SELECT enabled FROM dm_settings WHERE singleton FOR SHARE")
+        .execute(&mut *fence)
+        .await
+        .unwrap();
+    let close = service.execute(
+        &manager,
+        Operation::ChangeSettings(SettingsChange {
+            enabled: false,
+            revision: 0,
+            include_prior_history: None,
+        }),
+    );
+    tokio::pin!(close);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), &mut close)
+            .await
+            .is_err()
+    );
+    fence.commit().await.unwrap();
+    let closed = close.await.unwrap();
+    assert_eq!(closed["revision"], 1);
+    assert_eq!(
+        service
+            .execute(alice, Operation::Availability)
+            .await
+            .unwrap()["enabled"],
+        false
+    );
+    assert!(matches!(
+        service
+            .execute(alice, Operation::Send(conversation, outgoing.clone()))
+            .await,
+        Err(Error::DirectMessage("direct_messages_disabled"))
+    ));
+    assert!(matches!(
+        service
+            .execute(alice, Operation::Messages(conversation, Query::default()))
+            .await,
+        Err(Error::DirectMessage("direct_messages_disabled"))
+    ));
+    assert_eq!(
+        service
+            .execute(alice, Operation::List(Query::default()))
+            .await
+            .unwrap()["items"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        service
+            .execute(alice, Operation::Relationship(school, bob.id))
+            .await
+            .unwrap()["can_message"],
+        false
+    );
+    assert!(matches!(
+        service.execute(&school_manager, Operation::Settings).await,
+        Err(Error::Forbidden)
+    ));
+    let history = service
+        .execute(
+            &school_manager,
+            Operation::ModerationView(Some(school), conversation, review()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(history["messages"][0]["text"], sent["text"]);
+    let history = service
+        .execute(
+            &manager,
+            Operation::ModerationView(None, conversation, review()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(history["messages"][0]["text"], sent["text"]);
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE object_id=$1 AND action='dm.moderation.open'",
+    )
+    .bind(conversation)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 2);
+    assert!(matches!(
+        service
+            .execute(
+                &manager,
+                Operation::ChangeSettings(SettingsChange {
+                    enabled: true,
+                    revision: 0,
+                    include_prior_history: None
+                })
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    service
+        .execute(
+            &manager,
+            Operation::ChangeSettings(SettingsChange {
+                enabled: true,
+                revision: 1,
+                include_prior_history: None,
+            }),
+        )
+        .await
+        .unwrap();
     assert_eq!(
         service.execute(alice, Operation::Summary).await.unwrap()["unread_count"],
         0

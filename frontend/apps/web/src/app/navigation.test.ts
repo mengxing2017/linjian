@@ -23,11 +23,11 @@ it('exposes complete forum management without sending capabilities', () => {
     ),
   ).toEqual({
     statistics: ['statistics', 'statistics-content', 'statistics-registration', 'statistics-activity', 'statistics-schools'],
-    forum: ['posts', 'home-menu', 'cases', 'blocked-words', 'platform-blocked-words'],
+    forum: ['direct-message-moderation', 'posts', 'home-menu', 'cases', 'blocked-words', 'platform-blocked-words'],
     operations: ['group-qrcodes','home-entry-config','home-banners','hot-ranking','hot-ranking-settings','home-shortcuts','operation-reports','customer-config','feedback'],
     school: ['message-advertisements', 'message-advertisement-reviews', 'schools', 'miniapp-users', 'school-changes', 'verifications', 'members', 'settings'],
     source: ['source-connections', 'source-bindings', 'source-outbox'],
-    administration: ['official-direct-messages', 'administrators', 'accounts', 'site-settings', 'legal-documents', 'miniapp-registration-settings', 'miniapp-account-governance', 'audit'],
+    administration: ['official-direct-messages', 'direct-message-settings', 'administrators', 'accounts', 'site-settings', 'legal-documents', 'miniapp-registration-settings', 'miniapp-account-governance', 'audit'],
   })
   expect(navigation.some((item) => item.key === 'comments')).toBe(false)
   expect(navigation.map((v) => v.key)).not.toEqual(

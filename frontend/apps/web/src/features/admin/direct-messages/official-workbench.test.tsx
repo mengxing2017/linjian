@@ -15,7 +15,7 @@ function authorize(contact = true) {
 }
 it('keeps default-disabled agents out of official queues and message bodies', async () => {
   authorize(false)
-  render(<OfficialWorkbench adminId={admin} />)
+  render(<OfficialWorkbench adminId={admin} sendingEnabled />)
   await screen.findByText('当前账号未获管理号接待授权，无法读取或发送官方私信')
   expect(directMessagesApi.officialList).not.toHaveBeenCalled()
   expect(directMessagesApi.officialMessages).not.toHaveBeenCalled()
@@ -23,7 +23,7 @@ it('keeps default-disabled agents out of official queues and message bodies', as
 })
 it('clears drafts and internal basis when the first-contact target changes', async () => {
   authorize()
-  render(<OfficialWorkbench adminId={admin} targetAccount={target} />)
+  render(<OfficialWorkbench adminId={admin} targetAccount={target} sendingEnabled />)
   const draft = await screen.findByLabelText('官方私信正文')
   fireEvent.change(draft, { target: { value: '只发送给原目标' } })
   fireEvent.change(screen.getByLabelText('首次联系内部依据'), { target: { value: '原工单' } })
@@ -35,7 +35,7 @@ it('retries uncertain first contacts with the same identity, text and internal b
   authorize()
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.mocked(directMessagesApi.officialStart).mockRejectedValue(new Error('网络中断'))
-  render(<OfficialWorkbench adminId={admin} targetAccount={target} />)
+  render(<OfficialWorkbench adminId={admin} targetAccount={target} sendingEnabled />)
   fireEvent.change(await screen.findByLabelText('官方私信正文'), { target: { value: '你好' } })
   fireEvent.change(screen.getByLabelText('首次联系内部依据'), { target: { value: '工单001' } })
   fireEvent.click(screen.getByRole('button', { name: /发送官方私信/ }))

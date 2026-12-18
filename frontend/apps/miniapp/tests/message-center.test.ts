@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { defineAsyncComponent, defineComponent, nextTick, reactive } from 'vue'
+import { defineAsyncComponent, defineComponent, nextTick, reactive, ref } from 'vue'
 import * as notificationList from '../src/features/community/notification-list'
 import * as notificationTargets from '../src/features/community/notification-target'
 import { schoolChangeNotice } from '../src/features/community/school-change-notice'
@@ -51,6 +51,7 @@ function setup(options: { delayedDirect?: boolean; delayedNotifications?: boolea
   const ready = deferred<typeof conversations>()
   const notificationsReady = deferred<typeof notifications>()
   const showActionSheet = vi.fn(), showToast = vi.fn(), pageScrollTo = vi.fn()
+  const enabled = ref(true)
   vi.stubGlobal('uni', { showActionSheet, showToast, pageScrollTo, showModal: vi.fn() })
   const center = component(new URL('../src/features/direct-messages/MessageCenter.vue', import.meta.url), {
     '../community/Notifications.vue': { default: options.delayedNotifications ? defineAsyncComponent({ loader: () => notificationsReady.promise, delay: 0 }) : notifications },
@@ -61,6 +62,7 @@ function setup(options: { delayedDirect?: boolean; delayedNotifications?: boolea
     '../school-context/branding': { defaultTheme: { theme_primary: '#246653' }, themeColor: (value: string, fallback: string) => value || fallback },
     '../identity/session': { session }, '../../app/credentials': { credentials }, '../../shared/use-page': errors,
     './topbar-layout': { messageTopbarLayout },
+    './availability': { directMessageAvailability: { enabled, refresh: vi.fn() } },
   })
   const mounted = mount(center, { topbar: messageTopbarLayout({ windowWidth: options.width ?? 375 }, undefined, options.fontSize) })
   cleanups.push(mounted.unmount)
@@ -69,8 +71,20 @@ function setup(options: { delayedDirect?: boolean; delayedNotifications?: boolea
     tap(findAll(mounted.root, node => node.props.class === 'message-filter')[0])
     return showActionSheet.mock.lastCall![0]
   }
-  return { ...mounted, api, summary, directSummary, direct, session, credentials, context, showActionSheet, showToast, select, filter, ready: () => ready.resolve(conversations), notificationsReady: () => notificationsReady.resolve(notifications) }
+  return { ...mounted, api, summary, directSummary, direct, session, credentials, context, showActionSheet, showToast, select, filter, enabled, ready: () => ready.resolve(conversations), notificationsReady: () => notificationsReady.resolve(notifications) }
 }
+
+it('removes private messages and returns to notifications when the switch closes', async () => {
+  const page = setup()
+  await page.exposed.value.show()
+  await settle()
+  page.select('私信')
+  await settle()
+  page.enabled.value = false
+  await settle()
+  expect(findAll(page.root, node => node.props.role === 'tab').map(node => node.props.id)).toEqual(['message-center-notifications'])
+  expect(page.direct.hide).toHaveBeenCalled()
+})
 
 it('loads all notifications on entry and again after returning from direct messages', async () => {
   const page = setup()
