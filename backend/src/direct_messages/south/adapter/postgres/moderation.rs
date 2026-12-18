@@ -162,13 +162,23 @@ async fn list(
             .is_none_or(|(from, to)| from <= to),
         "时间范围无效",
     )?;
+    let keyword = filter
+        .participant_keyword
+        .as_deref()
+        .map(str::trim)
+        .filter(|keyword| !keyword.is_empty());
+    if let Some(keyword) = keyword {
+        require(keyword.chars().count() <= 100, "参与者搜索内容过长")?;
+        require(!keyword.contains('\0'), "参与者搜索内容无效")?;
+    }
     let key = json!([
         scope,
         filter.school_id,
         filter.account_id,
         filter.kind,
         filter.updated_from,
-        filter.updated_to
+        filter.updated_to,
+        keyword
     ])
     .to_string();
     let after = decode_cursor(
@@ -187,8 +197,9 @@ async fn list(
                 .map_err(|_| Error::Invalid("分页时间无效".into()))
         })
         .transpose()?;
-    let rows: Vec<(Uuid, DateTime<Utc>, Value)> = sqlx::query_as(
-        "SELECT c.id,c.updated_at,jsonb_build_object('id',c.id,'kind',c.kind,'school_id',c.school_id,'low_account_id',c.low_account_id,'high_account_id',c.high_account_id,'updated_at',c.updated_at)
+    let statement = concat!(
+        "WITH scoped AS MATERIALIZED (
+         SELECT c.id,c.kind,c.school_id,c.low_account_id,c.high_account_id,c.official_identity_id,c.updated_at
          FROM dm_conversations c
          WHERE ($1::uuid IS NULL OR (c.school_id=$1 AND c.kind='peer'))
            AND ($2::uuid IS NULL OR c.school_id=$2)
@@ -198,10 +209,32 @@ async fn list(
            AND ($6::timestamptz IS NULL OR c.updated_at<=$6)
            AND ($7::timestamptz IS NULL OR (c.updated_at,c.id)<($7,$8))
            AND c.updated_at>=now()-interval '180 days'
-         ORDER BY c.updated_at DESC,c.id DESC LIMIT 21",
-    ).bind(scope).bind(filter.school_id).bind(filter.account_id).bind(&filter.kind)
-        .bind(filter.updated_from).bind(filter.updated_to).bind(time).bind(after.map(|(_, id)| id))
-        .fetch_all(&mut **tx).await?;
+         ORDER BY c.updated_at DESC,c.id DESC LIMIT CASE WHEN $9::text IS NULL THEN 21 END
+         )
+         SELECT c.id,c.updated_at,jsonb_build_object('id',c.id,'kind',c.kind,'school_id',c.school_id,
+           'school_name',s.name,'low_account_id',c.low_account_id,'high_account_id',c.high_account_id,
+           'updated_at',c.updated_at,'participants',identity.participants)
+         FROM scoped c LEFT JOIN schools s ON s.id=c.school_id\n",
+        include_str!("moderation-participants.sql"),
+        "
+         WHERE ($9::text IS NULL OR EXISTS (
+           SELECT 1 FROM jsonb_array_elements(identity.participants) AS participant
+           WHERE strpos(lower(participant->>'nickname'),lower($9))>0
+         ))
+         ORDER BY c.updated_at DESC,c.id DESC LIMIT 21"
+    );
+    let rows: Vec<(Uuid, DateTime<Utc>, Value)> = sqlx::query_as(statement)
+        .bind(scope)
+        .bind(filter.school_id)
+        .bind(filter.account_id)
+        .bind(&filter.kind)
+        .bind(filter.updated_from)
+        .bind(filter.updated_to)
+        .bind(time)
+        .bind(after.map(|(_, id)| id))
+        .bind(keyword)
+        .fetch_all(&mut **tx)
+        .await?;
     let next =
         (rows.len() > 20).then(|| cursor(&rows[19].1.to_rfc3339(), rows[19].0, actor.id, &key));
     let items: Vec<_> = rows
@@ -220,7 +253,11 @@ async fn view(
     input: ModerationView,
 ) -> Result<Value> {
     require(input.before_seq.is_none_or(|seq| seq > 0), "消息序号无效")?;
-    let school: Option<Uuid> = sqlx::query_scalar("SELECT school_id FROM dm_conversations WHERE id=$1 AND ($2::uuid IS NULL OR (school_id=$2 AND kind='peer')) AND updated_at>=now()-interval '180 days'")
+    let (school, participants): (Option<Uuid>, Value) = sqlx::query_as(concat!(
+        "SELECT c.school_id,identity.participants FROM dm_conversations c ",
+        include_str!("moderation-participants.sql"),
+        " WHERE c.id=$1 AND ($2::uuid IS NULL OR (c.school_id=$2 AND c.kind='peer')) AND c.updated_at>=now()-interval '180 days'"
+    ))
         .bind(id).bind(scope).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?;
     let scope_key = json!(scope);
     let (review_id, reason) = match (input.review_id, input.reason) {
@@ -264,7 +301,9 @@ async fn view(
     )
     .await?;
     let messages: Vec<_> = messages.into_iter().map(|(_, message)| message).collect();
-    Ok(json!({"id":id,"review_id":review_id,"messages":messages,"next_before_seq":next}))
+    Ok(
+        json!({"id":id,"review_id":review_id,"participants":participants,"messages":messages,"next_before_seq":next}),
+    )
 }
 
 pub(super) async fn execute(

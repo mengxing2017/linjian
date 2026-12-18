@@ -145,16 +145,17 @@ paths:
         - { $ref: '#/components/parameters/After' }
         - { name: school_id, in: query, schema: { type: string, format: uuid } }
         - { name: account_id, in: query, schema: { type: string, format: uuid } }
+        - { name: participant_keyword, in: query, schema: { type: string, maxLength: 100 }, description: Case-insensitive substring of a visible participant nickname. }
         - { name: kind, in: query, schema: { type: string, enum: [peer, official] } }
         - { name: updated_from, in: query, schema: { type: string, format: date-time } }
         - { name: updated_to, in: query, schema: { type: string, format: date-time } }
       responses: &moderationPages
-        '200': { $ref: '#/components/responses/Page' }
+        '200': { $ref: '#/components/responses/ModerationConversations' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
-      description: Lists metadata only, with kind, school_id, low_account_id, high_account_id and updated_at.
+      description: Lists conversation and current participant metadata only, ordered by updated_at and id descending. The cursor is scoped to the reviewer and filters.
   /api/v1/schools/{school}/direct-message-moderation/conversations:
     parameters: &moderationSchool
       - { name: school, in: path, required: true, schema: { type: string, format: uuid } }
@@ -194,8 +195,13 @@ paths:
                         reason: { type: string, minLength: 1, maxLength: 500 }
                         review_id: { type: string, format: uuid }
                         before_seq: { type: integer, minimum: 1 }
-      responses: *moderationResponses
-      description: Returns review_id, messages with id, seq, sender_principal_id, created_at and nullable text, and nullable next_before_seq. Each successful page is audited before returning text.
+      responses: &moderationViewResponses
+        '200': { $ref: '#/components/responses/ModerationView' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+      description: Each successful page is audited before returning text.
   /api/v1/schools/{school}/direct-message-moderation/conversations/{id}/view:
     parameters:
       - { name: school, in: path, required: true, schema: { type: string, format: uuid } }
@@ -205,7 +211,7 @@ paths:
       security: [{ adminCookie: [] }]
       parameters: *moderationBrowserWrite
       requestBody: *moderationView
-      responses: *moderationResponses
+      responses: *moderationViewResponses
       description: Records and returns a page of messages only for an ordinary conversation owned by the path school.
   /api/v1/schools/{school}/relationships:
     parameters: &schoolParameters
@@ -528,6 +534,31 @@ components:
                     required: [through_seq]
                     properties: { through_seq: { type: integer, minimum: 1, description: Must exist in this conversation. The cursor never regresses. } }
   schemas:
+    ModerationParticipant:
+      type: object
+      additionalProperties: false
+      required: [principal_id, nickname, avatar_url, kind]
+      properties:
+        principal_id: { type: string, format: uuid }
+        nickname: { type: string }
+        avatar_url: { type: [string, 'null'], description: Same-origin profile avatar path subject to its own access controls. }
+        kind: { enum: [account, official] }
+    ModerationParticipants:
+      type: array
+      minItems: 2
+      maxItems: 2
+      items: { $ref: '#/components/schemas/ModerationParticipant' }
+      description: First the low account, then the high account or the official identity.
+    ModerationMessage:
+      type: object
+      additionalProperties: false
+      required: [id, seq, sender_principal_id, text, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        seq: { type: integer, minimum: 1 }
+        sender_principal_id: { type: string, format: uuid }
+        text: { type: [string, 'null'], description: Null when the body was cleared or is outside the allowed retention period. }
+        created_at: { type: string, format: date-time }
     Text:
       type: string
       minLength: 1
@@ -554,6 +585,67 @@ components:
         replayed: { type: boolean }
         operator_account_id: { type: [string, 'null'], format: uuid, description: Authorized platform detail/evidence only; omitted from miniapp responses. }
   responses:
+    ModerationConversations:
+      description: Page of up to 20 authorized conversations with participant metadata.
+      headers: { Cache-Control: { schema: { const: 'private, no-store' } } }
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data:
+                type: array
+                items:
+                  type: object
+                  required: [type, id, attributes]
+                  properties:
+                    type: { const: direct-message-moderation-conversations }
+                    id: { type: string, format: uuid }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [school_id, school_name, kind, low_account_id, high_account_id, updated_at, participants]
+                      properties:
+                        school_id: { type: [string, 'null'], format: uuid }
+                        school_name: { type: [string, 'null'] }
+                        kind: { enum: [peer, official] }
+                        low_account_id: { type: string, format: uuid }
+                        high_account_id: { type: [string, 'null'], format: uuid }
+                        updated_at: { type: string, format: date-time }
+                        participants: { $ref: '#/components/schemas/ModerationParticipants' }
+              meta:
+                type: object
+                required: [next_cursor]
+                properties:
+                  next_cursor: { type: [string, 'null'] }
+    ModerationView:
+      description: Audited page of messages ordered by seq descending with current participant metadata.
+      headers: { Cache-Control: { schema: { const: 'private, no-store' } } }
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [type, id, attributes]
+                properties:
+                  type: { const: direct-message-moderation-views }
+                  id: { type: string, format: uuid }
+                  attributes:
+                    type: object
+                    additionalProperties: false
+                    required: [review_id, participants, messages, next_before_seq]
+                    properties:
+                      review_id: { type: string, format: uuid }
+                      participants: { $ref: '#/components/schemas/ModerationParticipants' }
+                      messages:
+                        type: array
+                        maxItems: 50
+                        items: { $ref: '#/components/schemas/ModerationMessage' }
+                      next_before_seq: { type: [integer, 'null'], minimum: 1 }
     Resource:
       description: JSON:API resource; message timeline attributes contain conversation, items and has_more. Reports list is a JSON:API collection. No private operator or internal basis in miniapp responses.
       headers: { Cache-Control: { schema: { const: 'private, no-store' } } }

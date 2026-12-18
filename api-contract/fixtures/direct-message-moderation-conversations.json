@@ -1,0 +1,19 @@
+{
+  "data": [{
+    "type": "direct-message-moderation-conversations",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "attributes": {
+      "kind": "official",
+      "school_id": null,
+      "school_name": null,
+      "low_account_id": "00000000-0000-4000-8000-000000000003",
+      "high_account_id": null,
+      "updated_at": "2026-12-18T00:00:00Z",
+      "participants": [
+        { "principal_id": "00000000-0000-4000-8000-000000000003", "kind": "account", "nickname": "林晓", "avatar_url": "/api/v1/miniapp/default-avatar-assets/student-v1-07" },
+        { "principal_id": "00000000-0000-4000-8000-000000000004", "kind": "official", "nickname": "邻间管理号", "avatar_url": null }
+      ]
+    }
+  }],
+  "meta": { "next_cursor": null }
+}

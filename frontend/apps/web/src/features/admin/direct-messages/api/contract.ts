@@ -1,4 +1,5 @@
 export { createDirectMessagesClient, normalizeMessageText } from '@linjian/api-contract/direct-messages'
 export type { Agent, Conversation, DirectMessage, DirectMessageReport, MessageDraft, OfficialContact } from '@linjian/api-contract/direct-messages'
-export type { DirectMessageSettings, DirectMessageSettingsChange, ModerationConversation, ModerationFilter, ModerationTimeline } from '@linjian/api-contract/direct-messages'
+export type { DirectMessageSettings, DirectMessageSettingsChange, ModerationConversation, ModerationFilter, ModerationParticipant, ModerationTimeline } from '@linjian/api-contract/direct-messages'
+export { ApiError } from '@linjian/api-contract/http'
 export type { DirectMessageModerator, DirectMessageModeratorStatus } from '@linjian/api-contract/direct-messages'

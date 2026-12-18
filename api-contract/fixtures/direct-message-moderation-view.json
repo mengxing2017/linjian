@@ -1,0 +1,21 @@
+{
+  "data": {
+    "type": "direct-message-moderation-views",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "attributes": {
+      "review_id": "00000000-0000-4000-8000-000000000002",
+      "participants": [
+        { "principal_id": "00000000-0000-4000-8000-000000000003", "kind": "account", "nickname": "林晓", "avatar_url": "/api/v1/miniapp/default-avatar-assets/student-v1-07" },
+        { "principal_id": "00000000-0000-4000-8000-000000000004", "kind": "official", "nickname": "邻间管理号", "avatar_url": null }
+      ],
+      "messages": [{
+        "id": "00000000-0000-4000-8000-000000000005",
+        "sender_principal_id": "00000000-0000-4000-8000-000000000004",
+        "seq": 1,
+        "text": null,
+        "created_at": "2026-12-18T00:00:00Z"
+      }],
+      "next_before_seq": null
+    }
+  }
+}

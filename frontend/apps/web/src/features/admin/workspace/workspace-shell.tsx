@@ -145,7 +145,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     if (tab === 'source-bindings' && school) {
       return <SourceBindings key={school.id} school={school.id} readOnly={!user.platform_admin} />
     }
-    if (tab === 'direct-message-moderation') return <DirectMessageModeration key={`${user.id}:${user.platform_admin ? 'platform' : school?.id}`} school={user.platform_admin ? undefined : school?.id} />
+    if (tab === 'direct-message-moderation') return <DirectMessageModeration key={`${user.id}:${user.platform_admin ? 'platform' : school?.id}`} school={user.platform_admin ? undefined : school?.id} schools={visibleSchools} />
     if (user.platform_admin) {
       switch (tab) {
         case 'direct-message-settings':

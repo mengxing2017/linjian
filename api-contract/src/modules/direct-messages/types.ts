@@ -75,14 +75,24 @@ export interface DirectMessageModerator {
 export interface ModerationFilter {
   school_id?: string
   account_id?: string
+  participant_keyword?: string
   kind?: 'peer' | 'official'
   updated_from?: string
   updated_to?: string
 }
 
+export interface ModerationParticipant {
+  principal_id: string
+  nickname: string
+  avatar_url: string | null
+  kind: 'account' | 'official'
+}
+
 export interface ModerationConversation {
   id: string
   school_id: string | null
+  school_name?: string | null
+  participants?: [ModerationParticipant, ModerationParticipant]
   kind: 'peer' | 'official'
   low_account_id: string
   high_account_id: string | null
@@ -92,6 +102,7 @@ export interface ModerationConversation {
 export interface ModerationTimeline {
   id: string
   review_id: string
+  participants?: [ModerationParticipant, ModerationParticipant]
   messages: Pick<DirectMessage, 'id' | 'seq' | 'sender_principal_id' | 'created_at' | 'text'>[]
   next_before_seq: number | null
 }

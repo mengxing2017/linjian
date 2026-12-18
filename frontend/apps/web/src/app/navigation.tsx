@@ -57,7 +57,6 @@ export interface NavigationItem {
 export const navigation: NavigationItem[] = [
   { key: 'official-direct-messages', label: '管理号私信', description: '授权管理号单聊与最小举报证据审核。', domain: 'administration', scope: 'global', capability: 'global.manage', icon: <MessageOutlined /> },
   { key: 'direct-message-settings', label: '私信设置', description: '管理全站私信开关及平台查阅授权。', domain: 'administration', scope: 'global', capability: 'global.manage', icon: <MessageOutlined /> },
-  { key: 'direct-message-moderation', label: '私信监管', description: '按会话和监管事由查阅私信。', domain: 'forum', scope: 'selectable', capability: 'school.admin', icon: <MessageOutlined /> },
   { key: 'statistics', label: '统计概览', description: '查看所选范围的核心指标。', domain: 'statistics', scope: 'selectable', capability: 'resources.read', icon: <DashboardOutlined /> },
   { key: 'statistics-content', label: '内容统计', description: '查看帖子、评论与内容参与趋势。', domain: 'statistics', scope: 'selectable', capability: 'resources.read', icon: <BarChartOutlined /> },
   { key: 'statistics-registration', label: '注册统计', description: '查看新增与累计注册趋势。', domain: 'statistics', scope: 'selectable', capability: 'resources.read', icon: <UserAddOutlined /> },
@@ -86,6 +85,7 @@ export const navigation: NavigationItem[] = [
   },
   { key: 'blocked-words', icon: <StopOutlined />, label: '学校屏蔽词管理', description: '维护本校屏蔽词，查看对本校生效的平台规则。', domain: 'forum', scope: 'school', capability: 'school.read' },
   { key: 'platform-blocked-words', icon: <GlobalOutlined />, label: '平台屏蔽词管理', description: '管理所有学校共用的屏蔽词。', domain: 'forum', scope: 'global', capability: 'global.manage' },
+  { key: 'direct-message-moderation', label: '私信监管', description: '按会话和监管事由查阅私信。', domain: 'forum', scope: 'selectable', capability: 'school.admin', icon: <MessageOutlined /> },
   { key: 'group-qrcodes', label: '首页运营弹窗', description: '管理公告、海报及二维码弹窗。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <QrcodeOutlined /> },
   { key: 'home-entry-config', label: '首页快捷入口', description: '管理小程序首页单行快捷入口。', domain: 'operations', scope: 'school', capability: 'global.manage', icon: <CompassOutlined /> },
   { key: 'home-banners', label: '首页广告位', description: '管理首页广告及曝光点击统计。', domain: 'operations', scope: 'selectable', capability: 'resources.read', icon: <PictureOutlined /> },

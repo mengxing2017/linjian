@@ -1,115 +1,131 @@
-import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, DatePicker, Input, List, Select, Space, Typography } from 'antd'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Alert, Button, DatePicker, Input, Select } from 'antd'
 import { formatAdminDateTime } from '../../../shared/format-date'
-import { directMessagesApi, type ModerationConversation, type ModerationFilter, type ModerationTimeline } from './api'
+import { directMessagesApi, type ModerationConversation, type ModerationFilter } from './api'
+import { ConversationIdentity, ModerationReview, schoolLabel } from './moderation-review'
+import './moderation.css'
 
-const messageOf = (cause: unknown) => cause instanceof Error ? cause.message : '操作失败，请重试'
+type SchoolOption = { id: string; name: string }
+type Props = { school?: string; schools?: SchoolOption[] }
+type ListRequest = { filters: ModerationFilter; after?: string }
 
-export function DirectMessageModeration({ school }: { school?: string }) {
+function ModerationFilters({ school, schools, onSearch }: Props & { onSearch: (filters: ModerationFilter) => void }) {
   const [filters, setFilters] = useState<ModerationFilter>({})
-  const [applied, setApplied] = useState<ModerationFilter>({})
+  const [dateReset, setDateReset] = useState(0)
+  return <form className="dm-mod__filters" onSubmit={event => {
+    event.preventDefault()
+    onSearch({ ...filters, participant_keyword: filters.participant_keyword?.trim() || undefined, account_id: filters.account_id?.trim() || undefined })
+  }}>
+    {!school && <div className="dm-mod__field">
+      <label htmlFor="dm-mod-school">归属学校</label>
+      <Select id="dm-mod-school" value={filters.school_id} placeholder="全部学校" allowClear showSearch optionFilterProp="label"
+        options={schools?.map(item => ({ value: item.id, label: item.name }))}
+        onChange={school_id => setFilters({ ...filters, school_id })} />
+    </div>}
+    <label className="dm-mod__field">参与者昵称
+      <Input value={filters.participant_keyword ?? ''} placeholder="输入昵称" onChange={event => setFilters({ ...filters, participant_keyword: event.target.value })} />
+    </label>
+    <label className="dm-mod__field">参与者账号 ID
+      <Input value={filters.account_id ?? ''} placeholder="完整账号 ID" onChange={event => setFilters({ ...filters, account_id: event.target.value })} />
+    </label>
+    {!school && <div className="dm-mod__field">
+      <label htmlFor="dm-mod-kind">会话类型</label>
+      <Select id="dm-mod-kind" value={filters.kind} placeholder="全部类型" allowClear
+        options={[{ value: 'peer', label: '普通会话' }, { value: 'official', label: '管理号会话' }]}
+        onChange={kind => setFilters({ ...filters, kind })} />
+    </div>}
+    <div className="dm-mod__field">
+      <label htmlFor="dm-mod-activity-start">最近活动（北京时间）</label>
+      <DatePicker.RangePicker key={dateReset} id={{ start: 'dm-mod-activity-start', end: 'dm-mod-activity-end' }}
+        showTime allowEmpty={[true, true]} placeholder={['最早活动时间', '最晚活动时间']}
+        onChange={dates => setFilters({ ...filters,
+          updated_from: dates?.[0]?.format('YYYY-MM-DDTHH:mm:ss+08:00'),
+          updated_to: dates?.[1]?.format('YYYY-MM-DDTHH:mm:ss+08:00'),
+        })} />
+    </div>
+    <div className="dm-mod__actions">
+      <Button type="primary" htmlType="submit">查询会话</Button>
+      <Button onClick={() => { setFilters({}); setDateReset(value => value + 1); onSearch({}) }}>重置</Button>
+    </div>
+  </form>
+}
+
+export function DirectMessageModeration(props: Props) {
+  return <ModerationWorkspace key={props.school ?? 'platform'} {...props} />
+}
+
+function ModerationWorkspace({ school, schools }: Props) {
+  const [request, setRequest] = useState<ListRequest>({ filters: {} })
   const [rows, setRows] = useState<ModerationConversation[]>([])
   const [next, setNext] = useState<string | null>(null)
   const [selected, setSelected] = useState<ModerationConversation>()
-  const [reason, setReason] = useState('')
-  const [timeline, setTimeline] = useState<ModerationTimeline>()
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const flight = useRef<AbortController | undefined>(undefined)
+  const [loading, setLoading] = useState(true)
+  const list = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  const listPosition = useRef(0)
+  const restoreFocus = useRef(false)
 
-  function resetView() {
-    flight.current?.abort()
-    flight.current = undefined
-    setBusy(false)
-    setTimeline(undefined)
-    setReason('')
-    setError('')
-  }
-
-  async function run(operation: (signal: AbortSignal) => Promise<void>) {
-    flight.current?.abort()
+  useEffect(() => {
     const controller = new AbortController()
-    flight.current = controller
-    setBusy(true)
-    setError('')
-    try {
-      await operation(controller.signal)
-    } catch (cause) {
-      if (!controller.signal.aborted) {
-        setTimeline(undefined)
-        setError(messageOf(cause))
-      }
-    } finally {
-      if (flight.current === controller) {
-        flight.current = undefined
-        setBusy(false)
-      }
-    }
-  }
-
-  function load(filtersToUse: ModerationFilter, after?: string) {
-    return run(async signal => {
-      const result = await directMessagesApi.moderationList(school, filtersToUse, after, signal)
+    const { signal } = controller
+    void directMessagesApi.moderationList(school, request.filters, request.after, signal).then(result => {
       if (signal.aborted) return
       setRows(result.items)
       setNext(result.next_cursor)
+    }).catch(() => {
+      if (!signal.aborted) setError('会话加载失败，请重试。')
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false)
     })
-  }
+    return () => controller.abort()
+  }, [school, request])
 
-  useEffect(() => {
-    void load({})
-    return () => flight.current?.abort()
-  }, [school])
+  useLayoutEffect(() => {
+    if (!selected && restoreFocus.current) {
+      restoreFocus.current = false
+      if (list.current) list.current.scrollTop = listPosition.current
+      opener.current?.focus()
+    }
+  }, [selected])
 
-  function search() {
-    resetView()
+  function load(filters: ModerationFilter, after?: string) {
     setSelected(undefined)
     setRows([])
     setNext(null)
-    setApplied(filters)
-    void load(filters)
+    setError('')
+    setLoading(true)
+    if (list.current) list.current.scrollTop = 0
+    setRequest({ filters, after })
   }
 
-  function read(older = false) {
-    if (!selected) return
-    const input = older && timeline?.next_before_seq
-      ? { review_id: timeline.review_id, before_seq: timeline.next_before_seq }
-      : { reason: reason.trim() }
-    return run(async signal => {
-      const result = await directMessagesApi.moderationView(school, selected.id, input, signal)
-      if (signal.aborted) return
-      setTimeline(result)
-      setReason('')
-    })
-  }
-
-  return <Space orientation="vertical" style={{ width: '100%' }}>
-    {error && <Alert type="error" title={error} />}
-    <Card title="私信会话">
-      <Space wrap>
-        {!school && <Input aria-label="筛选学校 ID" placeholder="学校 ID" onChange={event => setFilters({ ...filters, school_id: event.target.value.trim() || undefined })} />}
-        <Input aria-label="筛选参与者账号 ID" placeholder="参与者账号 ID" onChange={event => setFilters({ ...filters, account_id: event.target.value.trim() || undefined })} />
-        {!school && <Select aria-label="会话类型" placeholder="会话类型" allowClear options={[{ value: 'peer', label: '普通会话' }, { value: 'official', label: '管理号会话' }]} onChange={kind => setFilters({ ...filters, kind })} />}
-        <DatePicker.RangePicker showTime placeholder={['最早活动时间', '最晚活动时间']} onChange={dates => setFilters({ ...filters, updated_from: dates?.[0]?.toISOString(), updated_to: dates?.[1]?.toISOString() })} />
-        <Button loading={busy} onClick={search}>查询会话</Button>
-      </Space>
-      <List dataSource={rows} renderItem={item => <List.Item actions={[<Button key="view" onClick={() => { resetView(); setSelected(item) }}>查看正文</Button>]}>
-        <List.Item.Meta title={item.id} description={`${item.school_id ?? '平台管理号'} · ${item.low_account_id}${item.high_account_id ? ` / ${item.high_account_id}` : ''} · ${formatAdminDateTime(item.updated_at)}`} />
-      </List.Item>} />
-      {next && <Button disabled={busy} onClick={() => { resetView(); setSelected(undefined); void load(applied, next) }}>下一页会话</Button>}
-    </Card>
-    {selected && <Card title={`会话 ${selected.id}`} extra={<Button onClick={() => { resetView(); setSelected(undefined) }}>关闭正文</Button>}>
-      {!timeline && <Space orientation="vertical" style={{ width: '100%' }}>
-        <Input.TextArea aria-label="查阅事由" placeholder="填写监管查阅事由" value={reason} maxLength={500} onChange={event => setReason(event.target.value)} />
-        <Button disabled={!reason.trim()} loading={busy} onClick={() => void read()}>记录事由并查阅</Button>
-      </Space>}
-      {timeline && <>
-        <List dataSource={timeline.messages} renderItem={message => <List.Item><Space orientation="vertical">
-          <Typography.Text type="secondary">#{message.seq} · {message.sender_principal_id} · {formatAdminDateTime(message.created_at)}</Typography.Text>
-          <Typography.Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.text ?? '正文已清理或超过可查阅期限'}</Typography.Text>
-        </Space></List.Item>} />
-        {timeline.next_before_seq && <Button loading={busy} onClick={() => void read(true)}>查阅更早消息</Button>}
-      </>}
-    </Card>}
-  </Space>
+  return <div className="dm-mod" data-reading={Boolean(selected)}>
+    <div className="dm-mod__search"><ModerationFilters school={school} schools={schools} onSearch={load} /></div>
+    <div className="dm-mod__workspace">
+      <section className="dm-mod__panel dm-mod__list" aria-labelledby="dm-mod-list-title">
+        <header className="dm-mod__heading"><h2 id="dm-mod-list-title">会话列表</h2><span className="dm-mod__quiet" role="status">{loading ? '正在加载会话…' : !error && `本页 ${rows.length} 条`}</span></header>
+        <div className="dm-mod__rows" ref={list}>
+          {rows.map(row => <button key={row.id} type="button" className="dm-mod__row" aria-pressed={selected?.id === row.id}
+            onClick={event => {
+              opener.current = event.currentTarget
+              listPosition.current = list.current?.scrollTop ?? 0
+              setSelected(row)
+            }}>
+            <ConversationIdentity conversation={row} />
+            <span className="dm-mod__quiet">{schoolLabel(row)} · {row.kind === 'official' ? '管理号会话' : '普通会话'} · {formatAdminDateTime(row.updated_at)}</span>
+          </button>)}
+          {!loading && !error && !rows.length && <p className="dm-mod__body">没有符合筛选条件的会话</p>}
+          {error && <div className="dm-mod__body"><Alert type="error" title={error}
+            action={<Button onClick={() => load(request.filters, request.after)}>重试加载会话</Button>} /></div>}
+        </div>
+        {next && <div className="dm-mod__body"><Button onClick={() => load(request.filters, next)}>下一页会话</Button></div>}
+      </section>
+      <section className="dm-mod__panel dm-mod__detail" aria-label="会话查阅">
+        {selected ? <ModerationReview key={selected.id} school={school} conversation={selected} onClose={() => {
+          restoreFocus.current = true
+          setSelected(undefined)
+        }} /> : <div className="dm-mod__gate"><h2>选择一条会话</h2><p className="dm-mod__quiet">可按参与者或最近活动时间定位。</p></div>}
+      </section>
+    </div>
+  </div>
 }

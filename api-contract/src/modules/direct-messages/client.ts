@@ -26,14 +26,21 @@ function readModerator(value: unknown): DirectMessageModerator {
   if (!object(value) || !id(value.id) || typeof value.username !== 'string' || !value.username.trim() || typeof value.display_name !== 'string' || typeof value.can_view !== 'boolean') return invalidDocument()
   return value as unknown as DirectMessageModerator
 }
+function validModerationParticipants(value: unknown) {
+  return value === undefined || (Array.isArray(value) && value.length === 2 && value.every(participant =>
+    object(participant) && id(participant.principal_id) && typeof participant.nickname === 'string' &&
+    nullableString(participant.avatar_url) && (participant.kind === 'account' || participant.kind === 'official')))
+}
 function readModerationConversation(value: unknown): ModerationConversation {
   if (!object(value) || !id(value.id) || !id(value.low_account_id) || typeof value.updated_at !== 'string') return invalidDocument()
   if (value.kind === 'peer' ? !id(value.school_id) || !id(value.high_account_id) : value.kind !== 'official' || value.school_id !== null || value.high_account_id !== null) return invalidDocument()
+  if ((value.school_name !== undefined && !nullableString(value.school_name)) || !validModerationParticipants(value.participants)) return invalidDocument()
   return value as unknown as ModerationConversation
 }
 function readModerationTimeline(value: ModerationTimeline): ModerationTimeline {
   if (!object(value) || !id(value.id) || !id(value.review_id) || !Array.isArray(value.messages) || (value.next_before_seq !== null && (!natural(value.next_before_seq) || value.next_before_seq === 0))) return invalidDocument()
   if (value.messages.some(message => !object(message) || !id(message.id) || !id(message.sender_principal_id) || !natural(message.seq) || message.seq === 0 || !nullableString(message.text) || typeof message.created_at !== 'string')) return invalidDocument()
+  if (!validModerationParticipants(value.participants)) return invalidDocument()
   return value
 }
 export function normalizeMessageText(value: string): string {

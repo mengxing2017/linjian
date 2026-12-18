@@ -1,5 +1,5 @@
 export { directMessagesApi } from './client'
-export { normalizeMessageText } from './contract'
+export { ApiError, normalizeMessageText } from './contract'
 export type { Agent, Conversation, DirectMessage, DirectMessageReport, MessageDraft, OfficialContact } from './contract'
-export type { DirectMessageSettings, DirectMessageSettingsChange, ModerationConversation, ModerationFilter, ModerationTimeline } from './contract'
+export type { DirectMessageSettings, DirectMessageSettingsChange, ModerationConversation, ModerationFilter, ModerationParticipant, ModerationTimeline } from './contract'
 export type { DirectMessageModerator, DirectMessageModeratorStatus } from './contract'

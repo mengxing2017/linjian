@@ -135,6 +135,7 @@ pub struct ModeratorGrant {
 pub struct ModerationQuery {
     pub school_id: Option<Uuid>,
     pub account_id: Option<Uuid>,
+    pub participant_keyword: Option<String>,
     pub kind: Option<String>,
     pub updated_from: Option<chrono::DateTime<chrono::Utc>>,
     pub updated_to: Option<chrono::DateTime<chrono::Utc>>,
