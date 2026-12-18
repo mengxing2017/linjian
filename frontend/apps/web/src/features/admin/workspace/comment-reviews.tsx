@@ -113,9 +113,9 @@ function CommentRowActions({ record, school, refresh, reloadList }: {
     {dialogs.contextHolder}
     <Space size={0}>
       <Button type="link" disabled={disabled || !can('content.comment.visibility')} onClick={() => void act('visibility')}>
-        {hidden ? '设为正常' : '隐藏评论'}
+        {hidden ? '设为正常' : '隐藏'}
       </Button>
-      <Button type="link" danger disabled={disabled || !can('content.comment.delete')} onClick={() => void act('delete')}>删除评论</Button>
+      <Button type="link" danger disabled={disabled || !can('content.comment.delete')} onClick={() => void act('delete')}>删除</Button>
     </Space>
     {error && <Alert type="error" title={error} />}
     {conflict && <Alert type="warning" title="评论已变更，请刷新列表后核对。" />}
