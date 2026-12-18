@@ -5,7 +5,7 @@ import { schoolChangesApi, type SchoolChangeDocument, type SchoolChangePolicy, t
 import { createSubmissionKeys } from './submission'
 import { session, restoreSession, login } from '../../../../features/identity/session'
 import { schoolsApi } from '../../../../features/school-context/api'
-import { schoolDirectoryDisplay, type SchoolChoice } from '../../../../features/school-context/school-directory-display'
+import { schoolDirectoryDisplay, type SchoolChoice } from '../school-context/school-directory-display'
 import { displayDenied } from '../../../../shared/display-snapshots'
 import { miniappUserApi } from '../../../../features/miniapp-users/api'
 import { credentials } from '../../../../app/credentials'

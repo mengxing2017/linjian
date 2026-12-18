@@ -1,5 +1,5 @@
-import { displayApiOrigin } from '../../app/api-origin'
-import { createDisplaySnapshots } from '../../shared/display-snapshots'
+import { displayApiOrigin } from '../../../../app/api-origin'
+import { createDisplaySnapshots } from '../../../../shared/display-snapshots'
 
 export type SchoolChoice = { id: string; name: string }
 type DirectoryDisplay = { items: SchoolChoice[]; more: boolean }
