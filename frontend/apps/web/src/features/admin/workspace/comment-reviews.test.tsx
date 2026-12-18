@@ -52,8 +52,8 @@ it('requires reloading a conflicted comment before submitting its new revision',
   expect(within(footer).getByRole('button', { name: '通过审核' })).toBeTruthy()
   expect(within(footer).getByRole('button', { name: '撤销审核' })).toBeTruthy()
   expect(row.queryByRole('button', { name: /^拒\s*绝$/ })).toBeNull()
-  expect(detail.queryByRole('button', { name: '隐藏评论' })).toBeNull()
-  expect(detail.queryByRole('button', { name: '删除评论' })).toBeNull()
+  expect(detail.queryByRole('button', { name: /^隐\s*藏$/ })).toBeNull()
+  expect(detail.queryByRole('button', { name: /^删\s*除$/ })).toBeNull()
   fireEvent.click(reject)
   await detail.findByText('内容已变更，请重新加载并核对全文。')
   expect(detail.getByRole('button', { name: /^拒\s*绝$/ })).toHaveProperty('disabled', true)
@@ -73,7 +73,7 @@ it('requires reloading a conflicted comment before submitting its new revision',
 })
 
 it.each([
-  ['visible', '隐藏评论', 'hidden'],
+  ['visible', /^隐\s*藏$/, 'hidden'],
   ['hidden', '设为正常', 'visible'],
 ] as const)('changes %s visibility without submitting a moderation decision', async (visibility, action, target) => {
   vi.mocked(workspace.list).mockResolvedValue({ items: [{
@@ -88,7 +88,7 @@ it.each([
   vi.mocked(workspace.list).mockResolvedValue({ items: [{ id: 'comment', content: '评论正文', audit_status: 'rejected', visibility: target, revision: 8 }] })
   fireEvent.click(row.getByRole('button', { name: action }))
   await waitFor(() => expect(workspace.setCommentVisibility).toHaveBeenCalledWith('school', 'comment', { revision: 7, visibility: target, reason: '已核对评论' }))
-  await row.findByRole('button', { name: target === 'hidden' ? '设为正常' : '隐藏评论' })
+  await row.findByRole('button', { name: target === 'hidden' ? '设为正常' : /^隐\s*藏$/ })
   expect(workspace.commentDetail).not.toHaveBeenCalled()
   expect(workspace.mutate).not.toHaveBeenCalled()
   expect(refresh).toHaveBeenCalledOnce()
@@ -116,7 +116,7 @@ it('deletes a confirmed comment with its current revision and refreshes the list
   vi.mocked(workspace.deleteComment).mockResolvedValue(null)
   const { row, actions, refresh } = await renderDeletionRow()
   vi.mocked(workspace.list).mockResolvedValue({ items: [] })
-  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
+  fireEvent.click(actions.getByRole('button', { name: /^删\s*除$/ }))
   await waitFor(() => expect(workspace.deleteComment).toHaveBeenCalledWith('school', { id: 'comment', revision: 7, reason: '已核对评论' }))
   await waitFor(() => expect(row.isConnected).toBe(false))
   expect(refresh).toHaveBeenCalledOnce()
@@ -125,7 +125,7 @@ it('deletes a confirmed comment with its current revision and refreshes the list
 it('keeps a comment when deletion confirmation is cancelled', async () => {
   confirm.mockResolvedValue(false)
   const { actions, refresh } = await renderDeletionRow()
-  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
+  fireEvent.click(actions.getByRole('button', { name: /^删\s*除$/ }))
   await waitFor(() => expect(confirm).toHaveBeenCalledOnce())
   expect(workspace.deleteComment).not.toHaveBeenCalled()
   expect(refresh).not.toHaveBeenCalled()
@@ -136,7 +136,7 @@ it.each([
   { permissions: ['content.comment.delete'], status: 'hidden' },
 ] as const)('disables deletion when permission or school state prevents writes: %j', async options => {
   const { actions } = await renderDeletionRow(options)
-  expect(actions.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', true)
+  expect(actions.getByRole('button', { name: /^删\s*除$/ })).toHaveProperty('disabled', true)
   expect(workspace.deleteComment).not.toHaveBeenCalled()
 })
 
@@ -144,15 +144,15 @@ it('requires reloading after a deletion conflict and uses the updated revision',
   confirm.mockResolvedValue(true)
   vi.mocked(workspace.deleteComment).mockRejectedValueOnce(Object.assign(new Error('版本冲突'), { status: 409 })).mockResolvedValueOnce(null)
   const { actions, row } = await renderDeletionRow()
-  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
+  fireEvent.click(actions.getByRole('button', { name: /^删\s*除$/ }))
   await actions.findByText('评论已变更，请刷新列表后核对。')
-  expect(actions.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', true)
+  expect(actions.getByRole('button', { name: /^删\s*除$/ })).toHaveProperty('disabled', true)
   vi.mocked(workspace.list).mockResolvedValue({ items: [{ id: 'comment', content: '更新的评论', revision: 8 }] })
   fireEvent.click(actions.getByRole('button', { name: '刷新列表' }))
   await actions.findByText('更新的评论')
-  await waitFor(() => expect(actions.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', false))
+  await waitFor(() => expect(actions.getByRole('button', { name: /^删\s*除$/ })).toHaveProperty('disabled', false))
   vi.mocked(workspace.list).mockResolvedValue({ items: [] })
-  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
+  fireEvent.click(actions.getByRole('button', { name: /^删\s*除$/ }))
   await waitFor(() => expect(workspace.deleteComment).toHaveBeenLastCalledWith('school', { id: 'comment', revision: 8, reason: '已核对评论' }))
   await waitFor(() => expect(row.isConnected).toBe(false))
 })
@@ -162,9 +162,9 @@ it('retries a failed refresh without deleting the comment again', async () => {
   vi.mocked(workspace.deleteComment).mockResolvedValue(null)
   const refresh = vi.fn().mockRejectedValueOnce(new Error('刷新失败')).mockResolvedValue(undefined)
   const { actions, row } = await renderDeletionRow({ refresh })
-  fireEvent.click(actions.getByRole('button', { name: '删除评论' }))
+  fireEvent.click(actions.getByRole('button', { name: /^删\s*除$/ }))
   await actions.findByText('评论已删除，列表刷新失败，请重试刷新')
-  expect(actions.getByRole('button', { name: '删除评论' })).toHaveProperty('disabled', true)
+  expect(actions.getByRole('button', { name: /^删\s*除$/ })).toHaveProperty('disabled', true)
   vi.mocked(workspace.list).mockResolvedValue({ items: [] })
   fireEvent.click(actions.getByRole('button', { name: '重试刷新' }))
   await waitFor(() => expect(row.isConnected).toBe(false))
