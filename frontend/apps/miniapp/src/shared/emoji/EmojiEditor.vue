@@ -6,7 +6,7 @@ const props = withDefaults(defineProps<{
   modelValue: string; school: string; limit: number; disabled?: boolean; focus?: boolean;
   placeholder?: string; active?: boolean; mode?: 'plain' | 'post' | 'comment';
   submitLabel?: string; submitDisabled?: boolean; submitting?: boolean; postCanvas?: boolean;
-  layout?: 'internal' | 'external'; inputMaxHeight?: number; emojiPanelHeight?: number;
+  layout?: 'internal' | 'external'; inputMaxHeight?: number; emojiPanelHeight?: number; allowEmptySubmit?: boolean;
 }>(), { active: true, mode: 'plain', submitLabel: '发送', layout: 'internal' })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; blur: []; submit: [value: string]; 'keyboard-height': [height: number]; 'panel-change': [open: boolean] }>()
 const open = ref(false), focused = ref(!!props.focus), keyboardHeight = ref(0)
@@ -92,7 +92,7 @@ function submit(raw: unknown) {
   if (props.disabled || props.submitDisabled || props.submitting || submitLocked.value || !props.active) return
   const value = (raw as { detail?: { value?: { content?: string } } }).detail?.value?.content
   if (!open.value && typeof value === 'string') update(value)
-  if (!draft.value.trim() || over.value) return
+  if ((!props.allowEmptySubmit && !draft.value.trim()) || over.value) return
   submitLocked.value = true
   emit('submit', draft.value)
   void nextTick(() => { if (!props.submitting) submitLocked.value = false })
@@ -121,7 +121,7 @@ onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
         <button v-if="!postCanvas" class="emoji-toolbar-button" size="mini" :disabled="disabled || submitting" :aria-label="open ? '返回键盘' : '选择表情'" @touchstart="captureSelection" @tap="toggle">{{ open ? '键盘' : '表情' }}</button>
         <slot name="tools" />
         <text v-if="!postCanvas && (external || count > limit * .9)" class="composer-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
-        <button v-if="mode !== 'plain'" class="emoji-toolbar-button primary composer-submit" form-type="submit" :disabled="disabled || submitDisabled || submitting || !draft.trim() || over" :loading="submitting">{{ submitting ? (postCanvas ? `${submitLabel}中` : '发送中…') : submitLabel }}</button>
+        <button v-if="mode !== 'plain'" class="emoji-toolbar-button primary composer-submit" form-type="submit" :disabled="disabled || submitDisabled || submitting || (!allowEmptySubmit && !draft.trim()) || over" :loading="submitting">{{ submitting ? (postCanvas ? `${submitLabel}中` : '发送中…') : submitLabel }}</button>
       </view>
       <text v-if="postCanvas && count > limit * .9" class="composer-canvas-count" :class="over ? 'error' : 'muted'">{{ count }}/{{ limit }}</text>
       <text v-if="over || error" class="error">{{ over ? `最多 ${limit} 字，请删减后提交` : error }}</text>

@@ -6,7 +6,7 @@ import { commentComposerLayout } from './comment-composer-layout'
 const props = defineProps<{
   open: boolean; modelValue: string; school: string; replying?: boolean;
   disabled?: boolean; submitDisabled?: boolean; submitting?: boolean;
-  placeholder: string; message?: boolean; unconfirmed?: boolean;
+  placeholder: string; message?: boolean; unconfirmed?: boolean; title?: string; limit?: number; submitLabel?: string; allowEmptySubmit?: boolean;
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: string]; close: []; submit: [value: string]; 'keyboard-height': [height: number];
@@ -18,7 +18,7 @@ let generation = 0
 let scheduled: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 let windowWidth = 0
-const messageHeight = computed(() => (props.message ? props.unconfirmed ? 88 : 48 : 0) + ([...props.modelValue.trim()].length > 2000 ? 36 : 0))
+const messageHeight = computed(() => (props.message ? props.unconfirmed ? 88 : 48 : 0) + ([...props.modelValue.trim()].length > (props.limit ?? 2000) ? 36 : 0))
 const layout = computed(() => commentComposerLayout({
   baselineHeight: baselineHeight.value, viewportHeight: viewportHeight.value, keyboardHeight: keyboardHeight.value,
   safeBottom: safeBottom.value, emojiOpen: emojiOpen.value, hasContext: !!props.replying, messageHeight: messageHeight.value,
@@ -92,10 +92,10 @@ defineExpose({ close })
     <view class="comment-composer-layout" :style="{ paddingBottom: `${layout.bottom}px` }">
       <view class="comment-composer" role="dialog" aria-label="评论编辑面板" :style="{ maxHeight: viewportHeight ? `${layout.available}px` : 'calc(100vh - 8px)', paddingBottom: `${10 + layout.safePadding}px` }">
         <view class="composer-handle" />
-        <view class="composer-heading"><text>{{ replying ? '回复评论' : '写评论' }}</text><button class="composer-close lj-button--plain" @tap="requestClose">收起</button></view>
+        <view class="composer-heading"><text>{{ title || (replying ? '回复评论' : '写评论') }}</text><button class="composer-close lj-button--plain" @tap="requestClose">收起</button></view>
         <view v-if="replying && (!viewportHeight || !layout.cramped)" class="composer-context"><slot name="context" /></view>
         <view v-if="viewportHeight && layout.cramped" class="composer-fallback"><text>空间不足，请收起键盘继续编辑</text><button class="lj-button--plain composer-fallback-button" @tap="collapseKeyboard">收起键盘</button></view>
-        <EmojiEditor ref="editor" v-show="!viewportHeight || !layout.cramped" :model-value="modelValue" mode="comment" layout="external" :input-max-height="viewportHeight ? layout.inputMaxHeight : 158" :emoji-panel-height="viewportHeight ? layout.emojiHeight : 220" :active="open" :school="school" :limit="2000" :focus="focused" :disabled="disabled" :submit-disabled="submitDisabled" :submitting="submitting" :placeholder="placeholder" @update:model-value="emit('update:modelValue', $event)" @keyboard-height="keyboardChanged" @panel-change="panelChanged" @submit="emit('submit', $event)" @blur="focused = false">
+        <EmojiEditor ref="editor" v-show="!viewportHeight || !layout.cramped" :model-value="modelValue" mode="comment" layout="external" :input-max-height="viewportHeight ? layout.inputMaxHeight : 158" :emoji-panel-height="viewportHeight ? layout.emojiHeight : 220" :active="open" :school="school" :limit="limit ?? 2000" :submit-label="submitLabel" :allow-empty-submit="allowEmptySubmit" :focus="focused" :disabled="disabled" :submit-disabled="submitDisabled" :submitting="submitting" :placeholder="placeholder" @update:model-value="emit('update:modelValue', $event)" @keyboard-height="keyboardChanged" @panel-change="panelChanged" @submit="emit('submit', $event)" @blur="focused = false">
           <template #after-input><scroll-view v-if="message" scroll-y class="composer-message" :style="{ height: unconfirmed ? '88px' : '48px' }"><slot name="message" /></scroll-view></template>
         </EmojiEditor>
       </view>
