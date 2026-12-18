@@ -4,7 +4,9 @@ import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { schoolChangesApi, type SchoolChangeDocument, type SchoolChangePolicy, type SchoolChangeRequest } from './api'
 import { createSubmissionKeys } from './submission'
 import { session, restoreSession, login } from '../../../../features/identity/session'
-import { schoolsApi, type SchoolDisplay } from '../../../../features/school-context/api'
+import { schoolsApi } from '../../../../features/school-context/api'
+import { schoolDirectoryDisplay, type SchoolChoice } from '../../../../features/school-context/school-directory-display'
+import { displayDenied } from '../../../../shared/display-snapshots'
 import { miniappUserApi } from '../../../../features/miniapp-users/api'
 import { credentials } from '../../../../app/credentials'
 import { confirm, usePage } from '../../../../shared/use-page'
@@ -15,7 +17,7 @@ import { formatBusinessDateTime } from '../shared/business-date'
 
 const policy = shallowRef<SchoolChangePolicy>()
 const request = shallowRef<SchoolChangeRequest | null>(null)
-const schools = shallowRef<SchoolDisplay[]>([])
+const schools = shallowRef<SchoolChoice[]>([])
 const search = ref(''), page = ref(1), more = ref(false), target = ref('')
 const currentSchoolName = ref('')
 const studentName = ref(''), studentNumber = ref(''), reason = ref(''), consent = ref(false)
@@ -27,6 +29,7 @@ const submissionResult = ref(''), uncertain = ref(false)
 const temporary = new Set<string>()
 let submissionKey = createSubmissionKeys()
 let visible = true, lifetime = 0
+let appliedSearch = '', directoryAt = 0
 let previewing = false
 const processed = '申请已处理，请前往消息－系统查看'
 function clearFiles() {
@@ -42,6 +45,7 @@ function clear() {
   policy.value = undefined
   request.value = null
   schools.value = []
+  appliedSearch = ''; directoryAt = 0; page.value = 1; more.value = false
   currentSchoolName.value = ''
   documents.value = []
   target.value = studentName.value = studentNumber.value = reason.value = ''
@@ -65,15 +69,38 @@ async function load() {
 async function signIn() {
   try { await login(); await load() } catch (failure) { error.value = failure instanceof Error ? failure.message : '登录失败' }
 }
-function findSchools(reset = true) {
+function findSchools(reset = true, force = false) {
   void run(async current => {
-    const next = reset ? 1 : page.value + 1
-    const result = await schoolsApi.directory({ search: search.value, page: next })
-    if (current()) {
-      const candidates = result.items.filter(school => school.id !== session.user?.bound_school_id)
-      schools.value = reset ? candidates : [...schools.value, ...candidates]
-      page.value = next
-      more.value = !!result.page?.has_more
+    const turn = lifetime, revision = credentials.revision, account = session.user?.id ?? '', bound = session.user?.bound_school_id ?? ''
+    if (!account) return
+    const live = () => current() && visible && turn === lifetime && revision === credentials.revision
+      && account === session.user?.id && bound === (session.user?.bound_school_id ?? '')
+    const query = reset ? search.value.trim() : appliedSearch
+    const snapshot = schoolDirectoryDisplay(account, bound, query)
+    const stale = Date.now() - directoryAt >= 30 * 60_000 || Date.now() < directoryAt
+    const first = reset || stale
+    const cached = snapshot.read()
+    function apply(items: SchoolChoice[], hasMore: boolean, next: number) {
+      const previous = next === 1 ? [] : schools.value
+      schools.value = [...new Map([...previous, ...items.filter(school => school.id !== bound)].map(school => [school.id, school])).values()]
+      page.value = next; more.value = hasMore
+    }
+    if (reset) {
+      appliedSearch = query; directoryAt = cached?.savedAt ?? 0
+      apply(cached?.value.items ?? [], cached?.value.more ?? false, 1)
+      if (!force && cached && Date.now() - cached.savedAt < 30 * 60_000) return
+    } else if (first && !cached) apply([], false, 1)
+    const next = first ? 1 : page.value + 1
+    try {
+      const result = await schoolsApi.directory({ search: query, page: next })
+      if (!live()) return
+      const items = result.items.map(({ id, name }) => ({ id, name })), hasMore = !!result.page?.has_more
+      if (first) { snapshot.write(items, hasMore); directoryAt = Date.now() }
+      apply(items, hasMore, next)
+    } catch (cause) {
+      if (!live()) return
+      if (displayDenied(cause)) { snapshot.clear(); apply([], false, 1); target.value = '' }
+      if (!cached || displayDenied(cause)) throw cause
     }
   })
 }
@@ -117,6 +144,12 @@ function submit() {
     catch (failure) {
       if (!current() || !visible || turn !== lifetime) return
       const status = failure && typeof failure === 'object' && 'status' in failure ? Number(failure.status) : 0
+      if (failure && typeof failure === 'object' && 'code' in failure && failure.code === 'school_change_target_unavailable') {
+        const unavailable = target.value
+        target.value = ''; schools.value = schools.value.filter(item => item.id !== unavailable)
+        schoolDirectoryDisplay(session.user?.id ?? '', session.user?.bound_school_id ?? '', appliedSearch).clear()
+        throw new Error('目标学校暂不可用，请重新选择')
+      }
       if (!status || status >= 500) {
         uncertain.value = true
         throw new Error('提交结果待确认，请刷新申请状态，不要重复提交')
@@ -167,7 +200,7 @@ async function previewUpload(id: string) {
 }
 function hide() { visible = false; lifetime++; uploadResult.value = ''; submissionResult.value = ''; if (!previewing) clearFiles() }
 onUnmounted(() => { previewing = false; hide() })
-defineExpose({ show: load, refresh: load, hide })
+defineExpose({ show: load, refresh: async () => { await load(); if (canApply.value) findSchools(true, true) }, hide })
 </script>
 <template>
   <view class="page">
