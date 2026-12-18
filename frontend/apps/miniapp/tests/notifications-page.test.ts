@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import * as notificationList from '../src/features/community/notification-list'
+import * as notificationScreen from '../src/features/community/notification-screen'
 import * as notificationTargets from '../src/features/community/notification-target'
 import * as pageWindow from '../src/shared/page-window'
 import { iconPath } from '../src/shared/icons'
@@ -55,6 +56,7 @@ function setup(kind = 'comment', readAt: string | null = null) {
     '../../shared/use-page': { handlePageError: (error: Error) => error.message },
     './notification-state': { notificationSummary: summary },
     './notification-list': notificationList,
+    './notification-screen': notificationScreen,
   })
   return { mounted: mount(screen), communityApi, summary, requireSchool, stop, pageScrollTo, openPage, showToast, showModal, showActionSheet, credentials, context, session, changeScope: () => scopeChanged() }
 }

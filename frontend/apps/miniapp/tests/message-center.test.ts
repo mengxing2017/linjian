@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { defineAsyncComponent, defineComponent, nextTick, reactive, ref } from 'vue'
+import { defineAsyncComponent, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import * as notificationList from '../src/features/community/notification-list'
+import * as notificationScreen from '../src/features/community/notification-screen'
 import * as notificationTargets from '../src/features/community/notification-target'
 import { schoolChangeNotice } from '../src/features/community/school-change-notice'
 import { notificationBadge } from '../src/features/community/notification-summary'
@@ -19,7 +20,7 @@ function deferred<Value>() {
   const promise = new Promise<Value>(complete => { resolve = complete })
   return { promise, resolve }
 }
-function setup(options: { delayedDirect?: boolean; delayedNotifications?: boolean; width?: number; fontSize?: number } = {}) {
+function setup(options: { delayedDirect?: boolean; delayedNotifications?: boolean; notificationRefUnavailable?: boolean; width?: number; fontSize?: number } = {}) {
   const school = 'school'
   const session = reactive({ user: { id: 'account', bound_school_id: school } as { id: string; bound_school_id: string } | null })
   const credentials = reactive({ revision: 1 })
@@ -40,6 +41,7 @@ function setup(options: { delayedDirect?: boolean; delayedNotifications?: boolea
     '../../shared/AppIcon.vue': { default: { render: () => null } },
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
     './api': { accountNotificationsApi: api }, '../identity/session': { session },
+    './notification-screen': notificationScreen,
     '../../app/credentials': { credentials }, '../school-context/context': schoolModule,
     '../../app/navigation': { openPage: vi.fn() }, './notification-target': notificationTargets,
     './school-change-notice': { schoolChangeNotice },
@@ -50,14 +52,18 @@ function setup(options: { delayedDirect?: boolean; delayedNotifications?: boolea
   const conversations = defineComponent({ setup(_props, { expose }) { expose(direct); return () => null } })
   const ready = deferred<typeof conversations>()
   const notificationsReady = deferred<typeof notifications>()
+  const notificationComponent = options.notificationRefUnavailable
+    ? defineComponent({ setup: () => () => h(notifications) })
+    : notifications
   const showActionSheet = vi.fn(), showToast = vi.fn(), pageScrollTo = vi.fn()
   const enabled = ref(true)
   vi.stubGlobal('uni', { showActionSheet, showToast, pageScrollTo, showModal: vi.fn() })
   const center = component(new URL('../src/features/direct-messages/MessageCenter.vue', import.meta.url), {
-    '../community/Notifications.vue': { default: options.delayedNotifications ? defineAsyncComponent({ loader: () => notificationsReady.promise, delay: 0 }) : notifications },
+    '../community/Notifications.vue': { default: options.delayedNotifications ? defineAsyncComponent({ loader: () => notificationsReady.promise, delay: 0 }) : notificationComponent },
     './Conversations.vue': { default: options.delayedDirect ? defineAsyncComponent({ loader: () => ready.promise, delay: 0 }) : conversations },
     '../community/notification-state': { notificationSummary: summary }, './summary': { directMessageSummary: directSummary },
     '../community/notification-list': notificationList, '../school-context/context': schoolModule,
+    '../community/notification-screen': notificationScreen,
     '../community/notification-summary': { notificationBadge },
     '../school-context/branding': { defaultTheme: { theme_primary: '#246653' }, themeColor: (value: string, fallback: string) => value || fallback },
     '../identity/session': { session }, '../../app/credentials': { credentials }, '../../shared/use-page': errors,
@@ -73,6 +79,15 @@ function setup(options: { delayedDirect?: boolean; delayedNotifications?: boolea
   }
   return { ...mounted, api, summary, directSummary, direct, session, credentials, context, showActionSheet, showToast, select, filter, enabled, ready: () => ready.resolve(conversations), notificationsReady: () => notificationsReady.resolve(notifications) }
 }
+
+it('loads notifications when the child mounts without an exposed component reference', async () => {
+  const page = setup({ notificationRefUnavailable: true })
+  page.enabled.value = false
+  await page.exposed.value.show(); await settle()
+  expect(page.api.notifications).toHaveBeenCalledExactlyOnceWith(1, {})
+  expect(text(page.root)).toContain('有人关注了你')
+  expect(text(page.root)).not.toContain('正在准备通知')
+})
 
 it('removes private messages and returns to notifications when the switch closes', async () => {
   const page = setup()
