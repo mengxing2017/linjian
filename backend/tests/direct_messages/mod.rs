@@ -173,6 +173,7 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     assert_eq!(sent["text"], "你好\n<img src=x>😀");
     assert!(sent.get("operator_account_id").is_none());
     let moderation_query = || ModerationQuery {
+        participant_keyword: None,
         school_id: None,
         account_id: Some(alice.id),
         kind: None,
@@ -247,6 +248,41 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .unwrap();
     assert_eq!(id(&listed["items"][0]), conversation);
     assert!(listed["items"][0].get("text").is_none());
+    assert_eq!(listed["items"][0]["school_name"], "私信测试校");
+    let participants = listed["items"][0]["participants"].as_array().unwrap();
+    assert_eq!(participants.len(), 2);
+    assert_eq!(
+        participants[0]["principal_id"],
+        listed["items"][0]["low_account_id"]
+    );
+    assert_eq!(
+        participants[1]["principal_id"],
+        listed["items"][0]["high_account_id"]
+    );
+    assert_eq!(
+        participants[1]["avatar_url"],
+        "/api/v1/miniapp/default-avatar-assets/student-v1-07"
+    );
+    for (managed_school, keyword, count) in [
+        (school, " DM-BOB ", 1),
+        (school, "%", 0),
+        (other, "dm-bob", 0),
+    ] {
+        let filtered = service
+            .execute(
+                &school_manager,
+                Operation::ModerationList(
+                    Some(managed_school),
+                    ModerationQuery {
+                        participant_keyword: Some(keyword.into()),
+                        ..moderation_query()
+                    },
+                ),
+            )
+            .await
+            .unwrap();
+        assert_eq!(filtered["items"].as_array().unwrap().len(), count);
+    }
     assert!(matches!(
         service
             .execute(
@@ -348,6 +384,7 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert_eq!(history["messages"][0]["text"], sent["text"]);
+    assert_eq!(history["participants"], listed["items"][0]["participants"]);
     let history = service
         .execute(
             &manager,
@@ -364,6 +401,31 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     .await
     .unwrap();
     assert_eq!(audited, 2);
+    let older = service
+        .execute(
+            &manager,
+            Operation::ModerationView(
+                None,
+                conversation,
+                ModerationView {
+                    review_id: Some(history["review_id"].as_str().unwrap().parse().unwrap()),
+                    before_seq: Some(1),
+                    reason: None,
+                },
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(older["messages"], serde_json::json!([]));
+    assert_eq!(older["participants"], history["participants"]);
+    let pages: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE object_id=$1 AND action='dm.moderation.page'",
+    )
+    .bind(conversation)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pages, 1);
     assert!(matches!(
         service
             .execute(
@@ -641,6 +703,19 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     let official_id = id(&official);
+    let reviewed = service
+        .execute(
+            &manager,
+            Operation::ModerationView(None, official_id, review()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reviewed["participants"][1]["kind"], "official");
+    assert_eq!(
+        reviewed["participants"][1]["principal_id"],
+        reviewed["messages"][0]["sender_principal_id"]
+    );
+    assert!(reviewed["messages"][0].get("operator_account_id").is_none());
     let timeline = service
         .execute(alice, Operation::Messages(official_id, Query::default()))
         .await
@@ -735,7 +810,9 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .clone()
         .oneshot(
             axum::http::Request::builder()
-                .uri(format!("{roster_path}?search=%20DM-ROSTER%20&filter%5Bstatus%5D=ungranted"))
+                .uri(format!(
+                    "{roster_path}?search=%20DM-ROSTER%20&filter%5Bstatus%5D=ungranted"
+                ))
                 .header("cookie", format!("linjian_session={admin_token}"))
                 .header("origin", "http://localhost:5173")
                 .body(axum::body::Body::empty())
