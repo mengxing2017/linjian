@@ -1,6 +1,8 @@
 // Static help URLs contain no business identifiers or credentials.
 export const pageHelp: Record<string, string> = {
   'official-direct-messages': 'direct-messages',
+  'direct-message-settings': 'direct-messages',
+  'direct-message-moderation': 'direct-messages',
   'legal-documents': 'legal-documents-onboarding',
   'message-advertisements': 'message-advertisements',
   'message-advertisement-reviews': 'message-advertisements',

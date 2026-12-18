@@ -8,7 +8,7 @@ import { UnsavedChangesContext } from '../../../shared/unsaved-changes'
 import { useSchools } from '../../school-context'
 import { StatisticsPage } from '../statistics'
 import { MiniappAccountGovernance, MiniappUsers } from '../miniapp-users'
-import { OfficialWorkbench } from '../direct-messages'
+import { DirectMessageModeration, DirectMessageSettingsPage, OfficialWorkbench, useDirectMessageModerator, useDirectMessageSettings } from '../direct-messages'
 import { SchoolChanges } from '../school-changes'
 import { VerificationQueue } from '../verifications'
 import { PlatformMessageAdvertisementReviews } from '../message-advertisements'
@@ -64,17 +64,21 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   const visibleSchools = q.data?.filter((s) => user.platform_admin || s.status === 'normal')
   const school = visibleSchools?.find((s) => s.id === (selected || visibleSchools[0]?.id))
   const role = school?.status === 'normal' ? user.grants.find((g) => g.school_id === school.id)?.role : undefined
-  const authorization = useQuery({ queryKey: ['linjian', 'school-permissions', user.id, school?.id], queryFn: ({ signal }) => createSchoolPermissionsClient(browserClient).mine(school!.id, signal), enabled: Boolean(school), retry: false, staleTime: 0 })
+  const authorization = useQuery({ queryKey: ['linjian', 'school-permissions', user.id, school?.id], queryFn: ({ signal }) => createSchoolPermissionsClient(browserClient).mine(school!.id, signal), enabled: Boolean(school), retry: false, staleTime: 0, refetchInterval: params.get('view') === 'direct-message-moderation' && !user.platform_admin ? 15_000 : false })
   const effective = authorization.isError ? [] : authorization.data?.effective_permissions ?? []
   const can = (key: string) => user.platform_admin || effective.includes(key)
-  const allowedKeys = visibleNavigationKeys(user.platform_admin, role, effective)
+  const moderator = useDirectMessageModerator(user.id, user.platform_admin)
+  const allowedKeys = visibleNavigationKeys(user.platform_admin, role, effective).filter(key =>
+    key !== 'direct-message-moderation' || !user.platform_admin || (!moderator.isError && moderator.data?.can_view),
+  )
   const requestedTab = params.get('view') ?? allowedKeys[0] ?? ''
   const knownPage = navigation.find(n => n.key === requestedTab)
   const statisticsView = requestedTab === 'statistics' ? 'overview' : requestedTab.replace('statistics-', '')
   const isStatistics = knownPage?.domain === 'statistics'
   const tab = requestedTab
+  const directMessageSettings = useDirectMessageSettings(user.id, user.platform_admin && tab === 'official-direct-messages')
   const denied = !allowedKeys.includes(tab)
-  const globalScope = knownPage?.scope === 'global'
+  const globalScope = knownPage?.scope === 'global' || (tab === 'direct-message-moderation' && user.platform_admin)
   const reportScopePicker = tab === 'operation-reports' && user.platform_admin
   const platformReport = reportScopePicker && params.get('operation-scope') === 'platform'
   const navigate = (key: string, accountId?: string) =>
@@ -98,6 +102,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   }
   function renderPage() {
     if (tab === 'members' && leavingSession) return <Alert type="info" title="正在退出登录…" />
+    if (tab === 'direct-message-moderation' && user.platform_admin && moderator.isPending) return <Alert type="info" title="正在加载私信查阅权限…" />
     if (school && !user.platform_admin && authorization.isPending) return <Alert type="info" title="正在加载本校有效权限…" />
     const fallback = () => navigate(allowedKeys[0] ?? 'posts')
     if (!tab) {
@@ -140,10 +145,13 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
     if (tab === 'source-bindings' && school) {
       return <SourceBindings key={school.id} school={school.id} readOnly={!user.platform_admin} />
     }
+    if (tab === 'direct-message-moderation') return <DirectMessageModeration key={`${user.id}:${user.platform_admin ? 'platform' : school?.id}`} school={user.platform_admin ? undefined : school?.id} />
     if (user.platform_admin) {
       switch (tab) {
+        case 'direct-message-settings':
+          return <DirectMessageSettingsPage key={user.id} account={user.id} />
         case 'official-direct-messages':
-          return <OfficialWorkbench key={`${user.id}:${params.get('dm-target') ?? ''}`} adminId={user.id} targetAccount={params.get('dm-target') ?? undefined} />
+          return <OfficialWorkbench key={`${user.id}:${params.get('dm-target') ?? ''}`} adminId={user.id} targetAccount={params.get('dm-target') ?? undefined} sendingEnabled={!directMessageSettings.isError && directMessageSettings.data?.enabled === true} />
         case 'message-advertisement-reviews':
           return <PlatformMessageAdvertisementReviews key={user.id} />
         case 'school-changes':

@@ -13,6 +13,156 @@ info:
 security:
   - miniappBearer: []
 paths:
+  /api/v1/miniapp/direct-message-availability:
+    get:
+      operationId: getDirectMessageAvailability
+      responses: &moderationResponses
+        '200': { $ref: '#/components/responses/Resource' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+      description: Returns a direct-message-availability resource with boolean enabled and integer revision. While disabled, participant lists and summaries are empty and protected operations return direct_messages_disabled.
+  /api/v1/platform/direct-message-settings:
+    get:
+      operationId: getDirectMessageSettings
+      security: [{ adminCookie: [] }]
+      parameters: &moderationBrowserRead
+        - { $ref: '#/components/parameters/Origin' }
+      responses: *moderationResponses
+      description: Returns direct-message-settings with enabled, revision, changed_at and include_prior_history.
+    put:
+      operationId: setDirectMessageSettings
+      security: [{ adminCookie: [] }]
+      parameters: &moderationBrowserWrite
+        - { $ref: '#/components/parameters/Origin' }
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: direct-message-settings }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [enabled, revision]
+                      properties:
+                        enabled: { type: boolean }
+                        revision: { type: integer, minimum: 0 }
+                        include_prior_history: { type: boolean }
+      responses: *moderationResponses
+  /api/v1/platform/direct-message-moderators/{account}:
+    parameters:
+      - { name: account, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getDirectMessageModerator
+      security: [{ adminCookie: [] }]
+      parameters: *moderationBrowserRead
+      responses: *moderationResponses
+    put:
+      operationId: setDirectMessageModerator
+      security: [{ adminCookie: [] }]
+      parameters: *moderationBrowserWrite
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: direct-message-moderators }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required: [can_view]
+                      properties:
+                        can_view: { type: boolean }
+      responses: *moderationResponses
+  /api/v1/platform/direct-message-moderation/conversations:
+    get:
+      operationId: listPlatformModerationConversations
+      security: [{ adminCookie: [] }]
+      parameters: &moderationFilters
+        - { $ref: '#/components/parameters/Origin' }
+        - { $ref: '#/components/parameters/After' }
+        - { name: school_id, in: query, schema: { type: string, format: uuid } }
+        - { name: account_id, in: query, schema: { type: string, format: uuid } }
+        - { name: kind, in: query, schema: { type: string, enum: [peer, official] } }
+        - { name: updated_from, in: query, schema: { type: string, format: date-time } }
+        - { name: updated_to, in: query, schema: { type: string, format: date-time } }
+      responses: &moderationPages
+        '200': { $ref: '#/components/responses/Page' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+      description: Lists metadata only, with kind, school_id, low_account_id, high_account_id and updated_at.
+  /api/v1/schools/{school}/direct-message-moderation/conversations:
+    parameters: &moderationSchool
+      - { name: school, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listSchoolModerationConversations
+      security: [{ adminCookie: [] }]
+      parameters: *moderationFilters
+      responses: *moderationPages
+      description: Same metadata as the platform list, restricted to ordinary conversations associated with the path school and to authorized school administrators.
+  /api/v1/platform/direct-message-moderation/conversations/{id}/view:
+    parameters: &moderationConversation
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: viewPlatformModerationConversation
+      security: [{ adminCookie: [] }]
+      parameters: *moderationBrowserWrite
+      requestBody: &moderationView
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: direct-message-moderation-views }
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      oneOf:
+                        - { required: [reason] }
+                        - { required: [review_id, before_seq] }
+                      properties:
+                        reason: { type: string, minLength: 1, maxLength: 500 }
+                        review_id: { type: string, format: uuid }
+                        before_seq: { type: integer, minimum: 1 }
+      responses: *moderationResponses
+      description: Returns review_id, messages with id, seq, sender_principal_id, created_at and nullable text, and nullable next_before_seq. Each successful page is audited before returning text.
+  /api/v1/schools/{school}/direct-message-moderation/conversations/{id}/view:
+    parameters:
+      - { name: school, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: viewSchoolModerationConversation
+      security: [{ adminCookie: [] }]
+      parameters: *moderationBrowserWrite
+      requestBody: *moderationView
+      responses: *moderationResponses
+      description: Records and returns a page of messages only for an ordinary conversation owned by the path school.
   /api/v1/schools/{school}/relationships:
     parameters: &schoolParameters
       - { name: school, in: path, required: true, schema: { type: string, format: uuid } }

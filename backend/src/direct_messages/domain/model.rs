@@ -116,6 +116,40 @@ pub struct Resolution {
     pub resolution: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsChange {
+    pub enabled: bool,
+    pub revision: i64,
+    pub include_prior_history: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModeratorGrant {
+    pub can_view: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModerationQuery {
+    pub school_id: Option<Uuid>,
+    pub account_id: Option<Uuid>,
+    pub kind: Option<String>,
+    pub updated_from: Option<chrono::DateTime<chrono::Utc>>,
+    pub updated_to: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(rename = "page[after]")]
+    pub cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModerationView {
+    pub reason: Option<String>,
+    pub review_id: Option<Uuid>,
+    pub before_seq: Option<i64>,
+}
+
 pub enum Operation {
     Relationships(Uuid, Query),
     Relationship(Uuid, Uuid),
@@ -138,6 +172,13 @@ pub enum Operation {
     Reports,
     Evidence(Uuid),
     Resolve(Uuid, String),
+    Availability,
+    Settings,
+    ChangeSettings(SettingsChange),
+    Moderator(Uuid),
+    SetModerator(Uuid, ModeratorGrant),
+    ModerationList(Option<Uuid>, ModerationQuery),
+    ModerationView(Option<Uuid>, Uuid, ModerationView),
 }
 
 #[cfg(test)]

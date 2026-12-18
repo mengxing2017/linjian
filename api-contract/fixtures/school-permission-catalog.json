@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-16.2",
+      "catalog_version": "2026-12-18.1",
       "permissions": [
         {
           "id": "P01",
@@ -918,6 +918,11 @@
           "id": "P67", "key": "operation.hot-ranking.manage", "name": "管理本校热榜", "description": "管理本校热榜（本校）",
           "group": "运营展示", "applicable_roles": ["admin", "operator"],
           "default_by_role": {"admin": false, "operator": false}, "requires": ["operation.hot-ranking.read"], "high_risk": false
+        },
+        {
+          "id": "P68", "key": "content.direct_message.read", "name": "查阅私信正文", "description": "按监管事由查阅本校普通私信正文",
+          "group": "内容治理", "applicable_roles": ["admin"],
+          "default_by_role": {"admin": false, "operator": false}, "requires": [], "high_risk": true
         }
       ]
     }

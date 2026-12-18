@@ -8,6 +8,7 @@ import { createTabbarBootstrap } from './app/tabbar-bootstrap'
 import { telemetryQueue } from './app/telemetry'
 import { notificationSummary } from './features/community/notification-state'
 import { directMessageSummary, directMessageSummaryPoll } from './features/direct-messages/summary'
+import { directMessageAvailability } from './features/direct-messages/availability'
 import { restoreSession } from './features/identity/session'
 import { performanceSnapshot } from './shared/performance'
 import { imageCacheSnapshot } from './features/media/files'
@@ -36,6 +37,7 @@ onShow(() => {
   showSiteSettings()
   notificationSummary.resume()
   directMessageSummary.resume()
+  void directMessageAvailability.start()
   tabbarBootstrap.start()
   if (Date.now() - lastRestore >= 30_000) {
     lastRestore = Date.now()
@@ -54,6 +56,7 @@ onHide(() => {
   notificationSummary.pause()
   directMessageSummary.pause()
   directMessageSummaryPoll.stop()
+  directMessageAvailability.stop()
   tabbarBootstrap.stop()
 })
 watch(() => siteState.settings.value?.site_name, () => {

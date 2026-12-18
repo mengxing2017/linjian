@@ -5,7 +5,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const CATALOG_VERSION: &str = "2026-12-16.2";
+pub const CATALOG_VERSION: &str = "2026-12-18.1";
 pub(crate) const HOME_ENTRY_READ_CONTEXT: &str = "operation.home_entry.read";
 pub(crate) const HOME_ENTRY_ARTWORK_CONTEXT: &str = "operation.home_entry.publish";
 
@@ -215,7 +215,7 @@ mod tests {
     }
     #[test]
     fn catalog_is_complete_unique_and_dependencies_are_known() {
-        assert_eq!(catalog().len(), 54);
+        assert_eq!(catalog().len(), 55);
         assert!(catalog().iter().all(|definition| !matches!(
             definition.key.as_str(),
             "audit.school.read"

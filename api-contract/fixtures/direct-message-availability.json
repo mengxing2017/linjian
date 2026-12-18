@@ -1,0 +1,7 @@
+{
+  "data": {
+    "type": "direct-message-availability",
+    "id": "00000000-0000-4000-8000-000000000035",
+    "attributes": { "enabled": false, "revision": 1 }
+  }
+}

@@ -16,6 +16,34 @@ use uuid::Uuid;
 
 pub fn router() -> Router<Application> {
     Router::new()
+        .route(
+            "/api/v1/miniapp/direct-message-availability",
+            get(availability),
+        )
+        .route(
+            "/api/v1/platform/direct-message-settings",
+            get(settings).put(change_settings),
+        )
+        .route(
+            "/api/v1/platform/direct-message-moderators/{account}",
+            get(moderator).put(set_moderator),
+        )
+        .route(
+            "/api/v1/platform/direct-message-moderation/conversations",
+            get(platform_moderation_list),
+        )
+        .route(
+            "/api/v1/platform/direct-message-moderation/conversations/{id}/view",
+            post(platform_moderation_view),
+        )
+        .route(
+            "/api/v1/schools/{school}/direct-message-moderation/conversations",
+            get(school_moderation_list),
+        )
+        .route(
+            "/api/v1/schools/{school}/direct-message-moderation/conversations/{id}/view",
+            post(school_moderation_view),
+        )
         .route("/api/v1/schools/{school}/relationships", get(relationships))
         .route(
             "/api/v1/schools/{school}/relationships/{target}",
@@ -71,6 +99,12 @@ pub fn router() -> Router<Application> {
 struct Empty {}
 fn browser(headers: &HeaderMap, app: &Application, actor: &Actor) -> Result<()> {
     actor.platform()?;
+    browser_origin(headers, app, actor)
+}
+fn browser_origin(headers: &HeaderMap, app: &Application, actor: &Actor) -> Result<()> {
+    if !actor.is_admin_browser() {
+        return Err(crate::business::Error::Forbidden);
+    }
     let mut origins = headers.clone();
     if !headers.contains_key(header::ORIGIN) {
         if headers
@@ -124,6 +158,146 @@ async fn execute(
         .headers_mut()
         .insert(header::CACHE_CONTROL, "private, no-store".parse().unwrap());
     Ok(response)
+}
+async fn availability(
+    State(app): State<Application>,
+    actor: Actor,
+    HttpQuery(_): HttpQuery<Empty>,
+) -> Result<Response> {
+    execute(
+        app,
+        actor,
+        Operation::Availability,
+        "direct-message-availability",
+    )
+    .await
+}
+async fn settings(
+    State(app): State<Application>,
+    actor: Actor,
+    headers: HeaderMap,
+    HttpQuery(_): HttpQuery<Empty>,
+) -> Result<Response> {
+    browser(&headers, &app, &actor)?;
+    execute(app, actor, Operation::Settings, "direct-message-settings").await
+}
+async fn change_settings(
+    State(app): State<Application>,
+    actor: Actor,
+    headers: HeaderMap,
+    HttpQuery(_): HttpQuery<Empty>,
+    input: Input,
+) -> Result<Response> {
+    browser(&headers, &app, &actor)?;
+    execute(
+        app,
+        actor,
+        Operation::ChangeSettings(input.decode("direct-message-settings")?),
+        "direct-message-settings",
+    )
+    .await
+}
+async fn moderator(
+    State(app): State<Application>,
+    actor: Actor,
+    headers: HeaderMap,
+    Path(account): Path<Uuid>,
+    HttpQuery(_): HttpQuery<Empty>,
+) -> Result<Response> {
+    browser(&headers, &app, &actor)?;
+    execute(
+        app,
+        actor,
+        Operation::Moderator(account),
+        "direct-message-moderators",
+    )
+    .await
+}
+async fn set_moderator(
+    State(app): State<Application>,
+    actor: Actor,
+    headers: HeaderMap,
+    Path(account): Path<Uuid>,
+    HttpQuery(_): HttpQuery<Empty>,
+    input: Input,
+) -> Result<Response> {
+    browser(&headers, &app, &actor)?;
+    execute(
+        app,
+        actor,
+        Operation::SetModerator(account, input.decode("direct-message-moderators")?),
+        "direct-message-moderators",
+    )
+    .await
+}
+async fn platform_moderation_list(
+    State(app): State<Application>,
+    actor: Actor,
+    headers: HeaderMap,
+    HttpQuery(query): HttpQuery<ModerationQuery>,
+) -> Result<Response> {
+    browser(&headers, &app, &actor)?;
+    execute(
+        app,
+        actor,
+        Operation::ModerationList(None, query),
+        "direct-message-moderation-conversations",
+    )
+    .await
+}
+async fn school_moderation_list(
+    State(app): State<Application>,
+    actor: Actor,
+    headers: HeaderMap,
+    Path(school): Path<Uuid>,
+    HttpQuery(query): HttpQuery<ModerationQuery>,
+) -> Result<Response> {
+    browser_origin(&headers, &app, &actor)?;
+    execute(
+        app,
+        actor,
+        Operation::ModerationList(Some(school), query),
+        "direct-message-moderation-conversations",
+    )
+    .await
+}
+async fn platform_moderation_view(
+    State(app): State<Application>,
+    actor: Actor,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    HttpQuery(_): HttpQuery<Empty>,
+    input: Input,
+) -> Result<Response> {
+    browser(&headers, &app, &actor)?;
+    execute(
+        app,
+        actor,
+        Operation::ModerationView(None, id, input.decode("direct-message-moderation-views")?),
+        "direct-message-moderation-views",
+    )
+    .await
+}
+async fn school_moderation_view(
+    State(app): State<Application>,
+    actor: Actor,
+    headers: HeaderMap,
+    Path((school, id)): Path<(Uuid, Uuid)>,
+    HttpQuery(_): HttpQuery<Empty>,
+    input: Input,
+) -> Result<Response> {
+    browser_origin(&headers, &app, &actor)?;
+    execute(
+        app,
+        actor,
+        Operation::ModerationView(
+            Some(school),
+            id,
+            input.decode("direct-message-moderation-views")?,
+        ),
+        "direct-message-moderation-views",
+    )
+    .await
 }
 async fn relationships(
     State(app): State<Application>,

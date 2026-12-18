@@ -9,6 +9,8 @@ import { handlePageError, confirm } from '../../../../shared/use-page'
 import { createSubmissionKeys } from '../school-changes/submission'
 import { createVisiblePoll } from '../../../../features/direct-messages/poll'
 import { directMessageSummary } from '../../../../features/direct-messages/summary'
+import { directMessageAvailability } from '../../../../features/direct-messages/availability'
+import { switchRoot } from '../../../../app/navigation'
 import EmojiText from '../../../../shared/emoji/EmojiText.vue'
 import MessageComposer from './MessageComposer.vue'
 import MessageAvatar from './MessageAvatar.vue'
@@ -143,11 +145,11 @@ async function fetchMessages(mode: QueryMode, turn: number, key: string) {
       await alignBottom()
     }
   } catch (cause) {
-    if (current(turn, key)) { if (inaccessible(cause)) revoke(); error.value = handlePageError(cause); throw cause }
+    if (current(turn, key)) { if (directMessageAvailability.reject(cause)) return; if (inaccessible(cause)) revoke(); error.value = handlePageError(cause); throw cause }
   }
 }
 async function load(mode: QueryMode = 'poll') {
-  if (!visible || mode === 'poll' && (flight || viewingLatest)) return
+  if (!visible || !directMessageAvailability.enabled.value || mode === 'poll' && (flight || viewingLatest)) return
   const turn = generation, key = scope()
   while (flight) { await flight.catch(() => {}); if (!current(turn, key)) return }
   if (!current(turn, key)) return
@@ -164,7 +166,7 @@ async function readLatest(seq: number) {
   try {
     await directMessagesApi.read(props.id, seq)
     if (current(turn, key) && reads.has(seq)) { readThrough.value = Math.max(readThrough.value, seq); actionError.value = ''; void directMessageSummary.invalidate() }
-  } catch (cause) { if (current(turn, key) && reads.has(seq)) { if (inaccessible(cause)) revoke(); actionError.value = handlePageError(cause) } }
+  } catch (cause) { if (current(turn, key) && reads.has(seq) && !directMessageAvailability.reject(cause)) { if (inaccessible(cause)) revoke(); actionError.value = handlePageError(cause) } }
   finally { if (current(turn, key)) reads.delete(seq) }
 }
 function latest(mark = true) {
@@ -196,7 +198,7 @@ function reachedBottom() {
   }
 }
 async function send(retry = false, input = draft.value) {
-  if (!visible || sending.value || !value.value || (retry ? !failed.value : !canMessage.value || !!failed.value)) return
+  if (!visible || !directMessageAvailability.enabled.value || sending.value || !value.value || (retry ? !failed.value : !canMessage.value || !!failed.value)) return
   const turn = generation, key = scope()
   let outgoing: MessageDraft
   try {
@@ -217,6 +219,7 @@ async function send(retry = false, input = draft.value) {
     await latest(false)
   } catch (cause) {
     if (visible && turn === generation && key === scope()) {
+      if (directMessageAvailability.reject(cause)) return
       if (inaccessible(cause) && Number((cause as { status: number }).status) !== 403) revoke()
       else { failed.value = outgoing; if (Number((cause as { status?: number } | undefined)?.status) === 403) sendingAllowed.value = false }
       actionError.value = handlePageError(cause)
@@ -228,7 +231,7 @@ async function mute() {
   if (!value.value || !visible) return
   const turn = generation, key = scope(), muted = !value.value.muted
   try { await directMessagesApi.preferences(props.id, muted); if (visible && turn === generation && key === scope() && value.value) { value.value.muted = muted; void directMessageSummary.invalidate() } }
-  catch (cause) { if (current(turn, key)) { if (inaccessible(cause)) revoke(); actionError.value = handlePageError(cause) } }
+  catch (cause) { if (current(turn, key) && !directMessageAvailability.reject(cause)) { if (inaccessible(cause)) revoke(); actionError.value = handlePageError(cause) } }
 }
 async function block() {
   const active = value.value
@@ -243,7 +246,7 @@ async function block() {
       actionError.value = ''
       await poll.refresh()
     }
-  } catch (cause) { if (current(turn, key)) actionError.value = handlePageError(cause) }
+  } catch (cause) { if (current(turn, key) && !directMessageAvailability.reject(cause)) actionError.value = handlePageError(cause) }
 }
 async function report(item: DirectMessage) {
   if (!visible || !item.text) return
@@ -251,7 +254,7 @@ async function report(item: DirectMessage) {
   const reason = await new Promise<string | undefined>(resolve => uni.showModal({ title: '举报这条私信', content: '仅提交所选消息及前后最多各两条作为审核证据。', editable: true, placeholderText: '填写举报原因（最多500字）', success: result => resolve(result.confirm ? result.content : undefined), fail: () => resolve(undefined) }))
   if (!visible || turn !== generation || key !== scope() || !reason?.trim()) return
   try { await directMessagesApi.report(item.id, reason.trim()); if (visible && turn === generation && key === scope()) uni.showToast({ title: '举报已受理', icon: 'none' }) }
-  catch (cause) { if (current(turn, key)) actionError.value = handlePageError(cause) }
+  catch (cause) { if (current(turn, key) && !directMessageAvailability.reject(cause)) actionError.value = handlePageError(cause) }
 }
 function settings() {
   const active = value.value
@@ -267,23 +270,38 @@ function hide() {
   visible = false; generation++; poll.stop(); uni.offWindowResize?.(resize)
   flight = undefined; viewingLatest = undefined; clear(); busy.value = false; sending.value = false; baseline = 0; windowWidth = 0; viewport.value = 0
 }
-function show() {
-  hide(); visible = true; resize(); uni.onWindowResize?.(resize)
+function startConversation() {
   const turn = generation, key = scope()
   void miniappUserApi.profile().then(profile => { if (current(turn, key)) ownAvatar.value = profile.avatar_url }, () => {})
   return poll.start()
 }
+function show() {
+  hide(); visible = true; resize(); uni.onWindowResize?.(resize)
+  void directMessageAvailability.refresh()
+  if (directMessageAvailability.enabled.value) return startConversation()
+}
+const availability = directMessageAvailability.status
+watch(directMessageAvailability.enabled, enabled => {
+  if (!visible) return
+  if (enabled) void startConversation()
+  else { poll.stop(); revoke() }
+}, { flush: 'sync' })
 watch(scope, hide, { flush: 'sync' })
 onUnmounted(hide)
 defineExpose({ show, hide, refresh: () => poll.refresh() })
 </script>
 <template>
-  <view class="direct-conversation" :style="{ height: usableHeight ? `${usableHeight}px` : '100vh', paddingBottom: keyboard ? '0px' : 'env(safe-area-inset-bottom)' }">
+  <view v-if="availability !== 'enabled'" class="page">
+    <text role="status">{{ availability === 'disabled' ? '私信功能已关闭' : '正在确认私信可用状态' }}</text>
+    <button size="mini" @tap="switchRoot('messages')">返回消息通知</button>
+  </view>
+  <view v-else class="direct-conversation" :style="{ height: usableHeight ? `${usableHeight}px` : '100vh', paddingBottom: keyboard ? '0px' : 'env(safe-area-inset-bottom)' }">
     <view v-if="value" class="conversation-heading">
       <MessageAvatar :source="value.avatar_url" :fallback="nicknameInitial" />
       <view class="identity"><view class="nickname"><text class="nickname-name">{{ value.nickname }}</text><text v-if="value.official" class="badge">官方</text></view><text class="meta">{{ value.official ? '平台官方联系' : value.is_mutual ? '本校同学 · 已互关' : '本校同学 · 未互关' }}</text></view>
       <button class="settings lj-button--plain" aria-label="会话设置" @tap="settings">···</button>
     </view>
+    <text v-if="value" class="official-notice">获授权的管理员可因监管查阅私信。</text>
     <text v-if="value?.official" class="official-notice">平台官方联系，可直接回复。不会索要密码、验证码或要求私下转账。</text>
     <view class="dm-chat">
       <scroll-view scroll-y class="dm-timeline" :scroll-into-view="scrollTarget" :scroll-top="scrollPosition" :lower-threshold="4" @tap.self="dismissComposer" @scroll="scrolled" @scrolltolower="reachedBottom" @touchmove="userMove" @touchend="userEnd" @touchcancel="userEnd">

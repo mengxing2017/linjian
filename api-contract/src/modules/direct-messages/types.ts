@@ -50,3 +50,39 @@ export interface CursorPage<Item> { items: Item[]; next_cursor: string | null }
 export interface MessageDraft { text: string; client_message_id: string }
 export type RelationshipKind = 'following' | 'followers' | 'mutual'
 export interface OfficialContact extends MessageDraft { target_account_id: string; contact_reason: 'complaint' | 'content' | 'account'; internal_basis: string }
+export interface DirectMessageAvailability {
+  id: string
+  enabled: boolean
+  revision: number
+}
+
+export interface DirectMessageSettings extends DirectMessageAvailability {
+  changed_at: string
+  include_prior_history: boolean
+}
+
+export type DirectMessageSettingsChange = Pick<DirectMessageSettings, 'enabled' | 'revision'> & Partial<Pick<DirectMessageSettings, 'include_prior_history'>>
+
+export interface ModerationFilter {
+  school_id?: string
+  account_id?: string
+  kind?: 'peer' | 'official'
+  updated_from?: string
+  updated_to?: string
+}
+
+export interface ModerationConversation {
+  id: string
+  school_id: string | null
+  kind: 'peer' | 'official'
+  low_account_id: string
+  high_account_id: string | null
+  updated_at: string
+}
+
+export interface ModerationTimeline {
+  id: string
+  review_id: string
+  messages: Pick<DirectMessage, 'id' | 'seq' | 'sender_principal_id' | 'created_at' | 'text'>[]
+  next_before_seq: number | null
+}

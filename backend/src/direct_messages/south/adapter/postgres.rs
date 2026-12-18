@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+mod moderation;
+
 #[derive(Clone)]
 pub struct Repository(pub PgPool);
 type Tx<'connection> = Transaction<'connection, Postgres>;
@@ -266,6 +268,34 @@ async fn initialize(tx: &mut Tx<'_>, id: Uuid) -> Result<()> {
 
 impl DirectMessageStore for Repository {
     async fn execute(&self, actor: &Actor, operation: Operation) -> Result<Value> {
+        if matches!(
+            operation,
+            Operation::Availability
+                | Operation::Settings
+                | Operation::ChangeSettings(_)
+                | Operation::Moderator(_)
+                | Operation::SetModerator(..)
+                | Operation::ModerationList(..)
+                | Operation::ModerationView(..)
+        ) {
+            return moderation::execute(self, actor, operation).await;
+        }
+        let availability = matches!(
+            operation,
+            Operation::Relationships(..)
+                | Operation::Relationship(..)
+                | Operation::Create(_)
+                | Operation::List(_)
+                | Operation::Messages(..)
+                | Operation::Send(..)
+                | Operation::Read(..)
+                | Operation::Preferences(..)
+                | Operation::Summary
+                | Operation::Block(..)
+                | Operation::Report(_)
+                | Operation::OfficialStart(_)
+                | Operation::OfficialSend(..)
+        );
         let admin = matches!(
             operation,
             Operation::OfficialList(_)
@@ -300,6 +330,11 @@ impl DirectMessageStore for Repository {
                 .execute(&mut *tx)
                 .await?;
         }
+        let enabled = if availability {
+            moderation::enabled(&mut tx, write).await?
+        } else {
+            true
+        };
         let mut accounts = vec![actor.id];
         let conversation_id = match &operation {
             Operation::Messages(id, _)
@@ -331,6 +366,18 @@ impl DirectMessageStore for Repository {
         } else {
             miniapp(&mut tx, actor).await?;
         }
+        if !enabled {
+            match operation {
+                Operation::List(_) => return Ok(json!({"items":[],"next_cursor":null})),
+                Operation::Summary => {
+                    return Ok(
+                        json!({"unread_count":0,"reminder_count":0,"version":"0".repeat(64)}),
+                    );
+                }
+                Operation::Relationship(..) | Operation::Relationships(..) => (),
+                _ => return Err(Error::DirectMessage("direct_messages_disabled")),
+            }
+        }
         if write && admin && !review && authorization {
             sqlx::query("SELECT id FROM dm_official_identities WHERE id=$1 FOR UPDATE")
                 .bind(OFFICIAL)
@@ -353,7 +400,7 @@ impl DirectMessageStore for Repository {
             tx.commit().await?;
             return Ok(evidence);
         }
-        let result = match operation {
+        let mut result = match operation {
             Operation::Relationship(school,target) => relationship(&mut tx,actor,school,target).await?,
             Operation::Relationships(school,query) => {
                 let kind = query.kind.as_deref().unwrap_or("following");
@@ -505,7 +552,19 @@ impl DirectMessageStore for Repository {
             Operation::Evidence(id) | Operation::Resolve(id,_) => {
                 unreachable!("handled before dispatch: {id}")
             },
+            _ => unreachable!("handled by moderation dispatch"),
         };
+        if !enabled {
+            if let Some(items) = result.get_mut("items").and_then(Value::as_array_mut) {
+                for relationship in items {
+                    relationship["can_message"] = json!(false);
+                    relationship["message_disabled_reason"] = json!("direct_messages_disabled");
+                }
+            } else {
+                result["can_message"] = json!(false);
+                result["message_disabled_reason"] = json!("direct_messages_disabled");
+            }
+        }
         tx.commit().await?;
         Ok(result)
     }

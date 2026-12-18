@@ -1,14 +1,36 @@
 import type { Client, Cancellation } from '../../http/client'
 import { decodeResource, invalidDocument } from '../../http/protocol'
 import type { Agent, Conversation, CursorPage, DirectMessage, DirectMessageReport, DirectMessageSummary, MessageDraft, OfficialContact, Relationship, RelationshipKind, Timeline } from './types'
+import type { DirectMessageAvailability, DirectMessageSettings, DirectMessageSettingsChange, ModerationConversation, ModerationFilter, ModerationTimeline } from './types'
 
 const root = '/api/v1/miniapp/direct-message-conversations'
 const officialRoot = '/api/v1/platform/official-direct-message-conversations'
+const settingsPath = '/api/v1/platform/direct-message-settings'
+const moderatorPath = (account: string) => `/api/v1/platform/direct-message-moderators/${part(account)}`
+const moderationPath = (school?: string) => `/api/v1/${school ? `schools/${part(school)}` : 'platform'}/direct-message-moderation/conversations`
 const part = encodeURIComponent
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const natural = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const id = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 const nullableString = (value: unknown) => value === null || typeof value === 'string'
+function readAvailability<T extends DirectMessageAvailability>(value: T): T {
+  if (!object(value) || !id(value.id) || typeof value.enabled !== 'boolean' || !natural(value.revision)) return invalidDocument()
+  return value
+}
+function readSettings(value: DirectMessageSettings): DirectMessageSettings {
+  if (!object(value) || typeof value.changed_at !== 'string' || typeof value.include_prior_history !== 'boolean') return invalidDocument()
+  return readAvailability(value)
+}
+function readModerationConversation(value: unknown): ModerationConversation {
+  if (!object(value) || !id(value.id) || !id(value.low_account_id) || typeof value.updated_at !== 'string') return invalidDocument()
+  if (value.kind === 'peer' ? !id(value.school_id) || !id(value.high_account_id) : value.kind !== 'official' || value.school_id !== null || value.high_account_id !== null) return invalidDocument()
+  return value as unknown as ModerationConversation
+}
+function readModerationTimeline(value: ModerationTimeline): ModerationTimeline {
+  if (!object(value) || !id(value.id) || !id(value.review_id) || !Array.isArray(value.messages) || (value.next_before_seq !== null && (!natural(value.next_before_seq) || value.next_before_seq === 0))) return invalidDocument()
+  if (value.messages.some(message => !object(message) || !id(message.id) || !id(message.sender_principal_id) || !natural(message.seq) || message.seq === 0 || !nullableString(message.text) || typeof message.created_at !== 'string')) return invalidDocument()
+  return value
+}
 export function normalizeMessageText(value: string): string {
   const normalized = value.replace(/\r\n/g, '\n').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
   if (!normalized || Array.from(normalized).length > 1000 || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ud800-\udfff]/u.test(normalized)) throw new Error('私信须为 1–1000 个 Unicode 码点的纯文字')
@@ -47,6 +69,13 @@ export function createDirectMessagesClient(client: Client) {
   }
   const send = async (path: string, draft: MessageDraft) => readMessage(await client.requestResource(path, 'POST', { ...draft, text: normalizeMessageText(draft.text) }))
   return {
+    availability: async (signal?: Cancellation) => readAvailability(await client.requestResource<DirectMessageAvailability>('/api/v1/miniapp/direct-message-availability', 'GET', undefined, signal)),
+    settings: async (signal?: Cancellation) => readSettings(await client.requestResource<DirectMessageSettings>(settingsPath, 'GET', undefined, signal)),
+    setSettings: async (value: DirectMessageSettingsChange) => readSettings(await client.requestResource<DirectMessageSettings>(settingsPath, 'PUT', value)),
+    moderator: (account: string, signal?: Cancellation) => client.requestResource<{ id: string; can_view: boolean }>(moderatorPath(account), 'GET', undefined, signal),
+    setModerator: (account: string, can_view: boolean) => client.requestResource<{ id: string; can_view: boolean }>(moderatorPath(account), 'PUT', { can_view }),
+    moderationList: (school: string | undefined, filters: ModerationFilter, after?: string, signal?: Cancellation) => page(moderationPath(school) + query({ ...filters, 'page[after]': after }), 'direct-message-moderation-conversations', readModerationConversation, signal),
+    moderationView: async (school: string | undefined, conversation: string, input: { reason: string } | { review_id: string; before_seq: number }, signal?: Cancellation) => readModerationTimeline(await client.requestResource<ModerationTimeline>(`${moderationPath(school)}/${part(conversation)}/view`, 'POST', input, signal)),
     relationships: (school: string, kind: RelationshipKind, search = '', after?: string) => page(`/api/v1/schools/${part(school)}/relationships${query({ 'filter[kind]': kind, search, 'page[after]': after })}`, 'direct-message-relationships', readRelationship),
     relationship: async (school: string, target: string) => readRelationship(await client.requestResource(`/api/v1/schools/${part(school)}/relationships/${part(target)}`)),
     create: async (target: string) => readConversation(await client.requestResource(root, 'POST', { target_account_id: target })),

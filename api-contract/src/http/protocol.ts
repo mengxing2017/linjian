@@ -116,6 +116,9 @@ export function resourceType(path: string): string {
     return directPath.includes('/platform/') ? 'official-direct-message-contacts' : 'direct-message-conversations'
   }
   if (/^\/api\/v1\/platform\/official-direct-message-agents\//.test(directPath)) return 'official-direct-message-agents'
+  if (directPath === '/api/v1/platform/direct-message-settings') return 'direct-message-settings'
+  if (directPath.startsWith('/api/v1/platform/direct-message-moderators/')) return 'direct-message-moderators'
+  if (/^\/api\/v1\/(platform|schools\/[^/]+)\/direct-message-moderation\/conversations\/[^/]+\/view$/.test(directPath)) return 'direct-message-moderation-views'
   if (/^\/api\/v1\/miniapp\/direct-message-reports$/.test(directPath)) return 'direct-message-reports'
   if (/^\/api\/v1\/platform\/direct-message-reports\//.test(directPath)) return 'direct-message-report-resolutions'
   if (/^\/api\/v1\/platform\/resource-artwork\/[^/]+\/contact-qr-validation$/.test(path.split('?')[0])) return 'resource-artwork'

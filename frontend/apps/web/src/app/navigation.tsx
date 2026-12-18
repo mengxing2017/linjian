@@ -56,6 +56,8 @@ export interface NavigationItem {
 }
 export const navigation: NavigationItem[] = [
   { key: 'official-direct-messages', label: '管理号私信', description: '授权管理号单聊与最小举报证据审核。', domain: 'administration', scope: 'global', capability: 'global.manage', icon: <MessageOutlined /> },
+  { key: 'direct-message-settings', label: '私信设置', description: '管理全站私信开关及平台查阅授权。', domain: 'administration', scope: 'global', capability: 'global.manage', icon: <MessageOutlined /> },
+  { key: 'direct-message-moderation', label: '私信监管', description: '按会话和监管事由查阅私信。', domain: 'forum', scope: 'selectable', capability: 'school.admin', icon: <MessageOutlined /> },
   { key: 'statistics', label: '统计概览', description: '查看所选范围的核心指标。', domain: 'statistics', scope: 'selectable', capability: 'resources.read', icon: <DashboardOutlined /> },
   { key: 'statistics-content', label: '内容统计', description: '查看帖子、评论与内容参与趋势。', domain: 'statistics', scope: 'selectable', capability: 'resources.read', icon: <BarChartOutlined /> },
   { key: 'statistics-registration', label: '注册统计', description: '查看新增与累计注册趋势。', domain: 'statistics', scope: 'selectable', capability: 'resources.read', icon: <UserAddOutlined /> },
@@ -215,6 +217,7 @@ export const navigation: NavigationItem[] = [
 
 const navigationPermissions: Record<string, readonly string[]> = {
   posts: ['content.post.read', 'content.comment.read'],
+  'direct-message-moderation': ['content.direct_message.read'],
   'home-menu': ['school.home_menu.read'], cases: ['content.case.read'],
   'blocked-words': ['school.blocked_word.read'], 'group-qrcodes': ['operation.popup.read', 'operation.qrcode.read'],
   'home-banners': ['operation.banner.read'], feedback: ['operation.feedback.read'],
@@ -229,7 +232,7 @@ const navigationPermissions: Record<string, readonly string[]> = {
 export function canNavigate(item: NavigationItem, platformAdmin: boolean, schoolRole?: string, permissions: readonly string[] = []): boolean {
   if (platformAdmin) return true
   if (!schoolRole || item.scope === 'global' || item.capability === 'global.manage') return false
-  if (item.key === 'message-advertisements' && schoolRole !== 'admin') return false
+  if (['message-advertisements', 'direct-message-moderation'].includes(item.key) && schoolRole !== 'admin') return false
   return (navigationPermissions[item.key] ?? []).some(key => permissions.includes(key))
 }
 export function visibleNavigationKeys(platformAdmin: boolean, schoolRole?: string, permissions: readonly string[] = []) {

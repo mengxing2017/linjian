@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Checkbox, Descriptions, Input, List, Select, Space, Tag, Typography } from 'antd'
 import { directMessagesApi, normalizeMessageText, type Agent, type Conversation, type DirectMessage, type DirectMessageReport, type MessageDraft } from './api'
 
-export function OfficialWorkbench({ adminId, targetAccount }: { adminId: string; targetAccount?: string }) {
+export function OfficialWorkbench({ adminId, targetAccount, sendingEnabled }: { adminId: string; targetAccount?: string; sendingEnabled: boolean }) {
   const [agent, setAgent] = useState<Agent>()
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [conversation, setConversation] = useState<Conversation>()
@@ -113,7 +113,7 @@ export function OfficialWorkbench({ adminId, targetAccount }: { adminId: string;
     setTarget(value); setConversation(undefined); setMessages([]); setDraft(''); setBasis(''); setFailed(undefined); draftKey.current = undefined; failedContact.current = undefined
   }
   async function send(retry = false) {
-    if (!agent?.can_contact) return
+    if (!agent?.can_contact || !sendingEnabled) return
     const text = retry && failed ? failed.text : normalizeMessageText(draft)
     const outgoing = retry && failed ? failed : draftKey.current?.text === text ? draftKey.current : { text, client_message_id: crypto.randomUUID() }
     draftKey.current = outgoing
@@ -175,10 +175,11 @@ export function OfficialWorkbench({ adminId, targetAccount }: { adminId: string;
         {readingHistory.current && <Button disabled={busy} onClick={() => void run(async () => { readingHistory.current = false; latest.current = 0; setHasNew(false); setMessages([]); await refresh() })}>{hasNew ? '有新消息 · 返回最新消息' : '返回最新消息'}</Button>}
         <div role="log" aria-label="官方会话时间线" style={{ maxHeight: 420, overflow: 'auto', margin: '16px 0' }}><List dataSource={messages} renderItem={item => <List.Item><Space orientation="vertical"><Typography.Text strong>{item.operator_account_id ? '邻间管理号 · 官方' : conversation?.nickname} · #{item.seq}</Typography.Text><Typography.Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.text ?? '消息正文已按保留规则清理'}</Typography.Text><Typography.Text type="secondary">{formatAdminDateTime(item.created_at)}{item.operator_account_id ? ` · 操作员 ${item.operator_account_id}` : ''}</Typography.Text></Space></List.Item>} /></div>
         {!!messages.length && <Button disabled={busy} onClick={() => void run(async () => { const last = messages[messages.length - 1]; if (selected.current) await directMessagesApi.officialRead(selected.current, last.seq); await refresh() })}>将已查看的消息标为已读</Button>}
-        <RequiredField label="官方私信正文" required={!conversation}>{field => <Input.TextArea {...field} placeholder="只支持纯文字，最多1000个Unicode码点" value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} autoSize={{ minRows: 3, maxRows: 8 }} />}</RequiredField>
+        {!sendingEnabled && <Alert type="warning" title="私信暂停发送" />}
+        <RequiredField label="官方私信正文" required={!conversation}>{field => <Input.TextArea {...field} placeholder="只支持纯文字，最多1000个Unicode码点" value={draft} disabled={busy || !sendingEnabled} onChange={event => setDraft(event.target.value)} autoSize={{ minRows: 3, maxRows: 8 }} />}</RequiredField>
         <Typography.Text type="secondary">{Array.from(draft).length}/1000</Typography.Text>
-        <Button type="primary" disabled={busy || !draft.trim() || Array.from(draft).length > 1000 || (!selected.current && (!target || !basis.trim()))} onClick={() => void run(() => send())}>发送官方私信</Button>
-        {failed && <Alert type="warning" title="发送结果未确认" description={<Space orientation="vertical"><Typography.Text style={{ whiteSpace: 'pre-wrap' }}>{failed.text}</Typography.Text><Button disabled={busy} onClick={() => void run(() => send(true))}>原发送标识重试</Button></Space>} />}
+        <Button type="primary" disabled={busy || !sendingEnabled || !draft.trim() || Array.from(draft).length > 1000 || (!selected.current && (!target || !basis.trim()))} onClick={() => void run(() => send())}>发送官方私信</Button>
+        {failed && <Alert type="warning" title="发送结果未确认" description={<Space orientation="vertical"><Typography.Text style={{ whiteSpace: 'pre-wrap' }}>{failed.text}</Typography.Text><Button disabled={busy || !sendingEnabled} onClick={() => void run(() => send(true))}>原发送标识重试</Button></Space>} />}
       </Card>
     </div>}
     {agent?.can_review && <Card title="私信举报 · 仅最小证据"><Button disabled={busy} onClick={() => void run(loadReports)}>加载举报列表</Button><List dataSource={reports} renderItem={item => <List.Item><Space><Typography.Text>{item.reason} · {item.status}</Typography.Text><Button disabled={busy} onClick={() => void run(() => openEvidence(item.id))}>审计并查看证据</Button></Space></List.Item>} />{evidence && <Space orientation="vertical" style={{ width: '100%' }}><Typography.Text>{evidence.reason}</Typography.Text>{evidence.evidence?.map(item => <Typography.Paragraph key={item.id} style={{ whiteSpace: 'pre-wrap' }}>#{item.seq} {item.text}</Typography.Paragraph>)}<Input.TextArea aria-label="举报处理结果" value={resolution} onChange={event => setResolution(event.target.value)} maxLength={1000} /><Button disabled={busy || !resolution.trim()} onClick={() => void run(resolveEvidence)}>结案并审计</Button></Space>}</Card>}

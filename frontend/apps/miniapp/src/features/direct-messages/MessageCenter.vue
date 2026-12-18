@@ -11,6 +11,7 @@ import { session } from '../identity/session'
 import { credentials } from '../../app/credentials'
 import { handlePageError } from '../../shared/use-page'
 import { directMessageSummary } from './summary'
+import { directMessageAvailability } from './availability'
 import { messageTopbarLayout, type MessageTopbarLayout } from './topbar-layout'
 
 const props = withDefaults(defineProps<{ topbar?: MessageTopbarLayout }>(), { topbar: () => messageTopbarLayout() })
@@ -33,7 +34,7 @@ const navigationStyle = computed(() => `--message-action-color:${notificationFor
 const categoryLabel = computed(() => category.value === 'all' ? '全部通知' : notificationTabs.find(tab => tab.id === category.value)!.label)
 const tabs = computed(() => [
   { id: 'notifications' as const, label: '通知', summary: notificationSummary.state },
-  { id: 'direct' as const, label: '私信', summary: directMessageSummary.state },
+  ...(directMessageAvailability.enabled.value ? [{ id: 'direct' as const, label: '私信', summary: directMessageSummary.state }] : []),
 ].map(tab => ({ ...tab, badge: tab.summary.error ? '' : notificationBadge(tab.summary.count), status: tab.summary.error ? '提醒数量暂不可用' : tab.summary.count === undefined ? '提醒数量加载中' : `${tab.summary.count}条提醒` })))
 let visible = false, disposed = false, generation = 0, menuEpoch = 0
 let activatedGeneration = -1
@@ -70,7 +71,7 @@ function tryActivate(): Promise<void> | undefined {
 }
 watch([notificationScreen, directScreen], () => { void tryActivate() }, { flush: 'post' })
 async function select(value: 'notifications' | 'direct') {
-  if (active.value === value) return
+  if (active.value === value || (value === 'direct' && !directMessageAvailability.enabled.value)) return
   screen()?.hide?.()
   menuEpoch++
   refreshPending = false
@@ -80,8 +81,12 @@ async function select(value: 'notifications' | 'direct') {
   await tryActivate()
   if (visible) uni.pageScrollTo({ scrollTop: 0, duration: 0 })
 }
+watch(directMessageAvailability.enabled, enabled => {
+  if (!enabled && active.value === 'direct') void select('notifications')
+}, { flush: 'sync' })
 function show() {
   visible = true
+  void directMessageAvailability.refresh()
   requestActivation()
   return tryActivate()
 }

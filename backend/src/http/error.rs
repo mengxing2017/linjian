@@ -222,7 +222,7 @@ impl IntoResponse for Error {
             Self::DirectMessage(code) => (
                 match code {
                     "invalid_text" => StatusCode::UNPROCESSABLE_ENTITY,
-                    "idempotency_conflict" => StatusCode::CONFLICT,
+                    "idempotency_conflict" | "direct_messages_disabled" => StatusCode::CONFLICT,
                     "message_expired" => StatusCode::GONE,
                     "message_rate_limited" => StatusCode::TOO_MANY_REQUESTS,
                     _ => StatusCode::FORBIDDEN,
@@ -234,6 +234,7 @@ impl IntoResponse for Error {
                     "idempotency_conflict" => "发送标识已用于不同正文，请核对发送结果",
                     "message_expired" => "该消息正文已按保留规则清理",
                     "message_rate_limited" => "发送过于频繁，请稍后重试",
+                    "direct_messages_disabled" => "私信功能已关闭",
                     _ => "当前无法发送私信",
                 }
                 .into(),
