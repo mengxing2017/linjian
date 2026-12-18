@@ -39,7 +39,11 @@ export function nativeHome(load: () => Promise<unknown>) {
       operationsApi: { display: load, event: async () => {} },
     },
     './policy': { uuid: () => 'cycle', popupKey: () => 'key', shouldPopup: () => false },
-    '../media/files': { releaseImages() {}, invalidateImage() {}, imagePath: async () => '/local-image' },
+    '../media/files': {
+      releaseImages() {}, pruneBannerImages() {}, removeBannerImage() {},
+      bannerImageKey: (image: { image_url: string }) => image.image_url,
+      bannerImagePath: async () => '/local-image',
+    },
     '../school-context/context': context, '../identity/session': session,
     './banner-actions': { executeBannerAction: async () => {} },
     './BannerPreview.vue': { default: {} },

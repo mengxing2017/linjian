@@ -4,6 +4,7 @@ import { defineComponent, h } from 'vue'
 import * as concurrency from '../src/shared/concurrency'
 import { useHomeDisplay } from '../src/features/operations/use-home-display'
 import { useHomeOverlay } from '../src/features/operations/use-home-overlay'
+import * as bannerCache from '../src/features/operations/home-banner-cache'
 import * as policy from '../src/features/operations/policy'
 import * as homePopupPolicy from '../src/features/operations/home-popup-policy'
 import { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION } from '../src/features/operations/api'
@@ -43,10 +44,15 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   const resolveHomeEntry = vi.fn(async (_school: string, id: string, _revision: number) => ({ id, action: { kind: 'mini_program', target_title: '校友小程序', short_link: 'mp://FixtureToken' } }))
   const executeMiniProgram = vi.fn((_link, done) => done('api_success'))
   const api = { MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, operationsApi: { display, event, homePopupEvent, resolveHomeEntry } }
-  const media = { imagePath, releaseImages, invalidateImage: vi.fn() }
+  const pruneBannerImages = vi.fn()
+  const media = {
+    imagePath, releaseImages, invalidateImage: vi.fn(), removeBannerImage: vi.fn(), pruneBannerImages,
+    bannerImageKey: (image: { image_url: string }) => image.image_url,
+    bannerImagePath: (school: string, image: { image_url: string }) => imagePath(school, image.image_url),
+  }
   const imagePreview = component(new URL('../src/features/operations/ImagePreview.vue', import.meta.url))
   const bannerPreview = component(new URL('../src/features/operations/BannerPreview.vue', import.meta.url), { './ImagePreview.vue': { default: imagePreview } })
-  const common = { './api': api, './policy': policy, '../media/files': media, '../school-context/context': context, '../identity/session': { session } }
+  const common = { './api': api, './policy': policy, './home-banner-cache': bannerCache, '../media/files': media, '../school-context/context': context, '../identity/session': { session } }
   const homeEntries = component(new URL('../src/features/operations/HomeEntries.vue', import.meta.url), {
     ...common, './ImagePreview.vue': { default: imagePreview }, './banner-actions': { executeBannerAction },
     './service-actions': { executeMiniProgram },
@@ -72,8 +78,8 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
   })
   const mounted = mount(operations)
   cleanup.push(mounted.unmount)
-  const change = () => { scope += ':next'; session.user = { id: 'next-user' }; scopeListeners.forEach(callback => callback()) }
-  return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, homePopupEvent, executeBannerAction, resolveHomeEntry, executeMiniProgram }
+  const change = () => { scope += ':next'; context.schoolContext.id = 'next-school'; session.user = { id: 'next-user' }; scopeListeners.forEach(callback => callback()) }
+  return { mounted, available, display, imagePath, releaseImages, getStorageSync, setStorageSync, showToast, previewImage, change, event, homePopupEvent, executeBannerAction, resolveHomeEntry, executeMiniProgram, pruneBannerImages }
 }
 
 function deferred<T>() {
@@ -201,7 +207,7 @@ it('ignores legacy group QR and contact configuration on the homepage', async ()
   expect(findAll(env.mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
 })
 
-it('publishes a ready banner without waiting for the slowest banner', async () => {
+it('shows the first banner and loads only one image at a time, including native rendering', async () => {
   const env = setup(null, [
     { id: 'fast', active: true, image_url: '/fast' },
     { id: 'slow', active: true, image_url: '/slow' },
@@ -209,30 +215,99 @@ it('publishes a ready banner without waiting for the slowest banner', async () =
   const slow = deferred<string>()
   env.imagePath.mockImplementation(async (_school, source) => source === '/slow' ? slow.promise : '/fast-local')
   const showing = env.mounted.exposed.value.show(); await settle()
+  expect(env.imagePath.mock.calls.map(([, source]) => source)).toEqual(['/fast'])
   expect(findAll(env.mounted.root, node => node.type === 'image').map(node => node.props.src)).toEqual(['/fast-local'])
+  imageEvent(bannerImage(env.mounted.root, '/fast-local'), 'onLoad'); await settle()
+  expect(env.imagePath.mock.calls.map(([, source]) => source)).toEqual(['/fast', '/slow'])
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL * 2)
+  expect(swiper(env.mounted.root).props.current).toBe(0)
   slow.resolve('/slow-local'); await showing; await settle()
   expect(findAll(env.mounted.root, node => node.type === 'image')).toHaveLength(2)
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL * 2)
+  expect(swiper(env.mounted.root).props.current).toBe(0)
+  imageEvent(bannerImage(env.mounted.root, '/slow-local'), 'onLoad'); await settle()
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL)
+  expect(swiper(env.mounted.root).props.current).toBe(1)
 })
 
 function banner(id: string, extra: Record<string, unknown> = {}) { return { id, title: `广告${id}`, active: true, image_url: `/${id}`, action: { kind: 'none' }, ...extra } }
 function swiper(root: TestNode) { return findAll(root, node => node.type === 'swiper')[0] }
 function bannerImage(root: TestNode, source = '/local-qr') { return findAll(root, node => node.type === 'image' && node.props.src === source)[0] }
 
-it('caps banners at nine, displays complete images and enables four-second scrolling only after render', async () => {
+const cacheKey = 'linjian:miniapp:home-banners:v1:school'
+
+it('renders cached banners before the request settles and replaces them with the fresh response', async () => {
+  const env = setup(null)
+  const cached = banner('cached'), fresh = banner('fresh')
+  env.getStorageSync.mockImplementation(key => key === cacheKey ? { version: 1, banners: [cached] } : 0)
+  env.imagePath.mockImplementation(async (_school, source) => `/local${source}`)
+  const request = deferred<unknown>()
+  env.display.mockReturnValueOnce(request.promise)
+  const showing = env.mounted.exposed.value.show(); await settle()
+  expect(bannerImage(env.mounted.root, '/local/cached')).toBeDefined()
+  expect(env.display).toHaveBeenCalledExactlyOnceWith('school', true, 'scope')
+  expect(env.setStorageSync).not.toHaveBeenCalled()
+  request.resolve({ server_time: new Date().toISOString(), banners: [fresh] })
+  await showing; await settle()
+  expect(bannerImage(env.mounted.root, '/local/cached')).toBeUndefined()
+  expect(bannerImage(env.mounted.root, '/local/fresh')).toBeDefined()
+  expect(env.setStorageSync).toHaveBeenLastCalledWith(cacheKey, { version: 1, banners: [fresh] })
+  await env.mounted.exposed.value.refresh(); await settle()
+  expect(swiper(env.mounted.root)).toBeUndefined()
+  expect(env.setStorageSync).toHaveBeenLastCalledWith(cacheKey, { version: 1, banners: [] })
+  expect(env.pruneBannerImages).toHaveBeenLastCalledWith('school', [])
+})
+
+it('keeps a usable cache without showing a failure notice', async () => {
+  const env = setup(null)
+  env.getStorageSync.mockReturnValue({ version: 1, banners: [banner('cached')] })
+  env.display.mockRejectedValue(new Error('offline'))
+  await env.mounted.exposed.value.show(); await settle()
+  expect(bannerImage(env.mounted.root)).toBeDefined()
+  expect(text(env.mounted.root)).not.toContain('展示配置加载失败')
+  expect(env.setStorageSync).not.toHaveBeenCalled()
+})
+
+it('fetches directly without a usable cache and ignores late responses after switching schools', async () => {
+  const env = setup(null)
+  env.getStorageSync.mockImplementation(key => key === cacheKey ? { version: 1, banners: [banner('expired', { ends_at: '2026-11-30T04:00:00Z' })] } : undefined)
+  env.display.mockRejectedValueOnce(new Error('offline'))
+  await env.mounted.exposed.value.show(); await settle()
+  expect(swiper(env.mounted.root)).toBeUndefined()
+  expect(env.display).toHaveBeenCalledExactlyOnceWith('school', true, 'scope')
+  expect(text(env.mounted.root)).not.toContain('展示配置加载失败')
+  const request = deferred<unknown>()
+  env.display.mockReturnValueOnce(request.promise)
+  const refreshing = env.mounted.exposed.value.refresh(); await settle()
+  env.change()
+  request.resolve({ server_time: new Date().toISOString(), banners: [banner('old')] })
+  await refreshing; await settle()
+  expect(env.setStorageSync).not.toHaveBeenCalled()
+  await env.mounted.exposed.value.show(); await settle()
+  expect(env.getStorageSync).toHaveBeenCalledWith(`${cacheKey.replace(/school$/, '')}next-school`)
+  expect(swiper(env.mounted.root)).toBeUndefined()
+})
+
+it('caps banners at nine and only preloads the next slide after each advance', async () => {
   const env = setup(null, Array.from({ length: 10 }, (_, index) => banner(String(index))))
+  env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
   await env.mounted.exposed.value.show(); await settle()
   expect(findAll(env.mounted.root, node => node.type === 'swiper-item')).toHaveLength(9)
-  expect(env.imagePath).toHaveBeenCalledTimes(3)
-  expect(swiper(env.mounted.root).props.autoplay).toBe(false)
+  expect(env.imagePath).toHaveBeenCalledTimes(1)
   expect(swiper(env.mounted.root).props.style).toEqual({ height: 'calc((750rpx - 2 * var(--linjian-space-page, 24rpx)) / 3)' })
-  const image = bannerImage(env.mounted.root)
+  const image = bannerImage(env.mounted.root, '/0-local')
   expect(image.props.mode).toBe('aspectFit')
   imageEvent(image, 'onLoad'); await settle()
-  expect(swiper(env.mounted.root).props.autoplay).toBe(true)
-  expect(swiper(env.mounted.root).props.interval).toBe(4000)
+  expect(env.imagePath.mock.calls.map(([, source]) => source)).toEqual(['/0', '/1'])
+  imageEvent(bannerImage(env.mounted.root, '/1-local'), 'onLoad'); await settle()
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL - 1)
+  expect(swiper(env.mounted.root).props.current).toBe(0)
+  expect(env.event).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(swiper(env.mounted.root).props.current).toBe(1)
+  expect(env.imagePath.mock.calls.map(([, source]) => source)).toEqual(['/0', '/1', '/2'])
   expect(swiper(env.mounted.root).props.duration).toBe(400)
   expect(swiper(env.mounted.root).props.circular).toBe(true)
-  expect(env.event).toHaveBeenCalledOnce()
 })
 
 it('treats a legacy home destination as an image preview without a details button', async () => {
@@ -240,7 +315,8 @@ it('treats a legacy home destination as an image preview without a details butto
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root)
   imageEvent(image, 'onLoad'); await settle()
-  expect(swiper(env.mounted.root).props.autoplay).toBe(false)
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL)
+  expect(swiper(env.mounted.root).props.current).toBe(0)
   expect(swiper(env.mounted.root).props.circular).toBe(false)
   expect(swiper(env.mounted.root).props['indicator-dots']).toBe(false)
   tap(image); await settle()
@@ -303,11 +379,14 @@ it('reports a failed post navigation and allows a retry', async () => {
 
 it('pauses on touch and preview, does not open after a swipe, and resumes on closing', async () => {
   const env = setup(null, [banner('one'), banner('two')])
+  env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
   await env.mounted.exposed.value.show(); await settle()
-  const image = bannerImage(env.mounted.root), slider = swiper(env.mounted.root)
+  const image = bannerImage(env.mounted.root, '/one-local'), slider = swiper(env.mounted.root)
   imageEvent(image, 'onLoad'); await settle()
+  imageEvent(bannerImage(env.mounted.root, '/two-local'), 'onLoad'); await settle()
   ;(slider.props.onTouchstart as (event: unknown) => void)({ touches: [{ clientX: 100, clientY: 20 }] }); await settle()
-  expect(slider.props.autoplay).toBe(false)
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL)
+  expect(slider.props.current).toBe(0)
   ;(slider.props.onTouchmove as (event: unknown) => void)({ touches: [{ clientX: 50, clientY: 20 }] })
   ;(slider.props.onTouchend as () => void)()
   tap(image); await settle()
@@ -315,10 +394,31 @@ it('pauses on touch and preview, does not open after a swipe, and resumes on clo
   ;(slider.props.onTouchstart as (event: unknown) => void)({})
   ;(slider.props.onTouchcancel as () => void)()
   tap(image); await settle()
-  expect(slider.props.autoplay).toBe(false)
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL)
+  expect(slider.props.current).toBe(0)
   tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '关闭')[0]); await settle()
-  expect(slider.props.autoplay).toBe(true)
   expect(env.event.mock.calls.filter(([, event]) => event.event_type === 'view')).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL)
+  expect(slider.props.current).toBe(1)
+})
+
+it('holds the current banner if the preloaded image fails and still allows a manual retry', async () => {
+  const env = setup(null, [banner('one'), banner('two')])
+  env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
+  await env.mounted.exposed.value.show(); await settle()
+  imageEvent(bannerImage(env.mounted.root, '/one-local'), 'onLoad'); await settle()
+  imageEvent(bannerImage(env.mounted.root, '/two-local'), 'onLoad'); await settle()
+  const slider = swiper(env.mounted.root)
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL - 1)
+  imageEvent(bannerImage(env.mounted.root, '/two-local'), 'onError'); await settle()
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL)
+  expect(slider.props.current).toBe(0)
+  ;(slider.props.onChange as (event: unknown) => void)({ detail: { current: 1, source: 'touch' } }); await settle()
+  expect(slider.props.current).toBe(1)
+  tap(findAll(env.mounted.root, node => node.type === 'button' && text(node) === '重试广告图片')[0]); await settle()
+  imageEvent(bannerImage(env.mounted.root, '/two-local'), 'onLoad'); await settle()
+  await vi.advanceTimersByTimeAsync(HOME_BANNER_INTERVAL)
+  expect(slider.props.current).toBe(0)
 })
 
 it('retries one failed image and ignores old render events and school responses', async () => {
@@ -344,9 +444,13 @@ it('preserves the current resource when an earlier banner expires and closes an 
   env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
   await env.mounted.exposed.value.show(); await settle()
   const slider = swiper(env.mounted.root)
-  ;(slider.props.onChange as (event: unknown) => void)({ detail: { current: 1, source: 'autoplay' } })
+  imageEvent(bannerImage(env.mounted.root, '/one-local'), 'onLoad'); await settle()
+  ;(slider.props.onChange as (event: unknown) => void)({ detail: { current: 1, source: 'touch' } }); await settle()
   const second = bannerImage(env.mounted.root, '/two-local')
-  imageEvent(second, 'onLoad'); tap(second); await settle()
+  imageEvent(second, 'onLoad')
+  ;(slider.props.onTouchstart as (event: unknown) => void)({})
+  ;(slider.props.onTouchend as () => void)()
+  tap(second); await settle()
   await vi.advanceTimersByTimeAsync(1010)
   expect(slider.props.current).toBe(0)
   expect(findAll(env.mounted.root, node => node.props.role === 'dialog')).toHaveLength(1)

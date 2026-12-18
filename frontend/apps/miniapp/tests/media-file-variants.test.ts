@@ -10,10 +10,50 @@ vi.mock('../src/features/school-context/context', () => ({
   scopeKey: () => mocks.scope,
   onScopeChange: (callback: () => void) => { mocks.clear = callback },
 }))
-import { imagePath, invalidateImage } from '../src/features/media/files'
+import { bannerImagePath, imagePath, invalidateImage, pruneBannerImages, removeBannerImage } from '../src/features/media/files'
 
 afterEach(() => { mocks.clear(); vi.unstubAllGlobals() })
+
+it('persists banner images across scope resets and prunes only obsolete images for the refreshed school', async () => {
+  mocks.download.mockClear()
+  const saved = new Set<string>()
+  const files = {
+    accessSync(path: string) { if (!saved.has(path)) throw new Error('missing') },
+    copyFileSync(_from: string, to: string) { saved.add(to) },
+    unlinkSync(path: string) { saved.delete(path) },
+    writeFile: vi.fn(options => options.success()),
+    unlink: vi.fn(),
+  }
+  vi.stubGlobal('uni', { env: { USER_DATA_PATH: '/user' }, getFileSystemManager: () => files })
+  const image = { image_url: '/same-url', image_ref: { id: 'one' } }
+  const replacement = { ...image, image_ref: { id: 'two' } }
+  const first = await bannerImagePath('school', image, {}, 'visible')
+  await bannerImagePath('other-school', image, {}, 'visible')
+  mocks.clear()
+  expect(files.unlink).toHaveBeenCalledWith(expect.objectContaining({ filePath: first }))
+  const cached = await bannerImagePath('school', image, {}, 'visible')
+  expect(saved.has(cached)).toBe(true)
+  expect(mocks.download).toHaveBeenCalledTimes(2)
+  await bannerImagePath('school', replacement, {}, 'visible')
+  expect(mocks.download).toHaveBeenCalledTimes(3)
+  const manager = Object.assign(files, { readdir: (options: { success: (result: { files: string[] }) => void }) =>
+    options.success({ files: [...saved].map(path => path.slice('/user/'.length)) }),
+  })
+  pruneBannerImages('school', [])
+  pruneBannerImages('school', [replacement])
+  await Promise.resolve()
+  Reflect.deleteProperty(manager, 'readdir')
+  expect(saved.has(cached)).toBe(false)
+  const cachedReplacement = await bannerImagePath('school', replacement, {}, 'visible')
+  expect(saved.has(cachedReplacement)).toBe(true)
+  expect(saved.size).toBe(2)
+  removeBannerImage('school', replacement)
+  await bannerImagePath('school', replacement, {}, 'visible')
+  expect(mocks.download).toHaveBeenCalledTimes(4)
+})
+
 it('deduplicates variants independently and invalidates both on scope changes', async () => {
+  mocks.download.mockClear()
   const files = { writeFile: vi.fn(options => options.success()), unlink: vi.fn() }
   vi.stubGlobal('uni', { env: { USER_DATA_PATH: '/user' }, getFileSystemManager: () => files })
   const owner = {}
