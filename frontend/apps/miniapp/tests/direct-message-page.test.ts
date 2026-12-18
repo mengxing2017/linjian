@@ -42,7 +42,7 @@ function setup() {
     './summary': { directMessageSummary: summary },
     '../../../../features/direct-messages/availability': { directMessageAvailability: { status, enabled: computed(() => status.value === 'enabled'), refresh: vi.fn(), reject: (cause: { code?: string }) => { if (cause.code !== 'direct_messages_disabled') return false; status.value = 'disabled'; return true } } },
     '../../../../app/navigation': { switchRoot: vi.fn() },
-    '../../../../features/miniapp-users/api': { miniappUserApi: { profile: vi.fn().mockResolvedValue({ avatar_url: null }) } },
+    '../../../../features/miniapp-users/profile-display': { cachedProfileDisplay: () => undefined, readProfileDisplay: vi.fn().mockResolvedValue({ avatar_url: null }) },
     './MessageComposer.vue': { default: component(new URL('MessageComposer.vue', folder), { '../../../../features/direct-messages/api': { normalizeMessageText } }) },
     './MessageAvatar.vue': { default: component(new URL('MessageAvatar.vue', folder), { '../../../../features/miniapp-users/avatar-files': { releaseAvatars: vi.fn(), avatarFile: vi.fn() } }) },
   })

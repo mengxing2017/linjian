@@ -50,6 +50,19 @@ it('discards a response arriving after an account or school change', async () =>
   await expect(pending).rejects.toThrow('学校或账号已变化')
   expect(writeFile).not.toHaveBeenCalled()
 })
+it('downloads one brand file at a time and prioritizes queued logos over headers', async () => {
+  let complete!: (bytes: ArrayBuffer) => void
+  vi.mocked(schoolsApi.branding).mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  const first = brandingFile('first', 'header', 1)
+  const header = brandingFile('second', 'header', 1)
+  const logo = brandingFile('second', 'logo', 1)
+  expect(schoolsApi.branding).toHaveBeenCalledTimes(1)
+  complete(new ArrayBuffer(1))
+  await Promise.all([first, header, logo])
+  expect(vi.mocked(schoolsApi.branding).mock.calls.map(([school, slot]) => [school, slot])).toEqual([
+    ['first', 'header'], ['second', 'logo'], ['second', 'header'],
+  ])
+})
 it('removes a file if its write completes after the scope changes', async () => {
   let complete!: () => void
   writeFile.mockImplementation(({ success }: { success: () => void }) => {

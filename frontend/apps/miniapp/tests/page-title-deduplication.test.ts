@@ -61,9 +61,9 @@ it.each([
 
 it('keeps meaningful tag names even when they happen to equal the page name', async () => {
   const screen = component(new URL('../src/pages/user/features/community/Tags.vue', import.meta.url), {
-    './api': { homeMenuApi: { public: async () => ({ tags: [{ id: 'tag', name: '校园标签' }] }) } },
+    '../../../../features/community/home-menu-display': { cachedHomeMenu: () => undefined, readHomeMenu: async () => ({ tags: [{ id: 'tag', name: '校园标签' }] }) },
     '../school-context/context': { requireSchool: async () => true, schoolContext: { id: 'school' }, scopeKey: () => 'school' },
-    '../../shared/use-page': { usePage: () => ({ busy: ref(false), error: ref(''), run: (action: () => Promise<void>) => action() }) },
+    '../../shared/use-page': { usePage: () => ({ busy: ref(false), error: ref(''), run: (action: (current: () => boolean) => Promise<void>) => action(() => true) }) },
     '../../shared/PageStatus.vue': { default: blank },
   })
   const mounted = mount(screen)

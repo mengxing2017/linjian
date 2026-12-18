@@ -18,6 +18,7 @@ vi.mock('../src/features/school-context/api', () => ({ schoolsApi: { branding: v
 
 import { usePage } from '../src/shared/use-page'
 import { defaultTheme, themeColor } from '../src/features/school-context/branding'
+import * as imageDisplay from '../src/shared/use-avatar-display'
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
@@ -48,7 +49,8 @@ function setup(overrides: Partial<SchoolDisplay> = {}) {
     return () => scope.listeners.delete(listener)
   }
   const brand = component(new URL('../src/features/school-context/BrandImage.vue', import.meta.url), {
-    './branding': { brandingFile, releaseBranding }, './context': { onScopeChange },
+    './branding': { brandingFile, releaseBranding, retainBranding: () => false, invalidateBranding: vi.fn() }, './context': { onScopeChange, scopeKey: () => context.school?.id ?? '' },
+    '../../shared/use-avatar-display': imageDisplay,
   })
   const screen = component(new URL('../src/pages/plugin/features/school-context/SchoolInfo.vue', import.meta.url), {
     './context': { schoolContext: context, requireSchool },
@@ -105,7 +107,7 @@ it('uses a short color band and the existing logo placeholder without downloadin
   await settle()
   expect(brandingFile).not.toHaveBeenCalled()
   expect(findAll(mounted.root, target => String(target.props.class).includes('school-info-cover--plain'))).toHaveLength(1)
-  expect(findAll(mounted.root, target => target.props.class === 'school-brand-logo').map(text)).toEqual(['校'])
+  expect(findAll(mounted.root, target => String(target.props.class).split(' ').includes('school-brand-logo')).map(text)).toEqual(['校'])
   expect(findAll(mounted.root, target => target.type === 'image')).toHaveLength(0)
   expect(findAll(mounted.root, target => target.props.class === 'school-info-logo')[0].props['aria-hidden']).toBe('true')
 })

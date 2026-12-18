@@ -28,6 +28,7 @@ it('opens a fixed-size evidence thumbnail and retains its file across native pre
     './document-upload': { acceptDocumentUpload: (documents: object[], document: object) => ({ documents: [...documents, document], message: '已上传' }) },
     '../identity/session': { session: { user: { bound_school_id: 'school' } }, restoreSession: async () => {}, login: vi.fn() },
     '../school-context/api': { schoolsApi: {} },
+    '../school-context/school-directory-display': { schoolDirectoryDisplay: () => ({ read: () => undefined, write() {}, clear() {} }) },
     '../miniapp-users/api': { miniappUserApi: { profile: async () => ({ school_name: '学校' }) } },
     '../../app/credentials': { credentials: { revision: 1 } },
     '../../shared/use-page': { confirm: vi.fn(), usePage: () => ({ busy: ref(false), error: ref(''), run: async (action: (current: () => boolean) => Promise<void>) => action(() => true) }) },

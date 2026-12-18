@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import * as Vue from 'vue'
 import * as Cancellation from '../../src/shared/cancellation'
 import * as ContentClock from '../../src/shared/use-content-clock'
+import * as DisplaySnapshots from '../../src/shared/display-snapshots'
 import * as EmojiData from '@linjian/emoji-data'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import ts from 'typescript'
@@ -84,6 +85,7 @@ export function component(url: URL, dependencies: Record<string, unknown> = {}) 
   const require = (name: string) => {
     if (name === 'vue') return Vue
     if (name.endsWith('/use-content-clock')) return ContentClock
+    if (name.endsWith('/display-snapshots')) return DisplaySnapshots
     if (name === '@linjian/emoji-data') return EmojiData
     if (name === '../cancellation') return Cancellation
     if (name === './emoji-origin') return { emojiOrigin: 'https://api.example.test' }

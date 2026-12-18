@@ -61,6 +61,7 @@ async function schoolForm() {
     './api': { schoolChangesApi: api }, './submission': submission, './document-upload': upload,
     '../identity/session': { session: { user: { id: 'account', bound_school_id: 'from' } }, restoreSession: vi.fn().mockResolvedValue(true), login: vi.fn() },
     '../school-context/api': { schoolsApi: { directory: vi.fn().mockResolvedValue({ items: [{ id: 'to', name: '目标学校' }] }) } },
+    '../school-context/school-directory-display': { schoolDirectoryDisplay: () => ({ read: () => undefined, write() {}, clear() {} }) },
     '../miniapp-users/api': { miniappUserApi: { profile: vi.fn().mockResolvedValue({ school_name: '原学校' }) } },
     '../../app/credentials': { credentials: { revision: 1 } },
     '../../shared/use-page': { ...page, confirm }, '../../shared/PageStatus.vue': { default: status },

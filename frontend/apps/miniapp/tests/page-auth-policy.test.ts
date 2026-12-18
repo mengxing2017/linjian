@@ -53,7 +53,8 @@ function pageFor(path: string) {
   const dependencies: Record<string, unknown> = {
     '@dcloudio/uni-app': hooks,
     '../../app/page-lifecycle': { useProtectedScreen, useScreen },
-    '../../features/school-context/theme': { schoolTheme: {} },
+    '../../features/school-context/theme': { schoolTheme: {}, schoolThemeStyle: () => '' },
+    '../../features/school-context/school-display-cache': { visibleSchoolDisplay: () => undefined },
     '../../features/school-context/context': { schoolContext: {} },
     '../../features/site/state': { siteState: { settings: { value: undefined } } },
     '../../shared/home-topbar-layout': { homeTopbarLayout: () => ({ totalHeight: 0 }) },

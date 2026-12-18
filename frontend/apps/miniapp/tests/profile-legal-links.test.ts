@@ -30,6 +30,7 @@ function setup() {
     '../../shared/AppIcon.vue': { default: blank },
     '../../shared/icons': { documentIcon: () => 'application' },
     './api': { legalDocuments: { list }, legalTitles: { user_agreement: '用户协议', privacy_policy: '隐私政策' } },
+    './directory-cache': { cachedLegalDirectory: () => undefined, readLegalDirectory: list },
   })
   const page = { busy: ref(false), error: ref('学校资料加载失败'), show: vi.fn().mockResolvedValue(undefined), hide: vi.fn(), dispose: vi.fn(), resetProfile: vi.fn(), reloadProfile: vi.fn() }
   const screen = component(new URL('../src/features/community/Profile.vue', import.meta.url), {
@@ -39,7 +40,7 @@ function setup() {
     '../legal-documents/LegalLinks.vue': { default: links },
     '../../shared/MenuItem.vue': { default: menu },
     '../miniapp-users/Avatar.vue': { default: blank },
-    '../miniapp-users/api': { miniappUserApi: {} },
+    '../miniapp-users/profile-display': { cachedProfileDisplay: () => undefined, readProfileDisplay: vi.fn() },
     '../identity/session': { session: { user: { id: 'user', bound_school_id: 'school' } }, restoreSession: vi.fn(), logout: vi.fn() },
     '../school-context/context': { schoolContext: { id: 'school', school: { name: '学校' } }, loadSchool: vi.fn(), scopeKey: () => 'scope', onScopeChange: () => vi.fn() },
     '../../app/credentials': { credentials: { revision: 1 } },
@@ -186,11 +187,17 @@ function setupRows(props: Record<string, unknown> = { inline: true, layout: 'row
   vi.stubGlobal('uni', { navigateTo })
   const blank = defineComponent({ setup: () => () => h('view') })
   const menu = defineComponent({ props: ['title'], setup: props => () => h('button', { class: 'default-menu' }, props.title) })
+  let cached: { value: unknown; savedAt: number } | undefined
   const links = component(new URL('../src/features/legal-documents/LegalLinks.vue', import.meta.url), {
     '../../shared/MenuItem.vue': { default: menu },
     '../../shared/AppIcon.vue': { default: blank },
     '../../shared/icons': { documentIcon: () => 'application' },
     './api': { legalDocuments: { list }, legalTitles: { user_agreement: '用户协议', privacy_policy: '隐私政策' } },
+    './directory-cache': { cachedLegalDirectory: () => cached, readLegalDirectory: () => {
+      const promise = list() as Promise<unknown>
+      void promise.then(value => { cached = { value, savedAt: 0 } }, () => {})
+      return promise
+    } },
   })
   return { mounted: mount(links, props), list, navigateTo }
 }

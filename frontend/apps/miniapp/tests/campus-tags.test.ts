@@ -5,9 +5,9 @@ it.each([false, true])('loads campus tags with empty=%s', async empty => {
   const load = vi.fn().mockResolvedValue({ tags: empty ? [] : [{ id: 'tag', name: '学习交流' }] })
   const status = defineComponent({ props: ['empty'], setup: props => () => h('view', { 'data-empty': props.empty }) })
   const screen = component(new URL('../src/pages/user/features/community/Tags.vue', import.meta.url), {
-    './api': { homeMenuApi: { public: load } },
+    '../../../../features/community/home-menu-display': { cachedHomeMenu: () => undefined, readHomeMenu: load },
     '../school-context/context': { requireSchool: async () => true, schoolContext: { id: 'school' }, scopeKey: () => 'scope' },
-    '../../shared/use-page': { usePage: () => ({ busy: ref(false), error: ref(''), run: async (action: () => Promise<void>) => action() }) },
+    '../../shared/use-page': { usePage: () => ({ busy: ref(false), error: ref(''), run: async (action: (current: () => boolean) => Promise<void>) => action(() => true) }) },
     '../../shared/PageStatus.vue': { default: status },
   })
   const mounted = mount(screen)

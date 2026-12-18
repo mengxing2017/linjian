@@ -67,7 +67,7 @@ function pageSetup() {
   const ready: (() => void)[] = []
   const scroll: ((event: { scrollTop: number }) => void)[] = []
   const allowed = ref(true)
-  const schoolContext = reactive<{ school: { name: string; short_name?: string } | undefined }>({ school: { name: '当前学校' } })
+  const schoolContext = reactive<{ loaded: boolean; school: { name: string; short_name?: string } | undefined }>({ loaded: true, school: { name: '当前学校' } })
   const navigate = vi.fn()
   const info = vi.fn(() => ({ windowWidth: 390, statusBarHeight: 47 }))
   const system = vi.fn(() => ({ windowWidth: 320, statusBarHeight: 20 }))
@@ -79,7 +79,9 @@ function pageSetup() {
   const page = component(new URL('../src/pages/tabs/home.vue', import.meta.url), {
     '../../shared/PageStatus.vue': { default: defineComponent({ setup: () => () => h('view') }) },
     '@dcloudio/uni-app': { onPageScroll: (callback: (event: { scrollTop: number }) => void) => scroll.push(callback), onShow: (callback: () => void) => show.push(callback), onHide: (callback: () => void) => hide.push(callback), onReady: (callback: () => void) => ready.push(callback) },
-    '../../features/school-context/theme': { schoolTheme: '' },
+    '../../features/school-context/theme': { schoolThemeStyle: () => '' },
+    '../../features/school-context/school-display-cache': { visibleSchoolDisplay: () => undefined },
+    '../../features/identity/session': { session: { ready: true } },
     '../../features/school-context/context': { schoolContext },
     '../../features/school-context/HomeTopbar.vue': { default: topbar },
     '../../shared/home-topbar-layout': { homeTopbarLayout },

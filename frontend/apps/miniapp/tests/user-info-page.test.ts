@@ -33,6 +33,7 @@ function setup(boundSchoolId: string | null = 'school') {
   const screen = component(new URL('../src/pages/user/features/community/UserInfo.vue', import.meta.url), {
     '../identity/session': { restoreSession: vi.fn(), refreshUser, session },
     '../miniapp-users/api': { miniappUserApi: { profile, defaultAvatars, saveProfile } },
+    '../miniapp-users/profile-display': { updateProfileDisplay: vi.fn() },
     '../miniapp-users/avatar-files': { uploadAvatar },
     '../miniapp-users/Avatar.vue': { default: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: phone },

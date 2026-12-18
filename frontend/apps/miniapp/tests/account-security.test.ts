@@ -16,6 +16,7 @@ function setup() {
     '../../shared/AppIcon.vue': { default: blank },
     '../../shared/icons': { documentIcon: () => 'application' },
     './api': { legalDocuments: { list }, legalTitles: { user_agreement: '用户协议', privacy_policy: '隐私政策' } },
+    './directory-cache': { cachedLegalDirectory: () => undefined, readLegalDirectory: list },
   })
   const screen = component(new URL('../src/pages/user/features/identity/AccountSecurity.vue', import.meta.url), {
     '../../shared/use-page': { navigate },

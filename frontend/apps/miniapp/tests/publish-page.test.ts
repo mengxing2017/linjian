@@ -47,6 +47,7 @@ function setup(options: { draft?: Record<string, unknown>; edit?: boolean; ensur
     './post-draft': draftState,
     './draft-limits': draftLimits,
     './api': { communityApi, homeMenuApi: menu, normalizePostContent: (value: unknown) => value },
+    './home-menu-display': { readHomeMenu: menu.public },
     '../school-context/context': { schoolContext: { id: 'school', school: { id: 'school', name: '学校' } }, requireSchool: vi.fn().mockResolvedValue(true), scopeKey: () => scope, onScopeChange },
     '../identity/session': { session: { user: { id: 'account' } } },
     '../media/files': { keepDraftImages },

@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { School } from '../src/features/school-context/api'
 
 const mocks = vi.hoisted(() => ({
@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   restore: vi.fn(),
   detail: vi.fn(),
   list: vi.fn(),
-  session: { ready: true, user: { bound_school_id: 'school' } as { bound_school_id: string | null } | null },
+  session: { ready: true, user: { bound_school_id: 'school' } as { bound_school_id: string | null; id?: string } | null },
 }))
 vi.mock('../src/app/credentials', () => ({ credentials: {
   get revision() { return mocks.revision },
@@ -18,6 +18,7 @@ vi.mock('../src/features/identity/session', () => ({ session: mocks.session, res
 vi.mock('../src/features/school-context/api', () => ({ schoolsApi: { detail: mocks.detail, list: mocks.list } }))
 
 import { invalidateSchool, loadSchool, requireSchool, schoolContext } from '../src/features/school-context/context'
+import { visibleSchoolDisplay } from '../src/features/school-context/school-display-cache'
 
 const school: School = {
   id: 'school', name: '学校', short_name: '', province: '', city: '', area: '',
@@ -31,6 +32,26 @@ beforeEach(() => {
   mocks.restore.mockResolvedValue(undefined)
   mocks.detail.mockResolvedValue(school)
   mocks.changed()
+})
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+
+it('shows a restored school name before network validation and removes it on access denial', async () => {
+  vi.stubEnv('VITE_LINJIAN_API_BASE_URL', 'https://api.example.test')
+  mocks.session.user = { id: 'account', bound_school_id: 'school' }
+  const display = { name: '旧校名', short_name: '', province: '', city: '', area: '', theme_primary: '', theme_secondary: '', theme_text_color: '', revision: 1, logo: false, header: false }
+  let stored: unknown = [{ scope: JSON.stringify(['https://api.example.test', 'account', 'school']), savedAt: Date.now(), value: display }]
+  vi.stubGlobal('uni', { getStorageSync: () => stored, setStorageSync: (_key: string, value: unknown) => { stored = value } })
+  let deny!: (error: Error) => void
+  mocks.detail.mockImplementation(() => new Promise((_resolve, reject) => { deny = reject }))
+  const pending = requireSchool()
+  await Promise.resolve()
+  expect(visibleSchoolDisplay('account', 'school')?.name).toBe('旧校名')
+  expect(schoolContext.loaded).toBe(false)
+  expect(schoolContext.id).toBe('')
+  deny(Object.assign(new Error('forbidden'), { status: 403 }))
+  await expect(pending).rejects.toThrow('forbidden')
+  expect(visibleSchoolDisplay('account', 'school')).toBeUndefined()
+  expect(stored).toEqual([])
 })
 
 it('reuses verified school context briefly but forces refresh and expires it', async () => {

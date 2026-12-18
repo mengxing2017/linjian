@@ -74,6 +74,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     './HotPosts.vue': { default: hotPosts },
     './use-hot-posts': { isHotPostsHome: () => true },
     './api': { isContentHidden, communityApi: { postSummaries: posts, interactionState }, homeMenuApi: { public: homeMenu } },
+    './home-menu-display': { cachedHomeMenu: () => undefined, readHomeMenu: homeMenu },
     '../school-context/context': { requireSchool, schoolContext, scopeKey: () => 'scope' },
     './post-invalidations': invalidations,
     './use-post-list-actions': actions,
