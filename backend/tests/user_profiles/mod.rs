@@ -189,6 +189,26 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
         .unwrap();
     assert_eq!(comments.len(), 1);
     assert_eq!(comments[0]["id"], comment.to_string());
+    assert!(comments[0].get("revision").is_none());
+    let own_comments = app
+        .community
+        .user_profile_list(
+            author,
+            school,
+            author.id,
+            ProfileList::Comments,
+            Page::default(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        own_comments
+            .iter()
+            .any(|row| row["audit_status"] == "pending")
+    );
+    assert!(own_comments.iter().all(|row| row["revision"]
+        .as_i64()
+        .is_some_and(|revision| revision > 0)));
     assert_eq!(
         app.community
             .user_profile_list(
