@@ -9,6 +9,28 @@ import { platformOperation } from '../../shared/platform-operation'
 let sequence = 0
 const sessionStarted = Date.now()
 let sweeping: Promise<void> | undefined
+function stableHash(value: string, seed: number) {
+  let hash = seed
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
+}
+interface BannerImage { image_url: string | null; image_ref?: { id: string } }
+export function bannerImageKey(image: BannerImage) {
+  return JSON.stringify([image.image_url, image.image_ref?.id])
+}
+function bannerFilePrefix(school: string) {
+  return `linjian-banner-${encodeURIComponent(school)}_`
+}
+function bannerFileName(school: string, image: BannerImage) {
+  const key = bannerImageKey(image)
+  return `${bannerFilePrefix(school)}${stableHash(key, 0x811c9dc5)}-${stableHash(key, 0x01000193)}.img`
+}
+function imageRoot() {
+  return (uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH
+}
 function sweepPreviousImages() {
   if (sweeping) return sweeping
   const manager = uni.getFileSystemManager()
@@ -50,7 +72,9 @@ export function invalidateImage(school: string, source: string, variant?: 'feed'
 export function imagePath(school: string, source: string, owner?: object, variant?: 'feed', priority: DownloadPriority = 'visible'): Promise<string> {
   // Public external images carry no Authorization header.
   if (/^https:\/\//i.test(source)) return Promise.resolve(source)
-  const key = imageKey(school, source, variant)
+  return downloadImage(imageKey(school, source, variant), school, source, owner, variant, priority)
+}
+function downloadImage(key: string, school: string, source: string, owner: object | undefined, variant: 'feed' | undefined, priority: DownloadPriority, persistentPath?: string) {
   const scope = scopeKey()
   return files.read(key, async signal => {
     void sweepPreviousImages().catch(() => {})
@@ -58,7 +82,7 @@ export function imagePath(school: string, source: string, owner?: object, varian
     const bytes = await mediaApi.download(school, source, signal, variant, priority)
     recordPerformance({ stage: 'download_total', durationMs: Date.now() - started, bytes: bytes.byteLength, priority })
     if (scope !== scopeKey() || signal.aborted) throw new Error('学校或登录状态已改变')
-    const path = `${(uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH}/linjian-${Date.now()}-${sequence++}.img`
+    const path = `${imageRoot()}/linjian-${Date.now()}-${sequence++}.img`
     const writing = Date.now()
     await writeLocalFile(path, bytes, signal)
     recordPerformance({ stage: 'image_write', durationMs: Date.now() - writing, bytes: bytes.byteLength })
@@ -66,8 +90,57 @@ export function imagePath(school: string, source: string, owner?: object, varian
       unlink(path)
       throw new Error('学校或登录状态已改变')
     }
+    if (persistentPath) {
+      try { uni.getFileSystemManager().copyFileSync(path, persistentPath) }
+      catch { removePersistentFile(persistentPath) }
+    }
     return { path, bytes: bytes.byteLength }
   }, owner)
+}
+
+function removePersistentFile(path: string) {
+  try { uni.getFileSystemManager().unlinkSync(path) }
+  catch { /* Cache cleanup is best effort. */ }
+}
+function bannerDownloadKey(school: string, image: BannerImage) {
+  return `${scopeKey()}:${school}:banner:${bannerImageKey(image)}`
+}
+function existingFile(path: string) {
+  try { uni.getFileSystemManager().accessSync(path); return path }
+  catch { return undefined }
+}
+export async function bannerImagePath(school: string, image: BannerImage, owner: object, priority: DownloadPriority) {
+  const source = image.image_url
+  if (!source) throw new Error('广告图片不可用')
+  if (/^https:\/\//i.test(source)) return source
+  const path = `${imageRoot()}/${bannerFileName(school, image)}`
+  return existingFile(path) ?? await downloadImage(bannerDownloadKey(school, image), school, source, owner, undefined, priority, path)
+}
+export function removeBannerImage(school: string, image: BannerImage) {
+  if (!image.image_url || /^https:\/\//i.test(image.image_url)) return
+  files.invalidate(bannerDownloadKey(school, image))
+  removePersistentFile(`${imageRoot()}/${bannerFileName(school, image)}`)
+}
+
+const bannerPruning = new Map<string, object>()
+export function pruneBannerImages(school: string, images: BannerImage[]) {
+  const turn = {}
+  bannerPruning.set(school, turn)
+  try {
+    const root = imageRoot()
+    const prefix = bannerFilePrefix(school)
+    const keep = new Set(images.map(image => bannerFileName(school, image)))
+    void platformOperation<{ files: string[] }>((resolve, reject) => uni.getFileSystemManager().readdir({
+      dirPath: root, success: resolve, fail: reject,
+    }), '广告图片缓存清理超时').then(result => {
+      if (bannerPruning.get(school) !== turn) return
+      for (const name of result.files) {
+        if (name.startsWith(prefix) && !keep.has(name)) removePersistentFile(`${root}/${name}`)
+      }
+    }).catch(() => {}).finally(() => {
+      if (bannerPruning.get(school) === turn) bannerPruning.delete(school)
+    })
+  } catch { bannerPruning.delete(school) }
 }
 
 export async function keepDraftImages(school: string, draft: string, sources: string[]) {

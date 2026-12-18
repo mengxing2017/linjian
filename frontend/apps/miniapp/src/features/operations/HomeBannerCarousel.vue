@@ -2,9 +2,10 @@
 import { ref, computed, onUnmounted, watch } from 'vue'
 import { operationsApi, MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, type OperationResource } from './api'
 import { uuid } from './policy'
-import { imagePath, releaseImages, invalidateImage } from '../media/files'
+import { bannerImageKey, bannerImagePath, releaseImages, removeBannerImage } from '../media/files'
 import { mapConcurrent } from '../../shared/concurrency'
 import { executeBannerAction } from './banner-actions'
+import { isCurrentBanner } from './home-banner-cache'
 import { schoolContext, scopeKey } from '../school-context/context'
 import { session } from '../identity/session'
 import { validPostTarget } from '../identity/return-target'
@@ -26,9 +27,8 @@ const autoplay = computed(() => props.active && items.value.length > 1 && !touch
 const bannerHeight = `calc((750rpx - 2 * var(--linjian-space-page, 24rpx)) / ${HOME_BANNER_RATIO})`
 function live() { return props.active && boundScope === scopeKey() && boundUser === session.user?.id }
 function now() { return Date.now() + props.offset }
-function current(v: OperationResource) { return v.active && (!v.starts_at || Date.parse(v.starts_at) <= now()) && (!v.ends_at || Date.parse(v.ends_at) > now()) }
+function current(v: OperationResource) { return isCurrentBanner(v, now()) }
 function owner(id: string) { let value = owners.get(id); if (!value) { value = {}; owners.set(id, value) }; return value }
-function imageKey(v: OperationResource) { return JSON.stringify([v.image_url, v.image_ref]) }
 function reset() {
   generation++; if (timer) globalThis.clearTimeout(timer)
   const layer = props.overlay.state.value
@@ -46,11 +46,10 @@ function reconcile() {
   const next = props.banners.filter(current).slice(0, MAX_HOME_BANNERS)
   for (const old of before) {
     const replacement = next.find(item => item.id === old.id)
-    if (!replacement || imageKey(old) !== imageKey(replacement)) {
+    if (!replacement || bannerImageKey(old) !== bannerImageKey(replacement)) {
       bannerAttempts.value[old.id] = (bannerAttempts.value[old.id] ?? 0) + 1
       delete paths.value[old.id]; delete bannerStates.value[old.id]
       const value = owners.get(old.id); if (value) releaseImages(value); owners.delete(old.id)
-      if (replacement?.image_url) invalidateImage(schoolContext.id, replacement.image_url)
       props.overlay.closeBanner(old.id)
     }
   }
@@ -92,20 +91,20 @@ function validBannerEvent(v: OperationResource, event: unknown) {
 function imageLoaded(v: OperationResource, event: unknown) { if (validBannerEvent(v, event) && bannerStates.value[v.id] === 'rendering') { bannerStates.value = { ...bannerStates.value, [v.id]: 'ready' }; expose() } }
 function imageFailed(v: OperationResource, event: unknown) {
   if (!validBannerEvent(v, event) || !['rendering', 'ready'].includes(bannerStates.value[v.id] ?? '')) return
+  removeBannerImage(schoolContext.id, v)
   bannerStates.value = { ...bannerStates.value, [v.id]: 'failed' }
   props.overlay.closeBanner(v.id)
 }
 async function loadBanner(v: OperationResource, retry = false) {
-  if (!props.active || !items.value.some(item => item.id === v.id && imageKey(item) === imageKey(v) && current(item)) || (!retry && bannerStates.value[v.id])) return
+  if (!props.active || !items.value.some(item => item.id === v.id && bannerImageKey(item) === bannerImageKey(v) && current(item)) || (!retry && bannerStates.value[v.id])) return
   const key = scopeKey(), turn = generation, school = schoolContext.id, user = session.user?.id
   const attempt = (bannerAttempts.value[v.id] ?? 0) + 1
   bannerAttempts.value = { ...bannerAttempts.value, [v.id]: attempt }
   bannerStates.value = { ...bannerStates.value, [v.id]: 'loading' }
-  const valid = () => props.active && key === scopeKey() && turn === generation && user === session.user?.id && items.value.some(item => item.id === v.id && imageKey(item) === imageKey(v) && current(item)) && bannerAttempts.value[v.id] === attempt
+  const valid = () => props.active && key === scopeKey() && turn === generation && user === session.user?.id && items.value.some(item => item.id === v.id && bannerImageKey(item) === bannerImageKey(v) && current(item)) && bannerAttempts.value[v.id] === attempt
   try {
-    if (!v.image_url) throw new Error('广告图片不可用')
-    if (retry) invalidateImage(school, v.image_url)
-    const path = await imagePath(school, v.image_url, owner(v.id), undefined, v.id === selectedBanner.value?.id ? 'visible' : 'background')
+    if (retry) removeBannerImage(school, v)
+    const path = await bannerImagePath(school, v, owner(v.id), v.id === selectedBanner.value?.id ? 'visible' : 'background')
     if (!valid()) return
     paths.value = { ...paths.value, [v.id]: path }
     bannerStates.value = { ...bannerStates.value, [v.id]: 'rendering' }

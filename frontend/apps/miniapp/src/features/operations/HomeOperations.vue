@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { operationsApi } from './api'
+import { operationsApi, type OperationResource } from './api'
 import { useHomeDisplay } from './use-home-display'
 import { useHomeOverlay } from './use-home-overlay'
+import { readCachedBanners, writeCachedBanners } from './home-banner-cache'
+import { pruneBannerImages } from '../media/files'
 import { schoolContext, scopeKey, onScopeChange } from '../school-context/context'
 import { session } from '../identity/session'
 import HomeBannerCarousel from './HomeBannerCarousel.vue'
@@ -11,33 +13,38 @@ import { homeForeground } from '../../app/home-foreground'
 import HomeEntries from './HomeEntries.vue'
 import HomeShortcuts from './HomeShortcuts.vue'
 const overlay = useHomeOverlay()
-const { active, entry, offset, snapshot, error, show: showDisplay, hide: hideDisplay, refresh: refreshDisplay } = useHomeDisplay({
+const { active, entry, offset, snapshot, show: showDisplay, hide: hideDisplay, refresh: refreshDisplay } = useHomeDisplay({
   school: () => schoolContext.id, user: () => session.user?.id, scope: scopeKey,
   load: (school, force, scope) => operationsApi.display(school, force, scope),
 })
-// Native prop observers update children synchronously. Keep the empty value
-// stable across renders so banner reconciliation cannot reschedule its parent.
-const banners = computed(() => snapshot.value?.banners ?? [])
+const cachedBanners = shallowRef<OperationResource[]>([])
+const banners = computed(() => snapshot.value?.banners ?? cachedBanners.value)
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const entriesVisible = ref(false), servicesVisible = ref(false)
 const autoEnabled = ref(true)
 let lastBackground = homeForeground.backgroundCount
 function show() {
-  if (!active.value) {
-    autoEnabled.value = lastBackground === homeForeground.backgroundCount
-    lastBackground = homeForeground.backgroundCount
-    void shortcuts.value?.show()
-  }
-  return showDisplay(!active.value)
+  if (active.value) return showDisplay()
+  if (!schoolContext.id || !session.user?.id) return Promise.resolve()
+  cachedBanners.value = readCachedBanners(schoolContext.id)
+  autoEnabled.value = lastBackground === homeForeground.backgroundCount
+  lastBackground = homeForeground.backgroundCount
+  void shortcuts.value?.show()
+  return showDisplay(true)
 }
 function refresh() {
   if (!active.value) return Promise.resolve()
   void shortcuts.value?.refresh()
   return refreshDisplay()
 }
-function hide() { overlay.reset(); hideDisplay(); shortcuts.value?.hide() }
+function hide() { overlay.reset(); hideDisplay(); cachedBanners.value = []; shortcuts.value?.hide() }
 const stop = onScopeChange(hide)
 watch(() => session.user?.id, hide, { flush: 'sync' })
+watch(() => snapshot.value?.banners, value => {
+  if (!value) return
+  writeCachedBanners(schoolContext.id, value)
+  pruneBannerImages(schoolContext.id, value)
+}, { flush: 'sync' })
 onUnmounted(() => { stop(); hide() })
 defineExpose({ show, hide, refresh, obscured: overlay.obscured })
 </script>
@@ -50,7 +57,6 @@ defineExpose({ show, hide, refresh, obscured: overlay.obscured })
       <view v-if="entriesVisible && servicesVisible" class="home-entry-divider" />
       <HomeShortcuts ref="shortcuts" @visibility="servicesVisible = $event" />
     </view>
-    <view v-if="error" class="muted" @tap="refresh">展示配置加载失败，点击重试</view>
   </view>
 </template>
 <style scoped>
