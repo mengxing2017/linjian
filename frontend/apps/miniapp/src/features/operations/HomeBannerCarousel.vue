@@ -3,7 +3,6 @@ import { ref, computed, onUnmounted, watch } from 'vue'
 import { operationsApi, MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, type OperationResource } from './api'
 import { uuid } from './policy'
 import { bannerImageKey, bannerImagePath, releaseImages, removeBannerImage } from '../media/files'
-import { mapConcurrent } from '../../shared/concurrency'
 import { executeBannerAction } from './banner-actions'
 import { isCurrentBanner } from './home-banner-cache'
 import { schoolContext, scopeKey } from '../school-context/context'
@@ -17,20 +16,35 @@ const bannerStates = ref<Record<string, 'loading' | 'rendering' | 'ready' | 'fai
 const bannerAttempts = ref<Record<string, number>>({})
 const exposed = new Set<string>(), owners = new Map<string, object>()
 let generation = 0, lastEntry = -1, cycle = '', timer: ReturnType<typeof globalThis.setTimeout> | undefined
+let advanceTimer: ReturnType<typeof globalThis.setTimeout> | undefined
+let queuedRetry: string | undefined
 let boundScope = '', boundUser: string | undefined
 let swiped = false, touchOrigin: { x: number; y: number } | undefined
 let navigating = false
 const reducedMotion = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches
 const selectedBanner = computed(() => items.value[index.value])
+const nextBanner = computed(() => items.value.length > 1 ? items.value[(index.value + 1) % items.value.length] : undefined)
 const previewBanner = computed(() => { const layer = props.overlay.state.value; return layer.kind === 'bannerPreview' ? items.value.find(item => item.id === layer.id) : undefined })
-const autoplay = computed(() => props.active && items.value.length > 1 && !touching.value && !props.overlay.obscured.value && !reducedMotion && !!selectedBanner.value && bannerStates.value[selectedBanner.value.id] === 'ready')
+const canAdvance = computed(() => live() && !touching.value && !props.overlay.obscured.value && !reducedMotion && ready(selectedBanner.value) && ready(nextBanner.value))
 const bannerHeight = `calc((750rpx - 2 * var(--linjian-space-page, 24rpx)) / ${HOME_BANNER_RATIO})`
 function live() { return props.active && boundScope === scopeKey() && boundUser === session.user?.id }
 function now() { return Date.now() + props.offset }
 function current(v: OperationResource) { return isCurrentBanner(v, now()) }
+function ready(banner: OperationResource | undefined) { return !!banner && current(banner) && bannerStates.value[banner.id] === 'ready' }
+function stopAdvance() { if (advanceTimer !== undefined) globalThis.clearTimeout(advanceTimer); advanceTimer = undefined }
+function scheduleAdvance() {
+  stopAdvance()
+  if (!canAdvance.value) return
+  advanceTimer = globalThis.setTimeout(() => {
+    advanceTimer = undefined
+    if (!canAdvance.value || !live() || !ready(selectedBanner.value) || !ready(nextBanner.value)) return
+    select((index.value + 1) % items.value.length)
+  }, HOME_BANNER_INTERVAL)
+}
 function owner(id: string) { let value = owners.get(id); if (!value) { value = {}; owners.set(id, value) }; return value }
 function reset() {
   generation++; if (timer) globalThis.clearTimeout(timer)
+  stopAdvance(); queuedRetry = undefined
   const layer = props.overlay.state.value
   if (layer.kind === 'bannerPreview') props.overlay.closeBanner(layer.id)
   items.value = []; paths.value = {}; bannerStates.value = {}; bannerAttempts.value = {}; index.value = 0
@@ -55,23 +69,27 @@ function reconcile() {
   }
   items.value = next
   keepSelection(anchor, previous); expire()
-  const turn = generation
-  void mapConcurrent(nearby(), item => loadBanner(item), () => props.active && turn === generation)
+  syncImages()
 }
-function nearby() {
-  const count = items.value.length
-  return count ? [...new Set([index.value, (index.value + 1) % count, (index.value + count - 1) % count])].map(position => items.value[position]) : []
+function loadNextImage() {
+  if (!live() || Object.values(bannerStates.value).some(state => state === 'loading' || state === 'rendering')) return
+  const selected = selectedBanner.value
+  if (!selected) return
+  const retry = queuedRetry === selected.id && bannerStates.value[selected.id] === 'failed'
+  queuedRetry = undefined
+  const candidate = retry || !bannerStates.value[selected.id] ? selected : nextBanner.value
+  if (candidate && (retry || !bannerStates.value[candidate.id])) void loadBanner(candidate, retry)
 }
-function loadNearby() {
+function syncImages() {
   if (!props.active) return
-  const keep = new Set(nearby().map(item => item.id))
+  const previous = items.value[(index.value + items.value.length - 1) % items.value.length]
+  const keep = new Set([selectedBanner.value?.id, nextBanner.value?.id, previous?.id, previewBanner.value?.id])
   for (const [id, value] of owners) {
-    if (keep.has(id) || previewBanner.value?.id === id) continue
+    if (keep.has(id)) continue
     releaseImages(value); owners.delete(id); delete paths.value[id]; delete bannerStates.value[id]
     bannerAttempts.value[id] = (bannerAttempts.value[id] ?? 0) + 1
   }
-  const turn = generation
-  void mapConcurrent(nearby(), item => loadBanner(item), () => props.active && turn === generation)
+  loadNextImage()
 }
 function metric(v: OperationResource, type: 'view' | 'click') {
   if (!live() || !current(v)) return
@@ -88,12 +106,17 @@ function validBannerEvent(v: OperationResource, event: unknown) {
   const dataset = (event as { currentTarget?: { dataset?: { generation?: string | number; attempt?: string | number } } })?.currentTarget?.dataset
   return live() && current(v) && items.value.some(item => item.id === v.id) && Number(dataset?.generation) === generation && Number(dataset?.attempt) === bannerAttempts.value[v.id]
 }
-function imageLoaded(v: OperationResource, event: unknown) { if (validBannerEvent(v, event) && bannerStates.value[v.id] === 'rendering') { bannerStates.value = { ...bannerStates.value, [v.id]: 'ready' }; expose() } }
+function imageLoaded(v: OperationResource, event: unknown) {
+  if (!validBannerEvent(v, event) || bannerStates.value[v.id] !== 'rendering') return
+  bannerStates.value = { ...bannerStates.value, [v.id]: 'ready' }
+  expose(); loadNextImage()
+}
 function imageFailed(v: OperationResource, event: unknown) {
   if (!validBannerEvent(v, event) || !['rendering', 'ready'].includes(bannerStates.value[v.id] ?? '')) return
   removeBannerImage(schoolContext.id, v)
   bannerStates.value = { ...bannerStates.value, [v.id]: 'failed' }
   props.overlay.closeBanner(v.id)
+  loadNextImage()
 }
 async function loadBanner(v: OperationResource, retry = false) {
   if (!props.active || !items.value.some(item => item.id === v.id && bannerImageKey(item) === bannerImageKey(v) && current(item)) || (!retry && bannerStates.value[v.id])) return
@@ -108,14 +131,27 @@ async function loadBanner(v: OperationResource, retry = false) {
     if (!valid()) return
     paths.value = { ...paths.value, [v.id]: path }
     bannerStates.value = { ...bannerStates.value, [v.id]: 'rendering' }
-  } catch { if (valid()) bannerStates.value = { ...bannerStates.value, [v.id]: 'failed' } }
+  } catch {
+    if (!valid()) return
+    bannerStates.value = { ...bannerStates.value, [v.id]: 'failed' }
+    loadNextImage()
+  }
 }
-function retryBanner(v: OperationResource) { if (bannerStates.value[v.id] === 'failed') void loadBanner(v, true) }
+function retryBanner(v: OperationResource) {
+  if (selectedBanner.value?.id !== v.id || bannerStates.value[v.id] !== 'failed') return
+  queuedRetry = v.id
+  loadNextImage()
+}
+function select(next: number) {
+  if (index.value === next) return
+  queuedRetry = undefined
+  index.value = next; syncImages(); expose()
+}
 function changed(e: { detail: { current: number; source?: string } }) {
   const next = e.detail.current
-  if (!Number.isInteger(next) || next < 0 || next >= items.value.length) return
-  if (e.detail.source === 'touch') swiped = true
-  index.value = next; loadNearby(); expose()
+  if (e.detail.source !== 'touch' || !Number.isInteger(next) || next < 0 || next >= items.value.length) return
+  swiped = true
+  select(next)
 }
 function touchStart(event: { touches?: { clientX: number; clientY: number }[] }) {
   touching.value = true; swiped = false
@@ -161,13 +197,14 @@ function click(v: OperationResource, fromImage = true) {
     .catch(() => { if (turn === generation && scope === scopeKey() && user === session.user?.id && live()) uni.showToast({ title: '帖子详情打开失败，请重试', icon: 'none' }) })
     .finally(() => { if (turn === generation) navigating = false })
 }
-watch(() => props.overlay.state.value, loadNearby)
+watch(() => props.overlay.state.value, syncImages)
+watch([selectedBanner, nextBanner, canAdvance], scheduleAdvance)
 watch([() => props.banners, () => props.active, () => props.entry, () => props.offset], reconcile, { immediate: true, flush: 'sync' })
 onUnmounted(reset)
 </script>
 <template>
   <view>
-    <swiper v-if="items.length" class="home-banners" :style="{ height: bannerHeight }" :autoplay="autoplay" :circular="items.length > 1" :indicator-dots="items.length > 1" :interval="HOME_BANNER_INTERVAL" :duration="HOME_BANNER_DURATION" :current="index" @change="changed" @touchstart="touchStart" @touchmove="touchMove" @touchend="touchEnd" @touchcancel="touchEnd">
+    <swiper v-if="items.length" class="home-banners" :style="{ height: bannerHeight }" :circular="items.length > 1" :indicator-dots="items.length > 1" :duration="HOME_BANNER_DURATION" :current="index" @change="changed" @touchstart="touchStart" @touchmove="touchMove" @touchend="touchEnd" @touchcancel="touchEnd">
       <swiper-item v-for="v in items" :key="v.id">
         <image v-if="paths[v.id] && bannerStates[v.id] !== 'failed' && bannerStates[v.id] !== 'loading'" :key="bannerAttempts[v.id]" :src="paths[v.id]" :alt="v.title" :data-generation="generation" :data-attempt="bannerAttempts[v.id]" mode="aspectFit" class="banner-image" @load="imageLoaded(v, $event)" @error="imageFailed(v, $event)" @tap.stop="click(v)" />
         <view v-else class="banner-placeholder"><text>{{ bannerStates[v.id] === 'failed' ? '广告图片加载失败' : '广告图片加载中…' }}</text><button v-if="bannerStates[v.id] === 'failed'" size="mini" @tap.stop="retryBanner(v)">重试广告图片</button></view>
