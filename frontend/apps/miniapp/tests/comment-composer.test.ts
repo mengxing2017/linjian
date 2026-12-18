@@ -111,6 +111,24 @@ it('keeps unconfirmed sends disabled after reopening without clearing the suppli
   view.unmount()
 })
 
+it('supports completing an empty report draft without sending a comment', async () => {
+  const { view, submit, input, enter } = setup()
+  view.props.title = '补充说明'
+  view.props.limit = 482
+  view.props.submitLabel = '完成'
+  view.props.allowEmptySubmit = true
+  view.props.modelValue = ''
+  await nextTick(); await enter()
+  expect(text(view.root)).toContain('补充说明')
+  expect(text(view.root)).toContain('0/482')
+  expect(findAll(view.root, node => node.props['form-type'] === 'submit')[0].props.disabled).toBe(false)
+  const form = findAll(view.root, node => node.type === 'form')[0]
+  ;(form.props.onSubmit as (event: unknown) => void)({ detail: { value: { content: '' } }, preventDefault() {} })
+  expect(submit).toHaveBeenCalledWith('')
+  expect(input().props.value).toBe('')
+  view.unmount()
+})
+
 it('coalesces window changes, resets orientation coordinates and ignores resize after closing', async () => {
   const { view, window, resize, height, shell, uni } = setup()
   await height(300)
