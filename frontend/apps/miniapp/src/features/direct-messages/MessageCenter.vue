@@ -54,6 +54,7 @@ function requestActivation() {
   activation = undefined
   error.value = ''
   pending.value = visible && !!session.user
+  if (screen()) pending.value = false
 }
 function tryActivate(): Promise<void> | undefined {
   const target = screen()

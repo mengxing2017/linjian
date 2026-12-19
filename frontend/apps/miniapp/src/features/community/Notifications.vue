@@ -240,7 +240,7 @@ defineExpose(screen)
     <view v-if="state.readError" class="notification-error">标记已读失败：{{ state.readError }}，请重试对应消息。</view>
     <view v-if="state.deleteError" class="notification-error" role="status">{{ state.deleteError }}</view>
     <view v-if="state.summaryError" class="notification-hint">未读数量暂未更新，请下拉刷新重试。</view>
-    <view v-if="current.loading || preparing" class="notification-hint">正在加载{{ activeLabel.label }}消息…</view>
+    <view v-if="!current.loaded && (current.loading || preparing)" class="notification-hint">正在加载{{ activeLabel.label }}消息…</view>
     <PageWindow :page="current.page" :busy="state.markingAll || current.loading || current.loadingMore" @previous="board.loadPage" />
     <view v-for="item in current.items" :key="item.id" class="notification-swipe" :class="{ 'notification-swipe-open': expandedId === item.id }">
       <button v-if="expandedId === item.id" class="notification-delete" aria-label="删除此条通知" :disabled="rowBusy || !!state.readingIds.length" @tap.stop="requestDelete(item)">删除</button>
@@ -282,7 +282,7 @@ defineExpose(screen)
       <text>{{ current.error }}</text>
       <button size="mini" @tap="show(true)">重试</button>
     </view>
-    <view v-else-if="!current.loading && !preparing && current.loaded && !current.items.length" class="notification-empty">
+    <view v-else-if="current.loaded && !current.items.length" class="notification-empty">
       <text>{{ activeLabel.empty }}</text>
       <text v-if="state.activeTab === 'all'" class="notification-hint">点赞、评论、关注和系统消息会显示在这里。</text>
     </view>
