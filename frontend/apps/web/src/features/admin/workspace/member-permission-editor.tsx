@@ -6,7 +6,7 @@ import { Alert, Button, Checkbox, Input, Modal, Select, Space, Spin, Tag } from 
 import { useOperationScope } from '../../../shared/use-operation-scope'
 import { useUnsavedChanges } from '../../../shared/unsaved-changes'
 import { browserClient, createSchoolPermissionsClient, type ManagementMember, type MemberPermissions, type School } from './api'
-import { applySettings, conflictDraft, draftChanges, effectLabels, initialDraft, overridesOf, permissionView, recommendationKey, resultLabels, roleLabel, serializeOverrides, validPermissionTree, type Draft, type Mode, type Role, type Setting } from './member-permission-draft'
+import { applySettings, conflictDraft, draftChanges, effectLabels, initialDraft, overridesOf, permissionView, resultLabels, roleLabel, serializeOverrides, validPermissionTree, type Draft, type Mode, type Role, type Setting } from './member-permission-draft'
 import './member-permission-editor.css'
 
 const permissionsApi = createSchoolPermissionsClient(browserClient)
@@ -14,15 +14,13 @@ const actions = { remove_management: ['取消后台职责', '降为仅基础关�
 type Action = keyof typeof actions
 interface Props { school: School; account: ManagementMember; currentUserId?: string; platformAdmin: boolean; onBack: () => void; onSaved: () => void }
 type Catalog = Awaited<ReturnType<typeof permissionsApi.catalog>>
-type ActorPermissions = Awaited<ReturnType<typeof permissionsApi.mine>>
 
 export function MemberPermissionEditor(props: Props) {
-  const { school, account, currentUserId, platformAdmin, onBack } = props
+  const { school, account, currentUserId, onBack } = props
   const region = useRef<HTMLElement>(null)
   const scope = ['linjian', 'school-members', currentUserId, school.id]
   const catalog = useQuery({ queryKey: [...scope, 'catalog'], queryFn: ({ signal }) => permissionsApi.catalog(school.id, signal) })
   const detail = useQuery({ queryKey: [...scope, 'detail', account.id], queryFn: ({ signal }) => permissionsApi.detail(school.id, account.id, signal) })
-  const mine = useQuery({ queryKey: ['linjian', 'school-permissions', currentUserId, school.id], queryFn: ({ signal }) => permissionsApi.mine(school.id, signal), enabled: !platformAdmin && Boolean(currentUserId) })
   useEffect(() => { region.current?.focus() }, [])
 
   async function reload() {
@@ -35,8 +33,7 @@ export function MemberPermissionEditor(props: Props) {
 
   return <section className="member-permission-page" aria-label="权限配置" ref={region} tabIndex={-1}>
     <div className="member-permission-scope">
-      {catalog.data && detail.data ? <PermissionForm {...props} initial={detail.data} observed={detail.data} catalog={catalog.data} readError={detail.error?.message || catalog.error?.message} loading={detail.isFetching || catalog.isFetching}
-        mine={mine.isSuccess && !mine.isFetching ? mine.data : undefined} mineError={mine.isError} retryMine={() => void mine.refetch()} reload={reload} /> : <>
+      {catalog.data && detail.data ? <PermissionForm {...props} initial={detail.data} observed={detail.data} catalog={catalog.data} readError={detail.error?.message || catalog.error?.message} loading={detail.isFetching || catalog.isFetching} reload={reload} /> : <>
         <div><Button autoInsertSpace={false} onClick={onBack}>取消</Button></div>
         {catalog.error || detail.error ? <Alert type="error" title="无法读取权限配置" description={catalog.error?.message || detail.error?.message} action={<Button onClick={retry}>重试读取</Button>} /> : <Spin indicator={undefined} size="small" aria-label="正在加载权限配置" />}
       </>}
@@ -44,15 +41,14 @@ export function MemberPermissionEditor(props: Props) {
   </section>
 }
 
-function getMode(target: MemberPermissions, catalog: Catalog, platformAdmin: boolean, currentUserId: string | undefined, mine?: ActorPermissions): Mode {
+function getMode(target: MemberPermissions, catalog: Catalog, platformAdmin: boolean): Mode {
   if (!target.active || target.mode === 'platform') return 'read'
   if (platformAdmin && catalog.editable) return 'full'
-  if (!platformAdmin && currentUserId && target.id !== currentUserId && target.role === 'operator' && mine?.role === 'admin' && mine.effective_permissions.includes('school.member.recommendation.assign') && mine.effective_permissions.includes(recommendationKey)) return 'recommendation'
   return 'read'
 }
 
-function PermissionForm({ school, currentUserId, platformAdmin, onBack, onSaved, initial, observed, catalog, readError, loading, mine, mineError, retryMine, reload }: Props & {
-  initial: MemberPermissions; observed: MemberPermissions; catalog: Catalog; readError?: string; loading: boolean; mine?: ActorPermissions; mineError: boolean; retryMine: () => void;
+function PermissionForm({ school, currentUserId, platformAdmin, onBack, onSaved, initial, observed, catalog, readError, loading, reload }: Props & {
+  initial: MemberPermissions; observed: MemberPermissions; catalog: Catalog; readError?: string; loading: boolean;
   reload: () => Promise<{ latest: MemberPermissions; directory: Catalog }>;
 }) {
   const [base, setBase] = useState(initial)
@@ -79,15 +75,15 @@ function PermissionForm({ school, currentUserId, platformAdmin, onBack, onSaved,
   const markDirty = useUnsavedChanges()
   const capture = useOperationScope(`${currentUserId}:${school.id}:${initial.id}`)
 
-  const mode = getMode(base, catalog, platformAdmin, currentUserId, mine)
-  const observedMode = getMode(observed, catalog, platformAdmin, currentUserId, mine)
+  const mode = getMode(base, catalog, platformAdmin)
+  const observedMode = getMode(observed, catalog, platformAdmin)
   const writable = mode !== 'read' && observedMode === mode
   const definitions = catalog.permissions
   const tree = validPermissionTree(catalog.tree, definitions) ? catalog.tree : undefined
   const byKey = new Map(definitions.map(item => [item.key, item]))
   const label = (key: string) => byKey.get(key)?.name ?? key
   const view = permissionView(definitions, mode === 'read' ? observed : base, draft, mode)
-  const conflictMode = platformAdmin && base.active && base.mode !== 'platform' ? 'full' : !platformAdmin ? 'recommendation' : 'read'
+  const conflictMode = platformAdmin && base.active && base.mode !== 'platform' ? 'full' : 'read'
   const rawChanges = draftChanges(base, draft, conflictMode)
   const roleChanged = conflictMode === 'full' && base.role !== draft.role
   const dirty = roleChanged || rawChanges.length > 0
@@ -97,8 +93,7 @@ function PermissionForm({ school, currentUserId, platformAdmin, onBack, onSaved,
   const canSave = !locked && dirty && !missing.length && !view.invalid.length
   const categories = tree?.categories ?? []
   const branches = new Map(categories.flatMap(category => category.modules.flatMap(module => module.permission_keys.map(key => [key, { category, module }] as const))))
-  const initialBranch = mode === 'recommendation' ? branches.get(recommendationKey) : undefined
-  const openNodes = expanded ?? new Set([initialBranch?.category.id ?? categories[0]?.id, initialBranch?.module.id ?? categories[0]?.modules[0]?.id].filter((id): id is string => Boolean(id)))
+  const openNodes = expanded ?? new Set([categories[0]?.id, categories[0]?.modules[0]?.id].filter((id): id is string => Boolean(id)))
   const keyword = query.trim().toLowerCase()
   const filtering = Boolean(keyword || onlyChanged || onlyRisk)
   const changedKeys = new Set(view.changes.map(row => row.definition.key))
@@ -177,8 +172,7 @@ function PermissionForm({ school, currentUserId, platformAdmin, onBack, onSaved,
     try {
       const command = { catalog_version: catalog.catalog_version, expected_revision: base.revision, reason: explanation }
       if (action) await permissionsApi.action(school.id, base.id, { ...command, action })
-      else if (mode === 'full') await permissionsApi.save(school.id, base.id, { ...command, role: draft.role, overrides: serializeOverrides(draft.overrides) })
-      else if (mode === 'recommendation') await permissionsApi.recommendation(school.id, base.id, { ...command, effect: draft.overrides.get(recommendationKey) ?? 'inherit' })
+      else await permissionsApi.save(school.id, base.id, { ...command, role: draft.role, overrides: serializeOverrides(draft.overrides) })
       if (active()) onSaved()
     } catch (failure) {
       if (!active()) return
@@ -206,7 +200,7 @@ function PermissionForm({ school, currentUserId, platformAdmin, onBack, onSaved,
   const nextRole = keepRole ? draft.role : comparison?.latest.role
   const reapplicableKeys = new Set([...selected].filter(key => nextRole && latestDefinitions.get(key)?.applicable_roles.includes(nextRole)))
   const proposed = comparison && conflictDraft(base, draft, comparison.latest, conflictMode, keepRole, reapplicableKeys)
-  const canReapply = comparison && validPermissionTree(comparison.directory.tree, comparison.directory.permissions) && getMode(comparison.latest, comparison.directory, platformAdmin, currentUserId, mine) === conflictMode && conflictMode !== 'read'
+  const canReapply = comparison && validPermissionTree(comparison.directory.tree, comparison.directory.permissions) && getMode(comparison.latest, comparison.directory, platformAdmin) === conflictMode && conflictMode !== 'read'
   const comparedOverrides = comparison && overridesOf(comparison.latest)
   const baseOverrides = overridesOf(base)
   const comparisonKeys = new Set([...rawChanges.map(item => item.key), ...[...(comparedOverrides?.keys() ?? []), ...baseOverrides.keys()].filter(key => comparedOverrides?.get(key) !== baseOverrides.get(key))])
@@ -252,8 +246,7 @@ function PermissionForm({ school, currentUserId, platformAdmin, onBack, onSaved,
         {mode === 'full' && <label htmlFor={`${formId}-role`} className="member-permission-role">配置角色 <Select id={`${formId}-role`} disabled={locked} value={draft.role} onChange={setRole} options={[{ value: 'operator', label: '运营' }, { value: 'admin', label: '学校管理员' }]} /></label>}
       </Space>
     </div>
-    {observed.mode === 'platform' ? <Alert type="info" title="平台身份不受学校单独设置限制" /> : !observed.active ? <Alert type="info" title="停用账号只读，请先在后台账号管理中启用。" /> : mode !== 'full' && <Alert type="info" title={mode === 'recommendation' ? '通用权限只读，仅「推荐/重推帖子」可单独设置。' : '只读：通用权限仅平台可配置。'} />}
-    {mineError && <Alert type="warning" title="当前账号的权限读取失败" action={<Button onClick={retryMine}>重试读取当前权限</Button>} />}
+    {observed.mode === 'platform' ? <Alert type="info" title="平台身份不受学校单独设置限制" /> : !observed.active ? <Alert type="info" title="停用账号只读，请先在后台账号管理中启用。" /> : mode !== 'full' && <Alert type="info" title="只读：通用权限仅平台可配置。" />}
     {readError && <Alert type="error" title="权限读取失败，暂不可提交" description={readError} action={<Button loading={busy} onClick={() => void loadLatest()}>重试读取</Button>} />}
     {error && !preview && <Alert type="error" title={error} />}
     {stale && <Alert type="warning" title="配置或目录已更新，草稿已保留，请读取最新配置后核对。" action={<Button loading={busy} onClick={() => void loadLatest()}>读取最新配置</Button>} />}

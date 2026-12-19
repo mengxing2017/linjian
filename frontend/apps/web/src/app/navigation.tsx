@@ -117,7 +117,7 @@ export const navigation: NavigationItem[] = [
     key: 'members',
     icon: <UsergroupAddOutlined />,
     label: '学校成员与权限',
-    description: '查看本校成员及角色；学校角色由平台管理员维护，本校管理员可设置运营成员推荐权限。',
+    description: '管理本校后台成员的角色及业务权限。',
     domain: 'school',
     scope: 'school',
     capability: 'school.admin',
@@ -224,7 +224,7 @@ const navigationPermissions: Record<string, readonly string[]> = {
   'hot-ranking': ['operation.hot-ranking.read'], 'hot-ranking-settings': ['operation.hot-ranking.read'],
   'operation-reports': ['operation.report.read'],
   'message-advertisements': ['school.message_advertisement.read'],
-  'miniapp-users': ['school.user.read'], members: ['school.member.read'],
+  'miniapp-users': ['school.user.read'],
   settings: ['school.profile.read'],
   statistics: ['statistics.school.read'], 'statistics-content': ['statistics.school.read'],
   'statistics-registration': ['statistics.school.read'], 'statistics-activity': ['statistics.school.read'],
@@ -232,6 +232,7 @@ const navigationPermissions: Record<string, readonly string[]> = {
 export function canNavigate(item: NavigationItem, platformAdmin: boolean, schoolRole?: string, permissions: readonly string[] = []): boolean {
   if (platformAdmin) return true
   if (!schoolRole || item.scope === 'global' || item.capability === 'global.manage') return false
+  if (item.key === 'members') return schoolRole === 'admin' || schoolRole === 'operator'
   if (['message-advertisements', 'direct-message-moderation'].includes(item.key) && schoolRole !== 'admin') return false
   return (navigationPermissions[item.key] ?? []).some(key => permissions.includes(key))
 }

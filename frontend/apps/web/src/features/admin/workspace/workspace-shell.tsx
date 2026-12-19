@@ -20,6 +20,7 @@ import { SiteSettings } from '../site-settings'
 import { MiniappRegistrationSettings } from '../miniapp-registration-settings'
 import { LegalDocuments } from '../legal-documents/legal-documents'
 import { SchoolWorkspacePage } from './school-workspace-page'
+import { MyPermissions } from './my-permissions'
 import { browserClient, createSchoolPermissionsClient, identity, type User } from './api'
 import { Editor } from './editor'
 import { useQuery } from '@tanstack/react-query'
@@ -103,7 +104,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   function renderPage() {
     if (tab === 'members' && leavingSession) return <Alert type="info" title="正在退出登录…" />
     if (tab === 'direct-message-moderation' && user.platform_admin && moderator.isPending) return <Alert type="info" title="正在加载私信查阅权限…" />
-    if (school && !user.platform_admin && authorization.isPending) return <Alert type="info" title="正在加载本校有效权限…" />
+    if (school && !user.platform_admin && tab !== 'members' && authorization.isPending) return <Alert type="info" title="正在加载本校有效权限…" />
     const fallback = () => navigate(allowedKeys[0] ?? 'posts')
     if (!tab) {
       return q.isPending
@@ -118,6 +119,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
         <>请核对当前学校与角色，或从导航选择已授权功能。<Button onClick={fallback}>返回可用功能</Button></>
       } />
     }
+    if (tab === 'members' && !user.platform_admin && school) return <MyPermissions key={JSON.stringify([user.id, school.id])} school={school} accountId={user.id} authorization={authorization} />
     if (isStatistics) return <StatisticsPage key={tab} view={statisticsView as 'overview' | 'content' | 'registration' | 'activity' | 'schools'} user={user} schools={q.data ?? []} onOpenView={(target) => navigate(`statistics-${target}`)} />
     if (tab === 'customer-config' && user.platform_admin) return <CustomerConfiguration />
     if (tab === 'home-shortcuts') return <OperationServices key={school?.id ?? 'platform'} school={school?.id} />

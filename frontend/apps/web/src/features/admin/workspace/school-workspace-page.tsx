@@ -30,7 +30,7 @@ export function SchoolWorkspacePage({ view, school, platformAdmin, schoolAdmin, 
     case 'blocked-words': return <BlockedWords key={school.id} school={school.id} schoolName={school.name} canEdit={can('school.blocked_word.write')} platformAdmin={platformAdmin} />
     case 'audit': return platformAdmin ? <AuditLog school={school.id} /> : <Alert type="warning" title="无权访问此页面" />
     case 'source-outbox': return <Outbox school={school.id} />
-    case 'members': return <Members school={school} platformAdmin={platformAdmin} currentUserId={publisherId} refresh={refresh} />
+    case 'members': return platformAdmin ? <Members school={school} platformAdmin={platformAdmin} currentUserId={publisherId} refresh={refresh} /> : <Alert type="warning" title="无权访问此页面" />
     case 'settings': return <Card>
       <SchoolForm key={`${school.id}:${school.revision}`} school={school} platform={platformAdmin} onSaved={refresh} />
     </Card>

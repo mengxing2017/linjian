@@ -1,6 +1,5 @@
 import type { MemberPermissions, PermissionDefinition, PermissionEffect, PermissionOverride, PermissionTree } from './api'
 
-export const recommendationKey = 'post.recommend'
 export const effectLabels = { inherit: '继承默认', allow: '单独允许', deny: '单独禁止' }
 export const resultLabels = { allow: '允许', deny: '禁止', unavailable: '角色不适用' }
 export const roleLabel = (role: string) => ({ admin: '学校管理员', operator: '运营', member: '仅基础关系', revoked: '已撤销', unassigned: '未授权' }[role] ?? role)
@@ -8,7 +7,7 @@ export const roleLabel = (role: string) => ({ admin: '学校管理员', operator
 export type Role = 'admin' | 'operator'
 export type Setting = PermissionEffect | 'inherit'
 export interface Draft { role: Role; overrides: Map<string, PermissionEffect> }
-export type Mode = 'full' | 'recommendation' | 'read'
+export type Mode = 'full' | 'read'
 
 export function validPermissionTree(tree: PermissionTree | undefined, definitions: PermissionDefinition[]): tree is PermissionTree {
   if (!Array.isArray(tree?.categories) || !tree.categories.length) return false
@@ -53,7 +52,7 @@ export function serializeOverrides(overrides: Draft['overrides']): PermissionOve
 
 export function draftChanges(base: MemberPermissions, draft: Draft, mode: Mode) {
   const previous = overridesOf(base)
-  const keys = mode === 'full' ? new Set([...previous.keys(), ...draft.overrides.keys()]) : mode === 'recommendation' ? [recommendationKey] : []
+  const keys = mode === 'full' ? new Set([...previous.keys(), ...draft.overrides.keys()]) : []
   return [...keys].flatMap(key => {
     const before: Setting = previous.get(key) ?? 'inherit'
     const after: Setting = draft.overrides.get(key) ?? 'inherit'
@@ -67,7 +66,7 @@ export function permissionView(definitions: PermissionDefinition[], base: Member
   const role = mode === 'full' ? draft.role : base.role
   const rows = definitions.map(definition => {
     const applicable = (mode === 'full' || base.mode === 'school') && definition.applicable_roles.includes(role)
-    const editable = applicable && (mode === 'full' || (mode === 'recommendation' && definition.key === recommendationKey))
+    const editable = applicable && mode === 'full'
     const setting = (mode === 'full' || editable ? draft.overrides : previous).get(definition.key) ?? 'inherit'
     const defaultAllowed = applicable ? Boolean(definition.default_by_role[role]) : undefined
     const allowed = editable ? (setting === 'inherit' ? defaultAllowed : setting === 'allow') : actual.has(definition.key)

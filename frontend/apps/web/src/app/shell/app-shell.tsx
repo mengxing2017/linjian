@@ -43,7 +43,10 @@ export function AppShell({
   const [closedDomains, setClosedDomains] = useState<string[]>([])
   const toggle = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
-  const current = navigation.find((item) => item.key === active) ?? {
+  const entries = platformAdmin ? navigation : navigation.map(item => item.key === 'members'
+    ? { ...item, label: '我的权限', description: '查看本人在当前学校的角色及有效权限。' }
+    : item)
+  const current = entries.find((item) => item.key === active) ?? {
     domain: 'school',
     label: '学校工作区',
     description: '选择学校后使用已授权的管理功能。',
@@ -151,7 +154,7 @@ export function AppShell({
             items={navigationDomains.flatMap(({ key: domain, label: domainLabel }) => {
               const expanded = !closedDomains.includes(domain)
               const compact = collapsed && !open
-              const items = navigation.filter(
+              const items = entries.filter(
                 (item) => !item.hidden && item.domain === domain && allowedKeys.includes(item.key),
               )
               return items.length
