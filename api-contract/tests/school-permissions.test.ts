@@ -2,8 +2,23 @@ import { expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createClient } from '../src/http/client'
 import { createSchoolPermissionsClient } from '../src/modules/schools'
+import type { PermissionTree } from '../src/modules/schools'
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8'))
+it('exposes a versioned display tree that references every permission exactly once', async () => {
+  const document = fixture('school-permission-catalog')
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: document })
+  const catalog = await createSchoolPermissionsClient(createClient(transport)).catalog('school')
+  const tree: PermissionTree | undefined = catalog.tree
+  expect(tree).toEqual(document.data.attributes.tree)
+  const categories = tree?.categories ?? []
+  const modules = categories.flatMap(category => category.modules)
+  const ids = [...categories, ...modules].map(node => node.id)
+  const leaves = modules.flatMap(module => module.permission_keys)
+  expect(new Set(ids).size).toBe(ids.length)
+  expect(leaves.sort()).toEqual(catalog.permissions.map(item => item.key).sort())
+  expect(transport.mock.calls[0][0].path).toBe('/api/v1/schools/school/permission-catalog')
+})
 it('provides all current leaves with valid dependencies and separate role defaults', () => {
   const catalog = fixture('school-permission-catalog').data.attributes
   const keys = new Set(catalog.permissions.map((item: { key: string }) => item.key))
