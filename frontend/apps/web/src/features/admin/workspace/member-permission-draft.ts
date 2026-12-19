@@ -1,4 +1,4 @@
-import type { MemberPermissions, PermissionDefinition, PermissionEffect, PermissionOverride } from './api'
+import type { MemberPermissions, PermissionDefinition, PermissionEffect, PermissionOverride, PermissionTree } from './api'
 
 export const recommendationKey = 'post.recommend'
 export const effectLabels = { inherit: '继承默认', allow: '单独允许', deny: '单独禁止' }
@@ -9,6 +9,26 @@ export type Role = 'admin' | 'operator'
 export type Setting = PermissionEffect | 'inherit'
 export interface Draft { role: Role; overrides: Map<string, PermissionEffect> }
 export type Mode = 'full' | 'recommendation' | 'read'
+
+export function validPermissionTree(tree: PermissionTree | undefined, definitions: PermissionDefinition[]): tree is PermissionTree {
+  if (!Array.isArray(tree?.categories) || !tree.categories.length) return false
+  const ids = new Set<string>()
+  const keys = new Set(definitions.map(item => item.key))
+  if (keys.size !== definitions.length) return false
+  function register(node: { id: string; label: string }) {
+    if (!node || typeof node.id !== 'string' || !node.id.trim() || typeof node.label !== 'string' || !node.label.trim() || ids.has(node.id)) return false
+    ids.add(node.id)
+    return true
+  }
+  for (const category of tree.categories) {
+    if (!register(category) || !Array.isArray(category.modules) || !category.modules.length) return false
+    for (const module of category.modules) {
+      if (!register(module) || !Array.isArray(module.permission_keys) || !module.permission_keys.length) return false
+      for (const key of module.permission_keys) if (!keys.delete(key)) return false
+    }
+  }
+  return keys.size === 0
+}
 
 export function overridesOf(snapshot: MemberPermissions) {
   return new Map(snapshot.overrides.map(item => [item.permission_key, item.effect]))
@@ -48,7 +68,7 @@ export function permissionView(definitions: PermissionDefinition[], base: Member
   const rows = definitions.map(definition => {
     const applicable = (mode === 'full' || base.mode === 'school') && definition.applicable_roles.includes(role)
     const editable = applicable && (mode === 'full' || (mode === 'recommendation' && definition.key === recommendationKey))
-    const setting = (editable ? draft.overrides : previous).get(definition.key) ?? 'inherit'
+    const setting = (mode === 'full' || editable ? draft.overrides : previous).get(definition.key) ?? 'inherit'
     const defaultAllowed = applicable ? Boolean(definition.default_by_role[role]) : undefined
     const allowed = editable ? (setting === 'inherit' ? defaultAllowed : setting === 'allow') : actual.has(definition.key)
     const unavailable = !applicable && base.mode !== 'platform' && (mode === 'full' || (!allowed && (base.role === 'admin' || base.role === 'operator')))
