@@ -109,16 +109,6 @@ it('keeps a conflict draft and never retries a versioned save automatically', as
   await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2))
   expect(api.save).toHaveBeenLastCalledWith('school', 'operator', expect.objectContaining({expected_revision:latestRevision,overrides:expect.arrayContaining([{permission_key:'content.post.review',effect:'deny'},{permission_key:'post.recommend',effect:'allow'}])}))
 })
-it('limits school administrators to the recommendation override and never offers candidates', async () => {
-  const editor = await open(false)
-  expect(screen.queryByRole('button',{name:'添加后台成员'})).toBeNull()
-  expect(editor.queryByLabelText('查看帖子单独允许')).toBeNull()
-  fireEvent.click(await editor.findByRole('checkbox', { name: '推荐/重推帖子' }))
-  await previewAndConfirm(editor, '学校推荐配置')
-  expect(api.recommendation).toHaveBeenCalledWith('school', 'operator', expect.objectContaining({effect:'allow'}))
-  expect(api.save).not.toHaveBeenCalled()
-  expect(api.candidates).not.toHaveBeenCalled()
-})
 it('explains platform identity instead of allowing ineffective school denials', async () => {
   api.detail.mockResolvedValue({...member,mode:'platform'})
   const editor = await open()

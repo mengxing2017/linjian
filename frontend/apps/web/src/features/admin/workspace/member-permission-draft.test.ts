@@ -18,13 +18,13 @@ it('shows overrides with unchanged effective results and omits inherited keys on
   expect(serializeOverrides(applySettings(draft.overrides, [['content.post.read', 'inherit']]))).toEqual([])
 })
 
-it('projects only recommendation changes onto the actual read-only snapshot', () => {
+it('ignores draft changes when viewing the actual read-only snapshot', () => {
   const snapshot = { ...base, effective_permissions: [] }
   const draft = initialDraft(snapshot)
   draft.overrides = applySettings(draft.overrides, [['content.post.read', 'allow'], ['post.recommend', 'allow']])
-  const view = permissionView(definitions, snapshot, draft, 'recommendation')
+  const view = permissionView(definitions, snapshot, draft, 'read')
   expect(view.rows[0]).toMatchObject({ defaultAllowed: true, result: 'deny', editable: false })
-  expect(view.rows[2].missing).toEqual(['content.post.read'])
+  expect(view.rows[2]).toMatchObject({ result: 'deny', editable: false, missing: [] })
 })
 
 it('reapplies selected changes only and preserves unrelated latest overrides', () => {

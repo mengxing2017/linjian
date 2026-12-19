@@ -60,8 +60,10 @@ function LocationProbe() {
   return <><output data-testid="location">{location.search}</output><button onClick={() => navigate(-1)}>返回上一页</button></>
 }
 
-function showManagement(view: string, platformAdmin = true, role: 'member' | 'operator' | 'admin' | 'none' = 'admin', schools = [{id:'school',name:'甲学校',...schoolDefaults,revision:1,config:{}}, {id:'other',name:'乙学校',...schoolDefaults,revision:1,config:{}}]) {
-  vi.mocked(identity.session).mockResolvedValue({csrf:'csrf',user:{id:'u',username:'root',display_name:'Root',platform_admin:platformAdmin,bound_school_id:null,grants:role === 'none' ? [] : [{school_id:'school',role}]}})
+function showManagement(view: string, platformAdmin = true, role: 'member' | 'operator' | 'admin' | 'none' = 'admin', schools = [{id:'school',name:'甲学校',...schoolDefaults,revision:1,config:{}}, {id:'other',name:'乙学校',...schoolDefaults,revision:1,config:{}}], otherRole?: 'admin' | 'operator') {
+  const grants = role === 'none' ? [] : [{school_id:'school',role}]
+  if (otherRole) grants.push({ school_id:'other', role:otherRole })
+  vi.mocked(identity.session).mockResolvedValue({csrf:'csrf',user:{id:'u',username:'root',display_name:'Root',platform_admin:platformAdmin,bound_school_id:null,grants}})
   vi.mocked(workspace.schools).mockResolvedValue(schools)
   vi.mocked(workspace.list).mockResolvedValue({items:[]})
   vi.mocked(identity.accounts).mockResolvedValue([
@@ -374,6 +376,61 @@ it('loads members through the server-paginated permission protocol', async () =>
   showManagement('members')
   await waitFor(() => expect(permissions.members).toHaveBeenCalledWith('school', expect.objectContaining({page:1}), expect.any(AbortSignal)))
   expect(screen.getAllByRole('columnheader').map(header => header.textContent)).toEqual(['姓名 / 账号','角色','状态','单独配置','最近变更','操作'])
+})
+
+function ownPermissions(role: string, effective: string[] = ['operation.hot-ranking.read']) {
+  return { id:'u', school_id:'school', display_name:'本人账号', username:'root', role, catalog_version:permissionCatalog.catalog_version, effective_permissions:effective }
+}
+
+it.each(['admin', 'operator'] as const)('shows only effective own permissions through the members link for %s', async role => {
+  permissions.mine.mockResolvedValue(ownPermissions(role))
+  showManagement('members', false, role)
+  expect(await screen.findByRole('heading', { name:'我的权限' })).toBeTruthy()
+  expect(await screen.findByText('本人账号 / root')).toBeTruthy()
+  expect(screen.getByRole('menuitem', { name:'我的权限' })).toBeTruthy()
+  expect(screen.queryByRole('menuitem', { name:'学校成员与权限' })).toBeNull()
+  expect(screen.getByText('查看本校热榜')).toBeTruthy()
+  expect(screen.queryByText('管理本校热榜')).toBeNull()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByRole('button', { name:'保存' })).toBeNull()
+  for (const request of [permissions.members, permissions.candidates, permissions.detail, permissions.save, permissions.action, permissions.recommendation]) expect(request).not.toHaveBeenCalled()
+})
+
+it('refreshes mismatched versions before showing effective permissions', async () => {
+  permissions.mine.mockResolvedValueOnce({ ...ownPermissions('admin', ['operation.hot-ranking.manage']), catalog_version:'old' }).mockResolvedValue(ownPermissions('admin'))
+  showManagement('members', false, 'admin')
+  expect(await screen.findByText('查看本校热榜')).toBeTruthy()
+  expect(permissions.mine).toHaveBeenCalledTimes(2)
+  expect(permissions.catalog).toHaveBeenCalledTimes(2)
+  expect(screen.queryByText('管理本校热榜')).toBeNull()
+})
+
+it('opens my permissions from navigation and isolates snapshots when switching schools', async () => {
+  let resolveOther: (snapshot: ReturnType<typeof ownPermissions>) => void = () => {}
+  permissions.mine.mockImplementation((school: string) => school === 'school'
+    ? Promise.resolve(ownPermissions('admin')) : new Promise(resolve => { resolveOther = resolve }))
+  showManagement('schools', false, 'admin', undefined, 'operator')
+  fireEvent.click(await screen.findByRole('menuitem', { name:'我的权限' }))
+  expect(await screen.findByText('查看本校热榜')).toBeTruthy()
+  await selectOption(screen.getByLabelText('当前学校'), '乙学校')
+  await waitFor(() => expect(permissions.mine).toHaveBeenLastCalledWith('other', expect.any(AbortSignal)))
+  expect(screen.queryByText('查看本校热榜')).toBeNull()
+  await act(async () => resolveOther({ ...ownPermissions('operator', ['school.profile.read']), school_id:'other' }))
+  expect(await screen.findByText('查看学校后台资料')).toBeTruthy()
+  expect(screen.queryByText('查看本校热榜')).toBeNull()
+  expect(permissions.members).not.toHaveBeenCalled()
+})
+
+it('does not show cached or mismatched-account data when own permissions cannot be loaded', async () => {
+  permissions.mine.mockRejectedValueOnce(new Error('permissions unavailable'))
+    .mockResolvedValue({ ...ownPermissions('admin'), id:'another-account' })
+  showManagement('members', false, 'admin')
+  expect(await screen.findByText('无法读取本人权限')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name:/重\s*试/ }))
+  await waitFor(() => expect(permissions.mine).toHaveBeenCalledTimes(2))
+  expect(await screen.findByText('无法读取本人权限')).toBeTruthy()
+  expect(screen.queryByText('本人账号 / root')).toBeNull()
+  expect(permissions.catalog).not.toHaveBeenCalled()
 })
 
 it('keeps school profile scoped after moving it into platform functions', async () => {
