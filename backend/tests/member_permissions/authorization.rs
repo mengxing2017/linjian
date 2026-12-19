@@ -20,6 +20,122 @@ fn configuration(role: &str, revision: &str, overrides: Vec<Override>) -> Save {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn hot_ranking_defaults_upgrade_preserves_explicit_denials() {
+    let admin = PgPool::connect(
+        &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated URL required"),
+    )
+    .await
+    .unwrap();
+    let schema = format!("hot_ranking_upgrade_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &schema).await;
+    let mut connection = pool.acquire().await.unwrap();
+    database::MIGRATOR
+        .run_direct(Some(44), &mut *connection, false)
+        .await
+        .unwrap();
+    drop(connection);
+    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
+    let root = app
+        .identity
+        .bootstrap("root", "平台", "test-password-at-least-12", true)
+        .await
+        .unwrap();
+    let manager = app
+        .identity
+        .bootstrap("manager", "学校管理员", "test-password-at-least-12", false)
+        .await
+        .unwrap();
+    let (_, actor) = app
+        .identity
+        .0
+        .session(
+            root,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    let school: Uuid = app
+        .schools
+        .create(
+            &actor,
+            "热榜升级学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO school_memberships(school_id, account_id, role) VALUES ($1,$2,'admin')",
+    )
+    .bind(school)
+    .bind(manager)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO school_member_authorizations(school_id, account_id, revision, updated_by) VALUES ($1,$2,1,$3)")
+        .bind(school).bind(manager).bind(root).execute(&pool).await.unwrap();
+    let insert_deny = |key| {
+        sqlx::query("INSERT INTO school_member_permission_overrides(school_id,account_id,permission_key,effect,updated_by) VALUES ($1,$2,$3,'deny',$4)")
+        .bind(school).bind(manager).bind(key).bind(root)
+    };
+    insert_deny("operation.hot-ranking.read")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let before: Value = sqlx::query_scalar("SELECT forum_permission_catalog()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let err = database::migrate(&pool).await.unwrap_err();
+    assert!(
+        err.to_string().contains("reviewing existing read denials"),
+        "{err}"
+    );
+    let after_failure: Value = sqlx::query_scalar("SELECT forum_permission_catalog()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after_failure);
+    insert_deny("operation.hot-ranking.manage")
+        .execute(&pool)
+        .await
+        .unwrap();
+    database::migrate(&pool).await.unwrap();
+    let after: Value = sqlx::query_scalar("SELECT forum_permission_catalog()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        after,
+        serde_json::to_value(linjian_api::schools::domain::permissions::catalog()).unwrap()
+    );
+    let (_, actor) = app
+        .identity
+        .0
+        .session(
+            manager,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    assert!(!actor.has_permission(school, "operation.hot-ranking.read"));
+    assert!(!actor.has_permission(school, "operation.hot-ranking.manage"));
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&admin)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn baseline_permission_catalog_matches_application_and_is_immutable() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated URL required"),
