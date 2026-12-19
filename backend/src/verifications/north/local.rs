@@ -1,6 +1,6 @@
 use crate::business::{Actor, Result};
 use crate::verifications::{
-    domain::own_school,
+    domain::{Decision, DecisionScope, own_school},
     south::{adapter::postgres::Repository, port::Store},
 };
 use uuid::Uuid;
@@ -15,6 +15,18 @@ impl Service {
 }
 
 impl<R: Store> Service<R> {
+    pub async fn school_decision(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        decision: Decision,
+    ) -> Result<serde_json::Value> {
+        self.0
+            .decide(actor, id, decision, DecisionScope::School(school))
+            .await
+    }
+
     pub fn store(&self) -> &impl Store {
         &self.0
     }

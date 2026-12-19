@@ -5,7 +5,10 @@ use crate::school_changes::{
     domain::{calendar::review_deadline, policy::Policy},
     south::adapter::private_files,
 };
-use crate::verifications::domain::{Decision, Submission, expires_at, own_school};
+use crate::schools::south::adapter::postgres::permissions::authorize;
+use crate::verifications::domain::{
+    Decision, DecisionScope, REVIEW_PERMISSIONS, Submission, expires_at, own_school,
+};
 use crate::verifications::south::port::Store;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -62,6 +65,50 @@ impl Repository {
         }
         Ok(())
     }
+}
+
+async fn school_kinds(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &Actor,
+    school: Uuid,
+) -> Result<Vec<&'static str>> {
+    let mut kinds = Vec::new();
+    for (kind, permission) in REVIEW_PERMISSIONS {
+        match authorize(tx, actor, school, permission).await {
+            Ok(()) => kinds.push(kind),
+            Err(Error::Forbidden) => (),
+            Err(error) => return Err(error),
+        }
+    }
+    if kinds.is_empty() {
+        return Err(Error::Forbidden);
+    }
+    Ok(kinds)
+}
+
+async fn school_document(
+    tx: &mut Transaction<'_, Postgres>,
+    school: Uuid,
+    id: Uuid,
+    kinds: &[&str],
+) -> Result<Value> {
+    sqlx::query_scalar("SELECT CASE WHEN status='pending' THEN document ELSE document || '{\"business\":null}'::jsonb END FROM verification_application_documents WHERE id=$1 AND school_id=$2 AND kind=ANY($3)")
+        .bind(id).bind(school).bind(kinds).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)
+}
+
+async fn review_audit(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &Actor,
+    id: Uuid,
+    action: &str,
+) -> Result<()> {
+    sqlx::query("INSERT INTO verification_audit(application_id,actor_id,action) VALUES($1,$2,$3)")
+        .bind(id)
+        .bind(actor.id)
+        .bind(action)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 impl Store for Repository {
@@ -139,6 +186,76 @@ impl Store for Repository {
             .unwrap_or_default();
         sqlx::query_scalar("SELECT document FROM verification_application_documents WHERE id=$1 AND ($2::uuid IS NULL OR (account_id=$2 AND school_id=$3))")
             .bind(id).bind(account).bind(school).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
+    }
+
+    async fn school_list(&self, actor: &Actor, school: Uuid, page: &Page) -> Result<Vec<Value>> {
+        let mut tx = self.pool.begin().await?;
+        let mut kinds = school_kinds(&mut tx, actor, school).await?;
+        if let Some(kind) = page.kind.as_deref().filter(|kind| !kind.is_empty()) {
+            require(
+                REVIEW_PERMISSIONS.iter().any(|(known, _)| *known == kind),
+                "认证类型无效",
+            )?;
+            kinds.retain(|allowed| *allowed == kind);
+            if kinds.is_empty() {
+                return Err(Error::Forbidden);
+            }
+        }
+        let (limit, offset) = page.fetch_bounds()?;
+        let status = page
+            .status
+            .as_deref()
+            .or(Some("pending"))
+            .filter(|status| !status.is_empty());
+        let items = sqlx::query_scalar("SELECT document || '{\"business\":null,\"materials\":[]}'::jsonb FROM verification_application_documents WHERE school_id=$1 AND kind=ANY($2) AND ($3::text IS NULL OR status=$3) ORDER BY submitted_at DESC,id DESC LIMIT $4 OFFSET $5")
+            .bind(school).bind(kinds).bind(status).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(items)
+    }
+
+    async fn school_detail(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
+        let mut tx = self.pool.begin().await?;
+        let kinds = school_kinds(&mut tx, actor, school).await?;
+        let document = school_document(&mut tx, school, id, &kinds).await?;
+        tx.commit().await?;
+        Ok(document)
+    }
+
+    async fn school_preview(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        material: Uuid,
+    ) -> Result<Vec<u8>> {
+        let mut tx = self.pool.begin().await?;
+        let kinds = school_kinds(&mut tx, actor, school).await?;
+        let (store, size, hash): (Uuid, i64, String) = sqlx::query_as("SELECT m.store_id,m.size_bytes,m.hash FROM verification_applications v JOIN verification_materials m ON m.application_id=v.id AND m.school_id=v.school_id WHERE v.id=$1 AND v.school_id=$2 AND v.kind=ANY($3) AND m.id=$4 AND m.ready AND v.status='pending' AND v.deadline>statement_timestamp()")
+            .bind(id).bind(school).bind(kinds).bind(material).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        let bytes = self
+            .files()
+            .await?
+            .read(store, material, size, hash)
+            .await?;
+        review_audit(&mut tx, actor, id, "school_material_viewed").await?;
+        tx.commit().await?;
+        Ok(bytes)
+    }
+
+    async fn school_student_number(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
+        let mut tx = self.pool.begin().await?;
+        if !school_kinds(&mut tx, actor, school)
+            .await?
+            .contains(&"student")
+        {
+            return Err(Error::NotFound);
+        }
+        let encrypted: Vec<u8> = sqlx::query_scalar("SELECT number_cipher FROM verification_applications WHERE id=$1 AND school_id=$2 AND kind='student' AND status='pending' AND deadline>statement_timestamp() AND number_cipher IS NOT NULL")
+            .bind(id).bind(school).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        let number = secrets::decrypt(id, encrypted)?;
+        review_audit(&mut tx, actor, id, "school_student_number_viewed").await?;
+        tx.commit().await?;
+        Ok(json!({"id":id,"student_number":number}))
     }
 
     async fn qualifications(&self, actor: &Actor, school: Uuid) -> Result<Vec<Value>> {
@@ -247,29 +364,47 @@ impl Store for Repository {
         self.detail(input.id, Some((actor.id, school))).await
     }
 
-    async fn decide(&self, actor: &Actor, id: Uuid, input: Decision, own: bool) -> Result<Value> {
+    async fn decide(
+        &self,
+        actor: &Actor,
+        id: Uuid,
+        input: Decision,
+        scope: DecisionScope,
+    ) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
-        let (account, school): (Uuid, Uuid) = sqlx::query_as(
-            "SELECT account_id,school_id FROM verification_applications WHERE id=$1",
+        let school_scope = match scope {
+            DecisionScope::School(school) => {
+                Some((school, school_kinds(&mut tx, actor, school).await?))
+            }
+            DecisionScope::Platform => {
+                actor.platform()?;
+                None
+            }
+            DecisionScope::Owner => None,
+        };
+        let (account, school, kind): (Uuid, Uuid, String) = sqlx::query_as(
+            "SELECT account_id,school_id,kind FROM verification_applications WHERE id=$1 AND ($2::uuid IS NULL OR (school_id=$2 AND kind=ANY($3)))",
         )
         .bind(id)
+        .bind(school_scope.as_ref().map(|(school, _)| *school))
+        .bind(school_scope.as_ref().map(|(_, kinds)| kinds.as_slice()))
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::NotFound)?;
+        let own = matches!(scope, DecisionScope::Owner);
         if own {
             if actor.id != account || own_school(actor)? != school {
                 return Err(Error::NotFound);
             }
             Self::guard(&mut tx, actor, school).await?;
         } else {
-            actor.platform()?;
             let bound: Option<Uuid> = sqlx::query_scalar("SELECT bound_school_id FROM accounts WHERE id=$1 AND lifecycle_state='active' FOR UPDATE").bind(account).fetch_optional(&mut *tx).await?.flatten();
             if bound != Some(school) {
                 return Err(Error::Conflict);
             }
         }
-        let (kind, deadline): (String, DateTime<Utc>) = sqlx::query_as("SELECT kind,deadline FROM verification_applications WHERE id=$1 AND revision=$2 AND status='pending' FOR UPDATE")
-            .bind(id).bind(input.revision).fetch_optional(&mut *tx).await?.ok_or(Error::Conflict)?;
+        let deadline: DateTime<Utc> = sqlx::query_scalar("SELECT deadline FROM verification_applications WHERE id=$1 AND revision=$2 AND school_id=$3 AND kind=$4 AND status='pending' FOR UPDATE")
+            .bind(id).bind(input.revision).bind(school).bind(&kind).fetch_optional(&mut *tx).await?.ok_or(Error::Conflict)?;
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await?;
@@ -324,6 +459,17 @@ impl Store for Repository {
         sqlx::query("UPDATE verification_applications SET status=$2,reason=$3,closed_at=$4,decided_by=$5,revision=revision+1,number_digest=NULL,submission_digest=NULL,number_cipher=CASE WHEN $2='approved' THEN NULL ELSE number_cipher END WHERE id=$1")
             .bind(id).bind(outcome).bind(&reason).bind(now).bind(actor.id).execute(&mut *tx).await?;
         sqlx::query("UPDATE verification_materials SET delete_at=$2+interval '72 hours' WHERE application_id=$1").bind(id).bind(now).execute(&mut *tx).await?;
+        if let Some((school, kinds)) = school_scope {
+            let action = if outcome == "approved" {
+                "school_approved"
+            } else {
+                "school_rejected"
+            };
+            review_audit(&mut tx, actor, id, action).await?;
+            let document = school_document(&mut tx, school, id, &kinds).await?;
+            tx.commit().await?;
+            return Ok(document);
+        }
         tx.commit().await?;
         self.detail(id, own.then_some((account, school))).await
     }

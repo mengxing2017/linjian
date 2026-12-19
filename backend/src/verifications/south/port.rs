@@ -1,5 +1,5 @@
 use crate::business::{Actor, Page, Result};
-use crate::verifications::domain::{Decision, Submission};
+use crate::verifications::domain::{Decision, DecisionScope, Submission};
 use serde_json::Value;
 use std::future::Future;
 use uuid::Uuid;
@@ -24,6 +24,31 @@ pub trait Store: Clone + Send + Sync {
         id: Uuid,
         owner: Option<(Uuid, Uuid)>,
     ) -> impl Future<Output = Result<Value>> + Send;
+    fn school_list(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        page: &Page,
+    ) -> impl Future<Output = Result<Vec<Value>>> + Send;
+    fn school_detail(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn school_preview(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        material: Uuid,
+    ) -> impl Future<Output = Result<Vec<u8>>> + Send;
+    fn school_student_number(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+    ) -> impl Future<Output = Result<Value>> + Send;
     fn qualifications(
         &self,
         actor: &Actor,
@@ -40,7 +65,7 @@ pub trait Store: Clone + Send + Sync {
         actor: &Actor,
         id: Uuid,
         input: Decision,
-        own: bool,
+        scope: DecisionScope,
     ) -> impl Future<Output = Result<Value>> + Send;
     fn remove(
         &self,

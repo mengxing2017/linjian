@@ -45,6 +45,18 @@ pub struct Decision {
     pub reason: Option<String>,
 }
 
+pub const REVIEW_PERMISSIONS: [(&str, &str); 2] = [
+    ("student", "identity.verification.student.review"),
+    ("merchant", "identity.verification.merchant.review"),
+];
+
+#[derive(Clone, Copy)]
+pub enum DecisionScope {
+    Owner,
+    Platform,
+    School(Uuid),
+}
+
 pub fn own_school(actor: &Actor) -> Result<Uuid> {
     if actor.is_admin_browser() {
         return Err(Error::Forbidden);
