@@ -7,11 +7,19 @@ const fixture = JSON.parse(readFileSync(new URL('../fixtures/hot-posts.json', im
 const empty = JSON.parse(readFileSync(new URL('../fixtures/hot-posts-empty.json', import.meta.url), 'utf8'))
 const month = JSON.parse(readFileSync(new URL('../fixtures/hot-ranking-month.json', import.meta.url), 'utf8'))
 const closed = JSON.parse(readFileSync(new URL('../fixtures/hot-ranking-closed.json', import.meta.url), 'utf8'))
+const recommendations = JSON.parse(readFileSync(new URL('../fixtures/hot-ranking-recommendations.json', import.meta.url), 'utf8'))
 const school = fixture.data[0].attributes.school_id
 function setup(body: unknown = fixture) {
   const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
   return { transport, api: createCommunityClient(createClient(transport)) }
 }
+
+it('reads recommendation post excerpts from the list document', async () => {
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: recommendations })
+  const api = createHotRankingAdminClient(createClient(transport))
+  const result = await api.recommendations(school, 'week', 1)
+  expect(result.items[0].post_excerpt).toBe('校园活动正文摘要')
+})
 
 it('reads explicit month and closed boards while preserving the legacy week decoder', async () => {
   const { api, transport } = setup(month)

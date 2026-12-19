@@ -31,6 +31,7 @@ export interface HotRankingRecommendation extends HotRankingRecommendationInput 
   status: HotRankingStatus
   termination: 'withdrawn' | 'post_unavailable' | null
   terminated_at: string | null
+  post_excerpt?: string | null
 }
 
 export interface HotRankingPreviewInput {

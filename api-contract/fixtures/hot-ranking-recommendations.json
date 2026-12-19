@@ -1,0 +1,21 @@
+{
+  "data": [{
+    "type": "hot-ranking-recommendations",
+    "id": "00000000-0000-4000-8000-000000000002",
+    "attributes": {
+      "school_id": "00000000-0000-4000-8000-000000000001",
+      "post_id": "00000000-0000-4000-8000-000000000003",
+      "post_excerpt": "校园活动正文摘要",
+      "period": "week",
+      "priority": 1,
+      "status": "active",
+      "reason": "活动推荐",
+      "starts_at": "2026-12-16T09:00:00Z",
+      "ends_at": "2026-12-20T10:00:00Z",
+      "revision": 1,
+      "termination": null,
+      "terminated_at": null
+    }
+  }],
+  "meta": { "page": { "number": 1, "size": 20, "has_more": false } }
+}

@@ -61,7 +61,7 @@ paths:
         - name: status
           in: query
           schema: { enum: [scheduled, active, expired, withdrawn, invalidated] }
-      responses: { '200': { $ref: '#/components/responses/Document' } }
+      responses: { '200': { $ref: '#/components/responses/RecommendationList' } }
     post:
       operationId: publishHotRankingRecommendation
       requestBody: { $ref: '#/components/requestBodies/Recommendation' }
@@ -139,6 +139,12 @@ components:
     RecommendationId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
   schemas:
     Period: { enum: [week, month] }
+    RecommendationListAttributes:
+      description: 推荐记录列表附加的帖子正文摘要；帖子不可公开或不存在时为 null，写入响应不包含此字段。
+      type: object
+      required: [post_excerpt]
+      properties:
+        post_excerpt: { type: [string, 'null'], maxLength: 80 }
     Resource:
       type: object
       required: [type, id, attributes]
@@ -197,6 +203,23 @@ components:
                   type: { const: hot-ranking-recommendations }
                   attributes: { $ref: '#/components/schemas/RecommendationInput' }
   responses:
+    RecommendationList:
+      description: 推荐记录列表，包含当前公开帖子的正文摘要
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: array
+                items:
+                  type: object
+                  required: [type, id, attributes]
+                  properties:
+                    type: { const: hot-ranking-recommendations }
+                    id: { type: string, format: uuid }
+                    attributes: { $ref: '#/components/schemas/RecommendationListAttributes' }
     Document:
       description: JSON:API 资源或集合
       content:
