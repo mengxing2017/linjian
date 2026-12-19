@@ -20,7 +20,7 @@ fn configuration(role: &str, revision: &str, overrides: Vec<Override>) -> Save {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn hot_ranking_defaults_upgrade_preserves_explicit_denials() {
+async fn permission_upgrades_preserve_hot_ranking_and_retire_member_overrides() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated URL required"),
     )
@@ -88,6 +88,28 @@ async fn hot_ranking_defaults_upgrade_preserves_explicit_denials() {
         .execute(&pool)
         .await
         .unwrap();
+    insert_deny("school.member.recommendation.assign")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO school_member_permission_overrides(school_id,account_id,permission_key,effect,updated_by) VALUES ($1,$2,'school.member.read','allow',$3)")
+        .bind(school).bind(manager).bind(root).execute(&pool).await.unwrap();
+    let (_, old_actor) = app
+        .identity
+        .0
+        .session(
+            manager,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        app.schools
+            .management_members(&old_actor, school, &MemberQuery::default(), false)
+            .await,
+        Err(Error::Forbidden)
+    ));
     let before: Value = sqlx::query_scalar("SELECT forum_permission_catalog()")
         .fetch_one(&pool)
         .await
@@ -127,6 +149,20 @@ async fn hot_ranking_defaults_upgrade_preserves_explicit_denials() {
         .unwrap();
     assert!(!actor.has_permission(school, "operation.hot-ranking.read"));
     assert!(!actor.has_permission(school, "operation.hot-ranking.manage"));
+    let snapshot = app
+        .schools
+        .member_permissions(&actor, school, manager)
+        .await
+        .unwrap();
+    assert_eq!(snapshot["revision"], "2");
+    assert_eq!(
+        snapshot["overrides"],
+        json!([
+            {"permission_key":"operation.hot-ranking.manage","effect":"deny"},
+            {"permission_key":"operation.hot-ranking.read","effect":"deny"},
+        ])
+    );
+    assert!(actor.has_permission(school, "post.recommend"));
     pool.close().await;
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
@@ -419,10 +455,37 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
             .await
             .is_err()
     );
+    let router = linjian_api::http::app_router(app.clone());
+    let audit_before: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let response = router.clone().oneshot(Request::builder()
+        .method("PUT")
+        .uri(format!("/api/v1/schools/{school}/members/{target_id}/recommendation-capability"))
+        .header("Cookie", format!("linjian_session={manager_token}"))
+        .header("Origin", "http://localhost:5173")
+        .header("X-CSRF-Token", manager.csrf.as_str())
+        .header("Content-Type", "application/vnd.api+json")
+        .body(Body::from(json!({"data":{"type":"post-recommendation-capabilities","attributes":{"catalog_version":CATALOG_VERSION,"expected_revision":"1","effect":"deny","reason":"撤销人工推荐"}}}).to_string())).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let audit_after: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(audit_after, audit_before);
+    assert_eq!(
+        app.schools
+            .member_permissions(&root, school, target_id)
+            .await
+            .unwrap()["revision"],
+        "1"
+    );
+
     let recommended = app
         .schools
         .set_recommendation_permission(
-            &manager,
+            &root,
             school,
             target_id,
             Recommendation {
@@ -706,6 +769,75 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .unwrap();
     assert_eq!(options, json!([]));
     let router = linjian_api::http::app_router(app.clone());
+    for (token, account) in [(&manager_token, manager_id), (&operator_token, target_id)] {
+        let mine = format!("/api/v1/schools/{school}/permissions/me");
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(mine)
+                    .header("Cookie", format!("linjian_session={token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["data"]["id"], account.to_string());
+        assert_eq!(body["data"]["attributes"]["school_id"], school.to_string());
+        let other_account = if account == manager_id {
+            target_id
+        } else {
+            manager_id
+        };
+        for (path, status) in [
+            (
+                format!("/api/v1/schools/{school}/members?search=permissions"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                format!("/api/v1/schools/{school}/member-candidates"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                format!("/api/v1/schools/{school}/members/{other_account}/permissions"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                format!("/api/v1/schools/{school}/members/{unknown_id}/permissions"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                format!("/api/v1/schools/{other}/members/{other_account}/permissions"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                format!("/api/v1/schools/{school}/members/{account}/permissions"),
+                StatusCode::OK,
+            ),
+            (
+                format!("/api/v1/schools/{other}/permissions/me"),
+                StatusCode::NOT_FOUND,
+            ),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(&path)
+                        .header("Cookie", format!("linjian_session={token}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status, "{path}");
+        }
+    }
     for path in [
         format!("/api/v1/schools/{school}/audit"),
         format!("/api/v2/schools/{school}/source-bindings"),
