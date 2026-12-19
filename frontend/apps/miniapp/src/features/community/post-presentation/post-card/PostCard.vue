@@ -48,7 +48,7 @@ const publishedDate = computed(() => isPersonallyHidden(post.value) ? '' : forma
         <view class="feed-summary"><EmojiText :text="copy.summary" :segments="post.preview_segments ?? post.content_segments" /></view>
       </view>
     </view>
-    <PostGallery :school="school" :sources="post.images" feed />
+    <PostGallery :school="school" :sources="post.images" :items="post.image_items" feed />
     <view v-if="tags.visible.length" class="feed-tags" aria-label="帖子所属标签">
       <text v-for="tag in tags.visible" :key="tag" class="feed-tag" :aria-label="tag">#{{ tag }}</text>
       <text v-if="tags.remaining" class="feed-tag feed-tag-extra" :aria-label="`另有 ${tags.remaining} 个标签，详情页查看全部`">+{{ tags.remaining }}</text>

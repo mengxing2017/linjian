@@ -323,7 +323,7 @@ defineExpose({
         <view v-if="post.title" class="heading"><EmojiText :text="post.title" :segments="post.title_segments" /></view>
         <text v-if="post.visibility !== 'visible'" class="muted">状态：{{ postVisibilityLabel(post.visibility) }}</text>
         <view class="body" @longpress="longPressBody"><EmojiText :text="post.content" :segments="post.content_segments" /></view>
-        <PostGallery :school="props.school" :sources="post.images" />
+        <PostGallery :school="props.school" :sources="post.images" :items="post.image_items" />
         <view class="row"><text v-for="tag in post.tags" :key="tag" class="tag">#{{ tag }}</text></view>
         <text v-if="post.admin_author_only" class="muted">管理员已限制公开</text>
         <text v-if="post.audience === 'author_only'" class="muted">🔒 仅自己可见 · 其他用户不可见，平台仍可按权限审核。</text>

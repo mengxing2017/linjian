@@ -105,14 +105,18 @@ const updateLabel = computed(() => busy.value || switching.value ? '更新中…
 interface Candidate {
   items: () => CommunityPost[]
   valid: () => boolean
-  finish: () => void
+  finish: (keepWindow?: boolean) => void
 }
 let candidate: Candidate | undefined
 let refreshTurn = 0
 const renderedQuery = ref('')
+const renderedScope = ref('')
 let firstPageItems: CommunityPost[] = []
 const queryKey = () => JSON.stringify([mode.value, selectedTag.value, submittedSearch.value])
-const showingCachedFeed = computed(() => (silentEntry.value || (defaultHomeFeed.value && (switching.value || !!updateNotice.value))) && posts.value.length > 0)
+const feedScope = () => `${scopeKey()}:${schoolContext.id}:${session.user?.id ?? ''}`
+const sameFeed = computed(() => renderedScope.value === feedScope() && renderedQuery.value === queryKey())
+const confirmedFeed = computed(() => sameFeed.value && loaded.value)
+const showingCachedFeed = computed(() => sameFeed.value && ((silentEntry.value && (loaded.value || posts.value.length > 0)) || (defaultHomeFeed.value && (switching.value || !!updateNotice.value) && posts.value.length > 0)))
 const actions = createPostListActions({
   api: communityApi, posts, scope: () => `${scopeKey()}:${session.user?.id ?? ''}`,
   school: () => schoolContext.id, visible: () => pageVisible.value,
@@ -129,11 +133,12 @@ const ownPostsPage = computed(() => mode.value === 'mine')
 const personalPostsPage = computed(() => mode.value === 'mine' || mode.value === 'collect')
 const hotPostsEligible = computed(() => !!session.user && !!school.value && isHotPostsHome(!!props.homePage, !!props.searchPage, mode.value, search.value, selectedTag.value))
 const hotPostsActive = computed(() => pageVisible.value && hotPostsEligible.value)
-const followingReady = computed(() => followingPage.value && loaded.value && renderedQuery.value === queryKey())
+const followingReady = computed(() => followingPage.value && confirmedFeed.value)
 const { busy, error, run, cancel } = usePage(() => {
   clearCandidate()
   reconciling.value = false
   renderedQuery.value = ''
+  renderedScope.value = ''
   firstPageItems = []
   request?.abort()
   menuRequest?.abort()
@@ -176,17 +181,50 @@ function changeRow(index: number, count: number, post?: CommunityPost) {
   else posts.value.splice(index, count)
   triggerRef(posts)
 }
+function sameValue(before: unknown, after: unknown): boolean {
+  if (before === after) return true
+  if (Array.isArray(before) || Array.isArray(after)) {
+    return Array.isArray(before) && Array.isArray(after) && before.length === after.length && before.every((item, index) => sameValue(item, after[index]))
+  }
+  if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return false
+  const first = before as Record<string, unknown>, second = after as Record<string, unknown>
+  const keys = Object.keys(first)
+  return keys.length === Object.keys(second).length && keys.every(key => Object.prototype.hasOwnProperty.call(second, key) && sameValue(first[key], second[key]))
+}
 function sameCard(before: CommunityPost, after: CommunityPost, stableLayout = false) {
+  if (!stableLayout) return sameValue(before, after)
   const first = before as unknown as Record<string, unknown>, second = after as unknown as Record<string, unknown>
   return [...new Set([...Object.keys(first), ...Object.keys(second)])].every(key =>
-    (stableLayout && ['like_count', 'comment_count', 'liked'].includes(key)) || JSON.stringify(first[key]) === JSON.stringify(second[key]))
+    ['like_count', 'comment_count', 'liked'].includes(key) || sameValue(first[key], second[key]))
+}
+function sameRows(before: CommunityPost[], after: CommunityPost[], stableLayout = false) {
+  return before.length === after.length && before.every((post, index) => sameCard(post, after[index], stableLayout))
+}
+function reuseCard(before: CommunityPost, after: CommunityPost): CommunityPost {
+  if (sameCard(before, after)) return before
+  if (!('images' in before) || !('images' in after)) return after
+  return {
+    ...after,
+    images: sameValue(before.images, after.images) ? before.images : after.images,
+    image_items: sameValue(before.image_items, after.image_items) ? before.image_items : after.image_items,
+    image_asset_ids: sameValue(before.image_asset_ids, after.image_asset_ids) ? before.image_asset_ids : after.image_asset_ids,
+  }
+}
+function commitRows(target: CommunityPost[], reuse: boolean) {
+  const current = reuse ? postsById.value : undefined
+  const rows = target.map(post => {
+    const before = current?.get(post.id)
+    return before ? reuseCard(before, post) : post
+  })
+  if (rows.length !== posts.value.length || rows.some((post, index) => post !== posts.value[index])) posts.value = rows
 }
 function updateRow(target: CommunityPost[]) {
   const targetIds = new Set(target.map(post => post.id))
   for (const [index, post] of target.entries()) {
     const current = posts.value[index]
     if (current?.id === post.id) {
-      if (!sameCard(current, post)) { changeRow(index, 1, post); return true }
+      const next = reuseCard(current, post)
+      if (next !== current) { changeRow(index, 1, next); return true }
       continue
     }
     const oldIndex = posts.value.findIndex(item => item.id === post.id)
@@ -233,7 +271,7 @@ async function applyCandidate(explicit: boolean, safeOnly = false) {
           return next && sameCard(post, next, true) && !sameCard(post, next)
         })
         if (index < 0) break
-        changeRow(index, 1, items.find(item => item.id === posts.value[index].id)!)
+        changeRow(index, 1, reuseCard(posts.value[index], items.find(item => item.id === posts.value[index].id)!))
       } else {
         if (!updateRow(items)) break
         reconciling.value = true
@@ -245,7 +283,7 @@ async function applyCandidate(explicit: boolean, safeOnly = false) {
     if (!current()) return
     const items = update.items()
     const complete = page.value === 1 || !safeOnly
-    if (complete && items.length === posts.value.length && items.every((post, index) => sameCard(posts.value[index], post))) {
+    if (complete && sameRows(posts.value, items)) {
       const resetWindow = page.value > 3
       update.finish()
       reconciling.value = false
@@ -253,7 +291,7 @@ async function applyCandidate(explicit: boolean, safeOnly = false) {
       updateNotice.value = ''
       if (resetWindow) await nextTick()
       if (steps) recordPerformance({ stage: 'feed_switch', durationMs: Date.now() - started, outcome: 'applied', count: steps })
-    } else if (safeOnly && page.value > 1 && !reconciling.value && items.length === firstPageItems.length && items.every((post, index) => sameCard(firstPageItems[index], post, true))) {
+    } else if (safeOnly && page.value > 1 && !reconciling.value && sameRows(firstPageItems, items, true)) {
       candidate = undefined
       updateNotice.value = ''
     } else updateNotice.value = explicit || !safeOnly ? '继续更新' : '有更新'
@@ -321,7 +359,7 @@ function filterForPage(page: number): FeedFilter {
 function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, schoolReady = false, timeoutMs = 15000, forceSchool = false, silent = false): Promise<void> {
   if (switching.value) return Promise.resolve()
   preparationError.value = ''
-  const quiet = silent || (defaultHomeFeed.value && reset && posts.value.length > 0 && renderedQuery.value === queryKey())
+  const quiet = silent || (reset && (confirmedFeed.value || (defaultHomeFeed.value && sameFeed.value && posts.value.length > 0)))
   silentEntry.value = quiet
   const started = Date.now()
   let ownRequest: ReturnType<typeof createFileCancellation> | undefined
@@ -358,8 +396,10 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
     const sameScope = () => visibilityTurn === pageTurn && generation === schoolContext.generation && id === schoolContext.id && user === session.user?.id && key === queryKey()
     const valid = () => current() && sameScope()
     const response = await pending.catch((cause: unknown) => {
-      if (defaultHomeFeed.value && valid() && cause && typeof cause === 'object' && 'status' in cause && [401, 403, 404].includes(Number(cause.status))) {
-        clearCandidate(); reconciling.value = false; clearHomeFeed(); posts.value = []; loaded.value = false; more.value = false
+      if (valid() && (displayDenied(cause) || isContentHidden(cause))) {
+        clearCandidate(); reconciling.value = false; firstPageItems = []
+        if (defaultHomeFeed.value) clearHomeFeed()
+        posts.value = []; loaded.value = false; more.value = false; silentEntry.value = false
       }
       throw cause
     })
@@ -371,33 +411,44 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
         const changed = new Set(invalidatedPosts(scope, id).filter(item => item.contentVersion > stateVersion).map(item => item.id))
         return filterVisiblePosts(scope, id, incoming().filter(post => readable(post) && !changed.has(post.id)))
       }
-      const finish = () => {
+      const finish = (keepWindow = false) => {
         renderedQuery.value = key
+        renderedScope.value = feedScope()
         if (reset) loadedRefreshVersion = refreshVersion
         loaded.value = true
         actions.loaded(response.items.map(item => item.id))
-        page.value = next
-        more.value = !!response.page?.has_more
+        if (!keepWindow) { page.value = next; more.value = !!response.page?.has_more }
         loadedFollowVersion = followsVersion
+        if (next === 1) firstPageItems = items()
         if (cachePage && user) {
-          firstPageItems = items()
           const visibleIds = new Set(firstPageItems.map(post => post.id))
-          writeHomeFeed(user, id, response.items.filter(item => visibleIds.has(item.id)), more.value)
+          writeHomeFeed(user, id, response.items.filter(item => visibleIds.has(item.id)), !!response.page?.has_more)
         }
         if (reset) dirty.forEach(item => acknowledgePost(scope, id, item.id, item.version))
       }
-      if (cachePage && posts.value.length && pageVisible.value && renderedQuery.value === key) {
+      const reusable = sameFeed.value
+      const rememberWindow = reset && next === 1 && page.value > 1 && confirmedFeed.value && !reconciling.value &&
+        loadedRefreshVersion === refreshVersion && (!followingPage.value || loadedFollowVersion === followsVersion) && !dirty.some(item => item.content)
+      const first = next === 1 ? items() : undefined
+      if (rememberWindow && first && sameRows(firstPageItems, first)) {
+        finish(true)
+      } else if (cachePage && posts.value.length && pageVisible.value && reusable) {
         const denied = new Set(incoming().filter(post => !readable(post) || isPersonallyHidden(post)).map(post => post.id))
         if (denied.size) {
           posts.value = posts.value.filter(post => !denied.has(post.id))
           denied.forEach(postId => forgetHomeFeedPost(id, postId))
         }
-        const viewportAtStart = !props.feedScrolled && !props.showBackTop && page.value === 1 && !dragging.value && !obscured.value
-        const expires = Date.now() + 60_000
-        candidate = { items, valid: () => sameScope() && pageVisible.value && postRefreshVersion() === refreshVersion && Date.now() < expires, finish }
-        await applyCandidate(forceSchool, !forceSchool && (loaded.value || !viewportAtStart))
+        if (page.value === 1 && first && sameRows(posts.value, first)) {
+          finish()
+          clearCandidate()
+        } else {
+          const viewportAtStart = !props.feedScrolled && !props.showBackTop && page.value === 1 && !dragging.value && !obscured.value
+          const expires = Date.now() + 60_000
+          candidate = { items, valid: () => sameScope() && pageVisible.value && postRefreshVersion() === refreshVersion && Date.now() < expires, finish }
+          await applyCandidate(forceSchool, !forceSchool && (loaded.value || !viewportAtStart))
+        }
       } else {
-        posts.value = filterVisiblePosts(scope, id, mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, incoming(), next).filter(readable))
+        commitRows(filterVisiblePosts(scope, id, mergePageWindow(reset ? [] : posts.value, reset ? 0 : page.value, first ?? items(), next).filter(readable)), reusable)
         finish()
         reconciling.value = false
       }
@@ -405,6 +456,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
   }, timeoutMs).finally(() => {
     ownRequest?.abort()
     if (forceSchool && defaultHomeFeed.value && posts.value.length && error.value && pageVisible.value) updateNotice.value = '重试更新'
+    else if (quiet && error.value && showingCachedFeed.value && pageVisible.value) uni.showToast?.({ title: '帖子暂未更新', icon: 'none' })
     if (preferenceReload && pageVisible.value) void Promise.resolve().then(() => load(true, true, undefined, false, 15000, false, silent))
     recordPerformance({ stage: 'feed_load', durationMs: Date.now() - started, outcome: error.value ? 'error' : 'settled' })
   })
@@ -463,10 +515,10 @@ async function syncInvalidated(current: () => boolean) {
     } else { failures.push(cause); continue }
     acknowledgePost(scope, school, item.id, item.version)
   }
-  posts.value = filterVisiblePosts(scope, school, posts.value).flatMap(item => {
+  commitRows(filterVisiblePosts(scope, school, posts.value).flatMap(item => {
     const change = changes.get(item.id)
     return change === null ? [] : [change && !isPersonallyHidden(item) ? { ...item, ...change } : item]
-  })
+  }), true)
   if (failures.length) throw failures[0]
 }
 function detail(post: CommunityPost, comments = false) {
@@ -479,7 +531,8 @@ function show() {
   if (showing) return showing
   const operation = (async () => {
     const turn = ++pageTurn, started = Date.now()
-    preparing.value = true; preparationError.value = ''
+    silentEntry.value = confirmedFeed.value
+    preparing.value = !confirmedFeed.value; preparationError.value = ''
     let schoolReady = false
     await run(async current => {
       schoolReady = await requireSchool()
@@ -508,6 +561,7 @@ function show() {
         if (cached?.items.length) {
           posts.value = cached.items.map(item => feedSummary({ ...item, can_interact: false, can_share: false }))
           renderedQuery.value = queryKey()
+          renderedScope.value = feedScope()
           page.value = 1; more.value = cached.more
         }
       }
@@ -581,9 +635,9 @@ defineExpose({
       <PageWindow :page="page" :busy="busy || switching || reconciling" :custom-position="homePage" :suppress-position="switching" @position="positionFeed" @previous="target => load(false, true, target)" />
       <PostCard v-for="id in postIds" :key="id" :feed-id="id" :show-tags="homePage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(id)" :uncertain="actions.unconfirmed.value.includes(id)" :error="actions.errors.value[id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @more="actions.more($event, session.user?.id)" @restore="actions.restore" @open-author="openUserHome" />
     </view>
-    <PageStatus :busy="!followingReady && !showingCachedFeed && (homePage ? busy && !preparing : busy || preparing)" :error="showingCachedFeed ? '' : error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
+    <PageStatus :busy="!followingReady && !showingCachedFeed && (homePage ? busy && !preparing : busy || preparing)" :error="showingCachedFeed ? '' : error || preparationError" :empty="confirmedFeed && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
     <view v-if="menuError && !showingCachedFeed" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
-    <view v-if="followingReady && !error && !preparationError && !posts.length" class="following-empty">
+    <view v-if="followingReady && (showingCachedFeed || (!error && !preparationError)) && !posts.length" class="following-empty">
       <template v-if="submittedSearch">
         <text>没有匹配的关注内容</text>
         <button class="following-empty-action" @tap="clearFollowingSearch">清除搜索</button>

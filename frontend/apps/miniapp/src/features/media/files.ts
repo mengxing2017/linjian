@@ -66,8 +66,11 @@ export async function uploadImage(school: string, filePath: string, purpose: Upl
 function imageKey(school: string, source: string, variant?: 'feed') {
   return `${scopeKey()}:${school}:${source}:${variant ?? 'original'}`
 }
-export function invalidateImage(school: string, source: string, variant?: 'feed') {
-  files.invalidate(imageKey(school, source, variant))
+export function invalidateImage(school: string, source: string, variant?: 'feed', expectedPath?: string) {
+  files.invalidate(imageKey(school, source, variant), expectedPath)
+}
+export function retainImage(school: string, source: string, owner: object, variant: 'feed' | undefined, path: string) {
+  return /^https:\/\//i.test(source) ? source === path : files.retain(imageKey(school, source, variant), path, owner)
 }
 export function imagePath(school: string, source: string, owner?: object, variant?: 'feed', priority: DownloadPriority = 'visible'): Promise<string> {
   // Public external images carry no Authorization header.

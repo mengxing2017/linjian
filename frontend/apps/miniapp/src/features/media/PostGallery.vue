@@ -2,8 +2,20 @@
 import { computed, getCurrentInstance, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import PrivateImage from './PrivateImage.vue'
-const props = defineProps<{ school: string; sources: string[]; feed?: boolean }>()
+const props = defineProps<{ school: string; sources: string[]; items?: { asset_id: string; url: string }[]; feed?: boolean }>()
 const wide = computed(() => props.feed && props.sources.length === 2)
+const slots = computed(() => {
+  const assets = new Map((props.items ?? [])
+    .filter(item => item.url === `/api/v1/schools/${props.school}/media/${item.asset_id}`)
+    .map(item => [item.url, item.asset_id]))
+  const occurrences = new Map<string, number>()
+  return props.sources.map(source => {
+    const identity = JSON.stringify([props.school, props.feed, assets.get(source) ?? null, source])
+    const occurrence = occurrences.get(identity) ?? 0
+    occurrences.set(identity, occurrence + 1)
+    return { source, key: `${identity}:${occurrence}` }
+  })
+})
 // Defer image component setup (watchers, scope listeners and observers), not just downloads.
 const ready = ref(!props.feed)
 const instance = getCurrentInstance()
@@ -27,7 +39,7 @@ function observe() {
     })
   } catch { disconnect(); ready.value = true }
 }
-watch(() => [props.school, props.sources, props.feed], () => { ready.value = !props.feed; observe() })
+watch([() => props.school, () => props.feed, () => props.sources.length > 0], () => { ready.value = !props.feed; observe() })
 onMounted(() => { mounted = true; observe() })
 onHide(() => { visible = false; disconnect() })
 onShow(() => { visible = true; observe() })
@@ -35,8 +47,8 @@ onUnmounted(() => { mounted = false; disconnect() })
 </script>
 <template>
   <view v-if="sources.length" class="post-gallery" :class="{ single: sources.length === 1, wide }">
-    <template v-if="ready"><PrivateImage v-for="source in sources" :key="source" :school="school" :source="source" :sources="sources" :variant="feed ? 'feed' : 'detail'" :wide="wide" gallery /></template>
-    <view v-else v-for="source in sources" :key="source" class="gallery-placeholder" aria-label="图片待加载" />
+    <template v-if="ready"><PrivateImage v-for="slot in slots" :key="slot.key" :school="school" :source="slot.source" :sources="sources" :variant="feed ? 'feed' : 'detail'" :wide="wide" gallery /></template>
+    <view v-else v-for="slot in slots" :key="slot.key" class="gallery-placeholder" aria-label="图片待加载" />
   </view>
 </template>
 <style scoped>
