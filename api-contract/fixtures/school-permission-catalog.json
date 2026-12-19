@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-19.2",
+      "catalog_version": "2026-12-19.3",
       "tree": {
         "categories": [
           {
@@ -171,20 +171,6 @@
                 "permission_keys": [
                   "school.user.read",
                   "school.user.status.update"
-                ]
-              },
-              {
-                "id": "members",
-                "label": "后台成员目录",
-                "permission_keys": [
-                  "school.member.read"
-                ]
-              },
-              {
-                "id": "delegation",
-                "label": "推荐权限委派",
-                "permission_keys": [
-                  "school.member.recommendation.assign"
                 ]
               }
             ]
@@ -934,42 +920,6 @@
           },
           "requires": [
             "school.user.read"
-          ],
-          "high_risk": true
-        },
-        {
-          "id": "P42",
-          "key": "school.member.read",
-          "name": "查看本校后台成员与权限",
-          "description": "本校后台成员及业务权限，不含全局候选账号、密码和跨校授权",
-          "group": "学校与管理",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [],
-          "high_risk": false
-        },
-        {
-          "id": "P43",
-          "key": "school.member.recommendation.assign",
-          "name": "为运营配置推荐权限",
-          "description": "本校管理员的受限推荐授权，不能改其他权限或给本人授权",
-          "group": "学校与管理",
-          "applicable_roles": [
-            "admin"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [
-            "school.member.read",
-            "post.recommend"
           ],
           "high_risk": true
         },
