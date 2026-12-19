@@ -22,7 +22,7 @@ it('exposes a versioned display tree that references every permission exactly on
 it('provides all current leaves with valid dependencies and separate role defaults', () => {
   const catalog = fixture('school-permission-catalog').data.attributes
   const keys = new Set(catalog.permissions.map((item: { key: string }) => item.key))
-  expect(keys.size).toBe(55)
+  expect(keys.size).toBe(53)
   expect(catalog.permissions).toContainEqual(expect.objectContaining({
     key: 'content.direct_message.read', applicable_roles: ['admin'],
     default_by_role: { admin: false, operator: false }, high_risk: true,
@@ -38,7 +38,8 @@ it('provides all current leaves with valid dependencies and separate role defaul
     expect(definition.default_by_role.admin).toBe(!explicitGrant)
     for (const dependency of definition.requires) expect(keys.has(dependency)).toBe(true)
   }
-  expect(catalog.permissions.find((item: { id: string }) => item.id === 'P43').applicable_roles).toEqual(['admin'])
+  expect(keys.has('school.member.read')).toBe(false)
+  expect(keys.has('school.member.recommendation.assign')).toBe(false)
   const simulation = catalog.permissions.find((item: { key: string }) => item.key === 'content.simulation.manage')
   expect(simulation.applicable_roles).toEqual(['admin', 'operator'])
   expect(simulation.default_by_role).toEqual({ admin: true, operator: true })
