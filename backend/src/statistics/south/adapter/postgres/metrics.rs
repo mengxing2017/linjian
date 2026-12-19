@@ -8,17 +8,27 @@ pub(super) async fn aggregate(
     full: bool,
     data: &CoverageFacts,
     scopes: &BTreeMap<String, Vec<Uuid>>,
-    view: &str,
+    (view, activity_windows): (&str, &BTreeMap<String, Option<Window>>),
 ) -> Result<Vec<Bucket>> {
+    let activity = windows
+        .iter()
+        .map(|window| match activity_windows.get(&window.key) {
+            Some(Some(aligned)) => data.activity_at(aligned),
+            Some(None) => (ActivityStatus::Future, None),
+            None => data.activity_at(window),
+        })
+        .collect::<Vec<_>>();
     let inputs: Vec<Value> = windows
         .iter()
-        .map(|w| {
+        .zip(&activity)
+        .map(|(w, (_, until))| {
             let mut value = json!(w);
             value["school_ids"] = json!(scopes.get(&w.key).map(Vec::as_slice).unwrap_or(ids));
             value["full_site"] = json!(full && !scopes.contains_key(&w.key));
             value["content"] = json!(matches!(view, "overview" | "content" | "schools"));
             value["registration"] = json!(matches!(view, "overview" | "registration" | "schools"));
             value["activity"] = json!(matches!(view, "overview" | "activity" | "schools"));
+            value["activity_end_at"] = json!(until);
             value["cohort"] = json!(view == "registration");
             value["detail"] = json!(view != "overview");
             value
@@ -43,13 +53,15 @@ pub(super) async fn aggregate(
         .collect::<Result<_>>()?;
     windows
         .iter()
-        .map(|w| {
+        .zip(activity)
+        .map(|(w, activity)| {
             let (mut m, unknown, unknown_base) = map.remove(&w.key).ok_or(Error::Unavailable)?;
             let coverage = data.at(
                 w,
                 full && !scopes.contains_key(&w.key),
                 unknown,
                 unknown_base,
+                activity,
             );
             // Preserve recorded counts during explicit data gaps, but mask derived
             // metrics and comparisons whose dependencies are incomplete.

@@ -9,7 +9,7 @@ mod window;
 
 pub use activity::{ActivityEvent, ActivityInput};
 pub use comparison::{Change, Comparison, change};
-pub use coverage::Coverage;
+pub use coverage::{ActivityStatus, Coverage};
 pub use metrics::Metrics;
 pub use query::Query;
 pub use report::{Bucket, Report, SchoolRow};

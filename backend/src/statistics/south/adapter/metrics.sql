@@ -1,5 +1,5 @@
 WITH windows AS (
- SELECT * FROM jsonb_to_recordset($1::jsonb) AS w(key text,start_at timestamptz,actual_end_at timestamptz,school_ids uuid[],full_site boolean,content boolean,registration boolean,activity boolean,cohort boolean,detail boolean)
+ SELECT * FROM jsonb_to_recordset($1::jsonb) AS w(key text,start_at timestamptz,actual_end_at timestamptz,activity_end_at timestamptz,school_ids uuid[],full_site boolean,content boolean,registration boolean,activity boolean,cohort boolean,detail boolean)
 )
 SELECT jsonb_build_object('key',w.key,
  'unknown_assignments',w.registration AND EXISTS(SELECT 1 FROM statistics_registrations WHERE school_assignment='unknown' AND registered_at>=w.start_at AND registered_at<w.actual_end_at),
@@ -34,6 +34,6 @@ CROSS JOIN LATERAL (
 ) r
 CROSS JOIN LATERAL (
  SELECT count(DISTINCT account_id) n,count(DISTINCT account_id) FILTER(WHERE kind IN ('post_create','comment_create')) participants
- FROM statistics_activity_events WHERE w.activity AND occurred_at>=w.start_at AND occurred_at<w.actual_end_at
+ FROM statistics_activity_events WHERE w.activity AND occurred_at>=w.start_at AND occurred_at<w.activity_end_at
  AND (w.full_site OR school_id=ANY(w.school_ids))
 ) a

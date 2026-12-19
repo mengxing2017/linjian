@@ -83,6 +83,7 @@ pub fn csv(report: &Report, kind: &str) -> Result<Vec<u8>> {
         "后台直接发布",
         "模拟投稿",
         "未知来源投稿",
+        "活跃数据截至",
     ];
     let metrics: &[usize] = match report.view.as_str() {
         "content" => &[0, 1, 2, 3, 4, 10, 11, 12, 15, 16, 17, 18],
@@ -91,7 +92,11 @@ pub fn csv(report: &Report, kind: &str) -> Result<Vec<u8>> {
         "schools" => &[0, 1, 4, 5, 6, 8, 15, 16, 17, 18],
         _ => &[],
     };
-    let include = |index: usize| index < 7 || metrics.contains(&(index - 7));
+    let include = |index: usize| {
+        index < 7
+            || metrics.contains(&(index - 7))
+            || index == header.len() - 1 && matches!(report.view.as_str(), "activity" | "schools")
+    };
     writer
         .write_record(
             header
@@ -165,6 +170,15 @@ pub fn csv(report: &Report, kind: &str) -> Result<Vec<u8>> {
         for count in [m.miniapp_posts, m.web_posts, m.seed_posts, m.unknown_posts] {
             values.push(count.map(|value| value.to_string()).unwrap_or_default());
         }
+        values.push(
+            c.activity_until
+                .map(|until| {
+                    until
+                        .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
+                        .to_rfc3339()
+                })
+                .unwrap_or_default(),
+        );
         writer
             .write_record(
                 values
@@ -259,6 +273,8 @@ mod tests {
         );
         assert!(header.iter().any(|value| value == "注册用户内容参与率(%)"));
         let rows: Vec<_> = reader.records().map(|row| row.unwrap()).collect();
+        let cutoff_column = header.iter().position(|name| name == "活跃数据截至").unwrap();
+        assert_eq!(&rows.last().unwrap()[cutoff_column], "2026-11-17T00:00:00+08:00");
         for (row, status) in rows
             .iter()
             .zip(["已结束", "统计中", "部分周期", "尚未发生"])

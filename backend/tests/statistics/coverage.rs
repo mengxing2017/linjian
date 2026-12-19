@@ -341,10 +341,15 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     assert_eq!(after, before.0);
     // Activity remains unavailable before deployment verification, then counts exact account sets.
     sqlx::query("INSERT INTO statistics_coverage VALUES($1,'activity','2020-01-01',NULL,'complete','test',now())").bind(Uuid::new_v4()).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO statistics_activity_runs VALUES($1,'2020-01-01',now()+interval '1 minute',now(),NULL,false)").bind(Uuid::new_v4()).execute(&pool).await.unwrap();
     for id in [s, other] {
         sqlx::query("INSERT INTO statistics_activity_events(event_id,account_id,school_id,kind,occurred_at) VALUES($1,$2,$3,'post_create',now())").bind(Uuid::new_v4()).bind(user).bind(id).execute(&pool).await.unwrap();
     }
+    let sealed: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("INSERT INTO statistics_activity_runs VALUES($1,'2020-01-01',now(),now(),NULL,false) RETURNING sealed_at").bind(Uuid::new_v4()).fetch_one(&pool).await.unwrap();
+    let later_user = linjian_api::miniapp_users::south::adapter::postgres::Repository(pool.clone())
+        .register("statistics-app", "later-openid")
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO statistics_activity_events(event_id,account_id,school_id,kind,occurred_at) VALUES($1,$2,$3,'feed_open',$4)").bind(Uuid::new_v4()).bind(later_user).bind(s).bind(sealed).execute(&pool).await.unwrap();
     let full = app
         .statistics
         .report(
@@ -359,6 +364,12 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .unwrap();
     assert_eq!(full.summary.active_users, Some(1));
     assert_eq!(full.summary.registered_participants, Some(1));
+    assert_eq!(full.coverage.activity_until, Some(sealed));
+    assert_eq!(
+        full.coverage.activity_status,
+        Some(linjian_api::statistics::domain::ActivityStatus::Delayed)
+    );
+    assert!(sealed < full.window.actual_end_at);
     assert_eq!(
         full.schools
             .iter()

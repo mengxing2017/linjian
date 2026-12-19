@@ -64,6 +64,18 @@ impl Repository {
         }
         let full = school.is_none() && q.school_ids.is_none() && q.school_status.is_none();
         let data = coverage(&mut tx, now, self.1.retention_months).await?;
+        let mut activity_comparisons = BTreeMap::new();
+        if let (ActivityStatus::Delayed, Some(until)) = data.activity_at(&plan.window)
+            && matches!(view.as_str(), "activity" | "overview" | "schools")
+            && !plan.comparisons.is_empty()
+        {
+            let aligned = Plan::with_progress(&q, now, until)?.comparisons;
+            if view == "activity" {
+                plan.comparisons = aligned;
+            } else {
+                activity_comparisons.extend(aligned);
+            }
+        }
         let mut windows = vec![plan.window.clone()];
         windows.extend(plan.buckets.clone());
         for (kind, w) in &plan.comparisons {
@@ -87,13 +99,26 @@ impl Repository {
                 let mut ws = vec![plan.window.clone()];
                 ws.extend(plan.comparisons.iter().filter_map(|(_, w)| w.clone()));
                 for mut w in ws {
+                    let aligned = activity_comparisons.get(&w.key).cloned();
                     w.key = format!("school-{id}-{}", w.key);
+                    if let Some(aligned) = aligned {
+                        activity_comparisons.insert(w.key.clone(), aligned);
+                    }
                     scopes.insert(w.key.clone(), vec![id]);
                     windows.push(w);
                 }
             }
         }
-        let all = aggregate(&mut tx, &windows, &ids, full, &data, &scopes, &view).await?;
+        let all = aggregate(
+            &mut tx,
+            &windows,
+            &ids,
+            full,
+            &data,
+            &scopes,
+            (&view, &activity_comparisons),
+        )
+        .await?;
         let summary = all[0].metrics.clone();
         let comparable_summary = comparable_metrics(&all[0]);
         let cov = all[0].coverage.clone();

@@ -18,6 +18,7 @@ pub(super) async fn coverage(
     let activity_start = activity_start.map(|start| start.max(retained_from));
     let runs=sqlx::query("SELECT started_at,sealed_at,heartbeat_at,closed_at,failed FROM statistics_activity_runs WHERE closed_at IS NULL OR closed_at>=$1 ORDER BY started_at").bind(retained_from).fetch_all(&mut **tx).await?;
     let mut activity_end = None;
+    let mut live_through = None;
     let mut gaps = Vec::new();
     let mut previous_end = activity_start;
     for r in runs {
@@ -31,21 +32,26 @@ pub(super) async fn coverage(
         {
             gaps.push((end, start));
         }
-        let end = closed.unwrap_or(if heartbeat < now - Duration::seconds(30) {
-            heartbeat + Duration::seconds(30)
-        } else {
+        let live = closed.is_none() && heartbeat >= now - Duration::seconds(30);
+        let end = closed.unwrap_or(if live {
             now
+        } else {
+            heartbeat + Duration::seconds(30)
         });
         if failed {
             gaps.push((start, end));
+        } else if live {
+            let sealed = sealed.min(now);
+            live_through =
+                Some(live_through.map_or(sealed, |through: DateTime<Utc>| through.min(sealed)));
         } else if sealed < end {
             gaps.push((sealed, end));
         }
-        if closed.is_none() && heartbeat < now - Duration::seconds(30) {
-            gaps.push((sealed, end));
-        }
         previous_end = Some(previous_end.unwrap_or(end).max(end));
-        activity_end = Some(activity_end.unwrap_or(sealed).max(sealed));
+        activity_end = Some(activity_end.unwrap_or(sealed).max(sealed).min(now));
+    }
+    if let Some(through) = live_through {
+        activity_end = Some(through);
     }
     let mut content_gaps = Vec::new();
     let mut registration_gaps = Vec::new();
@@ -56,6 +62,7 @@ pub(super) async fn coverage(
         unknown_time,
         activity_start,
         activity_end,
+        live_through,
         gaps,
         content_gaps,
         registration_gaps,

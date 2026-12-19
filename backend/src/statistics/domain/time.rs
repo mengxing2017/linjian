@@ -103,6 +103,14 @@ pub fn buckets(
 }
 impl Plan {
     pub fn new(q: &Query, now: DateTime<Utc>) -> Result<Self> {
+        Self::with_progress(q, now, now)
+    }
+
+    pub(crate) fn with_progress(
+        q: &Query,
+        now: DateTime<Utc>,
+        progress: DateTime<Utc>,
+    ) -> Result<Self> {
         q.view()?;
         let today = now
             .with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
@@ -194,7 +202,10 @@ impl Plan {
             };
             let mapped = shift(start).and_then(|a| {
                 let b = if w.end_at > now {
-                    let local = now.with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap());
+                    if progress <= w.start_at {
+                        return None;
+                    }
+                    let local = progress.with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap());
                     let d = if p == "week" {
                         a.checked_add_signed(local.date_naive() - start)
                     } else {
@@ -267,6 +278,26 @@ mod tests {
         )
         .unwrap();
         assert!(p.comparisons[0].1.is_none());
+    }
+    #[test]
+    fn comparisons_follow_the_watermark_without_moving_the_main_window() {
+        let query = Query {
+            period: Some("month".into()),
+            comparison: Some("both".into()),
+            ..Default::default()
+        };
+        let observed = now("2026-11-18T07:30:01Z");
+        let sealed = now("2026-11-18T07:29:59Z");
+        let plan = Plan::with_progress(&query, observed, sealed).unwrap();
+        assert_eq!(plan.window.actual_end_at, observed);
+        assert_eq!(
+            plan.comparisons[0].1.as_ref().unwrap().actual_end_at,
+            now("2026-10-18T07:29:59Z")
+        );
+        assert_eq!(
+            plan.comparisons[1].1.as_ref().unwrap().actual_end_at,
+            now("2025-11-18T07:29:59Z")
+        );
     }
     #[test]
     fn leap_and_iso_week() {
