@@ -62,7 +62,7 @@ impl crate::schools::south::port::permissions::Store for Repository {
             return Err(Error::Forbidden);
         }
         if actor.id != target {
-            actor.permission(school, "school.member.read")?;
+            actor.platform()?;
         }
         if !actor.platform_admin
             && !actor.grants.iter().any(|grant| {
@@ -82,11 +82,7 @@ impl crate::schools::south::port::permissions::Store for Repository {
         query: &MemberQuery,
         candidates: bool,
     ) -> Result<Vec<Value>> {
-        if candidates {
-            actor.platform()?;
-        } else {
-            actor.permission(school, "school.member.read")?;
-        }
+        actor.platform()?;
         let (limit, offset) = query.bounds()?;
         if let Some(role) = &query.role {
             require(
@@ -105,13 +101,8 @@ impl crate::schools::south::port::permissions::Store for Repository {
         mut input: Save,
         restricted: Option<&str>,
     ) -> Result<Value> {
+        actor.platform()?;
         let expected = input.validate()?;
-        if !actor.is_admin_browser() {
-            return Err(Error::Forbidden);
-        }
-        if restricted.is_none() {
-            actor.platform()?;
-        }
         let mut tx = self.0.begin().await?;
         fence(&mut tx, school, true).await?;
         let mut accounts = vec![actor.id, target];
@@ -124,22 +115,10 @@ impl crate::schools::south::port::permissions::Store for Repository {
                 .await?
                 .ok_or(Error::NotFound)?;
         }
-        if restricted.is_some() && !actor.platform_admin {
-            authorize(
-                &mut tx,
-                actor,
-                school,
-                "school.member.recommendation.assign",
-            )
-            .await?;
-            authorize(&mut tx, actor, school, "post.recommend").await?;
-            require(actor.id != target, "不能为本人配置推荐权限")?;
-        } else {
-            super::preview::platform(&mut tx, actor).await?;
-            let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1 AND account_id=$2 AND kind='admin_browser' AND expires_at>now() AND last_seen_at>now()-interval '30 minutes')").bind(&actor.session_hash).bind(actor.id).fetch_one(&mut *tx).await?;
-            if !valid {
-                return Err(Error::Unauthorized);
-            }
+        super::preview::platform(&mut tx, actor).await?;
+        let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1 AND account_id=$2 AND kind='admin_browser' AND expires_at>now() AND last_seen_at>now()-interval '30 minutes')").bind(&actor.session_hash).bind(actor.id).fetch_one(&mut *tx).await?;
+        if !valid {
+            return Err(Error::Unauthorized);
         }
         let eligible: bool = sqlx::query_scalar("SELECT active AND password_hash IS NOT NULL AND NOT platform_admin FROM accounts WHERE id=$1").bind(target).fetch_one(&mut *tx).await?;
         require(eligible, "目标必须是有效非平台后台账号")?;
