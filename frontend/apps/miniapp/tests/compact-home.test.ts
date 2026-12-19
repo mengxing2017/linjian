@@ -113,7 +113,7 @@ it('shows graded flame icons and auto-scrolls every hot post without playback co
     '../identity/session': { session: { user: { id: 'user' } } },
     '../../shared/use-page': { handlePageError: vi.fn(), navigate: vi.fn() },
   })
-  const mounted = mount(hotPosts, { active: true })
+  const mounted = mount(hotPosts, { active: true, eligible: true })
   await settle()
   expect(read).toHaveBeenCalledWith('school', 'default', expect.anything())
   expect(findAll(mounted.root, (target) => target.type === 'swiper-item')).toHaveLength(10)
@@ -150,8 +150,12 @@ it('shows graded flame icons and auto-scrolls every hot post without playback co
   expect(board.rowsPerPage.value).toBe(1)
   mounted.props.active = false
   await nextTick()
-  expect(board.items.value).toHaveLength(0)
+  expect(board.items.value).toHaveLength(10)
+  expect(findAll(mounted.root, target => target.type === 'swiper-item')).toHaveLength(10)
   expect(board.autoplay.value).toBe(false)
+  mounted.props.eligible = false
+  await nextTick()
+  expect(findAll(mounted.root, target => target.type === 'swiper-item')).toHaveLength(0)
   mounted.unmount()
   expect(vi.getTimerCount()).toBe(0)
 })

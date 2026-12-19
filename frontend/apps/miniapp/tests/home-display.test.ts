@@ -27,3 +27,29 @@ it('deduplicates display reads and fences a hidden entry without allowing an old
   expect(calls).toBe(2)
   expect(display.entry.value).toBe(2)
 })
+
+it('keeps the warm snapshot through a pause and clears it on denial or identity change', async () => {
+  let user = 'first', denial = false
+  const pending = deferred<Display>()
+  const display = useHomeDisplay({ school: () => 'school', user: () => user, scope: () => 'scope', load: async () => {
+    if (denial) throw { status: 403 }
+    return user === 'first' ? value('first') : pending.promise
+  } })
+  await display.show()
+  display.pause()
+  expect(display.active.value).toBe(false)
+  expect(display.snapshot.value?.id).toBe('first')
+  denial = true
+  await display.show()
+  expect(display.snapshot.value).toBeUndefined()
+  expect(display.denied.value).toBe(true)
+  denial = false
+  await display.refresh()
+  display.pause()
+  user = 'second'
+  const replacement = display.show()
+  expect(display.snapshot.value).toBeUndefined()
+  pending.resolve(value('second'))
+  await replacement
+  expect(display.snapshot.value?.id).toBe('second')
+})

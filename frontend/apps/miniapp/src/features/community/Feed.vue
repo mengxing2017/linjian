@@ -108,7 +108,7 @@ interface Candidate {
 }
 let candidate: Candidate | undefined
 let refreshTurn = 0
-let renderedQuery = ''
+const renderedQuery = ref('')
 let firstPageItems: CommunityPost[] = []
 const queryKey = () => JSON.stringify([mode.value, selectedTag.value, submittedSearch.value])
 const showingCachedFeed = computed(() => (silentEntry.value || (defaultHomeFeed.value && (switching.value || !!updateNotice.value))) && posts.value.length > 0)
@@ -126,11 +126,13 @@ let menuTurn = 0
 const school = computed(() => schoolContext.school)
 const ownPostsPage = computed(() => mode.value === 'mine')
 const personalPostsPage = computed(() => mode.value === 'mine' || mode.value === 'collect')
-const hotPostsActive = computed(() => pageVisible.value && !!session.user && !!school.value && isHotPostsHome(!!props.homePage, !!props.searchPage, mode.value, search.value, selectedTag.value))
+const hotPostsEligible = computed(() => !!session.user && !!school.value && isHotPostsHome(!!props.homePage, !!props.searchPage, mode.value, search.value, selectedTag.value))
+const hotPostsActive = computed(() => pageVisible.value && hotPostsEligible.value)
+const followingReady = computed(() => followingPage.value && loaded.value && renderedQuery.value === queryKey())
 const { busy, error, run, cancel } = usePage(() => {
   clearCandidate()
   reconciling.value = false
-  renderedQuery = ''
+  renderedQuery.value = ''
   firstPageItems = []
   request?.abort()
   menuRequest?.abort()
@@ -286,7 +288,7 @@ async function loadMenu(validateSelection = false) {
   menuRequest = cancellation
   menuError.value = ''
   menuLoading.value = true
-  if (!menuConfirmed.value) menu.value = cachedHomeMenu(school)?.value
+  if (!menuConfirmed.value && !menu.value) menu.value = cachedHomeMenu(school)?.value
   menuConfirmed.value = false
   try {
     const loaded = await readHomeMenu(school, cancellation.signal)
@@ -318,7 +320,7 @@ function filterForPage(page: number): FeedFilter {
 function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, schoolReady = false, timeoutMs = 15000, forceSchool = false, silent = false): Promise<void> {
   if (switching.value) return Promise.resolve()
   preparationError.value = ''
-  const quiet = silent || (defaultHomeFeed.value && reset && posts.value.length > 0 && renderedQuery === queryKey())
+  const quiet = silent || (defaultHomeFeed.value && reset && posts.value.length > 0 && renderedQuery.value === queryKey())
   silentEntry.value = quiet
   const started = Date.now()
   let ownRequest: ReturnType<typeof createFileCancellation> | undefined
@@ -369,7 +371,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
         return filterVisiblePosts(scope, id, incoming().filter(post => readable(post) && !changed.has(post.id)))
       }
       const finish = () => {
-        renderedQuery = key
+        renderedQuery.value = key
         if (reset) loadedRefreshVersion = refreshVersion
         loaded.value = true
         actions.loaded(response.items.map(item => item.id))
@@ -383,7 +385,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
         }
         if (reset) dirty.forEach(item => acknowledgePost(scope, id, item.id, item.version))
       }
-      if (cachePage && posts.value.length && pageVisible.value && renderedQuery === key) {
+      if (cachePage && posts.value.length && pageVisible.value && renderedQuery.value === key) {
         const denied = new Set(incoming().filter(post => !readable(post) || isPersonallyHidden(post)).map(post => post.id))
         if (denied.size) {
           posts.value = posts.value.filter(post => !denied.has(post.id))
@@ -504,7 +506,7 @@ function show() {
         const cached = readHomeFeed(user, activeSchool)
         if (cached?.items.length) {
           posts.value = cached.items.map(item => feedSummary({ ...item, can_interact: false, can_share: false }))
-          renderedQuery = queryKey()
+          renderedQuery.value = queryKey()
           page.value = 1; more.value = cached.more
         }
       }
@@ -554,8 +556,7 @@ defineExpose({
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
       学校暂不可用，请联系管理员
     </text>
-    <HotPosts v-if="homePage" ref="hotPosts" :active="hotPostsActive" />
-    <view v-if="menuError && !showingCachedFeed" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
+    <HotPosts v-if="homePage" ref="hotPosts" :active="hotPostsActive" :eligible="hotPostsEligible" />
     <text v-if="personalPostsPage" class="muted">{{ ownPostsPage ? '仅展示本人在本校的发布' : '仅展示本人在本校收藏的帖子' }}</text>
     <view v-if="discoveryPage && menu && (menu.settings.latest_visible || menu.tags.length)" :class="{ 'home-filter-dock': homePage }" :style="homePage ? { top: `${stickyTop ?? 0}px` } : undefined">
     <scroll-view scroll-x class="feed-filters" :show-scrollbar="false" :scroll-into-view="homePage ? selectedFilterAnchor : ''">
@@ -576,8 +577,9 @@ defineExpose({
       <PageWindow :page="page" :busy="busy || switching || reconciling" :custom-position="homePage" :suppress-position="switching" @position="positionFeed" @previous="target => load(false, true, target)" />
       <PostCard v-for="id in postIds" :key="id" :feed-id="id" :show-tags="homePage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(id)" :uncertain="actions.unconfirmed.value.includes(id)" :error="actions.errors.value[id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @more="actions.more($event, session.user?.id)" @restore="actions.restore" @open-author="openUserHome" />
     </view>
-    <PageStatus :busy="!showingCachedFeed && (homePage ? busy && !preparing : busy || preparing)" :error="showingCachedFeed ? '' : error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
-    <view v-if="loaded && followingPage && !busy && !preparing && !error && !preparationError && !posts.length && pageVisible" class="following-empty">
+    <PageStatus :busy="!followingReady && !showingCachedFeed && (homePage ? busy && !preparing : busy || preparing)" :error="showingCachedFeed ? '' : error || preparationError" :empty="loaded && !followingPage && !posts.length" @retry="pageVisible ? load() : show()" />
+    <view v-if="menuError && !showingCachedFeed" class="muted">分类暂未更新，不影响浏览帖子<button size="mini" :disabled="busy" @tap="retryMenu">重试分类</button></view>
+    <view v-if="followingReady && !error && !preparationError && !posts.length" class="following-empty">
       <template v-if="submittedSearch">
         <text>没有匹配的关注内容</text>
         <button class="following-empty-action" @tap="clearFollowingSearch">清除搜索</button>

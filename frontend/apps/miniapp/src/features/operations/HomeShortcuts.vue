@@ -28,11 +28,12 @@ function disconnect() {
   for (const observer of observers.values()) observer.disconnect()
   observers.clear()
 }
-function hide() {
+function pause() {
   active = false; loadedScope = ''; error.value = ''; generation++; navigation.reset()
-  clearPreview()
-  items.value = []; hasServices.value = false; disconnect(); impressions.clear()
+  showPreview(JSON.stringify([scopeKey(), session.user?.id, schoolContext.id]))
+  items.value = []; hasServices.value = preview.value.length > 0; disconnect(); impressions.clear()
 }
+function hide() { snapshot = undefined; pause() }
 const stop = onScopeChange(() => { snapshot = undefined; hide() })
 onUnmounted(() => { stop(); hide() })
 function clearPreview() { globalThis.clearTimeout(previewTimer); preview.value = [] }
@@ -108,7 +109,7 @@ function open(item: EffectiveService) {
   navigation.open(item)
 }
 function more() { uni.navigateTo({ url: '/pages/operations/services' }) }
-defineExpose({ show, hide, refresh: show })
+defineExpose({ show, hide, pause, refresh: show })
 </script>
 <template>
   <view><view v-if="error" @tap="show">{{ error }}</view><view v-if="preview.length" class="services-home">

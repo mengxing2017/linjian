@@ -8,7 +8,7 @@ import { session } from '../identity/session'
 import { handlePageError, navigate } from '../../shared/use-page'
 import PostCard from './post-presentation/post-card/PostCard.vue'
 
-const props = defineProps<{ active: boolean }>()
+const props = defineProps<{ active: boolean; eligible: boolean }>()
 const board = createHotPosts({
   scope: () => session.user && schoolContext.id
     ? { key: `${scopeKey()}:${session.user.id}`, school: schoolContext.id }
@@ -18,28 +18,32 @@ const board = createHotPosts({
   navigate: (school, post) => navigate(`/pages/index/detail?school=${school}&id=${post}`),
   reducedMotion: typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches,
 })
-const { items, pages, page, rowsPerPage, touching, autoplay, enabledPeriods, period, closed, loading, failed, visible, selected } = board
+const { items, pages, page, rowsPerPage, touching, autoplay, enabledPeriods, period, closed, loading, failed, visible, selected, meta } = board
 const labels = { week: '周榜', month: '月榜' }
 const stopInvalidations = onPostInvalidated(board.invalidate)
-watch(() => [props.active, scopeKey(), session.user?.id], (_next, previous) => {
-  if (props.active) void board.show(!previous?.[0])
-  else board.hide()
+watch(() => [scopeKey(), session.user?.id] as const, () => {
+  board.hide()
+  if (props.active) void board.show(true)
+}, { flush: 'sync' })
+watch(() => props.active, (active, previous) => {
+  if (active) void board.show(!previous)
+  else board.pause()
 }, { immediate: true, flush: 'sync' })
 onUnmounted(() => { stopInvalidations(); board.dispose() })
 defineExpose({
   show: () => props.active ? board.show(true) : Promise.resolve(),
-  hide: board.hide,
+  hide: board.pause,
   refresh: () => props.active ? (board.visible.value ? board.refresh() : board.show(true)) : Promise.resolve(),
 })
 </script>
 <template>
-  <view v-if="active && visible && !closed" class="hot-posts">
+  <view v-if="eligible && (visible || meta) && !closed" class="hot-posts">
     <view class="hot-posts-header">
       <text class="hot-posts-label">本校热榜</text>
       <button v-for="option in enabledPeriods.length > 1 ? enabledPeriods : []" :key="option"
-        class="header-button lj-button--multiline" :class="{ 'header-button--selected': option === (selected === 'default' ? period : selected) }" size="mini" :aria-pressed="option === (selected === 'default' ? period : selected)" @tap="board.select(option)">{{ labels[option] }}</button>
+        class="header-button lj-button--multiline" :class="{ 'header-button--selected': option === (selected === 'default' ? period : selected) }" size="mini" :disabled="!active" :aria-pressed="option === (selected === 'default' ? period : selected)" @tap="board.select(option)">{{ labels[option] }}</button>
       <text v-if="enabledPeriods.length === 1">{{ labels[enabledPeriods[0]] }}</text>
-      <button class="header-button lj-button--multiline" v-if="items.length > 1" size="mini" :aria-expanded="rowsPerPage === 3" @tap="board.setRowsPerPage(rowsPerPage === 1 ? 3 : 1)">{{ rowsPerPage === 1 ? '展开' : '收起' }}</button>
+      <button class="header-button lj-button--multiline" v-if="items.length > 1" size="mini" :disabled="!active" :aria-expanded="rowsPerPage === 3" @tap="board.setRowsPerPage(rowsPerPage === 1 ? 3 : 1)">{{ rowsPerPage === 1 ? '展开' : '收起' }}</button>
     </view>
     <view v-if="!items.length" class="hot-posts-state">
       <text v-if="loading">正在加载</text>

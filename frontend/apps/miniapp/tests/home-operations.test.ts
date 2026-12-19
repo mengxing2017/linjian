@@ -72,7 +72,7 @@ function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<stri
     '../../app/home-foreground': { homeForeground: { backgroundCount: 0 } },
     './HomeEntries.vue': { default: homeEntries },
     './HomeShortcuts.vue': { default: defineComponent({ setup(_, { expose }) {
-      expose({ show: vi.fn(), hide: vi.fn(), refresh: vi.fn() })
+      expose({ show: vi.fn(), hide: vi.fn(), pause: vi.fn(), refresh: vi.fn() })
       return () => null
     } }) },
   })
@@ -270,6 +270,27 @@ function swiper(root: TestNode) { return findAll(root, node => node.type === 'sw
 function bannerImage(root: TestNode, source = '/local-qr') { return findAll(root, node => node.type === 'image' && node.props.src === source)[0] }
 
 const cacheKey = 'linjian:miniapp:home-banners:v1:school'
+
+it('keeps the rendered banner and its height across a same-scope warm entry', async () => {
+  const configured = [banner('first')]
+  const env = setup(null, configured)
+  await env.mounted.exposed.value.show(); await settle()
+  imageEvent(bannerImage(env.mounted.root), 'onLoad'); await settle()
+  const rendered = bannerImage(env.mounted.root)
+  const height = swiper(env.mounted.root).props.style
+  env.mounted.exposed.value.hide(); await settle()
+  expect(bannerImage(env.mounted.root)).toBe(rendered)
+  expect(swiper(env.mounted.root).props.style).toEqual(height)
+  const refreshed = await env.display()
+  const newData = deferred<Awaited<ReturnType<typeof env.display>>>()
+  env.display.mockReturnValueOnce(newData.promise)
+  const revalidate = env.mounted.exposed.value.show(); await settle()
+  expect(bannerImage(env.mounted.root)).toBe(rendered)
+  newData.resolve(refreshed); await revalidate; await settle()
+  expect(bannerImage(env.mounted.root)).toBe(rendered)
+  env.change(); await settle()
+  expect(swiper(env.mounted.root)).toBeUndefined()
+})
 
 it('renders cached banners before the request settles and replaces them with the fresh response', async () => {
   const env = setup(null)

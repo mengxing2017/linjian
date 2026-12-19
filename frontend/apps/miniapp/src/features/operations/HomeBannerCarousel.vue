@@ -70,8 +70,21 @@ function reset() {
   owners.clear()
 }
 function reconcile() {
-  if (!props.active) { reset(); return }
-  if (lastEntry !== props.entry) { reset(); lastEntry = props.entry; boundScope = scopeKey(); boundUser = session.user?.id; cycle = uuid() }
+  if (boundScope !== scopeKey() || boundUser !== session.user?.id) {
+    reset(); boundScope = scopeKey(); boundUser = session.user?.id
+  }
+  if (!props.active) {
+    stopAdvance(); pendingImage = undefined; bannerSwitching.value = false; touching.value = false
+    for (const [id, state] of Object.entries(bannerStates.value)) {
+      if (state !== 'loading' && state !== 'rendering') continue
+      bannerAttempts.value[id] = (bannerAttempts.value[id] ?? 0) + 1
+      const imageOwner = owners.get(id)
+      if (imageOwner) releaseImages(imageOwner)
+      owners.delete(id); delete paths.value[id]; delete bannerStates.value[id]
+    }
+  } else if (lastEntry !== props.entry) {
+    lastEntry = props.entry; cycle = uuid(); exposed.clear()
+  }
   const anchor = selectedBanner.value?.id, previous = index.value, before = items.value
   const next = props.banners.filter(current).slice(0, MAX_HOME_BANNERS)
   for (const old of before) {
@@ -218,7 +231,6 @@ function expire() {
   const deadlines = [...items.value, ...retainedResources.value].map(v => v.ends_at ? Date.parse(v.ends_at) : Infinity)
     .concat(Object.values(retained).map(layer => layer.until)).filter(deadline => deadline > now() && Number.isFinite(deadline))
   if (deadlines.length) timer = globalThis.setTimeout(() => {
-    if (!props.active) return
     reconcile();
   }, Math.min(Math.min(...deadlines) - now() + 10, 2147483647))
 }

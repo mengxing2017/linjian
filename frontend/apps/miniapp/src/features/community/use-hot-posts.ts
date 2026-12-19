@@ -1,5 +1,6 @@
 import { filterVisiblePosts } from './post-invalidations'
 import { computed, ref, shallowRef } from 'vue'
+import { displayDenied } from '../../shared/display-snapshots'
 import type { Cancellation, HotPostSummary, HotPostsMeta, HotPostsResult, HotRankingPeriod, HotRankingRequest } from './api'
 
 interface Scope {
@@ -50,7 +51,7 @@ export function createHotPosts(env: Environment) {
   const page = ref(0)
   const rowsPerPage = ref<1 | 3>(1)
   const pages = computed(() => Array.from({ length: Math.ceil(items.value.length / rowsPerPage.value) }, (_, index) => items.value.slice(index * rowsPerPage.value, (index + 1) * rowsPerPage.value)))
-  const autoplay = computed(() => visible.value && pages.value.length > 1 && !loading.value && !touching.value && !env.reducedMotion)
+  const autoplay = computed(() => visible.value && pages.value.length > 1 && !loading.value && !failed.value && !touching.value && !env.reducedMotion)
   let generation = 0
   let activeScope: Scope | undefined
   let disposed = false
@@ -71,7 +72,7 @@ export function createHotPosts(env: Environment) {
     const scope = env.scope()
     return !disposed && visible.value && scope && scope.key === activeScope?.key && scope.school === activeScope.school ? scope : undefined
   }
-  function hide() {
+  function pause() {
     visible.value = false
     generation++
     controller?.abort()
@@ -81,8 +82,11 @@ export function createHotPosts(env: Environment) {
     clearTimers()
     loading.value = false
     failed.value = false
-    selected.value = 'default'
     touching.value = false
+  }
+  function hide() {
+    pause()
+    selected.value = 'default'
     items.value = []
     meta.value = undefined
     page.value = 0
@@ -119,10 +123,8 @@ export function createHotPosts(env: Environment) {
         page.value = next >= 0 ? Math.floor(next / rowsPerPage.value) : 0
       } catch (cause) {
         if (!current()) return
-        items.value = []
         failed.value = true
-        page.value = 0
-        if (cause && typeof cause === 'object' && (('status' in cause && [401, 403].includes(Number(cause.status))) || ('code' in cause && cause.code === 'school_unavailable'))) {
+        if (displayDenied(cause)) {
           suspended = true
           hide()
         }
@@ -145,7 +147,7 @@ export function createHotPosts(env: Environment) {
     return task
   }
   function select(period: HotRankingPeriod): Promise<void> {
-    if (!enabledPeriods.value.includes(period) || period === selected.value) return Promise.resolve()
+    if (!currentScope() || !enabledPeriods.value.includes(period) || period === selected.value) return Promise.resolve()
     generation++
     controller?.abort()
     inFlight = undefined
@@ -162,16 +164,18 @@ export function createHotPosts(env: Environment) {
     if (disposed || suspended) return Promise.resolve()
     const scope = env.scope()
     if (visible.value && scope?.key === activeScope?.key) return inFlight ?? Promise.resolve()
-    hide()
+    if (!scope || scope.key !== activeScope?.key || scope.school !== activeScope.school) hide()
     if (!scope) return Promise.resolve()
     activeScope = scope
+    items.value = filterVisiblePosts(scope.key, scope.school, items.value)
     visible.value = true
     return refresh()
   }
   function invalidate(event: { scope: string; school: string }) {
-    const scope = currentScope()
-    if (!scope || event.scope !== scope.key || event.school !== scope.school) return
+    const scope = env.scope()
+    if (!scope || scope.key !== activeScope?.key || scope.school !== activeScope.school || event.scope !== scope.key || event.school !== scope.school) return
     items.value = filterVisiblePosts(scope.key, scope.school, items.value)
+    if (!visible.value) return
     clearTimeout(invalidationTimer)
     invalidationTimer = setTimeout(() => { void refresh() }, 200)
   }
@@ -193,5 +197,5 @@ export function createHotPosts(env: Environment) {
     hide()
     disposed = true
   }
-  return { items, meta, loading, failed, selected, enabledPeriods, period, closed, visible, touching, page, pages, rowsPerPage, setRowsPerPage, autoplay, show, hide, refresh, select, invalidate, open, changePage, dispose }
+  return { items, meta, loading, failed, selected, enabledPeriods, period, closed, visible, touching, page, pages, rowsPerPage, setRowsPerPage, autoplay, show, pause, hide, refresh, select, invalidate, open, changePage, dispose }
 }

@@ -14,7 +14,7 @@ import HomeEntries from './HomeEntries.vue'
 import HomeShortcuts from './HomeShortcuts.vue'
 defineProps<{ popupReady: boolean }>()
 const overlay = useHomeOverlay()
-const { active, entry, offset, snapshot, show: showDisplay, hide: hideDisplay, refresh: refreshDisplay } = useHomeDisplay({
+const { active, entry, offset, snapshot, denied, show: showDisplay, pause: pauseDisplay, hide: hideDisplay, refresh: refreshDisplay } = useHomeDisplay({
   school: () => schoolContext.id, user: () => session.user?.id, scope: scopeKey,
   load: (school, force, scope) => operationsApi.display(school, force, scope),
 })
@@ -28,7 +28,7 @@ let lastBackground = homeForeground.backgroundCount
 function show() {
   if (active.value) return showDisplay()
   if (!schoolContext.id || !session.user?.id) return Promise.resolve()
-  cachedBanners.value = readCachedBanners(schoolContext.id)
+  if (!denied.value) cachedBanners.value = readCachedBanners(schoolContext.id)
   autoEnabled.value = lastBackground === homeForeground.backgroundCount
   lastBackground = homeForeground.backgroundCount
   void shortcuts.value?.show()
@@ -40,8 +40,15 @@ function refresh() {
   return refreshDisplay()
 }
 function hide() { overlay.reset(); hideDisplay(); cachedBanners.value = []; shortcuts.value?.hide() }
+function pause() { overlay.reset(); pauseDisplay(); shortcuts.value?.pause() }
 const stop = onScopeChange(hide)
 watch(() => session.user?.id, hide, { flush: 'sync' })
+watch(denied, value => {
+  if (!value) return
+  cachedBanners.value = []
+  writeCachedBanners(schoolContext.id, [])
+  shortcuts.value?.hide()
+}, { flush: 'sync' })
 watch(() => snapshot.value?.banners, value => {
   if (value) writeCachedBanners(schoolContext.id, value)
 }, { flush: 'sync' })
@@ -49,7 +56,7 @@ watch([() => snapshot.value?.banners, () => carousel.value?.retainedResources], 
   if (value) pruneBannerImages(schoolContext.id, [...value, ...retained ?? []])
 }, { flush: 'post' })
 onUnmounted(() => { stop(); hide() })
-defineExpose({ show, hide, refresh, obscured: overlay.obscured })
+defineExpose({ show, hide: pause, refresh, obscured: overlay.obscured })
 </script>
 <template>
   <view>

@@ -45,7 +45,7 @@ function close() {
 function reconcile() {
   if (deadline) globalThis.clearTimeout(deadline)
   const now = Date.now() + props.offset
-  const next = props.active ? (props.config?.items ?? []).filter(item => !item.ends_at || Date.parse(item.ends_at) > now) : []
+  const next = (props.config?.items ?? []).filter(item => !item.ends_at || Date.parse(item.ends_at) > now)
   if (revision !== (props.config?.revision ?? -1)) { revision = props.config?.revision ?? -1; index.value = 0; close() }
   if (opened.value && (!next.includes(opened.value) || selection?.scope !== scopeKey())) close()
   items.value = next

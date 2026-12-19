@@ -109,13 +109,13 @@ it('preserves the visible anchor while regrouping and refreshing, and resets on 
   expect(board.page.value).toBe(0)
   board.dispose()
 })
-it('refreshes every 60 seconds after completion, hides failures and recovers without a retry storm', async () => {
+it('refreshes every 60 seconds, keeps the last ranking on transient failure and recovers without a retry storm', async () => {
   const { board, env } = setup()
   await board.show()
   env.read.mockRejectedValueOnce(new Error('offline'))
   await vi.advanceTimersByTimeAsync(60_000)
   expect(env.read).toHaveBeenCalledTimes(2)
-  expect(board.items.value).toEqual([])
+  expect(board.items.value).toHaveLength(10)
   expect(board.autoplay.value).toBe(false)
   expect(env.failure).toHaveBeenCalledOnce()
   await vi.advanceTimersByTimeAsync(59_999)
@@ -126,6 +126,29 @@ it('refreshes every 60 seconds after completion, hides failures and recovers wit
   board.dispose()
   await vi.advanceTimersByTimeAsync(120_000)
   expect(env.read).toHaveBeenCalledTimes(3)
+})
+
+it('pauses a warm ranking without clearing it but never carries it to another scope', async () => {
+  const { board, env, changeScope } = setup()
+  await board.show()
+  board.setRowsPerPage(3)
+  board.pause()
+  expect(board.items.value).toHaveLength(10)
+  expect(board.autoplay.value).toBe(false)
+  board.open(board.items.value[0])
+  expect(env.navigate).not.toHaveBeenCalled()
+  const revalidate = board.show()
+  expect(board.items.value).toHaveLength(10)
+  expect(board.rowsPerPage.value).toBe(3)
+  await revalidate
+  board.pause()
+  changeScope({ key: 'scope:new', school: 'other' })
+  env.read.mockRejectedValueOnce({ status: 403 })
+  const denied = board.show()
+  expect(board.items.value).toEqual([])
+  await denied
+  expect(board.items.value).toEqual([])
+  board.dispose()
 })
 it('coalesces local invalidations for only the current scope and preserves the visible anchor on refresh', async () => {
   const { board, env } = setup()
