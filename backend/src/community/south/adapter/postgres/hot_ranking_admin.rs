@@ -324,25 +324,28 @@ pub(super) async fn execute(
     school: Uuid,
     command: AdminCommand,
 ) -> Result<Value> {
-    let writing = matches!(
-        command,
-        AdminCommand::SaveSettings(_)
-            | AdminCommand::Save(..)
-            | AdminCommand::Withdraw(..)
-            | AdminCommand::Preview(_, true)
-    );
-    let key = if writing {
-        "operation.hot-ranking.manage"
-    } else {
-        "operation.hot-ranking.read"
-    };
     let mut transaction = repository.0.begin().await?;
     if matches!(command, AdminCommand::Preview(..)) {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             .execute(&mut *transaction)
             .await?;
     }
-    permissions::authorize(&mut transaction, actor, school, key).await?;
+    permissions::authorize(
+        &mut transaction,
+        actor,
+        school,
+        "operation.hot-ranking.read",
+    )
+    .await?;
+    if command.requires_manage() {
+        permissions::authorize(
+            &mut transaction,
+            actor,
+            school,
+            "operation.hot-ranking.manage",
+        )
+        .await?;
+    }
     share_active_school(&mut transaction, school).await?;
     let result = match command {
         AdminCommand::Settings => json!(settings(&mut transaction, school).await?),

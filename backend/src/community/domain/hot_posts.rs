@@ -223,6 +223,15 @@ pub enum AdminCommand {
     Candidates(String),
 }
 
+impl AdminCommand {
+    pub fn requires_manage(&self) -> bool {
+        matches!(
+            self,
+            Self::SaveSettings(_) | Self::Save(..) | Self::Withdraw(..) | Self::Preview(_, true)
+        )
+    }
+}
+
 impl RecommendationInput {
     pub fn build(self, school: Uuid, id: Uuid, now: DateTime<Utc>) -> Result<Recommendation> {
         let starts_at = self.starts_at.unwrap_or(now);

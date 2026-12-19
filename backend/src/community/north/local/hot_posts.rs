@@ -46,21 +46,10 @@ impl<R: HotRankingStore> Service<R> {
         school: Uuid,
         command: AdminCommand,
     ) -> Result<serde_json::Value> {
-        let writing = matches!(
-            command,
-            AdminCommand::SaveSettings(_)
-                | AdminCommand::Save(..)
-                | AdminCommand::Withdraw(..)
-                | AdminCommand::Preview(_, true)
-        );
-        actor.permission(
-            school,
-            if writing {
-                "operation.hot-ranking.manage"
-            } else {
-                "operation.hot-ranking.read"
-            },
-        )?;
+        actor.permission(school, "operation.hot-ranking.read")?;
+        if command.requires_manage() {
+            actor.permission(school, "operation.hot-ranking.manage")?;
+        }
         self.0.manage_hot_ranking(actor, school, command).await
     }
 }
