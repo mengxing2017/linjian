@@ -389,7 +389,7 @@ fn id(value: &Value) -> Uuid {
 #[tokio::test]
 #[ignore = "requires an isolated LINJIAN_TEST_DATABASE_URL and verification test keys"]
 async fn verification_timeout_closes_preview_and_purges_from_the_deadline() {
-    use linjian_api::verifications::domain::{Decision, Submission};
+    use linjian_api::verifications::domain::{Decision, DecisionScope, Submission};
     use tower::ServiceExt;
 
     let fixture = Fixture::new().await;
@@ -453,7 +453,7 @@ async fn verification_timeout_closes_preview_and_purges_from_the_deadline() {
                     decision: "approved".into(),
                     reason: None,
                 },
-                false
+                DecisionScope::Platform
             )
             .await,
         Err(Error::Conflict)
@@ -478,7 +478,7 @@ async fn verification_timeout_closes_preview_and_purges_from_the_deadline() {
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn verification_merchant_approval_cancellation_and_purge() {
-    use linjian_api::verifications::domain::{Business, Decision, Submission};
+    use linjian_api::verifications::domain::{Business, Decision, DecisionScope, Submission};
     let fixture = Fixture::new().await;
     let repository = fixture.app.verifications.store();
     let school = fixture.applicant.bound_school_id.unwrap();
@@ -534,7 +534,7 @@ async fn verification_merchant_approval_cancellation_and_purge() {
                 decision: "approved".into(),
                 reason: None,
             },
-            false,
+            DecisionScope::Platform,
         )
         .await
         .unwrap();
@@ -605,7 +605,7 @@ fn decision(revision: i64) -> Decision {
 #[tokio::test]
 #[ignore = "requires an isolated LINJIAN_TEST_DATABASE_URL and verification test keys"]
 async fn verification_student_number_ownership_and_expired_renewal() {
-    use linjian_api::verifications::domain::{Decision, Submission};
+    use linjian_api::verifications::domain::{Decision, DecisionScope, Submission};
     let fixture = Fixture::new().await;
     let school = fixture.schools[0];
     let repository = fixture.app.verifications.store();
@@ -656,6 +656,7 @@ async fn verification_student_number_ownership_and_expired_renewal() {
     };
     let application = submit(&fixture.applicant).await.unwrap();
     assert!(application.get("student_number").is_none());
+    let material = id(&application["materials"][0]);
     let application = id(&application);
     assert_eq!(
         repository
@@ -663,6 +664,20 @@ async fn verification_student_number_ownership_and_expired_renewal() {
             .await
             .unwrap()["student_number"],
         "001239"
+    );
+    assert_eq!(
+        repository
+            .school_student_number(&fixture.reviewer, school, application)
+            .await
+            .unwrap()["student_number"],
+        "001239"
+    );
+    assert!(
+        repository
+            .school_preview(&fixture.reviewer, school, application, material)
+            .await
+            .unwrap()
+            .starts_with(b"\x89PNG\r\n\x1a\n")
     );
     assert!(
         repository
@@ -679,10 +694,26 @@ async fn verification_student_number_ownership_and_expired_renewal() {
                 decision: "approved".into(),
                 reason: None,
             },
-            false,
+            DecisionScope::School(school),
         )
         .await
         .unwrap();
+    assert!(matches!(
+        repository
+            .school_student_number(&fixture.reviewer, school, application)
+            .await,
+        Err(Error::NotFound)
+    ));
+    let audit: Vec<String> = sqlx::query_scalar("SELECT action FROM verification_audit WHERE application_id=$1 AND action LIKE 'school_%' ORDER BY id")
+        .bind(application).fetch_all(&fixture.pool).await.unwrap();
+    assert_eq!(
+        audit,
+        [
+            "school_student_number_viewed",
+            "school_material_viewed",
+            "school_approved"
+        ]
+    );
     assert!(matches!(submit(&other).await, Err(Error::Invalid(_))));
     sqlx::query(
         "UPDATE verification_qualifications SET expires_at=now()-interval '1 second' WHERE id=$1",
@@ -702,7 +733,7 @@ async fn verification_student_number_ownership_and_expired_renewal() {
                 decision: "approved".into(),
                 reason: None,
             },
-            false,
+            DecisionScope::Platform,
         )
         .await
         .unwrap();
