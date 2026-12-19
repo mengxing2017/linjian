@@ -101,6 +101,7 @@ const switching = ref(false), dragging = ref(false), reconciling = ref(false), b
 provide('linjian:feed-switching', switching)
 provide('linjian:banner-switching', bannerSwitching)
 const updateNotice = ref<'' | '有更新' | '继续更新' | '重试更新'>('')
+const updateLabel = computed(() => busy.value || switching.value ? '更新中…' : updateNotice.value === '有更新' ? '查看更新' : updateNotice.value)
 interface Candidate {
   items: () => CommunityPost[]
   valid: () => boolean
@@ -573,6 +574,9 @@ defineExpose({
       <template #suffix><button v-if="followingPage" class="following-people-link" aria-label="查看关注的人" hover-class="following-people-pressed" @tap="navigate('/pages/user/attentions')"><AppIcon name="person" :size="30" /><text>关注的人</text><AppIcon name="next" :size="24" /></button></template>
     </SearchControls>
     <text v-if="followingPage" class="following-section">{{ submittedSearch ? '搜索结果' : '关注更新' }}</text>
+    <view v-if="defaultHomeFeed && pageVisible && !obscured && updateNotice" class="feed-update-row">
+      <button class="feed-update lj-button--plain" hover-class="feed-update-pressed" :disabled="busy || switching || dragging" @tap.stop="requestUpdate">{{ updateLabel }}</button>
+    </view>
     <view class="feed-list">
       <PageWindow :page="page" :busy="busy || switching || reconciling" :custom-position="homePage" :suppress-position="switching" @position="positionFeed" @previous="target => load(false, true, target)" />
       <PostCard v-for="id in postIds" :key="id" :feed-id="id" :show-tags="homePage" :school="schoolContext.id" :user-id="session.user?.id" :mine="mode === 'mine'" :busy="actions.pending.value.includes(id)" :uncertain="actions.unconfirmed.value.includes(id)" :error="actions.errors.value[id]" @open="detail" @comment="detail($event, true)" @like="actions.like" @retry="actions.retry" @more="actions.more($event, session.user?.id)" @restore="actions.restore" @open-author="openUserHome" />
@@ -590,7 +594,6 @@ defineExpose({
       </template>
     </view>
     <button class="lj-button--multiline" v-if="more && loaded" :disabled="busy || switching || reconciling" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
-    <button v-if="defaultHomeFeed && pageVisible && !obscured && updateNotice" class="feed-update lj-button--plain" :style="{ top: `${(stickyTop ?? 0) + 50}px` }" :disabled="busy || switching || dragging" @tap.stop="requestUpdate">{{ switching ? '更新中…' : updateNotice }}</button>
     <button v-if="homePage && pageVisible && showBackTop && !obscured" class="home-back-top lj-button--plain" aria-label="回到顶部" :disabled="returningTop" @tap.stop="backTop"><view class="home-back-top-arrow" aria-hidden="true" /></button>
   </view>
 </template>
@@ -606,7 +609,10 @@ defineExpose({
 .following-empty-action::after { border: 0; }
 .following-empty { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 32rpx var(--linjian-space-card); background: #fff; border-radius: var(--linjian-radius-card); text-align: center; color: var(--linjian-color-muted, #6b7280); }
 .feed-list { display: flex; flex-direction: column; gap: var(--linjian-space-list); margin-top: 12rpx; }
-.feed-update { position: fixed; z-index: 16; right: var(--linjian-space-page); min-height: 36px; padding: 0 14px; border-radius: 18px; background: #40574d; color: #fff; box-shadow: 0 2px 8px #0002; }
+.feed-update-row { margin-top: var(--linjian-space-list); background: #edf2ee; border-bottom: 1px solid #dce7df; }
+.feed-update.lj-button--plain { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin: 0; padding: 6px 12px; color: #4f685b; font-size: 14px; font-weight: 500; line-height: 1.5; }
+.feed-update.lj-button--plain[disabled] { color: #576b61; }
+.feed-update.lj-button--plain.feed-update-pressed { background: #e2ebe4; }
 .feed-update::after { border: 0; }
 .feed-filters { width: 100%; }
 .home-filter-dock { position: sticky; z-index: 15; margin: 0 calc(0px - var(--linjian-space-page)); padding: 0 var(--linjian-space-page); background: #fff; border-bottom: 1px solid #e5ebf3; box-shadow: 0 3px 6px rgba(36, 60, 92, .04); }
