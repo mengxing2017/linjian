@@ -687,8 +687,10 @@ it('discards an older list page and reloads page one after personal preferences 
 })
 
 it.each([2, 4])('holds the pagination window at page %i until the reader accepts new pin ordering', async lastPage => {
-  const { mounted, posts } = setup()
+  const { mounted, posts, obscured } = setup()
+  const updateRows = () => findAll(mounted.root, node => node.props.class === 'feed-update-row')
   await mounted.exposed.value.show()
+  expect(updateRows()).toHaveLength(0)
   for (let page = 2; page <= lastPage; page++) await mounted.exposed.value.loadMore()
   mounted.exposed.value.hide()
   posts.mockResolvedValueOnce({ items: [{ id: 'pinned', audit_status: 'approved', visibility: 'visible', title: '公告', excerpt: '置顶公告', cover: null, image_previews: [], image_count: 0 }], page: { has_more: false } })
@@ -700,13 +702,25 @@ it.each([2, 4])('holds the pagination window at page %i until the reader accepts
   expect(cards()).toHaveLength(lastPage === 2 ? 2 : 1)
   expect(text(mounted.root)).not.toContain('置顶公告')
   expect(uni.pageScrollTo).not.toHaveBeenCalled()
-  const update = findAll(mounted.root, node => node.type === 'button' && text(node) === '有更新')[0]
-  expect(update).toBeDefined()
+  expect(updateRows()).toHaveLength(1)
+  const row = updateRows()[0]
+  const siblings = row.parent!.children
+  expect(siblings[siblings.indexOf(row) + 1].props.class).toBe('feed-list')
+  obscured.value = true; await nextTick()
+  expect(updateRows()).toHaveLength(0)
+  obscured.value = false; await nextTick()
+  const actions = findAll(updateRows()[0], node => node.type === 'button')
+  expect(actions.map(text)).toEqual(['查看更新'])
+  const update = actions[0]
+  expect(update.props['hover-class']).toBe('feed-update-pressed')
   const position = positionQuery()
   tap(update); tap(update)
   await vi.waitFor(() => expect(position.query.exec).toHaveBeenCalledOnce())
+  expect(update.props.disabled).toBe(true)
+  expect(text(update)).toBe('更新中…')
   position.finish()
   await vi.waitFor(() => expect(cards().map(text)).toEqual(['置顶公告']))
+  expect(updateRows()).toHaveLength(0)
   expect(posts).toHaveBeenCalledTimes(lastPage + 1)
   expect(position.query.exec).toHaveBeenCalledOnce()
   expect(uni.pageScrollTo).toHaveBeenCalledOnce()
@@ -729,6 +743,6 @@ it('updates only the changed card on explicit refresh without scrolling or remou
   after.forEach((card, index) => expect(card).toBe(before[index]))
   expect(after.map(text)).toEqual(changed.map(post => post.excerpt))
   expect(uni.pageScrollTo).not.toHaveBeenCalled()
-  expect(text(mounted.root)).not.toContain('有更新')
+  expect(findAll(mounted.root, node => node.props.class === 'feed-update-row')).toHaveLength(0)
   mounted.unmount()
 })
