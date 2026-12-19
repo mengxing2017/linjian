@@ -6,8 +6,8 @@ use chrono::{DateTime, Duration, Utc};
 use linjian_api::{
     business::{Actor, Error, SessionKind},
     community::domain::hot_posts::{
-        AdminCommand, HotPostPolicy, HotPostsQuery, Period, PeriodRequest, RecommendationInput,
-        Settings,
+        AdminCommand, HotPostPolicy, HotPostsQuery, Period, PeriodRequest, Preview,
+        RecommendationInput, Settings,
     },
 };
 
@@ -67,7 +67,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (token, actor) = app
+    let (_, root_actor) = app
         .identity
         .0
         .session(
@@ -80,7 +80,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     let school = app
         .schools
         .create(
-            &actor,
+            &root_actor,
             "测试学校",
             23.1,
             113.3,
@@ -92,6 +92,54 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .unwrap()
         .parse()
         .unwrap();
+    let other: Uuid = app
+        .schools
+        .create(
+            &root_actor,
+            "其他学校",
+            23.1,
+            113.3,
+            ["广东省", "广州市", "天河区"],
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let manager = app
+        .identity
+        .bootstrap(
+            "school-hot-admin",
+            "本校管理员",
+            "test-password-at-least-12",
+            false,
+        )
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO school_memberships(school_id, account_id, role) VALUES ($1, $2, 'admin'), ($3, $2, 'operator')")
+        .bind(school).bind(manager).bind(other).execute(&pool).await.unwrap();
+    let (token, actor) = app
+        .identity
+        .0
+        .session(
+            manager,
+            SessionKind::AdminBrowser,
+            Some("http://localhost:5173"),
+        )
+        .await
+        .unwrap();
+    assert!(!actor.platform_admin);
+    for permission in ["operation.hot-ranking.read", "operation.hot-ranking.manage"] {
+        assert!(actor.has_permission(school, permission));
+        assert!(!actor.has_permission(other, permission));
+    }
+    assert!(
+        app.community
+            .manage_hot_ranking(&actor, school, AdminCommand::Settings)
+            .await
+            .is_ok()
+    );
     let config = Settings {
         week_enabled: true,
         month_enabled: true,
@@ -101,15 +149,32 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         revision: 0,
     };
     let router = linjian_api::http::app_router(app.clone());
-    for (csrf, status) in [
-        (None, StatusCode::FORBIDDEN),
-        (Some(actor.csrf.as_str()), StatusCode::OK),
+    for (target, origin, csrf, status) in [
+        (school, "http://localhost:5173", None, StatusCode::FORBIDDEN),
+        (
+            school,
+            "http://localhost:5174",
+            Some(actor.csrf.as_str()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            other,
+            "http://localhost:5173",
+            Some(actor.csrf.as_str()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            school,
+            "http://localhost:5173",
+            Some(actor.csrf.as_str()),
+            StatusCode::OK,
+        ),
     ] {
         let mut request = Request::builder()
             .method("PATCH")
-            .uri(format!("/api/v1/schools/{school}/hot-ranking/settings"))
+            .uri(format!("/api/v1/schools/{target}/hot-ranking/settings"))
             .header("Cookie", format!("linjian_session={token}"))
-            .header("Origin", "http://localhost:5173")
+            .header("Origin", origin)
             .header("Content-Type", "application/vnd.api+json");
         if let Some(csrf) = csrf {
             request = request.header("X-CSRF-Token", csrf);
@@ -129,6 +194,54 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         let actual = response.status();
         let body = to_bytes(response.into_body(), 100_000).await.unwrap();
         assert_eq!(actual, status, "{}", String::from_utf8_lossy(&body));
+    }
+    let preview = || {
+        AdminCommand::Preview(
+            Preview {
+                period: Period::Month,
+                at: None,
+                settings: Some(config.clone()),
+                recommendation: None,
+                recommendation_id: None,
+            },
+            true,
+        )
+    };
+    app.community
+        .manage_hot_ranking(&actor, school, preview())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO school_member_authorizations(school_id, account_id, revision, updated_by) VALUES ($1,$2,1,$3)")
+        .bind(school).bind(manager).bind(root).execute(&pool).await.unwrap();
+    for denied in ["operation.hot-ranking.read", "operation.hot-ranking.manage"] {
+        sqlx::query("INSERT INTO school_member_permission_overrides(school_id, account_id, permission_key, effect, updated_by) VALUES ($1,$2,$3,'deny',$4)")
+            .bind(school).bind(manager).bind(denied).bind(root).execute(&pool).await.unwrap();
+        assert!(matches!(
+            app.community
+                .manage_hot_ranking(&actor, school, preview())
+                .await,
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            app.community
+                .manage_hot_ranking(
+                    &actor,
+                    school,
+                    AdminCommand::SaveSettings(Settings {
+                        revision: 1,
+                        ..config.clone()
+                    })
+                )
+                .await,
+            Err(Error::Forbidden)
+        ));
+        let read = app
+            .community
+            .manage_hot_ranking(&actor, school, AdminCommand::Settings)
+            .await;
+        assert_eq!(read.is_ok(), denied.ends_with(".manage"));
+        sqlx::query("DELETE FROM school_member_permission_overrides WHERE school_id=$1 AND account_id=$2 AND permission_key=$3")
+            .bind(school).bind(manager).bind(denied).execute(&pool).await.unwrap();
     }
 
     let now: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
@@ -204,6 +317,27 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     assert_eq!(week.items[0].id, old);
     assert_eq!(week.items[0].comment_count, 50);
     assert_eq!(week.items[2].id, recent);
+    let selected = second_result.or(third_result).unwrap();
+    let selected_id = selected["id"].as_str().unwrap().parse().unwrap();
+    let selected_post = selected["post_id"].as_str().unwrap().parse().unwrap();
+    let selected_revision = selected["revision"].as_i64().unwrap();
+    let edited = app
+        .community
+        .manage_hot_ranking(
+            &actor,
+            school,
+            AdminCommand::Save(
+                Some(selected_id),
+                RecommendationInput {
+                    starts_at: Some(selected["starts_at"].as_str().unwrap().parse().unwrap()),
+                    reason: "更新推荐理由".into(),
+                    revision: Some(selected_revision),
+                    ..draft(selected_post)
+                },
+            ),
+        )
+        .await
+        .unwrap();
     assert!(matches!(
         app.community
             .manage_hot_ranking(
@@ -225,6 +359,16 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
             .await
             .unwrap()
     );
+    let withdrawn = app
+        .community
+        .manage_hot_ranking(
+            &actor,
+            school,
+            AdminCommand::Withdraw(selected_id, edited["revision"].as_i64().unwrap()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(withdrawn["termination"], "withdrawn");
 
     sqlx::query("UPDATE posts SET admin_author_only=true WHERE id=$1")
         .bind(old)
