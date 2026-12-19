@@ -1,0 +1,25 @@
+.report-workbench { display: grid; gap: 14px; min-width: 0; }
+.report-intro, .report-muted { color: var(--color-text-secondary, #526278); }
+.report-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.report-filters .ant-input-search { width: min(270px, 100%); }
+.report-filters input[type=date] { width: auto; }
+.report-layout { display: grid; grid-template-columns: minmax(220px, .85fr) minmax(0, 1.65fr); gap: 14px; align-items: start; }
+.report-card { min-width: 0; border: 1px solid var(--color-border, #dfe6ef); border-radius: 10px; background: var(--color-surface, white); }
+.report-card-header, .report-detail-body, .report-detail-actions { padding: 14px; display: grid; gap: 8px; }
+.report-card-header { border-bottom: 1px solid var(--color-border, #dfe6ef); }
+.report-card h2, .report-card h3, .report-card p { margin: 0; overflow-wrap: anywhere; }
+.report-card > .ant-spin { display: block; margin: 18px auto; }
+.report-rows { list-style: none; padding: 0; margin: 0; }
+.report-row { display: grid; gap: 4px; width: 100%; padding: 10px 14px; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--color-border, #dfe6ef); cursor: pointer; overflow-wrap: anywhere; }
+.report-row[aria-current=true], .report-row:hover { background: var(--color-accent-subtle, #edf4ff); }
+.report-row:focus-visible { outline-offset: -2px; }
+.report-pagination { margin: 10px 14px; }
+.report-evidence-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.report-evidence-grid section { min-width: 0; padding: 10px; border: 1px solid var(--color-border, #dfe6ef); border-radius: 8px; }
+.report-evidence-grid h3 { margin-bottom: 6px; }
+.report-detail-actions { border-top: 1px solid var(--color-border, #dfe6ef); }
+.report-decision-form { display: grid; gap: 12px; }
+.report-decision-form label { display: grid; gap: 4px; }
+.report-decision-form .ant-checkbox-wrapper { display: flex; }
+@media (max-width: 950px) { .report-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 550px) { .report-evidence-grid { grid-template-columns: minmax(0, 1fr); } }

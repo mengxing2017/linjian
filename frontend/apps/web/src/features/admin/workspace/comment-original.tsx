@@ -1,21 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
-import { Alert, Button } from 'antd'
-import { workspace, type CommentDispositionEvent } from './api'
+import type { CommentDispositionEvent } from './api'
 import { formatAdminDateTime } from '../../../shared/format-date'
-
-export function CommentOriginal({ school, id }: { school: string; id: string }) {
-  const query = useQuery({
-    queryKey: ['business', school, 'comments', 'detail', id],
-    queryFn: ({ signal }) => workspace.commentDetail(school, id, signal),
-    staleTime: 0,
-  })
-  if (query.error) return <Alert type="error" title={query.error.message} action={<Button onClick={() => void query.refetch()}>重试</Button>} />
-  if (!query.data) return <p role="status">正在加载评论…</p>
-  return <div className="detail-section">
-    <p className="review-full-text">{query.data.deleted ? '评论已软删除' : query.data.content}</p>
-    <CommentDispositionHistory events={query.data.disposition_history} />
-  </div>
-}
 
 export function CommentDispositionHistory({ events }: { events?: CommentDispositionEvent[] | null }) {
   return <section className="detail-section">

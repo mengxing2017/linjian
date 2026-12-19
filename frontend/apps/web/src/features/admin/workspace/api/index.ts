@@ -1,4 +1,5 @@
 export * from '@linjian/api-contract/business'
+export { reportWorkbench } from './client'
 export { createSchoolPermissionsClient } from '@linjian/api-contract/schools'
 export type {
   PermissionDefinition,

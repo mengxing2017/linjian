@@ -3,15 +3,11 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Descriptions, Image, Space, Tag } from 'antd'
 import { EmojiText } from '../../../shared/emoji/emoji-text'
 import { formatAdminDateTime } from '../../../shared/format-date'
-import { ApiError, workspace, type CaseManagementView } from './api'
+import { ApiError, workspace } from './api'
 import { ReviewImage } from './review-image'
 import { stateLabel } from './state-label'
 
 type PostReference = { school: string; postId: string }
-
-export function casePostId(record: CaseManagementView, school: string) {
-  return record.kind === 'report' && record.school_id === school ? record.post_id || undefined : undefined
-}
 
 export function CasePostOriginalDisclosure({ school, postId }: PostReference) {
   const [expanded, setExpanded] = useState(false)
