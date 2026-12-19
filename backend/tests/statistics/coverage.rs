@@ -494,8 +494,9 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     }
     let worker = app.activity.clone();
     let worker_pool = pool.clone();
+    let (worker_shutdown, worker_signal) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(async move {
-        worker.run(worker_pool, Default::default()).await;
+        worker.run(worker_pool, Default::default(), worker_signal).await;
     });
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
@@ -520,8 +521,11 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .await
         .unwrap();
     assert_eq!(browse, 0);
-    task.abort();
-    let _ = task.await;
+    worker_shutdown.send(true).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), task)
+        .await
+        .unwrap()
+        .unwrap();
 
     // Overflow is durable as a failed interval; subsequent clean intervals recover.
     let since = chrono::Utc::now();
@@ -530,12 +534,40 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         collector.event(&mini_actor, Some(s), "feed_open", None, None);
     }
     let collector_pool = pool.clone();
+    let (shutdown, shutdown_signal) = tokio::sync::watch::channel(false);
+    let running_collector = collector.clone();
     let recovery = tokio::spawn(async move {
-        collector.run(collector_pool, Default::default()).await;
+        running_collector
+            .run(collector_pool, Default::default(), shutdown_signal)
+            .await;
     });
     tokio::time::timeout(std::time::Duration::from_secs(10),async{loop{let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM statistics_activity_runs WHERE started_at>=$1 AND failed AND closed_at IS NOT NULL) AND EXISTS(SELECT 1 FROM statistics_activity_runs WHERE started_at>=$1 AND NOT failed)").bind(since).fetch_one(&pool).await.unwrap();if ready{break;}tokio::time::sleep(std::time::Duration::from_millis(25)).await;}}).await.unwrap();
-    recovery.abort();
-    let _ = recovery.await;
+    let final_event = Uuid::new_v4();
+    collector.event(&mini_actor, Some(s), "feed_open", Some(final_event), None);
+    shutdown.send(true).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), recovery)
+        .await
+        .unwrap()
+        .unwrap();
+    let event_time: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "SELECT occurred_at FROM statistics_activity_events WHERE event_id=$1",
+    )
+    .bind(final_event)
+    .fetch_one(&pool)
+    .await
+    .expect("shutdown drained the pending event");
+    let (start, sealed, closed, failed): (
+        chrono::DateTime<chrono::Utc>,
+        chrono::DateTime<chrono::Utc>,
+        Option<chrono::DateTime<chrono::Utc>>,
+        bool,
+    ) = sqlx::query_as("SELECT started_at,sealed_at,closed_at,failed FROM statistics_activity_runs WHERE started_at >= $1 ORDER BY started_at DESC LIMIT 1").bind(since).fetch_one(&pool).await.unwrap();
+    assert!(!failed);
+    assert_eq!(closed, Some(sealed));
+    assert!(
+        start <= event_time && event_time < sealed,
+        "{start} <= {event_time} < {sealed}"
+    );
     pool.close().await;
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)

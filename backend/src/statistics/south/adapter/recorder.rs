@@ -31,6 +31,7 @@ struct Batch {
     events: Vec<ActivityEvent>,
     cutoff: DateTime<Utc>,
     failures: u64,
+    drained: bool,
     settled: bool,
 }
 
@@ -95,6 +96,7 @@ impl Recorder {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         let count = queue.len().min(maximum);
+        let drained = count == queue.len();
         let cutoff = if count < queue.len() {
             queue[count].occurred_at
         } else {
@@ -107,6 +109,7 @@ impl Recorder {
             events: queue.drain(..count).collect(),
             cutoff,
             failures: self.inner.failures.load(Ordering::SeqCst),
+            drained,
             settled: false,
         }
     }
@@ -152,14 +155,20 @@ impl Recorder {
             occurred_at: Utc::now(),
         });
     }
-    pub async fn run(&self, pool: PgPool, config: crate::statistics::config::Config) {
+    pub async fn run(
+        &self,
+        pool: PgPool,
+        config: crate::statistics::config::Config,
+        mut shutdown: tokio::sync::watch::Receiver<bool>,
+    ) {
         let mut registered = false;
         let mut run_id = self.inner.id;
         let mut run_start = self.inner.started;
         let mut failure_baseline = 0;
         let mut maintenance_at = std::time::Instant::now() - std::time::Duration::from_secs(3600);
         loop {
-            if maintenance_at.elapsed().as_secs() >= 60 {
+            let draining = *shutdown.borrow();
+            if !draining && maintenance_at.elapsed().as_secs() >= 60 {
                 if maintain(&pool, &config).await.is_err() {
                     tracing::warn!("statistics maintenance failed");
                 }
@@ -181,15 +190,18 @@ impl Recorder {
             }
             let mut batch = None;
             let mut persisted = false;
+            let mut closing = false;
             for _ in 0..3 {
                 if background_job(BackgroundJob::StatisticsFlush, async {
                     let batch = batch.get_or_insert_with(|| self.take_batch(config.batch_size));
+                    closing = draining && batch.drained;
                     self.flush(
                         &pool,
                         &batch.events,
                         batch.cutoff,
                         run_id,
                         batch.failures > failure_baseline,
+                        closing,
                     )
                     .await
                 })
@@ -215,10 +227,15 @@ impl Recorder {
             let count = batch.events.len();
             let cutoff = batch.cutoff;
             let failures = batch.failures;
+            let drained = batch.drained;
             batch.complete();
+            if persisted && closing {
+                return;
+            }
             // Persist and close a failed interval before beginning a clean one. Failures
             // occurring after the queue cutoff remain visible through the sequence counter.
             if persisted
+                && drained
                 && failures > failure_baseline
                 && background_job(BackgroundJob::StatisticsCoverage, async {
                     sqlx::query("UPDATE statistics_activity_runs SET closed_at=$2 WHERE id=$1")
@@ -249,12 +266,19 @@ impl Recorder {
                 "statistics collector progress"
             );
             self.record_queue_metrics();
-            tokio::time::sleep(if persisted && backlog > 0 {
+            let delay = if persisted && backlog > 0 {
                 std::time::Duration::from_millis(10)
             } else {
                 std::time::Duration::from_secs(2)
-            })
-            .await;
+            };
+            if draining {
+                tokio::time::sleep(delay).await;
+            } else {
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {},
+                    _ = shutdown.changed() => {},
+                }
+            }
         }
     }
     async fn flush(
@@ -264,6 +288,7 @@ impl Recorder {
         cutoff: DateTime<Utc>,
         run_id: Uuid,
         failed: bool,
+        closing: bool,
     ) -> Result<()> {
         let mut tx = crate::observability::database::begin(pool).await?;
         let _checkout = crate::observability::database::Checkout::new("statistics_flush");
@@ -282,7 +307,7 @@ impl Recorder {
                 "conflicting statistics activity identity rejected"
             );
         }
-        sqlx::query("UPDATE statistics_activity_runs SET sealed_at=$2,heartbeat_at=now(),failed=failed OR $3 WHERE id=$1").bind(run_id).bind(cutoff).bind(failed).execute(&mut *tx).await?;
+        sqlx::query("UPDATE statistics_activity_runs SET sealed_at=$2,heartbeat_at=now(),failed=failed OR $3,closed_at=CASE WHEN $4 THEN $2 ELSE closed_at END WHERE id=$1").bind(run_id).bind(cutoff).bind(failed).bind(closing).execute(&mut *tx).await?;
         crate::observability::database::commit(tx).await?;
         Ok(())
     }

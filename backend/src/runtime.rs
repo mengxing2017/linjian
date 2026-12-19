@@ -361,8 +361,12 @@ async fn serve_inner(
     let activity = application.activity.clone();
     let statistics_pool = pool.clone();
     let statistics_config = application.options.statistics.clone();
-    let statistics_task =
-        tokio::spawn(async move { activity.run(statistics_pool, statistics_config).await });
+    let (statistics_shutdown, shutdown) = tokio::sync::watch::channel(false);
+    let mut statistics_task = tokio::spawn(async move {
+        activity
+            .run(statistics_pool, statistics_config, shutdown)
+            .await
+    });
     let metrics_pool = pool.clone();
     let metrics_activity = application.activity.clone();
     let pool_metrics_task = tokio::spawn(async move {
@@ -383,7 +387,7 @@ async fn serve_inner(
     )
     .with_graceful_shutdown(shutdown_signal())
     .await;
-    statistics_task.abort();
+    let _ = statistics_shutdown.send(true);
     pool_metrics_task.abort();
     let _ = pool_metrics_task.await;
     lifecycle_task.abort();
@@ -394,7 +398,15 @@ async fn serve_inner(
     verification_task.abort();
     let _ = verification_task.await;
     let _ = school_change_task.await;
-    let _ = statistics_task.await;
+    match tokio::time::timeout(std::time::Duration::from_secs(10), &mut statistics_task).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "statistics collector stopped unexpectedly"),
+        Err(_) => {
+            tracing::warn!("statistics shutdown drain timed out; coverage may be incomplete");
+            statistics_task.abort();
+            let _ = statistics_task.await;
+        }
+    }
     outbox_task.abort();
     let _ = outbox_task.await;
     artwork_worker.abort();
