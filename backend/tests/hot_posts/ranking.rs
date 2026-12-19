@@ -7,7 +7,7 @@ use linjian_api::{
     business::{Actor, Error, SessionKind},
     community::domain::hot_posts::{
         AdminCommand, HotPostPolicy, HotPostsQuery, Period, PeriodRequest, Preview,
-        RecommendationInput, Settings,
+        RecommendationInput, RecommendationQuery, Settings,
     },
 };
 
@@ -299,6 +299,19 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .manage_hot_ranking(&actor, school, AdminCommand::Save(None, draft(old)))
         .await
         .unwrap();
+    let list_query = || {
+        AdminCommand::List(RecommendationQuery {
+            period: Period::Week,
+            status: None,
+            page: None,
+        })
+    };
+    let records = app
+        .community
+        .manage_hot_ranking(&actor, school, list_query())
+        .await
+        .unwrap();
+    assert_eq!(records["items"][0]["post_excerpt"], "正文");
     let (second_result, third_result) = tokio::join!(
         app.community
             .manage_hot_ranking(&actor, school, AdminCommand::Save(None, draft(second))),
@@ -375,6 +388,18 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .execute(&pool)
         .await
         .unwrap();
+    let records = app
+        .community
+        .manage_hot_ranking(&actor, school, list_query())
+        .await
+        .unwrap();
+    let hidden = records["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["post_id"] == old.to_string())
+        .unwrap();
+    assert!(hidden["post_excerpt"].is_null());
     assert_eq!(
         sqlx::query_scalar::<_, String>(
             "SELECT termination FROM school_hot_recommendations WHERE id=$1"

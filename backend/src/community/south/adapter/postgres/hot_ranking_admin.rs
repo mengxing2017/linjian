@@ -236,9 +236,20 @@ async fn list(
         "推荐状态无效",
     )?;
     let items: Vec<Recommendation> = sqlx::query_as("SELECT * FROM school_hot_recommendations WHERE school_id=$1 AND period=$2 AND ($3::text IS NULL OR $3=CASE WHEN termination='withdrawn' THEN 'withdrawn' WHEN termination IS NOT NULL THEN 'invalidated' WHEN ends_at<=$4 THEN 'expired' WHEN starts_at>$4 THEN 'scheduled' ELSE 'active' END) ORDER BY starts_at DESC,id DESC LIMIT $5 OFFSET $6")
-        .bind(school).bind(query.period.key()).bind(query.status).bind(now).bind(PAGE_SIZE+1).bind(i64::from(page-1)*PAGE_SIZE).fetch_all(connection).await?;
+        .bind(school).bind(query.period.key()).bind(query.status).bind(now).bind(PAGE_SIZE+1).bind(i64::from(page-1)*PAGE_SIZE).fetch_all(&mut *connection).await?;
+    let post_ids: Vec<Uuid> = items
+        .iter()
+        .take(PAGE_SIZE as usize)
+        .map(|item| item.post_id)
+        .collect();
+    let contents: std::collections::HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, content FROM posts WHERE school_id=$1 AND id=ANY($2) AND linjian_post_public(posts)")
+        .bind(school).bind(&post_ids).fetch_all(connection).await?.into_iter().collect();
     Ok(
-        json!({"has_more": items.len() as i64 > PAGE_SIZE, "items": items.iter().take(PAGE_SIZE as usize).map(|item| document(item, now)).collect::<Vec<_>>() }),
+        json!({"has_more": items.len() as i64 > PAGE_SIZE, "items": items.iter().take(PAGE_SIZE as usize).map(|item| {
+            let mut value = document(item, now);
+            value["post_excerpt"] = json!(contents.get(&item.post_id).map(|content| crate::community::domain::post_text::display_label("", content, false)));
+            value
+        }).collect::<Vec<_>>() }),
     )
 }
 
