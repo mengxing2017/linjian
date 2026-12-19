@@ -156,7 +156,12 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .await
         .unwrap();
     assert_eq!(catalog["permissions"], sql_catalog);
-    assert_eq!(catalog["permissions"].as_array().unwrap().len(), 52);
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../api-contract/fixtures/school-permission-catalog.json"
+    ))
+    .unwrap();
+    assert_eq!(catalog["tree"], fixture["data"]["attributes"]["tree"]);
+    assert_eq!(catalog["catalog_version"], CATALOG_VERSION);
     assert!(!root.has_permission(school, "unknown.permission"));
     let candidate_query = MemberQuery {
         search: Some("permissions-operator".into()),
