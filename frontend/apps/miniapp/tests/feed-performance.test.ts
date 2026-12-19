@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { defineComponent, h, inject, nextTick, reactive, ref, type ComputedRef } from 'vue'
 import { isContentHidden } from '../src/features/community/api/contract'
 import * as pageWindow from '../src/shared/page-window'
 import * as fileCache from '../src/shared/file-cache'
@@ -49,7 +49,10 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
       return () => h('view', { 'data-popup-ready': props.popupReady })
     },
   })
-  const card = defineComponent({ props: ['post', 'mine', 'showTags'], setup: props => () => h('view', { class: 'test-card', 'data-mine': props.mine, 'data-show-tags': props.showTags }, props.post.content) })
+  const card = defineComponent({ props: ['feedId', 'mine', 'showTags'], setup: props => {
+    const feed = inject<ComputedRef<Map<string, { content: string }>>>('linjian:feed-posts')!
+    return () => h('view', { class: 'test-card', 'data-mine': props.mine, 'data-show-tags': props.showTags }, feed.value.get(props.feedId)?.content)
+  } })
   const requireSchool = vi.fn().mockResolvedValue(true)
   const posts = vi.fn(async (_school: string, query: { page: number }) => ({
     items: [{ id: `page-${query.page}`, school_id: _school, author_id: 'user', audit_status: 'approved', visibility: 'visible', title: '标题', excerpt: '长'.repeat(240) + '…', cover: null, image_previews: [], image_count: 0, tags: [] }],
@@ -73,7 +76,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
     '../operations/HomeOperations.vue': { default: operations },
     './HotPosts.vue': { default: hotPosts },
     './use-hot-posts': { isHotPostsHome: () => true },
-    './api': { isContentHidden, communityApi: { postSummaries: posts, interactionState }, homeMenuApi: { public: homeMenu } },
+    './api': { isContentHidden, isPersonallyHidden: (post: { state?: string }) => post.state === 'personally_hidden', communityApi: { postSummaries: posts, interactionState }, homeMenuApi: { public: homeMenu } },
     './home-menu-display': { cachedHomeMenu: () => undefined, readHomeMenu: homeMenu },
     '../school-context/context': { requireSchool, schoolContext, scopeKey: () => 'scope' },
     './post-invalidations': invalidations,
@@ -683,18 +686,49 @@ it('discards an older list page and reloads page one after personal preferences 
   mounted.unmount()
 })
 
-it('reloads server pin ordering on re-entry and replaces the old pagination window', async () => {
+it.each([2, 4])('holds the pagination window at page %i until the reader accepts new pin ordering', async lastPage => {
   const { mounted, posts } = setup()
   await mounted.exposed.value.show()
-  await mounted.exposed.value.loadMore()
+  for (let page = 2; page <= lastPage; page++) await mounted.exposed.value.loadMore()
   mounted.exposed.value.hide()
   posts.mockResolvedValueOnce({ items: [{ id: 'pinned', audit_status: 'approved', visibility: 'visible', title: '公告', excerpt: '置顶公告', cover: null, image_previews: [], image_count: 0 }], page: { has_more: false } })
   await Promise.all([mounted.exposed.value.show(), mounted.exposed.value.show()])
   await nextTick()
-  expect(posts).toHaveBeenCalledTimes(3)
-  expect(posts.mock.calls[2][1].page).toBe(1)
-  const cards = findAll(mounted.root, node => node.props.class === 'test-card')
-  expect(cards).toHaveLength(1)
-  expect(text(cards[0])).toBe('置顶公告')
+  expect(posts).toHaveBeenCalledTimes(lastPage + 1)
+  expect(posts.mock.calls[lastPage][1].page).toBe(1)
+  const cards = () => findAll(mounted.root, node => node.props.class === 'test-card')
+  expect(cards()).toHaveLength(lastPage === 2 ? 2 : 1)
+  expect(text(mounted.root)).not.toContain('置顶公告')
+  expect(uni.pageScrollTo).not.toHaveBeenCalled()
+  const update = findAll(mounted.root, node => node.type === 'button' && text(node) === '有更新')[0]
+  expect(update).toBeDefined()
+  const position = positionQuery()
+  tap(update); tap(update)
+  await vi.waitFor(() => expect(position.query.exec).toHaveBeenCalledOnce())
+  position.finish()
+  await vi.waitFor(() => expect(cards().map(text)).toEqual(['置顶公告']))
+  expect(posts).toHaveBeenCalledTimes(lastPage + 1)
+  expect(position.query.exec).toHaveBeenCalledOnce()
+  expect(uni.pageScrollTo).toHaveBeenCalledOnce()
+  mounted.unmount()
+})
+
+it('updates only the changed card on explicit refresh without scrolling or remounting siblings', async () => {
+  const { mounted, posts } = setup()
+  const items = Array.from({ length: 10 }, (_, index) => ({ ...cachedPost, id: `post-${index}`, excerpt: `帖子 ${index}` }))
+  posts.mockResolvedValueOnce({ items, page: { has_more: false } })
+  await mounted.exposed.value.show()
+  const cards = () => findAll(mounted.root, node => node.props.class === 'test-card')
+  const before = cards()
+  expect(before).toHaveLength(10)
+  const changed = items.map((post, index) => index === 3 ? { ...post, excerpt: '只更新第四条' } : { ...post })
+  posts.mockResolvedValueOnce({ items: changed, page: { has_more: false } })
+  await mounted.exposed.value.refresh()
+  await nextTick()
+  const after = cards()
+  after.forEach((card, index) => expect(card).toBe(before[index]))
+  expect(after.map(text)).toEqual(changed.map(post => post.excerpt))
+  expect(uni.pageScrollTo).not.toHaveBeenCalled()
+  expect(text(mounted.root)).not.toContain('有更新')
   mounted.unmount()
 })
