@@ -88,7 +88,7 @@ export function HotRankingRecommendations({ school }: { school: string }) {
     <Table<HotRankingRecommendation> rowKey="id" dataSource={recommendations.data?.items ?? []}
       loading={recommendations.isFetching} pagination={false} scroll={{ x: 958 }}
       locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={status ? '没有符合筛选条件的推荐' : '暂无推荐记录'} /> }} columns={[
-        { title: '帖子 ID', dataIndex: 'post_id', width: 300, render: value => <span className="hot-ranking-post-id">{value}</span> },
+        { title: '帖子内容', dataIndex: 'post_excerpt', width: 300, ellipsis: true, render: value => value || '帖子内容不可用' },
         { title: '顺序', dataIndex: 'priority', width: 64 },
         { title: '状态', width: 132, render: (_, item) => <>
           <Tag color={statuses[item.status].color}>{statuses[item.status].label}</Tag>

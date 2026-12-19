@@ -22,7 +22,6 @@
 .hot-ranking-secondary { display: block; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
 .hot-ranking-within-card { margin: var(--space-4); }
 .hot-ranking-pagination { display: flex; justify-content: flex-end; padding: var(--space-3) var(--space-4); }
-.hot-ranking-post-id { font-family: var(--font-family-mono); }
 .hot-ranking-time { white-space: nowrap; }
 .hot-ranking-form { max-width: 720px; padding: 0 var(--space-6); }
 .hot-ranking-setting {

@@ -18,7 +18,7 @@ const configured: HotRankingSettings = { week_enabled: true, month_enabled: fals
 const read = 'operation.hot-ranking.read'
 const manage = 'operation.hot-ranking.manage'
 const record: HotRankingRecommendation = {
-  id: 'rec', school_id: 'school', post_id: 'post', period: 'week', priority: 1, status: 'active', reason: '校园活动',
+  id: 'rec', school_id: 'school', post_id: 'post', post_excerpt: '帖子正文摘要', period: 'week', priority: 1, status: 'active', reason: '校园活动',
   starts_at: '2099-12-16T09:00:00Z', ends_at: '2099-12-20T10:00:00Z', revision: 4, termination: null, terminated_at: null,
 }
 
@@ -109,6 +109,17 @@ it('loads only recommendation records for read-only users', async () => {
   expect(api.settings).not.toHaveBeenCalled()
   expect(api.preview).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: '新增推荐' })).toBeNull()
+})
+
+it('shows post excerpts and recommendation reasons without exposing post IDs', async () => {
+  vi.mocked(api.recommendations).mockResolvedValue({ items: [record, { ...record, id: 'other', post_id: 'other-post', post_excerpt: null }] })
+  show(<HotRankingRecommendations school="school" />, [read])
+  expect(await screen.findByText('帖子正文摘要')).toBeTruthy()
+  expect(screen.getAllByText('校园活动')).toHaveLength(2)
+  expect(screen.getByText('帖子内容不可用')).toBeTruthy()
+  expect(screen.getAllByRole('columnheader')[0].textContent).toBe('帖子内容')
+  expect(screen.queryByText('帖子 ID')).toBeNull()
+  expect(screen.queryByText(record.post_id)).toBeNull()
 })
 
 it('resets pagination when switching period and preserves a new recommendation after closing preview', async () => {
