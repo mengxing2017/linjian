@@ -112,7 +112,7 @@ export const navigation: NavigationItem[] = [
     domain: 'school', scope: 'school', capability: 'school.read',
   },
   { key: 'school-changes', icon: <SwapOutlined />, label: '换校审核', description: '核验目标学校学生关系并审核换校申请。', domain: 'school', scope: 'global', capability: 'global.manage' },
-  { key: 'verifications', icon: <IdcardOutlined />, label: '身份认证审核', description: '审核学生和商家认证申请。', domain: 'school', scope: 'global', capability: 'global.manage' },
+  { key: 'verifications', icon: <IdcardOutlined />, label: '身份认证审核', description: '审核获授权的学生或商家认证申请。', domain: 'school', scope: 'selectable', capability: 'school.admin' },
   {
     key: 'members',
     icon: <UsergroupAddOutlined />,
@@ -225,6 +225,7 @@ const navigationPermissions: Record<string, readonly string[]> = {
   'operation-reports': ['operation.report.read'],
   'message-advertisements': ['school.message_advertisement.read'],
   'miniapp-users': ['school.user.read'],
+  verifications: ['identity.verification.student.review', 'identity.verification.merchant.review'],
   settings: ['school.profile.read'],
   statistics: ['statistics.school.read'], 'statistics-content': ['statistics.school.read'],
   'statistics-registration': ['statistics.school.read'], 'statistics-activity': ['statistics.school.read'],
@@ -233,7 +234,7 @@ export function canNavigate(item: NavigationItem, platformAdmin: boolean, school
   if (platformAdmin) return true
   if (!schoolRole || item.scope === 'global' || item.capability === 'global.manage') return false
   if (item.key === 'members') return schoolRole === 'admin' || schoolRole === 'operator'
-  if (['message-advertisements', 'direct-message-moderation'].includes(item.key) && schoolRole !== 'admin') return false
+  if (item.capability === 'school.admin' && schoolRole !== 'admin') return false
   return (navigationPermissions[item.key] ?? []).some(key => permissions.includes(key))
 }
 export function visibleNavigationKeys(platformAdmin: boolean, schoolRole?: string, permissions: readonly string[] = []) {

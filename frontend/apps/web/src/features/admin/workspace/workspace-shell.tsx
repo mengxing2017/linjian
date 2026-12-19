@@ -65,7 +65,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   const visibleSchools = q.data?.filter((s) => user.platform_admin || s.status === 'normal')
   const school = visibleSchools?.find((s) => s.id === (selected || visibleSchools[0]?.id))
   const role = school?.status === 'normal' ? user.grants.find((g) => g.school_id === school.id)?.role : undefined
-  const authorization = useQuery({ queryKey: ['linjian', 'school-permissions', user.id, school?.id], queryFn: ({ signal }) => createSchoolPermissionsClient(browserClient).mine(school!.id, signal), enabled: Boolean(school), retry: false, staleTime: 0, refetchInterval: params.get('view') === 'direct-message-moderation' && !user.platform_admin ? 15_000 : false })
+  const authorization = useQuery({ queryKey: ['linjian', 'school-permissions', user.id, school?.id], queryFn: ({ signal }) => createSchoolPermissionsClient(browserClient).mine(school!.id, signal), enabled: Boolean(school), retry: false, staleTime: 0, refetchInterval: !user.platform_admin && ['direct-message-moderation', 'verifications'].includes(params.get('view') ?? '') ? 15_000 : false })
   const effective = authorization.isError ? [] : authorization.data?.effective_permissions ?? []
   const can = (key: string) => user.platform_admin || effective.includes(key)
   const moderator = useDirectMessageModerator(user.id, user.platform_admin)
@@ -79,7 +79,7 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
   const tab = requestedTab
   const directMessageSettings = useDirectMessageSettings(user.id, user.platform_admin && tab === 'official-direct-messages')
   const denied = !allowedKeys.includes(tab)
-  const globalScope = knownPage?.scope === 'global' || (tab === 'direct-message-moderation' && user.platform_admin)
+  const globalScope = knownPage?.scope === 'global' || (user.platform_admin && ['direct-message-moderation', 'verifications'].includes(tab))
   const reportScopePicker = tab === 'operation-reports' && user.platform_admin
   const platformReport = reportScopePicker && params.get('operation-scope') === 'platform'
   const navigate = (key: string, accountId?: string) =>
@@ -148,6 +148,10 @@ export function WorkspaceShell({ user, logout }: { user: User; logout: () => Pro
       return <SourceBindings key={school.id} school={school.id} readOnly={!user.platform_admin} />
     }
     if (tab === 'direct-message-moderation') return <DirectMessageModeration key={`${user.id}:${user.platform_admin ? 'platform' : school?.id}`} school={user.platform_admin ? undefined : school?.id} schools={visibleSchools} />
+    if (tab === 'verifications' && !user.platform_admin && school) {
+      const kinds = (['student', 'merchant'] as const).filter(kind => can(`identity.verification.${kind}.review`))
+      if (kinds.length) return <VerificationQueue reviewer={user.id} school={school.id} kinds={kinds} />
+    }
     if (user.platform_admin) {
       switch (tab) {
         case 'direct-message-settings':

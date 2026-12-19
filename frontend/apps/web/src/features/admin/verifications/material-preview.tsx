@@ -9,8 +9,9 @@ type PreviewState =
   | { kind: 'image'; url: string; decoded: boolean }
   | { kind: 'error'; message: string; unavailable?: boolean }
 
-export function MaterialPreview({ materialId, name, onRefresh, busy }: {
+export function MaterialPreview({ materialId, name, onRefresh, busy, school, application, onPermissionError }: {
   materialId: string; name: string; onRefresh: () => void; busy: boolean
+  school?: string; application: string; onPermissionError: () => void
 }) {
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<PreviewState>({ kind: 'loading' })
@@ -21,7 +22,9 @@ export function MaterialPreview({ materialId, name, onRefresh, busy }: {
 
     async function load() {
       try {
-        const bytes = await verifications.preview(materialId, true, controller.signal)
+        const bytes = school
+          ? await verifications.schoolPreview(school, application, materialId, controller.signal)
+          : await verifications.preview(materialId, true, controller.signal)
         if (controller.signal.aborted) return
         if (!bytes.byteLength) {
           setState({ kind: 'error', message: '材料图片响应为空，请重试。' })
@@ -37,6 +40,7 @@ export function MaterialPreview({ materialId, name, onRefresh, busy }: {
       } catch (failure) {
         if (controller.signal.aborted) return
         const status = (failure as { status?: number } | null)?.status
+        if (school && (status === 401 || status === 403 || status === 404)) onPermissionError()
         if (status === 404 || status === 410) {
           setState({ kind: 'error', message: '材料已不可查看，请刷新申请详情。', unavailable: true })
         } else {
@@ -50,7 +54,7 @@ export function MaterialPreview({ materialId, name, onRefresh, busy }: {
       controller.abort()
       if (url) URL.revokeObjectURL(url)
     }
-  }, [materialId, attempt])
+  }, [materialId, attempt, school, application, onPermissionError])
 
   const image = state.kind === 'image' ? state : undefined
   return <Space orientation="vertical" style={{ width: '100%' }}>
