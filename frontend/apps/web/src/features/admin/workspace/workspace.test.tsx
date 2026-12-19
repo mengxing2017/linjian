@@ -72,6 +72,25 @@ function showManagement(view: string, platformAdmin = true, role: 'member' | 'op
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/admin?school=school&view=${view}`]}><Workspace/><LocationProbe/></MemoryRouter></QueryClientProvider>)
 }
 
+it.each([
+  { role: 'admin', effective: rolePermissions('admin'), canPublish: true },
+  { role: 'admin', effective: ['operation.hot-ranking.read'], canPublish: false },
+  { role: 'operator', effective: rolePermissions('operator'), canPublish: false },
+] as const)('uses the current school permissions for hot ranking as $role (publish: $canPublish)', async ({ role, effective, canPublish }) => {
+  permissions.mine.mockResolvedValue({ effective_permissions: [...effective] })
+  vi.mocked(hotRankingApi.settings).mockResolvedValue({ week_enabled: true, month_enabled: false, week_limit: 10, month_limit: 10, default_period: 'week', revision: 1 })
+  showManagement('hot-ranking-settings', false, role)
+  if (role === 'operator') {
+    await screen.findByRole('menuitem', { name: '内容管理' })
+    expect(screen.queryByRole('menuitem', { name: '热榜设置' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '热榜推荐' })).toBeNull()
+    return
+  }
+  const toggle = await screen.findByRole<HTMLButtonElement>('switch', { name: '启用月榜' })
+  expect(screen.getByRole('menuitem', { name: '热榜推荐' })).toBeTruthy()
+  expect(toggle.disabled).toBe(!canPublish)
+})
+
 it('opens the legacy hot ranking link, protects a settings draft and keeps queries scoped to the selected school', async () => {
   const confirm = vi.spyOn(Modal, 'confirm').mockReturnValue({ destroy: vi.fn(), update: vi.fn() })
   try {
