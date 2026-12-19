@@ -34,7 +34,7 @@ it('provides all current leaves with valid dependencies and separate role defaul
   expect([...keys]).not.toContain('operation.home_entry.publish')
   for (const definition of catalog.permissions) {
     const explicitGrant = ['operation.report.export', 'content.direct_message.read'].includes(definition.key)
-      || ['operation.banner.', 'operation.popup.', 'operation.hot-ranking.'].some(prefix => definition.key.startsWith(prefix))
+      || ['operation.banner.', 'operation.popup.'].some(prefix => definition.key.startsWith(prefix))
     expect(definition.default_by_role.admin).toBe(!explicitGrant)
     for (const dependency of definition.requires) expect(keys.has(dependency)).toBe(true)
   }
@@ -42,9 +42,11 @@ it('provides all current leaves with valid dependencies and separate role defaul
   const simulation = catalog.permissions.find((item: { key: string }) => item.key === 'content.simulation.manage')
   expect(simulation.applicable_roles).toEqual(['admin', 'operator'])
   expect(simulation.default_by_role).toEqual({ admin: true, operator: true })
-  expect(catalog.permissions.find((item: { key: string }) => item.key === 'operation.hot-ranking.manage')).toMatchObject({
-    default_by_role: { admin: false, operator: false }, requires: ['operation.hot-ranking.read'],
-  })
+  for (const [permission, requires] of [['read', []], ['manage', ['operation.hot-ranking.read']]] as const) {
+    expect(catalog.permissions.find((item: { key: string }) => item.key === `operation.hot-ranking.${permission}`)).toMatchObject({
+      default_by_role: { admin: true, operator: false }, requires,
+    })
+  }
   expect(fixture('school-member-permissions').data.attributes.effective_permissions).toContain('content.simulation.manage')
 })
 it('sends versioned full replacements and preserves revision strings without numeric rounding', async () => {
