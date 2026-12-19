@@ -95,12 +95,76 @@ paths:
     get:
       security: [{ browser: [] }]
       responses: { '200': { $ref: '#/components/responses/Image' }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/schools/{school}/verification-applications:
+    parameters: [{ $ref: '#/components/parameters/School' }]
+    get:
+      security: [{ browser: [] }]
+      description: Lists only the school's allowed verification types before pagination. Students are allowed by default for school admins; merchant review needs an explicit grant. The list never includes material references or business details.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Kind' }
+        - { name: status, in: query, description: Defaults to pending. An empty value includes all statuses., schema: { enum: ['', pending, approved, rejected, withdrawn] } }
+      responses: { '200': { $ref: '#/components/responses/List' }, '401': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' } }
+  /api/v1/schools/{school}/verification-applications/{id}:
+    parameters: [{ $ref: '#/components/parameters/School' }, { $ref: '#/components/parameters/Id' }]
+    get:
+      security: [{ browser: [] }]
+      description: Returns an application in the caller's authorized school and type. Business information and material references are available only while pending and before the deadline.
+      responses: { '200': { $ref: '#/components/responses/Application' }, '401': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/schools/{school}/verification-applications/{id}/student-number:
+    parameters: [{ $ref: '#/components/parameters/School' }, { $ref: '#/components/parameters/Id' }]
+    get:
+      security: [{ browser: [] }]
+      description: Audited read of the full student number for an authorized, pending, unexpired student application.
+      responses:
+        '200':
+          description: verification-student-numbers resource with student_number
+          headers: { Cache-Control: { schema: { const: 'private, no-store' } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/schools/{school}/verification-applications/{id}/materials/{material}:
+    parameters:
+      - { $ref: '#/components/parameters/School' }
+      - { $ref: '#/components/parameters/Id' }
+      - { name: material, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      security: [{ browser: [] }]
+      description: Audited preview of a material bound to an authorized, pending, unexpired application.
+      responses: { '200': { $ref: '#/components/responses/Image' }, '401': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/schools/{school}/verification-applications/{id}/decisions:
+    parameters: [{ $ref: '#/components/parameters/School' }, { $ref: '#/components/parameters/Id' }]
+    post:
+      security: [{ browser: [], csrf: [] }]
+      description: Accepts a verification-decisions resource with revision, decision, and reason for rejection. The application type selects the required permission; authorization is checked in the decision transaction.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: verification-decisions }
+                    attributes:
+                      type: object
+                      required: [revision, decision]
+                      properties:
+                        revision: { type: integer, minimum: 1 }
+                        decision: { enum: [approved, rejected] }
+                        reason: { type: [string, 'null'], maxLength: 500 }
+      responses: { '200': { $ref: '#/components/responses/Application' }, '401': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' }, '404': { $ref: '#/components/responses/Error' }, '409': { $ref: '#/components/responses/Error' }, '422': { $ref: '#/components/responses/Error' } }
 components:
   securitySchemes:
     miniapp: { type: http, scheme: bearer }
     browser: { type: apiKey, in: cookie, name: linjian_session }
     csrf: { type: apiKey, in: header, name: X-CSRF-Token }
   parameters:
+    School: { name: school, in: path, required: true, schema: { type: string, format: uuid } }
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     Page: { name: 'page[number]', in: query, schema: { type: integer, minimum: 1 } }
     Kind: { name: kind, in: query, schema: { $ref: '#/components/schemas/Kind' } }
@@ -114,7 +178,7 @@ components:
       content:
         image/png: { schema: { type: string, format: binary } }
     Application:
-      description: Own or platform-authorized application
+      description: An authorized application
       content:
         application/vnd.api+json:
           schema:

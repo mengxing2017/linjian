@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-19.3",
+      "catalog_version": "2026-12-19.4",
       "tree": {
         "categories": [
           {
@@ -171,6 +171,14 @@
                 "permission_keys": [
                   "school.user.read",
                   "school.user.status.update"
+                ]
+              },
+              {
+                "id": "identity-verification",
+                "label": "身份认证审核",
+                "permission_keys": [
+                  "identity.verification.student.review",
+                  "identity.verification.merchant.review"
                 ]
               }
             ]
@@ -1081,6 +1089,16 @@
         {
           "id": "P68", "key": "content.direct_message.read", "name": "查阅私信正文", "description": "按监管事由查阅本校普通私信正文",
           "group": "内容治理", "applicable_roles": ["admin"],
+          "default_by_role": {"admin": false, "operator": false}, "requires": [], "high_risk": true
+        },
+        {
+          "id": "P69", "key": "identity.verification.student.review", "name": "审核本校学生认证", "description": "查看待审学生证明和学号，通过或驳回本校学生认证",
+          "group": "学校与成员", "applicable_roles": ["admin"],
+          "default_by_role": {"admin": true, "operator": false}, "requires": [], "high_risk": true
+        },
+        {
+          "id": "P70", "key": "identity.verification.merchant.review", "name": "审核本校商家认证", "description": "查看待审商家证件和填报信息，通过或驳回本校商家认证",
+          "group": "学校与成员", "applicable_roles": ["admin"],
           "default_by_role": {"admin": false, "operator": false}, "requires": [], "high_risk": true
         }
       ]

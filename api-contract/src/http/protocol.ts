@@ -152,6 +152,7 @@ export function resourceType(path: string): string {
     if (changePath.endsWith('/withdrawals')) return 'verification-withdrawals'
     return 'verification-applications'
   }
+  if (/^\/api\/v1\/schools\/[^/]+\/verification-applications\/[^/]+\/decisions$/.test(changePath)) return 'verification-decisions'
   if (/^\/api\/v1\/platform\/verification-qualifications\/[^/]+\/revocations$/.test(changePath)) return 'verification-revocations'
   const parts = path.split("?")[0].split("/").filter(Boolean);
   if (parts[2] === 'schools' && ['posts', 'comments'].includes(parts[4]) && parts[6] === 'content-preference') return 'content-preferences';

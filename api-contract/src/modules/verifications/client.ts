@@ -17,6 +17,8 @@ export type Submission = { id: string; kind: Kind; materials: string[]; student_
 const own = '/api/v1/miniapp/verification-applications'
 const platform = '/api/v1/platform/verification-applications'
 const segment = encodeURIComponent
+const schoolApplications = (school: string) => `/api/v1/schools/${segment(school)}/verification-applications`
+const schoolApplication = (school: string, id: string) => `${schoolApplications(school)}/${segment(id)}`
 
 function application(value: unknown): Application {
   if (!object(value) || typeof value.id !== 'string' || typeof value.revision !== 'number' ||
@@ -26,8 +28,8 @@ function application(value: unknown): Application {
 }
 
 export function createVerificationsClient(client: Pick<Client, 'requestResource' | 'requestDocument' | 'requestBinary'>) {
-  async function list(path: string) {
-    const document = await client.requestDocument(path)
+  async function list(path: string, signal?: Cancellation) {
+    const document = await client.requestDocument(path, 'GET', undefined, signal)
     if (!Array.isArray(document.data)) return invalidDocument()
     const qualifications = document.meta?.qualifications ?? []
     if (!Array.isArray(qualifications) || !qualifications.every(item => object(item) && typeof item.id === 'string' && typeof item.expires_at === 'string' && ['student', 'merchant'].includes(String(item.kind)))) return invalidDocument()
@@ -47,5 +49,10 @@ export function createVerificationsClient(client: Pick<Client, 'requestResource'
     revoke: (id: string, reason: string) => client.requestResource(`/api/v1/platform/verification-qualifications/${segment(id)}/revocations`, 'POST', { reason }),
     number: (id: string) => client.requestResource<{ student_number: string }>(`${platform}/${segment(id)}/student-number`),
     preview: (id: string, admin = false, signal?: Cancellation) => client.requestBinary(`/api/v1/${admin ? 'platform' : 'miniapp'}/verification-materials/${segment(id)}`, signal),
+    schoolList: (school: string, filters: { status: string; kind: string; page: number }, signal?: Cancellation) => list(`${schoolApplications(school)}?status=${segment(filters.status)}${filters.kind ? `&kind=${segment(filters.kind)}` : ''}&page[number]=${filters.page}`, signal),
+    schoolDetail: async (school: string, id: string, signal?: Cancellation) => application(await client.requestResource(schoolApplication(school, id), 'GET', undefined, signal)),
+    schoolDecide: async (school: string, item: Application, decision: 'approved' | 'rejected', reason: string, signal?: Cancellation) => application(await client.requestResource(`${schoolApplication(school, item.id)}/decisions`, 'POST', { revision: item.revision, decision, reason }, signal)),
+    schoolNumber: (school: string, id: string, signal?: Cancellation) => client.requestResource<{ student_number: string }>(`${schoolApplication(school, id)}/student-number`, 'GET', undefined, signal),
+    schoolPreview: (school: string, id: string, material: string, signal?: Cancellation) => client.requestBinary(`${schoolApplication(school, id)}/materials/${segment(material)}`, signal),
   }
 }

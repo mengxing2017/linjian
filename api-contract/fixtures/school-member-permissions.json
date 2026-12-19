@@ -10,7 +10,7 @@
       "active": true,
       "mode": "school",
       "revision": "9007199254740994",
-      "catalog_version": "2026-12-19.3",
+      "catalog_version": "2026-12-19.4",
       "overrides": [
         {
           "permission_key": "post.recommend",
