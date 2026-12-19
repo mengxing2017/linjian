@@ -13,10 +13,14 @@ export interface PermissionDefinition {
   requires: string[]
   high_risk: boolean
 }
+export interface PermissionModule { id: string; label: string; permission_keys: string[] }
+export interface PermissionCategory { id: string; label: string; modules: PermissionModule[] }
+export interface PermissionTree { categories: PermissionCategory[] }
 export interface PermissionCatalog {
   id: string
   catalog_version: string
   permissions: PermissionDefinition[]
+  tree?: PermissionTree
   editable: boolean
   uneditable_reason: string
 }

@@ -9,6 +9,7 @@ export type {
   MemberFilters,
   MemberPermissions,
   PermissionCatalog,
+  PermissionTree,
   PermissionDefinition,
   PermissionEffect,
   PermissionOverride,

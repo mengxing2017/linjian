@@ -3,7 +3,216 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-18.1",
+      "catalog_version": "2026-12-19.1",
+      "tree": {
+        "categories": [
+          {
+            "id": "content",
+            "label": "内容治理",
+            "modules": [
+              {
+                "id": "posts",
+                "label": "帖子治理",
+                "permission_keys": [
+                  "content.post.read",
+                  "content.post.review",
+                  "content.post.edit",
+                  "content.post.visibility",
+                  "content.post.pin",
+                  "content.post.delete"
+                ]
+              },
+              {
+                "id": "comments",
+                "label": "评论治理",
+                "permission_keys": [
+                  "content.comment.read",
+                  "content.comment.review",
+                  "content.comment.visibility",
+                  "content.comment.delete"
+                ]
+              },
+              {
+                "id": "cases",
+                "label": "举报与反馈工单",
+                "permission_keys": [
+                  "content.case.read",
+                  "content.case.resolve"
+                ]
+              },
+              {
+                "id": "recommendation",
+                "label": "推荐与仿真",
+                "permission_keys": [
+                  "post.recommend",
+                  "content.simulation.manage"
+                ]
+              },
+              {
+                "id": "direct-messages",
+                "label": "私信查阅",
+                "permission_keys": [
+                  "content.direct_message.read"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "display",
+            "label": "运营展示",
+            "modules": [
+              {
+                "id": "qrcodes",
+                "label": "群二维码",
+                "permission_keys": [
+                  "operation.qrcode.read",
+                  "operation.qrcode.create",
+                  "operation.qrcode.update",
+                  "operation.qrcode.delete"
+                ]
+              },
+              {
+                "id": "banners",
+                "label": "首页广告位",
+                "permission_keys": [
+                  "operation.banner.read",
+                  "operation.banner.create",
+                  "operation.banner.update",
+                  "operation.banner.delete"
+                ]
+              },
+              {
+                "id": "popups",
+                "label": "首页运营弹窗",
+                "permission_keys": [
+                  "operation.popup.read",
+                  "operation.popup.create",
+                  "operation.popup.update",
+                  "operation.popup.delete"
+                ]
+              },
+              {
+                "id": "hot-ranking",
+                "label": "本校热榜",
+                "permission_keys": [
+                  "operation.hot-ranking.read",
+                  "operation.hot-ranking.manage"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "services",
+            "label": "服务运营",
+            "modules": [
+              {
+                "id": "feedback",
+                "label": "投诉反馈",
+                "permission_keys": [
+                  "operation.feedback.read",
+                  "operation.feedback.delete"
+                ]
+              },
+              {
+                "id": "reports",
+                "label": "运营报表",
+                "permission_keys": [
+                  "operation.report.read",
+                  "operation.report.export"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "rules",
+            "label": "菜单与内容规则",
+            "modules": [
+              {
+                "id": "home-menu",
+                "label": "首页菜单/话题",
+                "permission_keys": [
+                  "school.home_menu.read",
+                  "school.home_menu.write",
+                  "school.home_menu.delete",
+                  "school.home_menu.reorder",
+                  "school.home_menu.settings.update",
+                  "school.home_menu.import"
+                ]
+              },
+              {
+                "id": "blocked-words",
+                "label": "屏蔽词",
+                "permission_keys": [
+                  "school.blocked_word.read",
+                  "school.blocked_word.write",
+                  "school.blocked_word.delete",
+                  "school.blocked_word.reorder",
+                  "school.blocked_word.import"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "school",
+            "label": "学校与成员",
+            "modules": [
+              {
+                "id": "profile",
+                "label": "学校资料与审核策略",
+                "permission_keys": [
+                  "school.profile.read",
+                  "school.profile.update",
+                  "school.review_settings.update"
+                ]
+              },
+              {
+                "id": "users",
+                "label": "本校小程序用户",
+                "permission_keys": [
+                  "school.user.read",
+                  "school.user.status.update"
+                ]
+              },
+              {
+                "id": "members",
+                "label": "后台成员目录",
+                "permission_keys": [
+                  "school.member.read"
+                ]
+              },
+              {
+                "id": "delegation",
+                "label": "推荐权限委派",
+                "permission_keys": [
+                  "school.member.recommendation.assign"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "statistics-advertisements",
+            "label": "统计与消息广告",
+            "modules": [
+              {
+                "id": "statistics",
+                "label": "本校业务统计",
+                "permission_keys": [
+                  "statistics.school.read",
+                  "statistics.school.export"
+                ]
+              },
+              {
+                "id": "message-advertisements",
+                "label": "消息尾部广告",
+                "permission_keys": [
+                  "school.message_advertisement.read",
+                  "school.message_advertisement.manage"
+                ]
+              }
+            ]
+          }
+        ]
+      },
       "permissions": [
         {
           "id": "P01",
