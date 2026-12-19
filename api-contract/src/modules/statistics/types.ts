@@ -37,6 +37,8 @@ export interface Coverage {
   registration_from: string | null
   activity_from: string | null
   activity_through: string | null
+  activity_until?: string
+  activity_status?: 'complete' | 'delayed' | 'unverified' | 'before_coverage' | 'gap' | 'future'
   content: boolean
   registration: boolean
   registration_assignment: boolean

@@ -53,12 +53,13 @@
         "activity": false,
         "reasons": [
           "注册学校归属数据缺失，学校注册统计不可用",
-          "访问数据尚不完整，可能尚未开始记录、更新延迟或部分记录缺失"
+          "活跃采集起点尚未确认"
         ],
         "content_from": "2026-01-01T00:00:00Z",
         "registration_from": "2026-01-01T00:00:00Z",
         "activity_from": null,
-        "activity_through": null
+        "activity_through": null,
+        "activity_status": "unverified"
       },
       "buckets": [
         {

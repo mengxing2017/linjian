@@ -12,6 +12,10 @@ describe('business statistics contract', () => {
       expect(r).toEqual({ id: doc.data.id, ...doc.data.attributes })
       expect(r.summary.active_users).toBeNull()
       expect(r.view).toBe('content')
+      if (name === 'statistics-unavailable') {
+        expect(r.coverage.activity_status).toBe('unverified')
+        expect(r.coverage.activity_until).toBeUndefined()
+      }
     }
   })
   it('keeps platform query explicit and propagates cancellation', async () => {
@@ -23,6 +27,8 @@ describe('business statistics contract', () => {
     expect(request?.signal).toBe(signal)
     expect(r.school_count).toBe(1)
     expect(r.schools).toEqual([])
+    expect(r.coverage.activity_until).toBe(r.window.actual_end_at)
+    expect(r.coverage.activity_status).toBe('complete')
   })
   it('loads school comparisons through bounded server pagination, separate from report metadata', async () => {
     let request: TransportRequest | undefined
