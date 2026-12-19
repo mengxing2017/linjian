@@ -2,6 +2,7 @@ import { PaginationControls } from '../../../shared/pagination-controls'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Empty, Modal, Select, Space, Table, Tag } from 'antd'
 import { useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { formatAdminDateTime } from '../../../shared/format-date'
 import { notifySuccess } from '../../../shared/notify'
 import { useSchoolPermission } from '../workspace/permissions-context'
@@ -88,7 +89,9 @@ export function HotRankingRecommendations({ school }: { school: string }) {
     <Table<HotRankingRecommendation> rowKey="id" dataSource={recommendations.data?.items ?? []}
       loading={recommendations.isFetching} pagination={false} scroll={{ x: 958 }}
       locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={status ? '没有符合筛选条件的推荐' : '暂无推荐记录'} /> }} columns={[
-        { title: '帖子内容', dataIndex: 'post_excerpt', width: 300, ellipsis: true, render: value => value || '帖子内容不可用' },
+        { title: '帖子内容', dataIndex: 'post_excerpt', width: 300, ellipsis: true, render: (value: string | null | undefined, item) => value
+          ? <Link to={`/community/${encodeURIComponent(school)}/posts/${encodeURIComponent(item.post_id)}`}>{value}</Link>
+          : '帖子内容不可用' },
         { title: '顺序', dataIndex: 'priority', width: 64 },
         { title: '状态', width: 132, render: (_, item) => <>
           <Tag color={statuses[item.status].color}>{statuses[item.status].label}</Tag>

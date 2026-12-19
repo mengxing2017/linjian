@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { UnsavedChangesContext } from '../../../shared/unsaved-changes'
 import { PermissionFixture } from '../../../test/permissions'
@@ -37,13 +38,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 function show(page: ReactElement, grants = [read, manage], setUnsaved = vi.fn()) {
-  render(<PermissionFixture role="operator" grants={grants}>
+  render(<MemoryRouter><PermissionFixture role="operator" grants={grants}>
     <UnsavedChangesContext.Provider value={setUnsaved}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         {page}
       </QueryClientProvider>
     </UnsavedChangesContext.Provider>
-  </PermissionFixture>)
+  </PermissionFixture></MemoryRouter>)
 }
 
 it('loads read-only settings without loading recommendations or preview until opened', async () => {
@@ -115,11 +116,23 @@ it('shows post excerpts and recommendation reasons without exposing post IDs', a
   vi.mocked(api.recommendations).mockResolvedValue({ items: [record, { ...record, id: 'other', post_id: 'other-post', post_excerpt: null }] })
   show(<HotRankingRecommendations school="school" />, [read])
   expect(await screen.findByText('帖子正文摘要')).toBeTruthy()
+  expect(screen.getByRole('link', { name: '帖子正文摘要' }).getAttribute('href')).toBe('/community/school/posts/post')
+  expect(screen.getAllByRole('link')).toHaveLength(1)
   expect(screen.getAllByText('校园活动')).toHaveLength(2)
   expect(screen.getByText('帖子内容不可用')).toBeTruthy()
   expect(screen.getAllByRole('columnheader')[0].textContent).toBe('帖子内容')
   expect(screen.queryByText('帖子 ID')).toBeNull()
   expect(screen.queryByText(record.post_id)).toBeNull()
+})
+
+it('opens the original post from the recommendation excerpt for read-only users', async () => {
+  vi.mocked(api.recommendations).mockResolvedValue({ items: [record] })
+  function CurrentLocation() {
+    return <span data-testid="location">{useLocation().pathname}</span>
+  }
+  show(<><HotRankingRecommendations school="school" /><CurrentLocation /></>, [read])
+  fireEvent.click(await screen.findByRole('link', { name: '帖子正文摘要' }))
+  expect(screen.getByTestId('location').textContent).toBe('/community/school/posts/post')
 })
 
 it('resets pagination when switching period and preserves a new recommendation after closing preview', async () => {
