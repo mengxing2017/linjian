@@ -18,6 +18,7 @@ const display = computed(() => allowed.value && session.ready
 const layout = ref(homeTopbarLayout())
 const showBackTop = ref(false)
 const returningTop = ref(false)
+const feedScrolled = ref(false)
 let scrollTop = 0
 let threshold = 480
 let visibilityTurn = 0
@@ -58,10 +59,11 @@ function backTop() {
 onPageScroll(event => {
   if (!visible || !Number.isFinite(event.scrollTop)) return
   scrollTop = Math.max(0, event.scrollTop)
+  feedScrolled.value = scrollTop > layout.value.totalHeight
   showBackTop.value = allowed.value && scrollTop >= threshold
   if (scrollTop === 0) returningTop.value = false
 })
-watch([allowed, () => schoolContext.id], () => { visibilityTurn++; returningTop.value = false; showBackTop.value = false; scrollTop = 0 })
+watch([allowed, () => schoolContext.id], () => { visibilityTurn++; returningTop.value = false; showBackTop.value = false; feedScrolled.value = false; scrollTop = 0 })
 onShow(() => {
   visible = true
   showBackTop.value = allowed.value && scrollTop >= threshold
@@ -71,6 +73,7 @@ onShow(() => {
   uni.createSelectorQuery().selectViewport().scrollOffset(result => {
     if (turn !== visibilityTurn || !visible || !result || Array.isArray(result) || typeof result.scrollTop !== 'number' || !Number.isFinite(result.scrollTop)) return
     scrollTop = result.scrollTop
+    feedScrolled.value = scrollTop > layout.value.totalHeight
     showBackTop.value = allowed.value && scrollTop >= threshold
   }).exec()
 })
@@ -84,6 +87,6 @@ onUnmounted(() => { visible = false; visibilityTurn++; if (pendingMeasure !== un
     <HomeTopbar :school="display" :layout="layout" @search="search" />
     <view class="home-topbar-spacer" :style="{ height: `${layout.totalHeight}px` }" aria-hidden="true" />
     <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
-    <Screen v-if="allowed" ref="screen" initial="feed" home-page :sticky-top="layout.totalHeight" :show-back-top="showBackTop" :returning-top="returningTop" @back-top="backTop" />
+    <Screen v-if="allowed" ref="screen" initial="feed" home-page :sticky-top="layout.totalHeight" :show-back-top="showBackTop" :returning-top="returningTop" :feed-scrolled="feedScrolled" @back-top="backTop" />
   </view>
 </template>

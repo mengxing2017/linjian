@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { previousWindow, windowStart } from './page-window'
 import { watch } from 'vue'
-const props = defineProps<{ page: number; busy?: boolean; anchor?: string; customPosition?: boolean }>()
+const props = defineProps<{ page: number; busy?: boolean; anchor?: string; customPosition?: boolean; suppressPosition?: boolean }>()
 const emit = defineEmits<{ previous: [page: number]; position: [] }>()
 watch(() => props.page, (page, previous) => {
-  if (windowStart(page) === windowStart(previous)) return
+  if (props.suppressPosition || windowStart(page) === windowStart(previous)) return
   if (props.customPosition) { emit('position'); return }
   void uni.pageScrollTo(props.anchor ? { selector: props.anchor, duration: 0 } : { scrollTop: 0, duration: 0 })
 })

@@ -2,7 +2,7 @@
 import AuthorAvatar from '../../AuthorAvatar.vue'
 import VerificationBadges from '../../VerificationBadges.vue'
 import EmojiText from '../../../../shared/emoji/EmojiText.vue'
-import { computed } from 'vue'
+import { computed, inject, type ComputedRef } from 'vue'
 import { formatContentTime, formatContentTimestamp } from '../../../../shared/content-date'
 import { useContentClock } from '../../../../shared/use-content-clock'
 import { isPersonallyHidden, type HotPostSummary, type PostListItem as CommunityPost } from '../../api'
@@ -10,15 +10,17 @@ import { postFeedCopy, postFeedStatus, postFeedTags, placeholderFeedPost } from 
 import AppIcon from '../../../../shared/AppIcon.vue'
 import PostGallery from '../../../media/PostGallery.vue'
 import PostActions from '../post-actions/PostActions.vue'
-const props = withDefaults(defineProps<{ post?: CommunityPost; compact?: HotPostSummary; school?: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; uncertain?: boolean; showTags?: boolean }>(), { post: () => placeholderFeedPost(), school: '' })
+const props = withDefaults(defineProps<{ post?: CommunityPost; feedId?: string; compact?: HotPostSummary; school?: string; userId?: string; mine?: boolean; busy?: boolean; error?: string; uncertain?: boolean; showTags?: boolean }>(), { post: () => placeholderFeedPost(), school: '' })
+const feed = inject<ComputedRef<Map<string, CommunityPost>>>('linjian:feed-posts')
+const post = computed(() => (props.feedId && feed?.value.get(props.feedId)) || props.post)
 const now = useContentClock()
 const emit = defineEmits<{ open: [post: CommunityPost]; 'open-compact': [post: HotPostSummary]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; more: [post: CommunityPost]; restore: [post: CommunityPost]; 'open-author': [author: string] }>()
 const rankIcon = (rank: number) => rank === 1 ? 'hot-first' : rank === 2 ? 'hot-second' : rank === 3 ? 'hot-third' : 'following'
-function openAuthor() { if (props.post.author_id) emit('open-author', props.post.author_id) }
-const status = computed(() => !isPersonallyHidden(props.post) && props.mine && props.userId && props.post.author_id === props.userId ? postFeedStatus(props.post) : '')
-const copy = computed(() => isPersonallyHidden(props.post) ? { title: '', summary: '' } : postFeedCopy(props.post))
-const tags = computed(() => postFeedTags(props.showTags && !isPersonallyHidden(props.post) ? props.post.tags : []))
-const publishedDate = computed(() => isPersonallyHidden(props.post) ? '' : formatContentTime(props.post.display_published_at, new Date(now.value)))
+function openAuthor() { if (post.value.author_id) emit('open-author', post.value.author_id) }
+const status = computed(() => !isPersonallyHidden(post.value) && props.mine && props.userId && post.value.author_id === props.userId ? postFeedStatus(post.value) : '')
+const copy = computed(() => isPersonallyHidden(post.value) ? { title: '', summary: '' } : postFeedCopy(post.value))
+const tags = computed(() => postFeedTags(props.showTags && !isPersonallyHidden(post.value) ? post.value.tags : []))
+const publishedDate = computed(() => isPersonallyHidden(post.value) ? '' : formatContentTime(post.value.display_published_at, new Date(now.value)))
 </script>
 <template>
   <view v-if="compact" class="feed-card compact-card" role="button" :aria-label="`第${compact.rank}名 ${compact.display_label}`" @tap="emit('open-compact', compact)">
