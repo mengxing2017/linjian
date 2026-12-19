@@ -81,6 +81,8 @@ page {
   padding-bottom: 60rpx;
 }
 .root-page {
+  min-height: 100vh;
+  box-sizing: border-box;
   padding-bottom: calc(138rpx + env(safe-area-inset-bottom));
 }
 .heading {

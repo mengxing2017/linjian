@@ -61,7 +61,7 @@ it('renders an adjacent accessible search control and reacts to school changes w
   mounted.unmount()
 })
 
-function pageSetup() {
+function pageSetup(unavailable = false, windowHeight?: number) {
   const show: (() => void)[] = []
   const hide: (() => void)[] = []
   const ready: (() => void)[] = []
@@ -69,15 +69,16 @@ function pageSetup() {
   const allowed = ref(true)
   const schoolContext = reactive<{ loaded: boolean; school: { name: string; short_name?: string } | undefined }>({ loaded: true, school: { name: '当前学校' } })
   const navigate = vi.fn()
-  const info = vi.fn(() => ({ windowWidth: 390, statusBarHeight: 47 }))
+  const info = vi.fn((): { windowWidth: number; statusBarHeight: number; windowHeight?: number } => ({ windowWidth: 390, statusBarHeight: 47, windowHeight }))
   const system = vi.fn(() => ({ windowWidth: 320, statusBarHeight: 20 }))
   const capsule = vi.fn(() => ({ top: 54, bottom: 86, height: 32, left: 297, right: 383 }))
+  if (unavailable) for (const measure of [info, capsule]) measure.mockImplementation(() => { throw new Error('unsupported') })
   const onResize = vi.fn()
   const offResize = vi.fn()
   const pageScrollTo = vi.fn()
   vi.stubGlobal('uni', { pageScrollTo, getWindowInfo: info, getSystemInfoSync: system, getMenuButtonBoundingClientRect: capsule, onWindowResize: onResize, offWindowResize: offResize })
   const page = component(new URL('../src/pages/tabs/home.vue', import.meta.url), {
-    '../../shared/PageStatus.vue': { default: defineComponent({ setup: () => () => h('view') }) },
+    './TabPending.vue': { default: defineComponent({ setup: () => () => h('view') }) },
     '@dcloudio/uni-app': { onPageScroll: (callback: (event: { scrollTop: number }) => void) => scroll.push(callback), onShow: (callback: () => void) => show.push(callback), onHide: (callback: () => void) => hide.push(callback), onReady: (callback: () => void) => ready.push(callback) },
     '../../features/school-context/theme': { schoolThemeStyle: () => '' },
     '../../features/school-context/school-display-cache': { visibleSchoolDisplay: () => undefined },
@@ -120,8 +121,7 @@ it('passes measured navigation height and returns to absolute top without reload
 })
 
 it('uses the window-based threshold and honors reduced motion', async () => {
-  const state = pageSetup()
-  state.info.mockReturnValue({ windowWidth: 390, statusBarHeight: 47, windowHeight: 900 } as ReturnType<typeof state.info>)
+  const state = pageSetup(false, 900)
   vi.stubGlobal('matchMedia', () => ({ matches: true }))
   state.show()
   await new Promise(resolve => setTimeout(resolve, 0))
@@ -194,7 +194,7 @@ it('defers remeasure off the show critical path and ignores hidden or unmounted 
   state.hide()
   resize()
   state.ready()
-  expect(state.info).not.toHaveBeenCalled()
+  expect(state.info).toHaveBeenCalledOnce()
   const button = findAll(state.mounted.root, target => target.props['aria-label'] === '搜索帖子')[0]
   tap(button)
   expect(state.navigate).not.toHaveBeenCalled()
@@ -209,13 +209,11 @@ it('defers remeasure off the show critical path and ignores hidden or unmounted 
   expect(state.offResize).toHaveBeenCalledExactlyOnceWith(resize)
   resize()
   await flush()
-  expect(state.info).toHaveBeenCalledOnce()
+  expect(state.info).toHaveBeenCalledTimes(2)
 })
 
 it('uses safe defaults when device APIs fail', async () => {
-  const state = pageSetup()
-  state.info.mockImplementation(() => { throw new Error('unsupported') })
-  state.capsule.mockImplementation(() => { throw new Error('unsupported') })
+  const state = pageSetup(true)
   state.show()
   await new Promise(resolve => setTimeout(resolve, 0))
   await nextTick()
@@ -240,7 +238,7 @@ it('limits custom top navigation to home and messages and preserves native navig
 it('coalesces initial show and ready and reuses layout until resize', async () => {
   const state = pageSetup()
   state.show(); state.ready(); state.show()
-  expect(state.info).not.toHaveBeenCalled()
+  expect(state.info).toHaveBeenCalledOnce()
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(state.info).toHaveBeenCalledOnce()
   state.hide(); state.show(); state.ready()

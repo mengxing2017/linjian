@@ -9,8 +9,8 @@ import HomeTopbar from '../../features/school-context/HomeTopbar.vue'
 import { homeTopbarLayout } from '../../shared/home-topbar-layout'
 import { navigate } from '../../shared/use-page'
 import { useProtectedScreen } from '../../app/page-lifecycle'
-import PageStatus from '../../shared/PageStatus.vue'
-const { screen, allowed, checking, error, retry } = useProtectedScreen(true)
+import TabPending from './TabPending.vue'
+const { screen, allowed, error, retry } = useProtectedScreen(true)
 import Screen from '../../features/community/Feed.vue'
 const display = computed(() => allowed.value && session.ready
   ? visibleSchoolDisplay(session.user?.id, session.user?.bound_school_id ?? '') ?? (schoolContext.loaded ? schoolContext.school : undefined)
@@ -35,6 +35,7 @@ function measureTopbar() {
   threshold = typeof height === 'number' && Number.isFinite(height) && height > 0 ? Math.max(480, height * .8) : 480
   showBackTop.value = visible && allowed.value && scrollTop >= threshold
   try { capsule = uni.getMenuButtonBoundingClientRect() } catch { capsule = undefined }
+  if (!window && !capsule) return
   const next = homeTopbarLayout(window, capsule)
   if (next.statusBarHeight !== layout.value.statusBarHeight || next.rowHeight !== layout.value.rowHeight || next.rightInset !== layout.value.rightInset) layout.value = next
   measured = true
@@ -77,6 +78,7 @@ onShow(() => {
     showBackTop.value = allowed.value && scrollTop >= threshold
   }).exec()
 })
+measureTopbar()
 onReady(scheduleMeasure)
 onHide(() => { visible = false; visibilityTurn++; returningTop.value = false; showBackTop.value = false; if (pendingMeasure !== undefined) { globalThis.clearTimeout(pendingMeasure); pendingMeasure = undefined } })
 uni.onWindowResize?.(onWindowResize)
@@ -86,7 +88,7 @@ onUnmounted(() => { visible = false; visibilityTurn++; if (pendingMeasure !== un
   <view class="root-page" :style="schoolThemeStyle(display)">
     <HomeTopbar :school="display" :layout="layout" @search="search" />
     <view class="home-topbar-spacer" :style="{ height: `${layout.totalHeight}px` }" aria-hidden="true" />
-    <PageStatus v-if="!allowed" :busy="checking" :error="error" @retry="retry" />
+    <TabPending v-if="!allowed" :error="error" @retry="retry" />
     <Screen v-if="allowed" ref="screen" initial="feed" home-page :sticky-top="layout.totalHeight" :show-back-top="showBackTop" :returning-top="returningTop" :feed-scrolled="feedScrolled" @back-top="backTop" />
   </view>
 </template>

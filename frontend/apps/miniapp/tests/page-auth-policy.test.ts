@@ -25,6 +25,7 @@ const publicPages = ['pages/user/login', 'pages/user/onboarding', 'pages/user/ca
 const contextualPages = ['pages/user/policy']
 const protectedPages = routes.filter(page => !publicPages.includes(page.path) && !contextualPages.includes(page.path))
 const PageStatus = component(new URL('../src/shared/PageStatus.vue', import.meta.url))
+const TabPending = component(new URL('../src/pages/tabs/TabPending.vue', import.meta.url))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -68,7 +69,7 @@ function pageFor(path: string) {
   for (const match of source.matchAll(/import (\w+) from '([^']+\.vue)'/g)) {
     const [, name, dependency] = match
     const business = ['Screen', 'Search', 'Feed'].includes(name)
-    dependencies[dependency] = { default: name === 'PageStatus' ? PageStatus : defineComponent({
+    dependencies[dependency] = { default: name === 'PageStatus' ? PageStatus : name === 'TabPending' ? TabPending : defineComponent({
       setup: (_props, { expose }) => {
         if (business) mountedBusiness()
         expose({ show })
@@ -78,6 +79,14 @@ function pageFor(path: string) {
   }
   return { mounted: mount(component(url, dependencies)), show, mountedBusiness }
 }
+
+it.each(protectedPages.filter(page => page.path.startsWith('pages/tabs/')))('renders a non-private first frame before starting authentication on $path', ({ path }) => {
+  const page = pageFor(path)
+  expect(text(page.mounted.root)).toContain('正在加载…')
+  expect(page.mountedBusiness).not.toHaveBeenCalled()
+  expect(state.restore).not.toHaveBeenCalled()
+  page.mounted.unmount()
+})
 
 it.each(protectedPages)('denies visitor content and business loading on $path', async ({ path }) => {
   const page = pageFor(path)

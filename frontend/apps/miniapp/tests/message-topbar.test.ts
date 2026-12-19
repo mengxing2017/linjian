@@ -52,7 +52,7 @@ function setup(authorized = true) {
     '../../features/school-context/theme': { schoolTheme: {} },
     '../../features/direct-messages/topbar-layout': { messageTopbarLayout },
     '../../app/page-lifecycle': { useProtectedScreen: () => ({ screen: shallowRef(), allowed, checking: ref(false), error: ref(''), retry: vi.fn() }) },
-    '../../shared/PageStatus.vue': { default: defineComponent({ setup: () => () => h('view', { class: 'page-status' }, '登录状态检查') }) },
+    './TabPending.vue': { default: defineComponent({ setup: () => () => h('view', { class: 'page-status' }, '登录状态检查') }) },
     '../../features/direct-messages/MessageCenter.vue': { default: defineComponent({ props: ['topbar'], setup: props => () => h('view', { class: 'screen-layout', layout: props.topbar }) }) },
   })
   const mounted = mount(page)
@@ -63,10 +63,12 @@ function setup(authorized = true) {
 
 it('measures on show and ready, updates on resize, and ignores hidden or unmounted measurements', async () => {
   const page = setup()
+  const first = page.layout()
   page.hooks.show.forEach(callback => callback()); await nextTick()
   expect(page.layout()).toMatchObject({ statusBarHeight: 47, rowHeight: 46, totalHeight: 93, rightInset: 101 })
+  expect(page.layout()).toBe(first)
   page.hooks.ready.forEach(callback => callback())
-  expect(page.getWindowInfo).toHaveBeenCalledTimes(2)
+  expect(page.getWindowInfo).toHaveBeenCalledTimes(3)
   const resize = page.onWindowResize.mock.calls[0][0]
   page.getWindowInfo.mockReturnValue({ windowWidth: 320, statusBarHeight: 24 })
   page.getMenuButtonBoundingClientRect.mockReturnValue({ top: 28, bottom: 60, height: 32, left: 227, right: 313 })
@@ -74,21 +76,22 @@ it('measures on show and ready, updates on resize, and ignores hidden or unmount
   expect(page.layout()).toMatchObject({ statusBarHeight: 24, totalHeight: 68, filterInHeader: false })
   page.hooks.hide.forEach(callback => callback())
   resize()
-  expect(page.getWindowInfo).toHaveBeenCalledTimes(3)
+  expect(page.getWindowInfo).toHaveBeenCalledTimes(4)
   page.getAppBaseInfo.mockReturnValue({ hostFontSizeSetting: 24 })
   page.hooks.show.forEach(callback => callback()); await nextTick()
   expect(page.layout()).toMatchObject({ fontScale: 1.5, filterInHeader: false })
   page.unmount()
   expect(page.offWindowResize).toHaveBeenCalledExactlyOnceWith(resize)
   resize()
-  expect(page.getWindowInfo).toHaveBeenCalledTimes(4)
+  expect(page.getWindowInfo).toHaveBeenCalledTimes(5)
 })
 
-it('falls back when measurement APIs throw without blocking the protected page', async () => {
+it('retains the valid first-frame layout if subsequent measurements fail', async () => {
   const page = setup()
+  const first = page.layout()
   for (const method of [page.getWindowInfo, page.getMenuButtonBoundingClientRect, page.getAppBaseInfo]) method.mockImplementation(() => { throw new Error('unsupported') })
   page.hooks.show.forEach(callback => callback()); await nextTick()
-  expect(page.layout()).toEqual(messageTopbarLayout())
+  expect(page.layout()).toBe(first)
 })
 
 it('keeps authentication status below the safe area when the custom header is not yet available', async () => {
