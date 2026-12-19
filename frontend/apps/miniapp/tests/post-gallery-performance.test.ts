@@ -57,6 +57,24 @@ it('mounts no private image components offscreen and preserves all image slots',
   expect(state.created).toHaveBeenCalledTimes(6)
   state.mounted.unmount()
 })
+
+it('does not re-observe equal arrays and keeps unchanged slots on reorder and replacement', async () => {
+  const state = setup()
+  const images = () => findAll(state.mounted.root, node => node.props.class === 'private-image')
+  state.observers[0].callback?.({ intersectionRatio: 1 })
+  await nextTick()
+  const initial = images()
+  state.mounted.props.sources = ['1', '2', '3']
+  await nextTick()
+  expect(images()[0]).toBe(initial[0])
+  state.mounted.props.sources = ['3', '1', '4']
+  await nextTick()
+  expect(images()[0]).toBe(initial[2])
+  expect(images()[1]).toBe(initial[0])
+  expect(state.created).toHaveBeenCalledTimes(4)
+  expect(state.createIntersectionObserver).toHaveBeenCalledTimes(1)
+  state.mounted.unmount()
+})
 it('rejects hidden, stale-school and unmounted visibility callbacks', async () => {
   const state = setup()
   state.hide()

@@ -51,7 +51,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   })
   const card = defineComponent({ props: ['feedId', 'mine', 'showTags'], setup: props => {
     const feed = inject<ComputedRef<Map<string, { content: string }>>>('linjian:feed-posts')!
-    return () => h('view', { class: 'test-card', 'data-mine': props.mine, 'data-show-tags': props.showTags }, feed.value.get(props.feedId)?.content)
+    return () => h('view', { class: 'test-card', 'data-mine': props.mine, 'data-show-tags': props.showTags, 'data-post': feed.value.get(props.feedId) }, feed.value.get(props.feedId)?.content)
   } })
   const requireSchool = vi.fn().mockResolvedValue(true)
   const posts = vi.fn(async (_school: string, query: { page: number }) => ({
@@ -103,6 +103,25 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
 
 const feedCacheKey = 'linjian:miniapp:home-feed:v1'
 const cachedPost = { id: 'cached', school_id: 'school', title: '标题', excerpt: '缓存帖子', audit_status: 'approved', visibility: 'visible', audience: 'public', tags: [], image_previews: [] }
+
+it.each([{ homePage: true }, { initial: 'following', lockedMode: true }])('preserves the rendered window and row references on an equal warm refresh: %j', async props => {
+  const { mounted, posts } = setup(undefined, props)
+  const cards = () => findAll(mounted.root, node => node.props.class === 'test-card')
+  await mounted.exposed.value.show(); await nextTick()
+  await mounted.exposed.value.loadMore(); await nextTick()
+  const original = cards().map(node => node.props['data-post'])
+  expect(original).toHaveLength(2)
+  mounted.exposed.value.hide()
+  await mounted.exposed.value.show(); await nextTick()
+  expect(posts).toHaveBeenCalledTimes(3)
+  expect(cards()).toHaveLength(2)
+  expect(cards().every((node, index) => node.props['data-post'] === original[index])).toBe(true)
+  await mounted.exposed.value.refresh(); await nextTick()
+  expect(cards()).toHaveLength(2)
+  expect(cards().every((node, index) => node.props['data-post'] === original[index])).toBe(true)
+  expect(uni.pageScrollTo).not.toHaveBeenCalled()
+  mounted.unmount()
+})
 
 it('renders the cached home feed before a silent refresh and persists the fresh first page', async () => {
   const state = setup()

@@ -21,6 +21,7 @@ function setup() {
   const clearScope = vi.fn(() => callbacks.forEach((callback) => callback()))
   const previewImage = vi.fn(), showToast = vi.fn()
   const releaseImages = vi.fn()
+  const retainImage = vi.fn().mockReturnValue(true), invalidateImage = vi.fn()
   let hide = () => {}, show = () => {}
   vi.stubGlobal('uni', { previewImage, showToast })
   const image = component(new URL('../src/features/media/PrivateImage.vue', import.meta.url), {
@@ -28,7 +29,7 @@ function setup() {
       onHide: (callback: () => void) => { hide = callback },
       onShow: (callback: () => void) => { show = callback },
     },
-    './files': { imagePath, releaseImages, invalidateImage: vi.fn() },
+    './files': { imagePath, releaseImages, invalidateImage, retainImage },
     '../school-context/context': {
       onScopeChange: (callback: () => void) => {
         callbacks.add(callback)
@@ -37,7 +38,7 @@ function setup() {
       clearScope,
     },
   })
-  return { image, imagePath, callbacks, clearScope, previewImage, showToast, releaseImages, hide: () => hide(), show: () => show() }
+  return { image, imagePath, callbacks, clearScope, previewImage, showToast, releaseImages, retainImage, invalidateImage, hide: () => hide(), show: () => show() }
 }
 
 async function settle() {
@@ -167,21 +168,22 @@ it('uses a bounded contain slot for upload previews through loading, errors and 
   mounted.unmount()
 })
 
-it('does not open a late preview on another page and reloads when the page returns', async () => {
+it('does not open a late preview on another page and retains the image when the page returns', async () => {
   const { image, imagePath, previewImage, hide, show } = setup()
   const mounted = mount(image, { school: 'school', source: 'image', variant: 'feed' })
   await settle()
   let finish!: (path: string) => void
   imagePath.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
-  tap(findAll(mounted.root, target => target.type === 'image')[0])
+  const rendered = findAll(mounted.root, target => target.type === 'image')[0]
+  tap(rendered)
   hide()
   finish('/late-original')
   await settle()
   expect(previewImage).not.toHaveBeenCalled()
   show()
   await settle()
-  expect(imagePath).toHaveBeenCalledTimes(3)
-  expect(findAll(mounted.root, target => target.type === 'image')[0].props.src).toBe('/private/image')
+  expect(imagePath).toHaveBeenCalledTimes(2)
+  expect(findAll(mounted.root, target => target.type === 'image')[0]).toBe(rendered)
   mounted.unmount()
 })
 
@@ -211,17 +213,43 @@ it('uses the feed slot during load and failure, retries download/decode failures
   tap(findAll(mounted.root, (target) => target.props.role === 'button')[0])
   await settle()
   const rendered = findAll(mounted.root, (target) => target.type === 'image')[0]
-  ;(rendered.props.onError as () => void)()
-  await nextTick()
+  imagePath.mockRejectedValueOnce(new Error('invalid file'))
+  failImage(rendered)
+  await settle()
   expect(
     findAll(mounted.root, (target) => String(target.props.class).includes('feed-placeholder')),
   ).toHaveLength(1)
   tap(findAll(mounted.root, (target) => target.props.role === 'button')[0])
   await settle()
-  expect(imagePath).toHaveBeenCalledTimes(3)
+  expect(imagePath).toHaveBeenCalledTimes(4)
   expect(findAll(mounted.root, (target) => target.type === 'image')).toHaveLength(1)
   mounted.unmount()
   expect(callbacks.size).toBe(0)
+})
+
+function failImage(rendered: { props: Record<string, unknown> }) {
+  ;(rendered.props.onError as (event: unknown) => void)({ currentTarget: { dataset: { attempt: rendered.props['data-attempt'] } } })
+}
+
+it('keeps the displayed node when the preview list changes and reloads only an evicted file', async () => {
+  const { image, imagePath, retainImage, invalidateImage, hide, show } = setup()
+  const mounted = mount(image, { school: 'school', source: 'first', sources: ['first', 'second'], gallery: true })
+  await settle()
+  const displayed = () => findAll(mounted.root, target => target.type === 'image')[0]
+  const initial = displayed()
+  mounted.props.sources = ['third', 'first']
+  await nextTick()
+  expect(displayed()).toBe(initial)
+  expect(displayed().props['aria-label']).toContain('第 2 张')
+  expect(imagePath).toHaveBeenCalledTimes(1)
+  retainImage.mockReturnValueOnce(false)
+  imagePath.mockResolvedValueOnce('/recovered/image')
+  hide(); show(); await settle()
+  expect(displayed().props.src).toBe('/recovered/image')
+  failImage(initial)
+  expect(invalidateImage).not.toHaveBeenCalled()
+  expect(imagePath).toHaveBeenCalledTimes(2)
+  mounted.unmount()
 })
 
 it('ignores stale image successes and security errors after switching schools', async () => {
