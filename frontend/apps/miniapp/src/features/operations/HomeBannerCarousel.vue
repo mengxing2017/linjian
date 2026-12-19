@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onUnmounted, watch } from 'vue'
+import { ref, computed, getCurrentInstance, inject, shallowReactive, onUnmounted, watch } from 'vue'
 import { operationsApi, MAX_HOME_BANNERS, HOME_BANNER_RATIO, HOME_BANNER_INTERVAL, HOME_BANNER_DURATION, type OperationResource } from './api'
 import { uuid } from './policy'
 import { bannerImageKey, bannerImagePath, releaseImages, removeBannerImage } from '../media/files'
@@ -14,6 +14,11 @@ const props = defineProps<{ banners: OperationResource[]; active: boolean; entry
 const items = ref<OperationResource[]>([]), paths = ref<Record<string, string>>({}), index = ref(0), touching = ref(false)
 const bannerStates = ref<Record<string, 'loading' | 'rendering' | 'ready' | 'failed'>>({})
 const bannerAttempts = ref<Record<string, number>>({})
+const retained = shallowReactive<Record<string, { path: string; attempt: number; item: OperationResource; until: number; owner?: object }>>({})
+const feedSwitching = inject('linjian:feed-switching', ref(false))
+const bannerSwitching = inject('linjian:banner-switching', ref(false))
+const instance = getCurrentInstance()
+let pendingImage: { item: OperationResource; event: unknown } | undefined
 const exposed = new Set<string>(), owners = new Map<string, object>()
 let generation = 0, lastEntry = -1, cycle = '', timer: ReturnType<typeof globalThis.setTimeout> | undefined
 let advanceTimer: ReturnType<typeof globalThis.setTimeout> | undefined
@@ -42,8 +47,19 @@ function scheduleAdvance() {
   }, HOME_BANNER_INTERVAL)
 }
 function owner(id: string) { let value = owners.get(id); if (!value) { value = {}; owners.set(id, value) }; return value }
+function releaseRetained(id: string) {
+  const old = retained[id]
+  if (!old) return
+  delete retained[id]
+  if (old.owner) releaseImages(old.owner)
+}
+const retainedResources = computed(() => Object.values(retained).map(layer => layer.item))
+defineExpose({ retainedResources })
 function reset() {
   generation++; if (timer) globalThis.clearTimeout(timer)
+  pendingImage = undefined
+  bannerSwitching.value = false
+  Object.keys(retained).forEach(releaseRetained)
   stopAdvance(); queuedRetry = undefined
   const layer = props.overlay.state.value
   if (layer.kind === 'bannerPreview') props.overlay.closeBanner(layer.id)
@@ -61,11 +77,20 @@ function reconcile() {
   for (const old of before) {
     const replacement = next.find(item => item.id === old.id)
     if (!replacement || bannerImageKey(old) !== bannerImageKey(replacement)) {
+      if (!replacement?.image_url || !current(old)) releaseRetained(old.id)
+      const previousOwner = owners.get(old.id)
+      if (replacement?.image_url && current(old) && paths.value[old.id] && bannerStates.value[old.id] === 'ready') {
+        releaseRetained(old.id)
+        retained[old.id] = { item: old, path: paths.value[old.id], attempt: bannerAttempts.value[old.id], owner: previousOwner, until: now() + 15_000 }
+      } else if (previousOwner) releaseImages(previousOwner)
       bannerAttempts.value[old.id] = (bannerAttempts.value[old.id] ?? 0) + 1
       delete paths.value[old.id]; delete bannerStates.value[old.id]
-      const value = owners.get(old.id); if (value) releaseImages(value); owners.delete(old.id)
+      owners.delete(old.id)
       props.overlay.closeBanner(old.id)
     }
+  }
+  for (const layer of Object.values(retained)) {
+    if (layer.until <= now() || !current(layer.item) || !next.some(item => item.id === layer.item.id)) releaseRetained(layer.item.id)
   }
   items.value = next
   keepSelection(anchor, previous); expire()
@@ -84,6 +109,7 @@ function syncImages() {
   if (!props.active) return
   const previous = items.value[(index.value + items.value.length - 1) % items.value.length]
   const keep = new Set([selectedBanner.value?.id, nextBanner.value?.id, previous?.id, previewBanner.value?.id])
+  for (const id of Object.keys(retained)) if (!keep.has(id)) releaseRetained(id)
   for (const [id, value] of owners) {
     if (keep.has(id)) continue
     releaseImages(value); owners.delete(id); delete paths.value[id]; delete bannerStates.value[id]
@@ -108,9 +134,26 @@ function validBannerEvent(v: OperationResource, event: unknown) {
 }
 function imageLoaded(v: OperationResource, event: unknown) {
   if (!validBannerEvent(v, event) || bannerStates.value[v.id] !== 'rendering') return
+  if (retained[v.id] && feedSwitching.value) { pendingImage = { item: v, event }; return }
+  const old = retained[v.id]
+  if (old) bannerSwitching.value = true
   bannerStates.value = { ...bannerStates.value, [v.id]: 'ready' }
-  expose(); loadNextImage()
+  const turn = generation
+  if (old) void instance?.proxy?.$nextTick().then(() => {
+    if (turn !== generation) return
+    if (retained[v.id]?.attempt === old.attempt && validBannerEvent(v, event)) releaseRetained(v.id)
+    bannerSwitching.value = false
+    loadNextImage()
+  })
+  else loadNextImage()
+  expose()
 }
+watch(feedSwitching, active => {
+  if (active || !pendingImage) return
+  const loaded = pendingImage
+  pendingImage = undefined
+  imageLoaded(loaded.item, loaded.event)
+})
 function imageFailed(v: OperationResource, event: unknown) {
   if (!validBannerEvent(v, event) || !['rendering', 'ready'].includes(bannerStates.value[v.id] ?? '')) return
   removeBannerImage(schoolContext.id, v)
@@ -172,14 +215,15 @@ function keepSelection(id: string | undefined, previous: number) {
 }
 function expire() {
   if (timer) globalThis.clearTimeout(timer)
-  const deadlines = items.value.map(v => v.ends_at ? Date.parse(v.ends_at) : Infinity).filter(v => v > now() && Number.isFinite(v))
+  const deadlines = [...items.value, ...retainedResources.value].map(v => v.ends_at ? Date.parse(v.ends_at) : Infinity)
+    .concat(Object.values(retained).map(layer => layer.until)).filter(deadline => deadline > now() && Number.isFinite(deadline))
   if (deadlines.length) timer = globalThis.setTimeout(() => {
     if (!props.active) return
     reconcile();
   }, Math.min(Math.min(...deadlines) - now() + 10, 2147483647))
 }
 function click(v: OperationResource, fromImage = true) {
-  if (!live() || !current(v) || props.overlay.obscured.value || (fromImage && swiped) || selectedBanner.value?.id !== v.id || bannerStates.value[v.id] !== 'ready' || !paths.value[v.id]) return
+  if (!live() || !current(v) || retained[v.id] || props.overlay.obscured.value || (fromImage && swiped) || selectedBanner.value?.id !== v.id || bannerStates.value[v.id] !== 'ready' || !paths.value[v.id]) return
   const action = v.action
   if (action?.kind === 'none' || (action?.kind === 'internal_page' && action.page === 'feed')) {
     if (props.overlay.openBanner(v.id)) metric(v, 'click')
@@ -200,25 +244,36 @@ function click(v: OperationResource, fromImage = true) {
 watch(() => props.overlay.state.value, syncImages)
 watch([selectedBanner, nextBanner, canAdvance], scheduleAdvance)
 watch([() => props.banners, () => props.active, () => props.entry, () => props.offset], reconcile, { immediate: true, flush: 'sync' })
+function layers(v: OperationResource) {
+  const old = retained[v.id], state = bannerStates.value[v.id]
+  const output: { path: string; attempt: number; pending: boolean }[] = []
+  if (old) output.push({ path: old.path, attempt: old.attempt, pending: false })
+  if (paths.value[v.id] && (state === 'rendering' || state === 'ready')) output.push({ path: paths.value[v.id], attempt: bannerAttempts.value[v.id], pending: !!old && state !== 'ready' })
+  return output
+}
 onUnmounted(reset)
 </script>
 <template>
   <view>
     <swiper v-if="items.length" class="home-banners" :style="{ height: bannerHeight }" :circular="items.length > 1" :indicator-dots="items.length > 1" :duration="HOME_BANNER_DURATION" :current="index" @change="changed" @touchstart="touchStart" @touchmove="touchMove" @touchend="touchEnd" @touchcancel="touchEnd">
-      <swiper-item v-for="v in items" :key="v.id">
-        <image v-if="paths[v.id] && bannerStates[v.id] !== 'failed' && bannerStates[v.id] !== 'loading'" :key="bannerAttempts[v.id]" :src="paths[v.id]" :alt="v.title" :data-generation="generation" :data-attempt="bannerAttempts[v.id]" mode="aspectFit" class="banner-image" @load="imageLoaded(v, $event)" @error="imageFailed(v, $event)" @tap.stop="click(v)" />
-        <view v-else class="banner-placeholder"><text>{{ bannerStates[v.id] === 'failed' ? '广告图片加载失败' : '广告图片加载中…' }}</text><button v-if="bannerStates[v.id] === 'failed'" size="mini" @tap.stop="retryBanner(v)">重试广告图片</button></view>
+      <swiper-item v-for="v in items" :key="v.id" class="banner-slide">
+        <image v-for="layer in layers(v)" :key="layer.attempt" :src="layer.path" :alt="v.title" :data-generation="generation" :data-attempt="layer.attempt" mode="aspectFit" class="banner-image" :class="{ 'banner-pending': layer.pending }" @load="imageLoaded(v, $event)" @error="imageFailed(v, $event)" @tap.stop="click(v)" />
+        <view v-if="!layers(v).length" class="banner-placeholder"><text>{{ bannerStates[v.id] === 'failed' ? '广告图片加载失败' : '广告图片加载中…' }}</text><button v-if="bannerStates[v.id] === 'failed'" size="mini" @tap.stop="retryBanner(v)">重试广告图片</button></view>
+        <button v-else-if="retained[v.id] && bannerStates[v.id] === 'failed'" class="banner-retry" size="mini" @tap.stop="retryBanner(v)">重试广告图片</button>
       </swiper-item>
     </swiper>
     <view v-if="selectedBanner && selectedBanner.action?.kind === 'internal_page' && selectedBanner.action.page === 'post'" class="banner-action">
-      <text class="action-text">{{ selectedBanner.title }}</text><button class="action-button lj-button--multiline" size="mini" :disabled="selectedBanner.action_available === false" @tap.stop="click(selectedBanner, false)">{{ selectedBanner.action_available === false ? '目标内容已不可用' : '查看详情' }}</button>
+      <text class="action-text">{{ selectedBanner.title }}</text><button class="action-button lj-button--multiline" size="mini" :disabled="selectedBanner.action_available === false || !!retained[selectedBanner.id]" @tap.stop="click(selectedBanner, false)">{{ selectedBanner.action_available === false ? '目标内容已不可用' : '查看详情' }}</button>
     </view>
     <BannerPreview v-if="previewBanner && paths[previewBanner.id]" :key="previewBanner.id" :source="paths[previewBanner.id]" :title="previewBanner.title" @close="props.overlay.closeBanner(previewBanner.id)" />
   </view>
 </template>
 <style scoped>
 .home-banners { width: 100%; background: #f3f4f6; border-radius: var(--linjian-radius-card); overflow: hidden; margin-bottom: 12rpx; }
-.banner-image { width: 100%; height: 100%; }
+.banner-slide { position: relative; }
+.banner-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+.banner-pending { opacity: 0; pointer-events: none; }
+.banner-retry { position: absolute; bottom: 8px; right: 8px; }
 .banner-placeholder { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8rpx; font-size: 24rpx; }
 .banner-action { display: flex; align-items: center; gap: 16rpx; margin-bottom: 12rpx; }
 .banner-action .action-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }

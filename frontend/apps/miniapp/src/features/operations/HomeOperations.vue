@@ -20,6 +20,7 @@ const { active, entry, offset, snapshot, show: showDisplay, hide: hideDisplay, r
 })
 const cachedBanners = shallowRef<OperationResource[]>([])
 const banners = computed(() => snapshot.value?.banners ?? cachedBanners.value)
+const carousel = shallowRef<InstanceType<typeof HomeBannerCarousel>>()
 const shortcuts = shallowRef<InstanceType<typeof HomeShortcuts>>()
 const entriesVisible = ref(false), servicesVisible = ref(false)
 const autoEnabled = ref(true)
@@ -42,16 +43,17 @@ function hide() { overlay.reset(); hideDisplay(); cachedBanners.value = []; shor
 const stop = onScopeChange(hide)
 watch(() => session.user?.id, hide, { flush: 'sync' })
 watch(() => snapshot.value?.banners, value => {
-  if (!value) return
-  writeCachedBanners(schoolContext.id, value)
-  pruneBannerImages(schoolContext.id, value)
+  if (value) writeCachedBanners(schoolContext.id, value)
 }, { flush: 'sync' })
+watch([() => snapshot.value?.banners, () => carousel.value?.retainedResources], ([value, retained]) => {
+  if (value) pruneBannerImages(schoolContext.id, [...value, ...retained ?? []])
+}, { flush: 'post' })
 onUnmounted(() => { stop(); hide() })
 defineExpose({ show, hide, refresh, obscured: overlay.obscured })
 </script>
 <template>
   <view>
-    <HomeBannerCarousel :banners="banners" :active="active" :entry="entry" :offset="offset" :overlay="overlay" />
+    <HomeBannerCarousel ref="carousel" :banners="banners" :active="active" :entry="entry" :offset="offset" :overlay="overlay" />
     <HomePopups v-if="snapshot?.home_popups !== undefined" :snapshot="snapshot" :active="active" :ready="popupReady" :auto-enabled="autoEnabled" :entry="entry" :offset="offset" :overlay="overlay" @refresh="refresh" />
     <view :class="{ 'home-entry-card': entriesVisible || servicesVisible }">
       <HomeEntries :config="snapshot?.home_entries" :active="active" :offset="offset" :overlay="overlay" @visibility="entriesVisible = $event" />
