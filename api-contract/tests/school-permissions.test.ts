@@ -22,7 +22,13 @@ it('exposes a versioned display tree that references every permission exactly on
 it('provides all current leaves with valid dependencies and separate role defaults', () => {
   const catalog = fixture('school-permission-catalog').data.attributes
   const keys = new Set(catalog.permissions.map((item: { key: string }) => item.key))
-  expect(keys.size).toBe(53)
+  expect(keys.size).toBe(55)
+  for (const [kind, allowed] of [['student', true], ['merchant', false]]) {
+    expect(catalog.permissions).toContainEqual(expect.objectContaining({
+      key: `identity.verification.${kind}.review`, applicable_roles: ['admin'],
+      default_by_role: { admin: allowed, operator: false }, high_risk: true,
+    }))
+  }
   expect(catalog.permissions).toContainEqual(expect.objectContaining({
     key: 'content.direct_message.read', applicable_roles: ['admin'],
     default_by_role: { admin: false, operator: false }, high_risk: true,
@@ -33,7 +39,7 @@ it('provides all current leaves with valid dependencies and separate role defaul
   expect([...keys]).not.toContain('operation.home_entry.read')
   expect([...keys]).not.toContain('operation.home_entry.publish')
   for (const definition of catalog.permissions) {
-    const explicitGrant = ['operation.report.export', 'content.direct_message.read'].includes(definition.key)
+    const explicitGrant = ['operation.report.export', 'content.direct_message.read', 'identity.verification.merchant.review'].includes(definition.key)
       || ['operation.banner.', 'operation.popup.'].some(prefix => definition.key.startsWith(prefix))
     expect(definition.default_by_role.admin).toBe(!explicitGrant)
     for (const dependency of definition.requires) expect(keys.has(dependency)).toBe(true)

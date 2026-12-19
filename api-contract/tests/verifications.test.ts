@@ -32,3 +32,29 @@ it('passes cancellation to the platform preview and preserves the applicant prev
     path: '/api/v1/miniapp/verification-materials/material', binary: true,
   }))
 })
+
+it('uses only school-scoped URLs and keeps sensitive values out of the queue', async () => {
+  const body = JSON.parse(readFileSync(new URL('../fixtures/school-verification-applications.json', import.meta.url), 'utf8'))
+  const headers = { 'content-type': 'application/vnd.api+json' }
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers, body })
+  const client = createVerificationsClient(createClient(transport))
+  const { signal } = new AbortController()
+  const path = '/api/v1/schools/campus-1/verification-applications'
+  const result = await client.schoolList('campus-1', { status: 'pending', kind: 'student', page: 2 }, signal)
+  expect(transport.mock.lastCall?.[0]).toMatchObject({ path: `${path}?status=pending&kind=student&page[number]=2`, signal })
+  const item = result.items[0]!
+  expect(item).toMatchObject({ business: null, materials: [] })
+  expect(item).not.toHaveProperty('student_number')
+  transport.mockResolvedValue({ status: 200, headers, body: { data: body.data[0] } })
+  await client.schoolDetail('campus-1', item.id, signal)
+  expect(transport.mock.lastCall?.[0]).toMatchObject({ path: `${path}/${item.id}`, signal })
+  await client.schoolDecide('campus-1', item, 'rejected', '证明资料不完整', signal)
+  const decision = transport.mock.lastCall?.[0]
+  expect(decision).toMatchObject({ method: 'POST', path: `${path}/${item.id}/decisions`, signal })
+  expect(JSON.parse(decision.body)).toEqual({ data: { type: 'verification-decisions', attributes: { revision: 1, decision: 'rejected', reason: '证明资料不完整' } } })
+  await client.schoolNumber('campus-1', item.id, signal)
+  expect(transport.mock.lastCall?.[0]).toMatchObject({ path: `${path}/${item.id}/student-number`, signal })
+  transport.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body: new ArrayBuffer(8) })
+  await client.schoolPreview('campus-1', item.id, 'material-1', signal)
+  expect(transport.mock.lastCall?.[0]).toMatchObject({ path: `${path}/${item.id}/materials/material-1`, signal, binary: true })
+})
