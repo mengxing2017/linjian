@@ -19,6 +19,7 @@ mod post_read_cache;
 mod post_recommendation;
 mod post_search;
 pub mod post_seed;
+mod report_workbench;
 mod reviews;
 use crate::business::{Actor, Error, Page, Result, require};
 use crate::community::domain::{CommentInput, PostInput};

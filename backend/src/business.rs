@@ -179,7 +179,7 @@ pub struct Page {
     pub deleted: Option<bool>,
 }
 
-fn query_option<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+pub(crate) fn query_option<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de> + std::str::FromStr,

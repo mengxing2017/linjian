@@ -3285,7 +3285,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
 async fn case_management_projection_and_handling() {
     use linjian_api::{
         business::{Error, Page},
-        community::domain::case::ResolveCaseInput,
+        community::domain::case::{DispositionInput, ReportQueueQuery, ResolveCaseInput},
     };
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
@@ -3606,6 +3606,232 @@ async fn case_management_projection_and_handling() {
         .unwrap();
     assert_eq!(found.len(), 2); // size+1 is fetched before JSON:API truncation.
     assert!(found.iter().all(|v| v["reporter_name"] == "显示名"));
+    let queue = |value| serde_json::from_value::<ReportQueueQuery>(value).unwrap();
+    let create_report = || async {
+        let receipt = app
+            .community
+            .case(
+                &actor,
+                school,
+                serde_json::from_value(
+                    json!({"kind":"report","post_id":post,"content":"站外引流证据"}),
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        receipt["id"].as_str().unwrap().parse::<Uuid>().unwrap()
+    };
+    let first_report = create_report().await;
+    let other_report = create_report().await;
+    let work = app
+        .community
+        .report_workbench(&actor, school, first_report)
+        .await
+        .unwrap();
+    assert_eq!(work["related_open_count"], 1);
+    let target_revision = work["target"]["revision"].as_i64().unwrap();
+    let report_queue = app
+        .community
+        .report_queue(
+            &actor,
+            school,
+            queue(json!({"search":"原始正文", "sort":"oldest", "page[size]":"1"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(report_queue["open_count"], 2);
+    assert_eq!(report_queue["items"][0]["id"], first_report.to_string());
+    assert!(matches!(
+        app.community
+            .report_workbench(&actor, other, first_report)
+            .await,
+        Err(Error::NotFound)
+    ));
+    let key = Uuid::now_v7();
+    let command = |note: &str| {
+        serde_json::from_value::<DispositionInput>(json!({
+            "action":"take_post_offline","reason_code":"spam","note":note,"case_revision":1,
+            "target_revision":target_revision,"request_id":key
+        }))
+        .unwrap()
+    };
+    sqlx::raw_sql("CREATE FUNCTION refuse_structured_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='case.resolve' THEN RAISE EXCEPTION 'audit unavailable'; END IF; RETURN NEW; END $$; CREATE TRIGGER refuse_structured_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION refuse_structured_audit();").execute(&pool).await.unwrap();
+    assert!(
+        app.community
+            .dispose_report(&actor, school, first_report, command(""))
+            .await
+            .is_err()
+    );
+    let unchanged = app
+        .community
+        .report_workbench(&actor, school, first_report)
+        .await
+        .unwrap();
+    assert_eq!(unchanged["state"], "open");
+    assert_eq!(unchanged["target"], work["target"]);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        outbox
+    );
+    sqlx::raw_sql("DROP TRIGGER refuse_structured_audit ON audit_events; DROP FUNCTION refuse_structured_audit();").execute(&pool).await.unwrap();
+    let (initial, concurrent) = tokio::join!(
+        app.community
+            .dispose_report(&actor, school, first_report, command("")),
+        app.community
+            .dispose_report(&actor, school, first_report, command(""))
+    );
+    let (initial, initial_replay) = initial.unwrap();
+    let (concurrent, concurrent_replay) = concurrent.unwrap();
+    assert_eq!(initial, concurrent);
+    assert_ne!(initial_replay, concurrent_replay);
+    assert_eq!(initial["effect"]["after"], "offline");
+    assert!(matches!(
+        app.community
+            .dispose_report(&actor, school, first_report, command("different"))
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        app.community
+            .dispose_report(&actor, school, other_report, command(""))
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert_eq!(
+        app.community
+            .report_workbench(&actor, school, other_report)
+            .await
+            .unwrap()["state"],
+        "open"
+    );
+    assert!(matches!(
+        app.community
+            .resolve(
+                &actor,
+                school,
+                first_report,
+                input(2, "dismissed", "旧入口覆盖")
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    let disposition_id = initial["id"].as_str().unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM audit_events WHERE detail->>'disposition_id'=$1"
+        )
+        .bind(disposition_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        2
+    );
+    let reply = Uuid::now_v7();
+    sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,root_id,content,audit_status) VALUES($1,$2,$3,$4,$1,'评论当前正文','approved')")
+        .bind(reply).bind(school).bind(post).bind(root).execute(&pool).await.unwrap();
+    let comment_report = Uuid::now_v7();
+    let pending_comment = Uuid::now_v7();
+    for report_id in [comment_report, pending_comment] {
+        let reporter = if report_id == comment_report {
+            root
+        } else {
+            other_account
+        };
+        sqlx::query("INSERT INTO cases(id,school_id,account_id,kind,post_id,comment_id,content,reason_category,comment_evidence) VALUES($1,$2,$3,'report',$4,$5,'举报评论','privacy',$6)")
+            .bind(report_id).bind(school).bind(reporter).bind(post).bind(reply)
+            .bind(json!({"content":"举报时评论","revision":1,"captured_at":chrono::Utc::now()})).execute(&pool).await.unwrap();
+    }
+    let command = |action, reason, note, revision| {
+        serde_json::from_value::<DispositionInput>(json!({
+            "action":action,"reason_code":reason,"note":note,"case_revision":1,
+            "target_revision":revision,"request_id":Uuid::now_v7()
+        }))
+        .unwrap()
+    };
+    let initial_outbox = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let (hidden, _) = app
+        .community
+        .dispose_report(
+            &actor,
+            school,
+            comment_report,
+            command("hide_comment", "privacy", "", Some(1_i64)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hidden["effect"]["after"], "hidden");
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT audit_status FROM comments WHERE id=$1")
+            .bind(reply)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "approved"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM forum_outbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        initial_outbox
+    );
+    let (deleted, _) = app
+        .community
+        .dispose_report(
+            &actor,
+            school,
+            other_report,
+            command("delete_target", "spam", "已核实", Some(target_revision + 1)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(deleted["effect"]["after"], "deleted");
+    assert_eq!(deleted["note"], "已核实");
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT resolution FROM cases WHERE id=$1")
+            .bind(other_report)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "举报已处理"
+    );
+    let independent = app
+        .community
+        .report_workbench(&actor, school, pending_comment)
+        .await
+        .unwrap();
+    assert_eq!(independent["state"], "open");
+    assert_eq!(independent["target"]["status"], "deleted");
+    let (dismissed, _) = app
+        .community
+        .dispose_report(
+            &actor,
+            school,
+            pending_comment,
+            command("dismiss", "insufficient_evidence", "", None),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dismissed["state"], "dismissed");
+    assert!(dismissed["effect"].is_null());
+    assert!(matches!(
+        app.community
+            .dispose_report(
+                &actor,
+                school,
+                resolved,
+                command("dismiss", "no_violation", "", None)
+            )
+            .await,
+        Err(Error::NotFound)
+    ));
     sqlx::query(
         "UPDATE school_memberships SET role='revoked' WHERE account_id=$1 AND school_id=$2",
     )

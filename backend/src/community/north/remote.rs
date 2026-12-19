@@ -134,6 +134,18 @@ pub fn router() -> Router<Application> {
         )
         .route("/api/v1/schools/{school}/cases", get(cases).post(case))
         .route(
+            "/api/v1/schools/{school}/report-queue",
+            get(cases::report_queue),
+        )
+        .route(
+            "/api/v1/schools/{school}/report-queue/{id}",
+            get(cases::report_workbench),
+        )
+        .route(
+            "/api/v1/schools/{school}/cases/{id}/dispositions",
+            post(cases::dispose_report),
+        )
+        .route(
             "/api/v1/schools/{school}/cases/{id}",
             get(cases::case_detail).put(resolve),
         )

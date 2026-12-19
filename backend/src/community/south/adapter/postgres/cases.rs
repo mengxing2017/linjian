@@ -174,6 +174,11 @@ impl Repository {
         if previous["revision"].as_i64() != Some(input.revision) {
             return Err(Error::Conflict);
         }
+        if previous["kind"] == "report" && previous["state"] != "open" &&
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM report_dispositions WHERE school_id=$1 AND case_id=$2)")
+                .bind(school).bind(id).fetch_one(&mut *tx).await? {
+            return Err(Error::Conflict);
+        }
         if let (Some(action), Some(revision)) = (input.comment_action, input.comment_revision) {
             let comment = previous["comment_id"]
                 .as_str()
@@ -197,6 +202,7 @@ impl Repository {
                     },
                     reason: Some(&input.resolution),
                     case_id: Some(id),
+                    disposition_id: None,
                 },
             )
             .await?;
@@ -280,6 +286,26 @@ impl Repository {
 }
 
 impl crate::community::south::port::CaseStore for Repository {
+    async fn report_queue(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        query: crate::community::domain::case::ReportQueueQuery,
+    ) -> Result<Value> {
+        super::report_workbench::queue(self, actor, school, query).await
+    }
+    async fn report_workbench(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
+        super::report_workbench::detail(self, actor, school, id).await
+    }
+    async fn dispose_report(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        input: crate::community::domain::case::DispositionInput,
+    ) -> Result<(Value, bool)> {
+        super::report_workbench::dispose(self, actor, school, id, input).await
+    }
     async fn case_detail(
         &self,
         actor: &Actor,

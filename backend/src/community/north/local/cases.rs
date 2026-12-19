@@ -4,6 +4,7 @@ use crate::business::Page;
 use crate::business::Result;
 use crate::community::domain::case::ResolveCaseInput;
 use crate::community::domain::case::{CaseManagementView, CommentReportInput};
+use crate::community::domain::case::{DispositionInput, ReportQueueQuery};
 use crate::community::south::port::{CaseStore, ContentPolicy};
 use serde_json::Value;
 use uuid::Uuid;
@@ -23,6 +24,30 @@ impl<R: CaseStore + ContentPolicy> Service<R> {
 }
 
 impl<R: CaseStore> Service<R> {
+    pub async fn report_queue(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        query: ReportQueueQuery,
+    ) -> Result<Value> {
+        actor.permission(school, "content.case.read")?;
+        self.0.report_queue(actor, school, query).await
+    }
+    pub async fn report_workbench(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
+        actor.permission(school, "content.case.read")?;
+        self.0.report_workbench(actor, school, id).await
+    }
+    pub async fn dispose_report(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        mut input: DispositionInput,
+    ) -> Result<(Value, bool)> {
+        actor.permission(school, "content.case.resolve")?;
+        input.validate()?;
+        self.0.dispose_report(actor, school, id, input).await
+    }
     pub async fn case_detail(
         &self,
         actor: &Actor,

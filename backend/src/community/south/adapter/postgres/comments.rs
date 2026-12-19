@@ -5,6 +5,7 @@ pub(super) struct CommentDisposition<'a> {
     pub visibility: Option<crate::community::domain::CommentVisibility>,
     pub reason: Option<&'a str>,
     pub case_id: Option<Uuid>,
+    pub disposition_id: Option<Uuid>,
 }
 
 pub(super) async fn moderate_comment(
@@ -46,7 +47,7 @@ pub(super) async fn moderate_comment(
         tx, actor, school, action, id,
         json!({"from":previous["visibility"],"to":current["visibility"],"previous_deleted":previous["deleted"],
             "deleted":current["deleted"],"previous_revision":input.revision,"revision":current["revision"],
-            "reason":input.reason,"case_id":input.case_id}),
+            "reason":input.reason,"case_id":input.case_id,"disposition_id":input.disposition_id}),
     ).await?;
     Ok(current)
 }
@@ -226,6 +227,7 @@ impl Repository {
                 visibility: Some(v.visibility),
                 reason: v.reason.as_deref(),
                 case_id: None,
+                disposition_id: None,
             },
         )
         .await?;
@@ -256,6 +258,7 @@ impl Repository {
                     None
                 },
                 case_id: None,
+                disposition_id: None,
             },
         )
         .await?;

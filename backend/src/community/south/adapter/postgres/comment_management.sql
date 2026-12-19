@@ -7,7 +7,7 @@ SELECT (CASE WHEN c.deleted THEN to_jsonb(c)-'content' ELSE linjian_comment_docu
         'disposition_history', CASE WHEN $3::uuid IS NOT NULL THEN (
             SELECT coalesce(jsonb_agg(jsonb_build_object('id',event.id,'actor_id',event.actor_id,
                 'action',event.action,'detail',CASE WHEN event.detail->>'case_id' IS NOT NULL
-                    AND NOT forum_has_permission($2,$1,'content.case.read') THEN event.detail-'reason'-'case_id'
+                    AND NOT forum_has_permission($2,$1,'content.case.read') THEN event.detail-'reason'-'case_id'-'disposition_id'
                     ELSE event.detail END,'created_at',event.created_at)
                 ORDER BY event.created_at DESC,event.id DESC),'[]'::jsonb)
             FROM audit_events event WHERE event.school_id=c.school_id AND event.object_id=c.id

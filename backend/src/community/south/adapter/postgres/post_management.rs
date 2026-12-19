@@ -142,6 +142,19 @@ pub(super) async fn change(
     pin: Option<bool>,
     reason: &str,
 ) -> Result<Value> {
+    change_linked(tx, a, target, revision, status, pin, (reason, None)).await
+}
+
+pub(super) async fn change_linked(
+    tx: &mut Transaction<'_, Postgres>,
+    a: &Actor,
+    target: (Uuid, Uuid),
+    revision: i64,
+    status: Option<&str>,
+    pin: Option<bool>,
+    audit: (&str, Option<Uuid>),
+) -> Result<Value> {
+    let (reason, disposition_id) = audit;
     let (s, id) = target;
     let previous = locked(tx, s, id, revision).await?;
     let status = status.unwrap_or(previous["visibility"].as_str().ok_or(Error::Unavailable)?);
@@ -162,7 +175,7 @@ pub(super) async fn change(
     } else {
         "post.pin"
     };
-    crate::audit::south::adapter::postgres::record(tx,a,s,action,id,json!({"previous_visibility":previous["visibility"],"visibility":status,"previous_is_top":previous["is_top"],"is_top":pin,"previous_revision":revision,"revision":current["revision"],"reason":reason})).await?;
+    crate::audit::south::adapter::postgres::record(tx,a,s,action,id,json!({"previous_visibility":previous["visibility"],"visibility":status,"previous_is_top":previous["is_top"],"is_top":pin,"previous_revision":revision,"revision":current["revision"],"reason":reason,"disposition_id":disposition_id})).await?;
     Ok(current)
 }
 impl Repository {

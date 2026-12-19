@@ -61,6 +61,94 @@ pub struct CaseManagementView {
     pub comment_current: Option<serde_json::Value>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DispositionAction {
+    TakePostOffline,
+    HideComment,
+    DeleteTarget,
+    UpholdNoAction,
+    Dismiss,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DispositionReason {
+    Spam,
+    Harassment,
+    Privacy,
+    Other,
+    NoViolation,
+    InsufficientEvidence,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DispositionInput {
+    pub action: DispositionAction,
+    pub reason_code: DispositionReason,
+    #[serde(default)]
+    pub note: String,
+    pub case_revision: i64,
+    pub target_revision: Option<i64>,
+    pub request_id: Uuid,
+}
+
+impl DispositionInput {
+    pub fn validate(&mut self) -> Result<()> {
+        use DispositionAction::*;
+        use DispositionReason::*;
+        require(
+            self.case_revision > 0 && !self.request_id.is_nil(),
+            "案件版本或请求编号无效",
+        )?;
+        require(
+            if matches!(self.action, UpholdNoAction | Dismiss) {
+                self.target_revision.is_none()
+            } else {
+                self.target_revision.is_some_and(|revision| revision > 0)
+            },
+            "内容版本与处置动作不匹配",
+        )?;
+        require(
+            if self.action == Dismiss {
+                matches!(self.reason_code, NoViolation | InsufficientEvidence | Other)
+            } else {
+                matches!(self.reason_code, Spam | Harassment | Privacy | Other)
+            },
+            "处理原因与处置动作不匹配",
+        )?;
+        let required =
+            matches!(self.action, DeleteTarget | UpholdNoAction) || self.reason_code == Other;
+        self.note = text(&self.note, usize::from(required), 2000)?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReportQueueQuery {
+    #[serde(
+        rename = "page[number]",
+        default,
+        deserialize_with = "crate::business::query_option"
+    )]
+    pub page: Option<i64>,
+    #[serde(
+        rename = "page[size]",
+        default,
+        deserialize_with = "crate::business::query_option"
+    )]
+    pub size: Option<i64>,
+    pub search: Option<String>,
+    pub state: Option<String>,
+    pub target_type: Option<String>,
+    pub created_from: Option<chrono::NaiveDate>,
+    pub created_to: Option<chrono::NaiveDate>,
+    pub sort: Option<String>,
+    pub comment_id: Option<Uuid>,
+    pub post_id: Option<Uuid>,
+}
+
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CaseCommentAction {
