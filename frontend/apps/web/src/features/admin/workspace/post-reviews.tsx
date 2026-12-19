@@ -16,6 +16,7 @@ import {
   Table,
   Tag,
   Tooltip,
+  Typography,
 } from 'antd'
 import { workspace, type PostReview } from './api'
 import { PaginationControls } from '../../../shared/pagination-controls'
@@ -171,6 +172,7 @@ export function ReviewDetail({
           <Descriptions
             column={1}
             items={[
+              { key: 'id', label: '帖子 ID', children: <Typography.Text copyable={{ text: post.id, tooltips: ['复制帖子 ID', '已复制'] }}>{post.id}</Typography.Text> },
               { key: 'title', label: '标题（选填）', children: <EmojiText text={post.title || '未填写'} segments={post.title_segments} /> },
               { key: 'school', label: '学校', children: post.school_name },
               { key: 'audience', label: '作者范围', children: post.audience === 'author_only' ? '仅自己可见' : '公开' },

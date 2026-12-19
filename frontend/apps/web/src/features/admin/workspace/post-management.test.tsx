@@ -373,9 +373,13 @@ it.each(['web', 'seed'] as const)(
     vi.mocked(workspace.review).mockResolvedValue(detail)
     mount()
     const row = within((await screen.findByText('帖子甲')).closest('tr')!)
+    expect(row.queryByText(detail.id)).toBeNull()
     fireEvent.click(row.getByRole('button', { name: '详情 帖子甲' }))
     const drawer = within(await screen.findByRole('dialog'))
     await drawer.findByText('正文')
+    expect(drawer.getByText('帖子 ID')).toBeTruthy()
+    expect(drawer.getByText(detail.id)).toBeTruthy()
+    expect(drawer.getByRole('button', { name: '复制帖子 ID' })).toBeTruthy()
     expect(drawer.getByText('公开昵称')).toBeTruthy()
     expect(drawer.queryByText('仿真发帖不支持人工推荐。')).toBeNull()
     expect(

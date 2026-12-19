@@ -113,6 +113,9 @@ it('reads the latest full review and submits its revision and fingerprint', asyn
   })
   mount()
   const detail = await open()
+  expect(detail.getByText('帖子 ID')).toBeTruthy()
+  expect(detail.getByText(post.id)).toBeTruthy()
+  expect(detail.getByRole('button', { name: '复制帖子 ID' })).toBeTruthy()
   fireEvent.change(detail.getByRole('textbox', { name: '审核说明' }), {
     target: { value: '已核对全文' },
   })
