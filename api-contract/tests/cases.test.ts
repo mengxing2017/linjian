@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { workspace } from '../src/modules/business'
 import { createCommunityClient } from '../src/modules/community'
 import { client } from '../src/http/browser-client'
+import { createReportWorkbenchClient } from '../src/modules/business'
 afterEach(() => vi.unstubAllGlobals())
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/case-${name}.json`, import.meta.url), 'utf8'))
 it.each(['open', 'resolved', 'dismissed', 'feedback'])('reads the shared %s case without fabricating metadata', async name => {
@@ -40,4 +41,15 @@ it('submits a comment report as a case and reads its minimal receipt', async () 
   await expect(createCommunityClient(client).reportComment('school', 'reply', input.data.attributes)).resolves.toEqual({ id: response.data.id, state: 'open' })
   expect(fetch.mock.calls[0][0]).toBe('/api/v1/schools/school/comments/reply/reports')
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(input)
+})
+
+it('writes one structured report command with the correct JSON:API type', async () => {
+  const document = fixture('disposition')
+  const fetch = vi.fn().mockResolvedValue(Response.json(document, { status: 201, headers: { 'content-type': 'application/vnd.api+json' } }))
+  vi.stubGlobal('fetch', fetch)
+  const input = { action: 'take_post_offline', reason_code: 'spam', case_revision: 1, target_revision: 4, request_id: 'request' } as const
+  const result = await createReportWorkbenchClient(client).dispose('school a', 'case a', input)
+  expect(result.effect?.after).toBe('offline')
+  expect(fetch.mock.calls[0][0]).toBe('/api/v1/schools/school%20a/cases/case%20a/dispositions')
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ data: { type: 'case-dispositions', attributes: input } })
 })

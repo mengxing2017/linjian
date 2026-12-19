@@ -225,6 +225,7 @@ export function resourceType(path: string): string {
     if (kind === "members") return "school-management-members";
     if (kind === "posts" && parts[6] === "comments") return "comments";
     if (kind === 'comments' && parts[6] === 'reports') return 'cases';
+    if (kind === 'cases' && parts[6] === 'dispositions') return 'case-dispositions';
     if (
       [
         "schools",

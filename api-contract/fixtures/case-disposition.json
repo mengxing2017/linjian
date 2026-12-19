@@ -1,0 +1,17 @@
+{
+  "data": {
+    "type": "case-dispositions",
+    "id": "0193ef67-911d-7110-a4bf-5a7191776910",
+    "attributes": {
+      "case_id": "0193ef67-911d-7110-a4bf-5a7191776911",
+      "state": "resolved",
+      "case_revision": 2,
+      "action": "take_post_offline",
+      "reason_code": "spam",
+      "note": "",
+      "handled_at": "2026-12-19T10:30:00Z",
+      "actor_id": "0193ef67-911d-7110-a4bf-5a7191776912",
+      "effect": { "before": "visible", "after": "offline", "previous_revision": 4, "revision": 5 }
+    }
+  }
+}

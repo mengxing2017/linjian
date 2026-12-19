@@ -1,0 +1,233 @@
+openapi: 3.1.0
+info:
+  title: Linjian 学校举报处置
+  version: 1.0.0
+security:
+  - AdminSession: []
+paths:
+  /api/v1/schools/{school}/report-queue:
+    parameters:
+      - $ref: '#/components/parameters/School'
+    get:
+      operationId: listSchoolReports
+      description: 本校后台举报队列；计数与查询条件相同，但不受当前状态页和分页影响。
+      parameters:
+        - { in: query, name: 'page[number]', schema: { type: integer, minimum: 1, maximum: 100000 } }
+        - { in: query, name: 'page[size]', schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { in: query, name: state, schema: { enum: [open, closed], default: open } }
+        - { in: query, name: sort, schema: { enum: [oldest, newest], default: oldest } }
+        - { in: query, name: target_type, schema: { enum: [post, comment] } }
+        - { in: query, name: search, schema: { type: string, maxLength: 200 } }
+        - { in: query, name: created_from, schema: { type: string, format: date }, description: 北京时间起始日（含） }
+        - { in: query, name: created_to, schema: { type: string, format: date }, description: 北京时间结束日（含） }
+        - { in: query, name: comment_id, schema: { type: string, format: uuid } }
+        - { in: query, name: post_id, schema: { type: string, format: uuid }, description: 仅筛选针对该帖本身的举报 }
+      responses:
+        '200':
+          description: 举报队列资源
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Resource'
+                      - properties:
+                          type: { const: report-queues }
+                          attributes:
+                            type: object
+                            required: [open_count, closed_count, items]
+                            properties:
+                              open_count: { type: integer, minimum: 0 }
+                              closed_count: { type: integer, minimum: 0 }
+                              items: { type: array, items: { $ref: '#/components/schemas/QueueItem' } }
+        '403': { description: 无本校举报查看权限 }
+  /api/v1/schools/{school}/report-queue/{case_id}:
+    parameters:
+      - $ref: '#/components/parameters/School'
+      - $ref: '#/components/parameters/Case'
+    get:
+      operationId: getSchoolReportWorkbenchCase
+      description: 证据与处置字段按本校举报及对象权限投影，当前原文不代表举报时原文。
+      responses:
+        '200':
+          description: 举报详情资源
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Resource'
+                      - properties:
+                          type: { const: report-workbench-cases }
+                          attributes: { $ref: '#/components/schemas/CaseDetail' }
+        '403': { description: 无本校举报查看权限 }
+        '404': { description: 本校无此举报 }
+  /api/v1/schools/{school}/cases/{case_id}/dispositions:
+    parameters:
+      - $ref: '#/components/parameters/School'
+      - $ref: '#/components/parameters/Case'
+    post:
+      operationId: disposeSchoolReport
+      description: 后台同源写入，须通过 Origin 和 CSRF 校验。对象由案件关联派生，内容处置与结案在一个事务中提交。
+      parameters:
+        - { in: header, name: X-CSRF-Token, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: case-dispositions }
+                    attributes: { $ref: '#/components/schemas/Command' }
+      responses:
+        '201': { $ref: '#/components/responses/Disposition' }
+        '200': { $ref: '#/components/responses/Disposition' }
+        '403': { description: 无本校举报或内容动作权限 }
+        '404': { description: 本校无此举报 }
+        '409': { description: 结案或内容版本冲突、动作条件不再满足、同键不同命令 }
+components:
+  securitySchemes:
+    AdminSession: { type: apiKey, in: cookie, name: linjian_session }
+  parameters:
+    School: { in: path, name: school, required: true, schema: { type: string, format: uuid } }
+    Case: { in: path, name: case_id, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Disposition:
+      description: 首次提交返回 201；同一操作者重试相同请求返回 200 及原结果。
+      content:
+        application/vnd.api+json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                allOf:
+                  - $ref: '#/components/schemas/Resource'
+                  - properties:
+                      type: { const: case-dispositions }
+                      attributes: { $ref: '#/components/schemas/Disposition' }
+  schemas:
+    Resource:
+      type: object
+      required: [type, id, attributes]
+      properties:
+        type: { type: string }
+        id: { type: string, format: uuid }
+        attributes: { type: object }
+    Action: { enum: [take_post_offline, hide_comment, delete_target, uphold_no_action, dismiss] }
+    Reason: { enum: [spam, harassment, privacy, other, no_violation, insufficient_evidence] }
+    TargetState: { enum: [visible, hidden, offline, deleted] }
+    CaseState: { enum: [open, resolved, dismissed] }
+    CaseSummary:
+      type: object
+      required: [target_type, content, reason_category, state, created_at, handled_at, handled_by_name]
+      properties:
+        target_type: { enum: [post, comment] }
+        content: { type: string }
+        reason_category: { enum: [spam, harassment, privacy, other, null] }
+        state: { $ref: '#/components/schemas/CaseState' }
+        created_at: { type: string, format: date-time }
+        handled_at: { type: [string, 'null'], format: date-time }
+        handled_by_name: { type: [string, 'null'] }
+    QueueItem:
+      allOf:
+        - $ref: '#/components/schemas/CaseSummary'
+        - required: [id, target_label, target_status]
+          properties:
+            id: { type: string, format: uuid }
+            target_label: { type: [string, 'null'] }
+            target_status: { enum: [visible, hidden, offline, deleted, null] }
+    CaseDetail:
+      allOf:
+        - $ref: '#/components/schemas/CaseSummary'
+        - required: [school_id, post_id, comment_id, reporter_name, images, revision, resolution, target, comment_evidence, allowed_actions, disposition, related_open_count]
+          properties:
+            school_id: { type: string, format: uuid }
+            post_id: { type: [string, 'null'], format: uuid }
+            comment_id: { type: [string, 'null'], format: uuid }
+            reporter_name: { type: [string, 'null'] }
+            images: { type: array, items: { type: string } }
+            revision: { type: integer, minimum: 1 }
+            resolution: { type: string }
+            target:
+              type: [object, 'null']
+              required: [revision, status, content]
+              properties:
+                revision: { type: integer, minimum: 1 }
+                status: { $ref: '#/components/schemas/TargetState' }
+                content: { type: [string, 'null'] }
+                title: { type: [string, 'null'] }
+                parent_title: { type: [string, 'null'] }
+            comment_evidence:
+              type: [object, 'null']
+              required: [content, revision, captured_at]
+              properties:
+                content: { type: string }
+                revision: { type: integer, minimum: 1 }
+                captured_at: { type: string, format: date-time }
+            allowed_actions: { type: array, items: { $ref: '#/components/schemas/Action' } }
+            related_open_count: { type: integer, minimum: 0 }
+            latest_content_action:
+              type: [object, 'null']
+              properties:
+                status: { enum: [visible, hidden, offline, deleted, null] }
+                handled_at: { type: string, format: date-time }
+                handled_by_name: { type: [string, 'null'] }
+            disposition:
+              anyOf:
+                - type: 'null'
+                - allOf:
+                    - $ref: '#/components/schemas/Disposition'
+                    - required: [id]
+                      properties:
+                        id: { type: string, format: uuid }
+    Command:
+      type: object
+      additionalProperties: false
+      required: [action, reason_code, case_revision, request_id]
+      properties:
+        action: { $ref: '#/components/schemas/Action' }
+        reason_code: { $ref: '#/components/schemas/Reason' }
+        note: { type: string, maxLength: 2000 }
+        case_revision: { type: integer, minimum: 1 }
+        target_revision: { type: integer, minimum: 1 }
+        request_id: { type: string, format: uuid }
+      allOf:
+        - if: { properties: { action: { enum: [take_post_offline, hide_comment, delete_target] } } }
+          then: { required: [target_revision] }
+          else: { not: { required: [target_revision] } }
+        - if: { properties: { action: { const: dismiss } } }
+          then: { properties: { reason_code: { enum: [no_violation, insufficient_evidence, other] } } }
+          else: { properties: { reason_code: { enum: [spam, harassment, privacy, other] } } }
+    Disposition:
+      type: object
+      required: [case_id, state, case_revision, reason_code, handled_at, actor_id]
+      properties:
+        case_id: { type: string, format: uuid }
+        state: { enum: [resolved, dismissed] }
+        case_revision: { type: integer, minimum: 1 }
+        action: { $ref: '#/components/schemas/Action' }
+        reason_code: { $ref: '#/components/schemas/Reason' }
+        note: { type: string }
+        handled_at: { type: string, format: date-time }
+        actor_id: { type: string, format: uuid }
+        effect:
+          type: [object, 'null']
+          required: [before, after, previous_revision, revision]
+          properties:
+            before: { $ref: '#/components/schemas/TargetState' }
+            after: { $ref: '#/components/schemas/TargetState' }
+            previous_revision: { type: integer, minimum: 1 }
+            revision: { type: integer, minimum: 1 }

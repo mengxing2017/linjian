@@ -15,6 +15,19 @@ export type {
 export { identity } from './identity-client'
 export type { ManagedAccount } from './identity-client'
 export { scope } from './paths'
+export { createReportWorkbenchClient } from './report-workbench'
+export type {
+  ReportAction,
+  ReportDisposition,
+  ReportDispositionInput,
+  ReportQueue,
+  ReportQueueFilter,
+  ReportQueueItem,
+  ReportReason,
+  ReportTarget,
+  ReportTargetStatus,
+  ReportWorkbenchCase,
+} from './report-workbench'
 export { postManagement } from './post-management'
 export type {
   CommitPostImport,
