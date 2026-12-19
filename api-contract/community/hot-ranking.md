@@ -1,6 +1,6 @@
 # 本校热榜 JSON:API
 
-所有端点都在 `/api/v1/schools/{school}` 下，响应使用 `private, no-store`。热榜读取要求本校成员身份。管理读需要 `operation.hot-ranking.read`，管理写和未发布预览需要 `operation.hot-ranking.manage`，后台写请求沿用登录 Origin 和 CSRF 校验。
+所有端点都在 `/api/v1/schools/{school}` 下，响应使用 `private, no-store`。热榜读取要求本校成员身份。后台管理读需要 `operation.hot-ranking.read`，管理写和未发布预览还需要 `operation.hot-ranking.manage`。学校管理员默认拥有本校这两项权限；运营默认未获授予，平台可通过成员授权单独配置。后台写请求沿用登录 Origin 和 CSRF 校验。
 
 | 方法与相对路径 | JSON:API 资源及行为 |
 | --- | --- |

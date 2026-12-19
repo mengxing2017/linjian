@@ -2,6 +2,10 @@ openapi: 3.1.0
 info:
   title: Linjian 本校热榜
   version: 1.0.0
+  description: >-
+    后台管理读需具备本校 operation.hot-ranking.read，管理写和未发布预览还需
+    operation.hot-ranking.manage。学校管理员默认具备这两项权限，运营默认不具备。
+    后台写请求需通过登录 Origin 和 CSRF 校验。
 servers:
   - url: /api/v1/schools/{school}
     variables:
