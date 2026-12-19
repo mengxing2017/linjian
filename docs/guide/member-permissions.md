@@ -2,7 +2,7 @@
 
 消息尾部广告新增 `school.message_advertisement.read` 和 `school.message_advertisement.manage`，学校角色中仅适用于学校管理员，默认允许，平台可单独禁止学校账号的权限；管理依赖查看。运营不能通过覆盖授予。平台管理员作为超级管理员，可直接维护所选学校广告，无须逐校授权，也不受学校权限覆盖限制；平台审核/下架不属于学校可授予权限。详见[学校消息尾部广告](message-advertisements.md)。
 
-当前权限目录版本为 `2026-12-19.2`。学校管理员默认拥有「查看本校热榜」和「管理本校热榜」；运营默认没有这两项权限。管理依赖查看，平台可在「本校热榜」模块内单独配置。升级前若已有学校管理员被单独禁止查看，必须先核对并同时禁止管理，避免默认值变化意外开放写权限。
+当前权限目录版本为 `2026-12-19.3`。学校管理员默认拥有「查看本校热榜」和「管理本校热榜」；运营默认没有这两项权限。管理依赖查看，平台可在「本校热榜」模块内单独配置。应用热榜默认值迁移前，若已有学校管理员被单独禁止查看，必须先核对并同时禁止管理，避免默认值变化意外开放写权限。
 
 学校角色与业务权限分离：`admin`、`operator` 是后台职责及默认权限来源，`member` 只保留基础社区关系，`revoked` 表示撤销学校关系。后台成员不等于小程序用户；小程序用户和社区归属仍在用户管理维护。
 
@@ -15,7 +15,7 @@
 - 继承默认：跟随所选角色默认，不为该项写入单独设置。
 - 单独允许：明确授予该项。
 - 单独禁止：明确拒绝该项，包括学校管理员原本默认允许的权限。
-- 角色不适用的项目不可配置；运营不能获得受限推荐授权权。
+- 角色不适用的项目不可配置；后台成员目录和授权仅对平台管理员开放，不属于学校可配置权限。
 
 目录操作只修改草稿。点击内容区左下的「保存」，在同一对话框核对差异、填写原因并确认；新增高风险允许或显式授予高风险权限时需额外确认。「取消」返回成员列表，有草稿时先询问是否继续编辑。依赖不会自动授予；即使筛选隐藏了缺失依赖，也不能保存。后续新增权限不会继承历史父级勾选，仍遵循角色默认或单独配置。
 
@@ -25,9 +25,9 @@
 
 「取消后台职责」降为基础关系；「撤销学校关系」设置为撤销关系。两者都会清除权限覆盖并递增版本。重新授予时从新角色默认值开始，不恢复之前的覆盖。当前小程序社区归属不能在此撤销。平台可以恢复没有可用本地管理员的学校。
 
-## 学校管理员
+## 学校管理员与运营
 
-通用角色和权限配置只允许平台修改。拥有 `school.member.read` 的账号可查看本校成员与业务权限，不能查询全局候选账号。学校管理员还必须同时拥有 `school.member.recommendation.assign` 和 `post.recommend`，才可单独调整本校其他运营的推荐权限；不得给本人授权，也不能通过此入口改变其他覆盖项。
+通过「我的权限」查看本人在当前学校的账号、角色及有效权限。不能查看其他后台成员或为他人配置权限；运营推荐授权由平台管理员维护，现有 `post.recommend` 权限不受影响。升级清理 `school.member.read` 与 `school.member.recommendation.assign` 的历史覆盖，不改变其他业务授权。
 
 学校消息路由与操作审计仅对平台管理员开放，不属于学校可配置权限；学校管理员和运营均不显示入口，也不能通过直接调用接口访问。
 
@@ -35,11 +35,11 @@
 
 - `GET /api/v1/schools/{school}/permission-catalog`：版本化权限目录。
 - `GET /api/v1/schools/{school}/permissions/me`：当前后台身份的有效权限。
-- `GET /api/v1/schools/{school}/members`：本校后台成员；`member-candidates` 是平台专用独立查询。
-- `GET /api/v1/schools/{school}/members/{account}/permissions`：目标权限快照。
+- `GET /api/v1/schools/{school}/members`：平台专用的本校后台成员查询；`member-candidates` 是平台专用的独立候选查询。
+- `GET /api/v1/schools/{school}/members/{account}/permissions`：目标权限快照；非平台账号只能读取本人在当前学校的快照，推荐使用 `/permissions/me`。
 - `PUT /api/v1/schools/{school}/members/{account}/authorization`：完整替换角色与覆盖。
 - `POST /api/v1/schools/{school}/members/{account}/authorization-actions`：独立取消职责或撤销关系。
-- `PUT /api/v1/schools/{school}/members/{account}/recommendation-capability`：版本化受限推荐调整，使用 `effect=inherit|allow|deny`，不接受旧布尔开关。
+- `PUT /api/v1/schools/{school}/members/{account}/recommendation-capability`：平台专用的版本化推荐调整，使用 `effect=inherit|allow|deny`，不接受旧布尔开关。
 
 浏览器菜单和按钮按实际权限展示；服务端对实际动作独立鉴权，不能靠隐藏按钮实现安全。写事务先取得学校授权栅栏，再复查有效账号、会话、当前权限和业务版本。授权变更取得排他栅栏，业务写取得共享栅栏；撤销完成后，排队请求不能依靠旧权限继续提交。
 
