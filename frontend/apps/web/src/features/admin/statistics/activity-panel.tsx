@@ -17,6 +17,14 @@ const names = {
   participation_rate: '内容参与率',
 }
 const granularities: Record<string, string | undefined> = { hour: '按小时', day: '按日', week: '按周', month: '按月' }
+const coverageNotes = {
+  complete: undefined,
+  delayed: '活跃数据仍在入库',
+  unverified: '活跃采集起点尚未确认',
+  before_coverage: '所选周期早于活跃覆盖起点或超出保留范围',
+  gap: '活跃数据存在采集缺口',
+  future: undefined,
+}
 
 export function ActivityPanel({ report, comparison, onComparison, onSelect, canExport, exporting, onExport }: {
   report?: StatisticsReport
@@ -56,6 +64,8 @@ export function ActivityPanel({ report, comparison, onComparison, onSelect, canE
   const outOfRange = rate && model.series.some((entry) => entry.data.some((value) => value != null && value > 100))
   const drill = report.granularity === 'hour' ? undefined : onSelect
   const scope = report.full_site ? '全站' : report.school_id ? report.school_names[0] ?? '所选学校' : '全站（已筛选）'
+  const { activity, activity_status: status, activity_until: until } = report.coverage
+  const coverageNote = status ? coverageNotes[status] : !activity ? '活跃采集不完整' : undefined
 
   return (
     <>
@@ -64,7 +74,8 @@ export function ActivityPanel({ report, comparison, onComparison, onSelect, canE
         <span>{shanghai(report.window.start_at)} 至 {shanghai(report.window.actual_end_at)} · 北京时间</span>
         {report.window.state === 'in_progress' && <Tag color="blue">进行中</Tag>}
         <span>截至 {shanghai(report.as_of)}</span>
-        {!report.coverage.activity && <Tag color="warning">活跃采集不完整</Tag>}
+        {until && <span>活跃数据截至 {shanghai(until)}</span>}
+        {coverageNote && <Tag color={status === 'delayed' ? 'blue' : 'warning'}>{coverageNote}</Tag>}
       </div>
       <section className="statistics-activity-metrics" aria-label="本期核心指标">
         {peopleKeys.map((key) => {

@@ -525,6 +525,31 @@ it('keeps activity controls local and shows raw rates alongside coverage gaps', 
   expect(statisticsApi.report).toHaveBeenCalledExactlyOnceWith(undefined, expect.objectContaining({ view: 'activity', comparison: 'none' }), expect.any(AbortSignal))
 })
 
+it.each([
+  ['delayed', '活跃数据仍在入库'],
+  ['unverified', '活跃采集起点尚未确认'],
+  ['before_coverage', '所选周期早于活跃覆盖起点或超出保留范围'],
+  ['gap', '活跃数据存在采集缺口'],
+] as const)('explains activity coverage status %s', async (status, message) => {
+  const report = activityReport()
+  const delayed = status === 'delayed'
+  vi.mocked(statisticsApi.report).mockResolvedValue({
+    ...report,
+    summary: delayed ? report.summary : emptyReport().summary,
+    coverage: { ...report.coverage, activity: delayed, activity_status: status,
+      ...(delayed ? { activity_until: '2026-11-16T10:30:00Z' } : {}) },
+  })
+  show(true, '', 'activity')
+  expect(await screen.findByText(message)).toBeTruthy()
+  expect(screen.queryByText('活跃采集不完整')).toBeNull()
+  if (delayed) {
+    expect(screen.getByText(/^活跃数据截至/)).toBeTruthy()
+    expect(screen.getByText('21')).toBeTruthy()
+  } else {
+    expect(within(screen.getByRole('region', { name: '本期核心指标' })).getAllByText('—')).toHaveLength(2)
+  }
+})
+
 it('preserves the current activity snapshot on a failed refresh but hides it after access is revoked', async () => {
   vi.mocked(statisticsApi.report).mockResolvedValue(activityReport())
   show(false, '', 'activity')
