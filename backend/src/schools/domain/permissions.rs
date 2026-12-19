@@ -5,7 +5,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const CATALOG_VERSION: &str = "2026-12-18.1";
+pub const CATALOG_VERSION: &str = "2026-12-19.1";
 pub(crate) const HOME_ENTRY_READ_CONTEXT: &str = "operation.home_entry.read";
 pub(crate) const HOME_ENTRY_ARTWORK_CONTEXT: &str = "operation.home_entry.publish";
 
@@ -38,16 +38,53 @@ pub struct Definition {
     pub high_risk: bool,
 }
 
-pub fn catalog() -> &'static [Definition] {
-    static CATALOG: OnceLock<Vec<Definition>> = OnceLock::new();
+#[derive(Deserialize)]
+struct CatalogAttributes {
+    catalog_version: String,
+    permissions: Vec<Definition>,
+    tree: PermissionTree,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct PermissionTree {
+    categories: Vec<PermissionCategory>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct PermissionCategory {
+    id: String,
+    label: String,
+    modules: Vec<PermissionModule>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct PermissionModule {
+    id: String,
+    label: String,
+    permission_keys: Vec<String>,
+}
+
+fn catalog_attributes() -> &'static CatalogAttributes {
+    static CATALOG: OnceLock<CatalogAttributes> = OnceLock::new();
     CATALOG.get_or_init(|| {
         let document: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../api-contract/fixtures/school-permission-catalog.json"
         ))
         .expect("permission catalog JSON");
-        serde_json::from_value(document["data"]["attributes"]["permissions"].clone())
-            .expect("permission catalog definitions")
+        let attributes: CatalogAttributes =
+            serde_json::from_value(document["data"]["attributes"].clone())
+                .expect("permission catalog attributes");
+        assert_eq!(attributes.catalog_version, CATALOG_VERSION);
+        attributes
     })
+}
+
+pub fn catalog() -> &'static [Definition] {
+    &catalog_attributes().permissions
+}
+
+pub fn permission_tree() -> &'static PermissionTree {
+    &catalog_attributes().tree
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -227,6 +264,18 @@ mod tests {
         )));
         let keys: BTreeSet<_> = catalog().iter().map(|definition| &definition.key).collect();
         assert_eq!(keys.len(), catalog().len(), "duplicate permission key");
+        let mut node_ids = BTreeSet::new();
+        let mut tree_keys = BTreeSet::new();
+        for category in &permission_tree().categories {
+            assert!(node_ids.insert(&category.id) && !category.modules.is_empty());
+            for module in &category.modules {
+                assert!(node_ids.insert(&module.id) && !module.permission_keys.is_empty());
+                for key in &module.permission_keys {
+                    assert!(tree_keys.insert(key), "duplicate directory leaf: {key}");
+                }
+            }
+        }
+        assert_eq!(tree_keys, keys);
         for definition in catalog() {
             assert!(
                 definition

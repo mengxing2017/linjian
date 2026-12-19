@@ -3,7 +3,7 @@ use crate::{
     business::{Actor, Result, require},
     schools::{
         domain::permissions::{
-            Action, CATALOG_VERSION, MemberQuery, Recommendation, Save, catalog,
+            Action, CATALOG_VERSION, MemberQuery, Recommendation, Save, catalog, permission_tree,
         },
         south::port::permissions::Store,
     },
@@ -15,7 +15,7 @@ impl<R: super::Store + Store> Service<R> {
     pub async fn permission_catalog(&self, actor: &Actor, school: Uuid) -> Result<Value> {
         self.0.permission_snapshot(actor, school, actor.id).await?;
         Ok(
-            json!({"id":"current","catalog_version":CATALOG_VERSION,"permissions":catalog(),"editable":actor.platform_admin,"uneditable_reason":if actor.platform_admin {""} else {"通用权限仅平台可配置"}}),
+            json!({"id":"current","catalog_version":CATALOG_VERSION,"permissions":catalog(),"tree":permission_tree(),"editable":actor.platform_admin,"uneditable_reason":if actor.platform_admin {""} else {"通用权限仅平台可配置"}}),
         )
     }
     pub async fn member_permissions(
