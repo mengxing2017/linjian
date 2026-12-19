@@ -361,7 +361,7 @@ defineExpose({ show, refresh, hide })
     <view class="verification-disclosure">
       <button class="verification-disclosure-toggle" :aria-expanded="privacyOpen" @tap="privacyOpen = !privacyOpen">材料与隐私说明<view class="verification-chevron" :class="{ expanded: privacyOpen }" aria-hidden="true" /></button>
       <view v-if="privacyOpen" class="verification-copy">
-        <text>材料仅供本次身份审核。本人和平台授权审核人员可在允许期限内访问。未提交的材料自上传起三天内清理，结案材料自结案起三天内清理。材料及副本不归档、不备份。</text>
+        <text>材料仅供本次身份审核。本人和平台审核人员可在允许期限内访问。待审的学生认证材料也可由本校具备学生审核权限的管理员查阅；待审的商家认证材料仅向平台审核人员和经平台单独授权的本校管理员开放。未提交的材料自上传起三天内清理，结案材料自结案起三天内清理。材料及副本不归档、不备份。</text>
         <text v-if="kind === 'student'">学号加密保存，用于同校查重和本人到期重新申请。未通过或撤回的申请在结案后三天内清理本次学号。</text>
       </view>
     </view>
