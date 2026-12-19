@@ -41,6 +41,17 @@ it('keeps the original hot ranking view and protects both pages with the same sc
   expect(visibleNavigationKeys(false, 'operator')).not.toEqual(expect.arrayContaining(['hot-ranking', 'hot-ranking-settings']))
   expect(visibleNavigationKeys(false, 'operator', ['operation.hot-ranking.read'])).toEqual(expect.arrayContaining(['hot-ranking', 'hot-ranking-settings']))
 })
+
+it('shows identity review only for a school admin with at least one effective review grant', () => {
+  expect(visibleNavigationKeys(true)).toContain('verifications')
+  expect(visibleNavigationKeys(false, 'admin', rolePermissions('admin'))).toContain('verifications')
+  expect(visibleNavigationKeys(false, 'admin', [])).not.toContain('verifications')
+  for (const kind of ['student', 'merchant']) {
+    const permissions = [`identity.verification.${kind}.review`]
+    expect(visibleNavigationKeys(false, 'admin', permissions)).toContain('verifications')
+    expect(visibleNavigationKeys(false, 'operator', permissions)).not.toContain('verifications')
+  }
+})
 it('keeps platform account and school management separate from school operators', () => {
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).toContain('posts')
   expect(visibleNavigationKeys(false, 'operator', rolePermissions('operator'))).toContain('group-qrcodes')

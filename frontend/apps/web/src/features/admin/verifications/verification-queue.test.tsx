@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { verifications, type Application } from './api/client'
 import { VerificationQueue } from './verification-queue'
 
-vi.mock('./api/client', () => ({ verifications: { list: vi.fn(), detail: vi.fn(), number: vi.fn(), preview: vi.fn(), decide: vi.fn() } }))
+vi.mock('./api/client', () => ({ verifications: { list: vi.fn(), detail: vi.fn(), number: vi.fn(), preview: vi.fn(), decide: vi.fn(), schoolList: vi.fn(), schoolDetail: vi.fn(), schoolNumber: vi.fn(), schoolPreview: vi.fn(), schoolDecide: vi.fn() } }))
 
 const application: Application = {
   id: 'application', account_id: 'student', school_id: 'school', school_name: '测试学校', applicant: '测试学生',
@@ -40,6 +40,28 @@ async function openApplication() {
   await screen.findByRole('dialog')
   return (reviewer: string) => view.rerender(tree(reviewer))
 }
+
+it('uses school endpoints and discards a late student number when school changes', async () => {
+  const cache = new QueryClient()
+  vi.mocked(verifications.schoolList).mockResolvedValue({ items: [application], qualifications: [], page: undefined })
+  vi.mocked(verifications.schoolDetail).mockResolvedValue(application)
+  let reply!: (value: { student_number: string }) => void
+  vi.mocked(verifications.schoolNumber).mockImplementation(() => new Promise(resolve => { reply = resolve }))
+  const view = (school: string) => <QueryClientProvider client={cache}><VerificationQueue reviewer="reviewer" school={school} kinds={['student']} /></QueryClientProvider>
+  const test = render(view('school'))
+  expect(screen.queryByLabelText('学校')).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: /^查\s*看$/ }))
+  expect(verifications.schoolDetail).toHaveBeenCalledWith('school', application.id, expect.any(AbortSignal))
+  expect(verifications.list).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: '撤销资格' })).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: '查看学号' }))
+  const signal = vi.mocked(verifications.schoolNumber).mock.lastCall?.[2]
+  test.rerender(view('other-school'))
+  expect(signal?.aborted).toBe(true)
+  await act(async () => reply({ student_number: '000789' }))
+  expect(screen.queryByText('000789')).toBeNull()
+  expect(cache.getQueriesData({ queryKey: ['verifications', 'reviewer', 'school'] })).toEqual([])
+})
 
 it('moves between certification pages using the shared pagination controls', async () => {
   vi.mocked(verifications.list).mockImplementation(async filters => ({
