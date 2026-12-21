@@ -24,6 +24,7 @@ function setup() {
   const openUserHome = vi.fn()
   vi.stubGlobal('uni', { navigateTo })
   const blank = defineComponent({ setup: () => () => h('view') })
+  const contacts = defineComponent({ setup: () => () => h('view', '平台服务') })
   const menu = defineComponent({ props: ['title'], emits: ['activate'], setup: (props, { emit }) => () => h('button', { onTap: () => emit('activate') }, props.title) })
   const links = component(new URL('../src/features/legal-documents/LegalLinks.vue', import.meta.url), {
     '../../shared/MenuItem.vue': { default: menu },
@@ -36,7 +37,7 @@ function setup() {
   const screen = component(new URL('../src/features/community/Profile.vue', import.meta.url), {
     './user-home-navigation': { openUserHome },
     '../../app/auth-navigation': { redirectToLogin: vi.fn() },
-    '../operations/CustomerContacts.vue': { default: blank },
+    '../operations/CustomerContacts.vue': { default: contacts },
     '../legal-documents/LegalLinks.vue': { default: links },
     '../../shared/MenuItem.vue': { default: menu },
     '../miniapp-users/Avatar.vue': { default: blank },
@@ -72,6 +73,12 @@ it('opens the owner homepage from the profile avatar', () => {
   const { mounted, openUserHome } = setup()
   tap(findAll(mounted.root, node => node.props['aria-label'] === '进入我的个人主页')[0])
   expect(openUserHome).toHaveBeenCalledWith('user')
+  mounted.unmount()
+})
+
+it('places platform services between personal content and account settings', () => {
+  const { mounted } = setup()
+  expect(text(mounted.root)).toMatch(/关注的人.*平台服务.*个人信息.*退出登录/s)
   mounted.unmount()
 })
 
