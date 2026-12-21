@@ -2,6 +2,15 @@ use super::result_cipher;
 mod avatar_upload;
 use crate::{
     business::{Error, Result, hash, require, secret},
+    miniapp_users::{
+        domain::registration,
+        south::{
+            adapter::{
+                postgres::Repository as MiniappUsers, registration_random::RegistrationRandom,
+            },
+            port::NicknameRandom,
+        },
+    },
     onboarding::{
         domain::{Command, RegistrationAvatar, profile_hash},
         south::port::Store,
@@ -51,17 +60,29 @@ impl Store for Repository {
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
-        self.command(
-            "status",
-            Command {
-                ticket,
-                acceptances: vec![],
-                school_id: None,
-                request_key: None,
-                profile: None,
-            },
-        )
-        .await
+        let mut result = self
+            .command(
+                "status",
+                Command {
+                    ticket,
+                    acceptances: vec![],
+                    school_id: None,
+                    request_key: None,
+                    profile: None,
+                },
+            )
+            .await?;
+        if let Some(profile) = result
+            .get_mut("registration_profile")
+            .and_then(Value::as_object_mut)
+        {
+            let mut connection = self.0.acquire().await?;
+            let prefix = MiniappUsers::registration_nickname_prefix(&mut connection).await?;
+            let nickname =
+                registration::candidate(&prefix, RegistrationRandom::new()?.next_number()?)?;
+            profile.insert("suggested_nickname".into(), json!(nickname));
+        }
+        Ok(result)
     }
     async fn schools(&self, query: &str, page: i64) -> Result<Vec<Value>> {
         Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',name,'short_name',short_name,'province',province,'city',city) FROM schools WHERE active AND ($1='' OR strpos(lower(name||' '||short_name||' '||province||' '||city),lower($1))>0) ORDER BY name,id LIMIT 20 OFFSET $2").bind(query).bind((page-1)*20).fetch_all(&self.0).await?)

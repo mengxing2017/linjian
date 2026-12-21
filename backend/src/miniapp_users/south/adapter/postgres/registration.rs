@@ -16,6 +16,18 @@ const SETTINGS_VIEW: &str = "SELECT jsonb_build_object('nickname_prefix',s.nickn
 pub const NICKNAME_LOCK: i64 = 78_234_610_247;
 
 impl Repository {
+    pub(crate) async fn registration_nickname_prefix(
+        tx: &mut sqlx::PgConnection,
+    ) -> Result<String> {
+        let prefix: String = sqlx::query_scalar(
+            "SELECT nickname_prefix FROM miniapp_registration_settings WHERE id=1",
+        )
+        .fetch_optional(tx)
+        .await?
+        .ok_or(Error::Unavailable)?;
+        registration::prefix(&prefix)
+    }
+
     pub async fn register_with_random<Random, Factory>(
         &self,
         app: &str,
@@ -77,13 +89,7 @@ impl Repository {
             wait_millis = lock_started.elapsed().as_millis(),
             "registration nickname lock acquired"
         );
-        let prefix: String = sqlx::query_scalar(
-            "SELECT nickname_prefix FROM miniapp_registration_settings WHERE id=1",
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(Error::Unavailable)?;
-        let prefix = registration::prefix(&prefix)?;
+        let prefix = Self::registration_nickname_prefix(tx).await?;
         let mut random = factory()?;
         let mut nickname = None;
         for attempt in 0..NICKNAME_ATTEMPTS {

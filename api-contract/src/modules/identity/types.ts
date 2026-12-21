@@ -34,7 +34,7 @@ export interface OnboardingProgress {
   documents: LegalSummary[]
   accepted: LegalAcceptance[]
   first_login: boolean
-  registration_profile?: { default_avatar_url: string; nickname_required: boolean; upload_allowed: boolean } | null
+  registration_profile?: { default_avatar_url: string; suggested_nickname?: string; nickname_required: boolean; upload_allowed: boolean } | null
   school_id: string | null
 }
 export interface OnboardingReady extends MiniappCredentials { state: 'ready' }
