@@ -6,7 +6,7 @@ impl Repository {
         crate::schools::south::adapter::postgres::Repository(self.0.clone())
             .require_active(school)
             .await?;
-        let exists: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts p JOIN accounts a ON a.id=p.author_id WHERE p.school_id=$1 AND p.id=$2 AND (p.visibility<>'deleted' AND (p.author_id=$3 OR linjian_post_public(p))) AND a.lifecycle_state='active')")
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM posts p WHERE p.school_id=$1 AND p.id=$2 AND p.visibility<>'deleted' AND (p.author_id=$3 OR linjian_post_public(p)))")
             .bind(school).bind(post).bind(actor.id).fetch_one(&self.0).await?;
         if exists { Ok(()) } else { Err(Error::NotFound) }
     }
@@ -48,7 +48,7 @@ impl Repository {
             return Ok(Vec::new());
         }
         let (limit, offset) = page.fetch_bounds()?;
-        let mut rows:Vec<Value>=sqlx::query_scalar("SELECT linjian_comment_list_document(c,$4) FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts owner ON owner.id=p.author_id WHERE (p.visibility<>'deleted' AND (p.author_id=$4 OR linjian_post_public(p))) AND owner.lifecycle_state='active' AND c.school_id=$1 AND c.post_id=$2 AND c.root_id=$3 AND c.id<>$3 AND linjian_comment_list_readable(c,$4) ORDER BY c.created_at,c.id LIMIT $5 OFFSET $6")
+        let mut rows:Vec<Value>=sqlx::query_scalar("SELECT linjian_comment_list_document(c,$4) FROM comments c WHERE c.school_id=$1 AND c.post_id=$2 AND c.root_id=$3 AND c.id<>$3 AND linjian_comment_list_readable(c,$4) ORDER BY c.created_at,c.id LIMIT $5 OFFSET $6")
             .bind(school).bind(post).bind(root).bind(actor.id).bind(limit).bind(offset).fetch_all(&self.0).await?;
         self.project_comment_likes(actor, school, post, &mut rows, false)
             .await?;
@@ -67,12 +67,12 @@ impl Repository {
             return Ok(hidden(school, ContentTarget::Post, post));
         }
         // Compute the target's page directly with the same visibility/order predicate as replies.
-        let row=sqlx::query("SELECT c.root_id,CASE WHEN c.id=c.root_id THEN 0 ELSE (SELECT count(*) FROM comments prior WHERE prior.school_id=c.school_id AND prior.post_id=c.post_id AND prior.root_id=c.root_id AND prior.id<>c.root_id AND linjian_comment_list_readable(prior,$4) AND (prior.created_at,prior.id)<(c.created_at,c.id)) END AS prior_count FROM comments c JOIN posts p ON p.id=c.post_id AND p.school_id=c.school_id JOIN accounts owner ON owner.id=p.author_id WHERE (p.visibility<>'deleted' AND (p.author_id=$4 OR linjian_post_public(p))) AND owner.lifecycle_state='active' AND c.school_id=$1 AND c.post_id=$2 AND c.id=$3 AND linjian_comment_list_readable(c,$4)")
+        let row=sqlx::query("SELECT c.root_id,CASE WHEN c.id=c.root_id THEN 0 ELSE (SELECT count(*) FROM comments prior WHERE prior.school_id=c.school_id AND prior.post_id=c.post_id AND prior.root_id=c.root_id AND prior.id<>c.root_id AND linjian_comment_list_readable(prior,$4) AND (prior.created_at,prior.id)<(c.created_at,c.id)) END AS prior_count FROM comments c WHERE c.school_id=$1 AND c.post_id=$2 AND c.id=$3 AND linjian_comment_list_readable(c,$4)")
             .bind(school).bind(post).bind(target).bind(actor.id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
         let root: Uuid = row.get("root_id");
         let number = row.get::<i64, _>("prior_count") / 30 + 1;
         require(number <= 100_000, "评论定位超出分页范围")?;
-        let mut thread:Value=sqlx::query_scalar("SELECT linjian_comment_thread(r,$4) FROM comments r JOIN posts p ON p.id=r.post_id AND p.school_id=r.school_id JOIN accounts owner ON owner.id=p.author_id WHERE (p.visibility<>'deleted' AND (p.author_id=$4 OR linjian_post_public(p))) AND owner.lifecycle_state='active' AND r.school_id=$1 AND r.post_id=$2 AND r.id=$3 AND r.parent_id IS NULL")
+        let mut thread:Value=sqlx::query_scalar("SELECT linjian_comment_thread(r,$4) FROM comments r JOIN posts p ON p.id=r.post_id AND p.school_id=r.school_id WHERE (p.visibility<>'deleted' AND (p.author_id=$4 OR linjian_post_public(p))) AND r.school_id=$1 AND r.post_id=$2 AND r.id=$3 AND r.parent_id IS NULL")
             .bind(school).bind(post).bind(root).bind(actor.id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)?;
         if target == root && thread["root"].is_null() {
             return Err(Error::NotFound);

@@ -1,8 +1,8 @@
 WITH post_scope AS (
     SELECT post.id, post.school_id, linjian_post_public(post) AS is_public
-    FROM posts post JOIN accounts owner ON owner.id = post.author_id
+    FROM posts post
     WHERE post.school_id = $1 AND post.id = $2 AND post.visibility <> 'deleted'
-      AND (post.author_id = $3 OR linjian_post_public(post)) AND owner.lifecycle_state = 'active'
+      AND (post.author_id = $3 OR linjian_post_public(post))
 ), reply_heat AS (
     SELECT reply.root_id, count(*) AS total
     FROM post_scope post JOIN comments reply ON reply.school_id = post.school_id AND reply.post_id = post.id
