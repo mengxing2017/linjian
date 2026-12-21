@@ -10,7 +10,8 @@ import { setUserFollow } from './user-follow'
 import { invalidateFollow, invalidatePost } from '../../../../features/community/post-invalidations'
 import { confirmDeletion, deleteLabel, deletionFailure, type DeletionKind } from './content-deletion'
 import { useRowSwipe } from './use-row-swipe'
-import { openUserHome } from '../../../../features/community/user-home-navigation'
+import { cancelledHomePath, openUserHome } from '../../../../features/community/user-home-navigation'
+import { useCancelledHomeScope } from './use-cancelled-home-scope'
 import { formatContentTime, formatContentTimestamp } from '../../../../shared/content-date'
 import { provideContentClock } from '../../../../shared/use-content-clock'
 const contentClock = provideContentClock()
@@ -25,7 +26,9 @@ import EmojiText from '../../../../shared/emoji/EmojiText.vue'
 import PhoneBindingPanel from '../../../../features/miniapp-users/PhoneBindingPanel.vue'
 import HomeDeletionRow from './HomeDeletionRow.vue'
 
-const props = defineProps<{ user: string; school: string; initial?: string }>()
+const props = defineProps<{ user: string; school: string; initial?: string; cancelled?: boolean }>()
+const cancelledHome = useCancelledHomeScope(() => props.school)
+const cancelledVisible = computed(() => props.cancelled && cancelledHome.available.value)
 const scope = () => `${scopeKey()}:${session.user?.id ?? ''}`
 const home = createUserHome({ api: communityApi, scope, school: () => schoolContext.id, routeSchool: () => props.school, user: () => props.user, prepare: requireSchool, failure: handlePageError })
 if (['posts', 'comments', 'likes'].includes(props.initial ?? '')) home.tab.value = props.initial as UserHomeTab
@@ -107,18 +110,24 @@ async function removeItem(item: HomeItem, menu = false) {
   } finally { if (deleting.value === turn) deleting.value = undefined }
 }
 const tabs = [{ id: 'posts', label: '动态' }, { id: 'comments', label: '评论' }, { id: 'likes', label: '赞同' }] as const
-const metrics = computed(() => profile.value ? [
-  { key: 'posts', label: '动态', value: profile.value.stats.post_count },
-  { key: 'collections', label: '收藏', value: profile.value.stats.collection_count },
-  { key: 'receivedLikes', label: '获赞', value: profile.value.stats.received_like_count },
-  { key: 'receivedCollections', label: '被收藏', value: profile.value.stats.received_collect_count },
-  { key: 'following', label: '关注', value: profile.value.stats.following_count },
-  { key: 'followers', label: '粉丝', value: profile.value.stats.follower_count },
-] : [])
+const metrics = computed(() => {
+  const stats = props.cancelled ? undefined : profile.value?.stats
+  return [
+    { key: 'posts', label: '动态', value: stats?.post_count ?? 0 },
+    { key: 'collections', label: '收藏', value: stats?.collection_count ?? 0 },
+    { key: 'receivedLikes', label: '获赞', value: stats?.received_like_count ?? 0 },
+    { key: 'receivedCollections', label: '被收藏', value: stats?.received_collect_count ?? 0 },
+    { key: 'following', label: '关注', value: stats?.following_count ?? 0 },
+    { key: 'followers', label: '粉丝', value: stats?.follower_count ?? 0 },
+  ]
+})
+const emptyCopy = computed(() => tab.value === 'posts' ? (!props.cancelled && profile.value?.viewer.is_self ? '还没有发布动态' : '暂无可查看的动态') : tab.value === 'comments' ? '暂无可查看的评论' : '还没有可查看的赞同')
+const metricEnabled = (key: string) => !props.cancelled || ['posts', 'following', 'followers'].includes(key)
 function detail(post: { id: string }) { if (!isPersonallyHidden(post) && !deleting.value && swipe.canTap(post.id)) navigate(`/pages/index/detail?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(post.id)}`) }
 function commentDetail(item: UserProfileComment) { if (!isPersonallyHidden(item) && !deleting.value && swipe.canTap(item.id)) navigate(`/pages/index/detail?school=${encodeURIComponent(props.school)}&id=${encodeURIComponent(item.post_id)}&comment=${encodeURIComponent(item.id)}`) }
 async function select(kind: UserHomeTab) {
   if (kind === tab.value) return
+  if (props.cancelled) { if (cancelledVisible.value) tab.value = kind; return }
   swipe.reset()
   const scroll = lists[kind].scroll
   actions.reset()
@@ -127,6 +136,15 @@ async function select(kind: UserHomeTab) {
   uni.pageScrollTo({ scrollTop: scroll, duration: 0 })
 }
 function metric(key: string) {
+  if (props.cancelled) {
+    if (!cancelledVisible.value) return
+    if (key === 'posts') { void select('posts'); return }
+    if (key === 'following' || key === 'followers') {
+      const path = cancelledHomePath(props.school, key)
+      if (path) navigate(path)
+    }
+    return
+  }
   if (key === 'posts') { void select('posts').then(() => uni.pageScrollTo({ selector: '.home-tabs', duration: 0 })); return }
   if (key === 'following' || key === 'followers') { navigate(`/pages/user/relations?school=${encodeURIComponent(props.school)}&user=${encodeURIComponent(props.user)}&kind=${key}`); return }
   if (key === 'collections') {
@@ -173,6 +191,7 @@ async function like(post: CommunityPost) {
 }
 function reset() { home.reset(); actions.reset(); swipe.reset(); deleting.value = undefined; relationshipBusy.value = false; preferenceBusy.value = false; operationError.value = '' }
 async function show(refresh = false) {
+  if (props.cancelled) return cancelledHome.show()
   contentClock.start()
   swipe.reset()
   relationshipBusy.value = false; preferenceBusy.value = false; operationError.value = ''; actions.reset()
@@ -183,37 +202,43 @@ async function show(refresh = false) {
   if (current() && profile.value) uni.pageScrollTo({ scrollTop: scroll, duration: 0 })
 }
 const stop = onScopeChange(reset)
-watch(() => `${props.school}:${props.user}`, () => { reset(); if (home.isVisible()) void home.show() })
-onUnmounted(() => { home.hide(); stop() })
-defineExpose({ show: () => show(), hide: () => { contentClock.stop(); home.hide(); actions.reset(); swipe.reset(); deleting.value = undefined }, refresh: () => show(true), loadMore: home.loadMore, scroll: (top: number) => { lists[tab.value].scroll = top } })
+watch(() => `${props.school}:${props.user}:${props.cancelled}`, () => { reset(); cancelledHome.reset(); if (home.isVisible()) void show() })
+onUnmounted(() => { cancelledHome.reset(); home.hide(); stop() })
+defineExpose({ show: () => show(), hide: () => { cancelledHome.reset(); contentClock.stop(); home.hide(); actions.reset(); swipe.reset(); deleting.value = undefined }, refresh: () => show(true), loadMore: () => { if (!props.cancelled) return home.loadMore() }, scroll: (top: number) => { if (!props.cancelled) lists[tab.value].scroll = top } })
 </script>
 <template>
   <view class="page compact-page user-home-page" @tap="swipe.reset">
-    <PageStatus v-if="!profile" :busy="loading" :error="error" @retry="home.show" />
-    <view v-if="unavailable" class="card unavailable"><text>该用户主页暂不可访问</text><button class="text-action lj-button--plain" @tap="navigate('/pages/tabs/home')">返回校园发现</button></view>
-    <template v-if="profile && !unavailable">
+    <PageStatus v-if="!profile" :busy="cancelled ? cancelledHome.loading.value : loading" :error="cancelled ? '' : error" @retry="show()" />
+    <view v-if="cancelled ? !cancelledVisible && !cancelledHome.loading.value : unavailable" class="card unavailable"><text>该用户主页暂不可访问</text><button class="text-action lj-button--plain" @tap="navigate('/pages/tabs/home')">返回校园发现</button></view>
+    <template v-if="cancelledVisible || (!cancelled && profile && !unavailable)">
       <view class="card profile-card">
         <view class="identity">
-          <button v-if="profile.viewer.is_self" class="avatar-button lj-button--plain" aria-label="编辑我的头像" @tap="navigate('/pages/user/userInfo')"><CommunityUserAvatar :source="profile.avatar_url" :user="user" /></button>
-          <CommunityUserAvatar v-else :source="profile.avatar_url" :user="user" />
+          <button v-if="!cancelled && profile?.viewer.is_self" class="avatar-button lj-button--plain" aria-label="编辑我的头像" @tap="navigate('/pages/user/userInfo')"><CommunityUserAvatar :source="profile.avatar_url" :user="user" /></button>
+          <CommunityUserAvatar v-else :source="cancelled ? null : profile?.avatar_url" :user="cancelled ? null : user" />
           <view class="identity-copy">
             <view class="profile-heading">
-              <text class="profile-name">{{ profile.nickname || '校园成员' }}</text>
-              <VerificationBadges :badges="profile.verification_badges" variant="profile" />
+              <text class="profile-name">{{ cancelled ? '账户已注销' : profile?.nickname || '校园成员' }}</text>
+              <VerificationBadges v-if="!cancelled" :badges="profile?.verification_badges" variant="profile" />
             </view>
-            <VerificationBadges :badges="profile.verification_badges" variant="labels" />
-            <text class="muted school-name">{{ profile.school_name }} · 本校社区</text>
+            <VerificationBadges v-if="!cancelled" :badges="profile?.verification_badges" variant="labels" />
+            <text v-if="!cancelled" class="muted school-name">{{ profile?.school_name }} · 本校社区</text>
           </view>
-          <button v-if="profile.viewer.is_self" class="relationship-button lj-button--plain" @tap="navigate('/pages/user/userInfo')">编辑资料</button>
-          <button v-else class="relationship-button lj-button--plain" :class="{ followed: profile.viewer.following }" :disabled="relationshipBusy || !profile.viewer.can_follow" @tap="follow">{{ profile.viewer.following ? (profile.viewer.followed_by ? '互相关注' : '已关注') : '＋ 关注' }}</button>
+          <button v-if="!cancelled && profile?.viewer.is_self" class="relationship-button lj-button--plain" @tap="navigate('/pages/user/userInfo')">编辑资料</button>
+          <button v-else-if="!cancelled && profile" class="relationship-button lj-button--plain" :class="{ followed: profile.viewer.following }" :disabled="relationshipBusy || !profile.viewer.can_follow" @tap="follow">{{ profile.viewer.following ? (profile.viewer.followed_by ? '互相关注' : '已关注') : '＋ 关注' }}</button>
         </view>
-        <view class="stats"><button v-for="item in metrics" :key="item.key" class="stat lj-button--plain" :aria-label="`${item.label} ${item.value}，查看详情`" @tap="metric(item.key)"><text class="stat-number">{{ item.value.toLocaleString() }}</text><text class="stat-label">{{ item.label }}</text></button></view>
-        <text class="scope-note">{{ profile.viewer.is_self ? '本校数据 · 部分非公开内容仅自己可见' : '仅统计当前可查看的本校内容' }}</text>
+        <view class="stats">
+          <template v-for="item in metrics" :key="item.key">
+            <button v-if="metricEnabled(item.key)" class="stat lj-button--plain" :aria-label="`${item.label} ${item.value}，查看详情`" @tap="metric(item.key)"><text class="stat-number">{{ item.value.toLocaleString() }}</text><text class="stat-label">{{ item.label }}</text></button>
+            <view v-else class="stat"><text class="stat-number">{{ item.value }}</text><text class="stat-label">{{ item.label }}</text></view>
+          </template>
+        </view>
+        <text v-if="!cancelled" class="scope-note">{{ profile?.viewer.is_self ? '本校数据 · 部分非公开内容仅自己可见' : '仅统计当前可查看的本校内容' }}</text>
       </view>
       <text v-if="operationError" class="error" role="alert">{{ operationError }}</text>
       <view class="home-tabs"><SelectionTabs :items="tabs" :model-value="tab" label="个人主页内容分类" id-prefix="user-home" @select="select" /></view>
-      <view v-if="tab === 'likes' && !profile.viewer.can_view_likes" class="card privacy-state"><text class="title">赞同列表仅本人可见</text><text class="muted">每个人都可以选择是否公开自己喜欢的内容。</text></view>
-      <template v-else>
+      <view v-if="cancelled" class="card privacy-state"><text>{{ emptyCopy }}</text></view>
+      <view v-else-if="tab === 'likes' && profile && !profile.viewer.can_view_likes" class="card privacy-state"><text class="title">赞同列表仅本人可见</text><text class="muted">每个人都可以选择是否公开自己喜欢的内容。</text></view>
+      <template v-else-if="profile">
         <PageWindow :page="currentList.page" :busy="currentList.busy" anchor=".home-tabs" @previous="target => home.load(tab, false, target)" />
         <view v-if="tab === 'likes'" class="list-note"><text>按帖子发布时间排序{{ profile.viewer.is_self ? (profile.viewer.likes_visibility === 'private' ? ' · 仅自己可见' : ' · 本校成员可见') : '' }}</text><button v-if="profile.viewer.is_self" class="text-action lj-button--plain" :disabled="preferenceBusy" @tap="privacy">管理可见性</button></view>
         <PageStatus :busy="currentList.busy && !currentList.loaded" :error="currentList.error" @retry="home.retry(tab)" />
@@ -235,12 +260,12 @@ defineExpose({ show: () => show(), hide: () => { contentClock.stop(); home.hide(
             </PostCard>
           </HomeDeletionRow>
         </template>
-        <view v-if="currentList.loaded && !currentList.busy && !currentList.error && !currentList.posts.length && !currentList.comments.length" class="card privacy-state"><text>{{ tab === 'posts' ? (profile.viewer.is_self ? '还没有发布动态' : '暂无可查看的动态') : tab === 'comments' ? '暂无可查看的评论' : '还没有可查看的赞同' }}</text></view>
+        <view v-if="currentList.loaded && !currentList.busy && !currentList.error && !currentList.posts.length && !currentList.comments.length" class="card privacy-state"><text>{{ emptyCopy }}</text></view>
         <button v-if="currentList.more" class="text-action load-more lj-button--plain" :disabled="currentList.busy" @tap="home.loadMore">{{ currentList.busy ? '加载中…' : '加载更多' }}</button>
         <text v-else-if="currentList.loaded && currentList.posts.length + currentList.comments.length" class="end-note">已经到底了</text>
       </template>
     </template>
-    <PhoneBindingPanel ref="phone" />
+    <PhoneBindingPanel v-if="!cancelled" ref="phone" />
   </view>
 </template>
 <style scoped>

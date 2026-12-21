@@ -5,6 +5,7 @@ import { session } from '../../../../features/identity/session'
 import { schoolContext, scopeKey, requireSchool, onScopeChange } from '../../../../features/school-context/context'
 import { handlePageError, confirm } from '../../../../shared/use-page'
 import { validCommunityUserId, openUserHome } from '../../../../features/community/user-home-navigation'
+import { useCancelledHomeScope } from './use-cancelled-home-scope'
 import { setUserFollow } from './user-follow'
 import { invalidateFollow } from '../../../../features/community/post-invalidations'
 import CommunityUserAvatar from '../../../../features/community/CommunityUserAvatar.vue'
@@ -14,7 +15,8 @@ import PageStatus from '../../../../shared/PageStatus.vue'
 import PageWindow from '../../../../shared/PageWindow.vue'
 import { mergePageWindow } from '../../../../shared/page-window'
 
-const props = defineProps<{ school: string; user: string; initial?: string }>()
+const props = defineProps<{ school: string; user: string; initial?: string; cancelled?: boolean }>()
+const cancelledHome = useCancelledHomeScope(() => props.school)
 const kind = ref<'following' | 'followers'>(props.initial === 'followers' ? 'followers' : 'following')
 const tabs = [{ id: 'following', label: '关注' }, { id: 'followers', label: '粉丝' }] as const
 const rows = shallowRef<UserRelation[]>([])
@@ -26,7 +28,7 @@ const scope = () => `${scopeKey()}:${session.user?.id ?? ''}`
 const key = () => `${scope()}:${props.school}:${props.user}:${kind.value}:${appliedSearch.value}`
 function reset() { generation++; rows.value = []; page.value = 0; more.value = false; busy.value = false; error.value = ''; loaded.value = false; pending.value = []; retryPage.value = undefined }
 async function load(append = false, target?: number) {
-  if (!visible || busy.value || (append && !more.value)) return
+  if (props.cancelled || !visible || busy.value || (append && !more.value)) return
   const turn = generation, active = key(), next = target ?? (append ? page.value + 1 : 1)
   const current = () => visible && turn === generation && active === key()
   busy.value = true; error.value = ''
@@ -40,12 +42,12 @@ async function load(append = false, target?: number) {
   } catch (cause) { if (current()) { error.value = handlePageError(cause); retryPage.value = next } }
   finally { if (current()) busy.value = false }
 }
-function show() { visible = true; reset(); return load() }
-function hide() { visible = false; generation++; busy.value = false; pending.value = [] }
+function show() { visible = true; reset(); return props.cancelled ? cancelledHome.show() : load() }
+function hide() { cancelledHome.reset(); visible = false; generation++; busy.value = false; pending.value = [] }
 function select(value: 'following' | 'followers') { if (kind.value !== value) { kind.value = value; reset(); void load() } }
 function searchNow() { appliedSearch.value = search.value.trim(); reset(); void load() }
 async function follow(item: UserRelation) {
-  if (!visible || !item.can_follow || pending.value.includes(item.id)) return
+  if (props.cancelled || !visible || !item.can_follow || pending.value.includes(item.id)) return
   const turn = generation, active = key(), school = props.school, writeScope = scope()
   const current = () => visible && turn === generation && active === key()
   pending.value = [...pending.value, item.id]; error.value = ''
@@ -61,24 +63,30 @@ async function follow(item: UserRelation) {
   finally { if (current()) pending.value = pending.value.filter(id => id !== item.id) }
 }
 const stop = onScopeChange(reset)
-watch(() => `${props.school}:${props.user}`, () => { reset(); if (visible) void load() })
+watch(() => `${props.school}:${props.user}:${props.cancelled}`, () => { cancelledHome.reset(); if (visible) void show(); else reset() })
 onUnmounted(() => { hide(); stop() })
 defineExpose({ show, hide, refresh: show, loadMore: () => load(true) })
 </script>
 <template>
   <view class="page compact-page user-relations">
-    <SelectionTabs :items="tabs" :model-value="kind" appearance="underline" label="本校关注与粉丝" id-prefix="user-relations" @select="select" />
-    <SearchControls v-model="search" appearance="inline" placeholder="搜索昵称" :maxlength="100" :disabled="busy || pending.length > 0" :show-clear="!!(search || appliedSearch)" @submit="searchNow" @clear="search = ''; searchNow()" />
-    <text class="muted relations-scope-note">仅展示本校有效成员</text>
-    <PageWindow :page="page" :busy="busy" @previous="target => load(false, target)" />
-    <view v-for="item in rows" :key="item.id" class="card relation-row">
-      <button class="member-button lj-button--plain" :aria-label="`进入${item.nickname}的个人主页`" @tap="openUserHome(item.id)"><CommunityUserAvatar :source="item.avatar_url" :user="item.id" :size="80" /><text class="nickname">{{ item.nickname }}</text></button>
-      <button v-if="item.id !== session.user?.id" class="follow-button lj-button--plain" :class="{ followed: item.following }" :disabled="busy || pending.includes(item.id) || !item.can_follow" @tap="follow(item)">{{ item.following ? (item.followed_by ? '互相关注' : '已关注') : '关注' }}</button>
-      <text v-else class="muted">我自己</text>
-    </view>
-    <PageStatus :busy="busy" :error="error" @retry="load(false, retryPage)" />
-    <text v-if="loaded && !busy && !error && !rows.length" class="status">{{ appliedSearch ? '未找到匹配的成员' : kind === 'following' ? '还没有关注的人' : '还没有粉丝' }}</text>
-    <button v-if="more" class="load-more lj-button--plain" :disabled="busy" @tap="load(true)">加载更多</button>
+    <SelectionTabs v-if="!cancelled || cancelledHome.available.value" :items="tabs" :model-value="kind" appearance="underline" label="本校关注与粉丝" id-prefix="user-relations" @select="select" />
+    <template v-if="cancelled">
+      <PageStatus v-if="cancelledHome.loading.value" busy />
+      <text v-else class="status">{{ cancelledHome.available.value ? (kind === 'following' ? '还没有关注的人' : '还没有粉丝') : '该用户主页暂不可访问' }}</text>
+    </template>
+    <template v-else>
+      <SearchControls v-model="search" appearance="inline" placeholder="搜索昵称" :maxlength="100" :disabled="busy || pending.length > 0" :show-clear="!!(search || appliedSearch)" @submit="searchNow" @clear="search = ''; searchNow()" />
+      <text class="muted relations-scope-note">仅展示本校有效成员</text>
+      <PageWindow :page="page" :busy="busy" @previous="target => load(false, target)" />
+      <view v-for="item in rows" :key="item.id" class="card relation-row">
+        <button class="member-button lj-button--plain" :aria-label="`进入${item.nickname}的个人主页`" @tap="openUserHome(item.id)"><CommunityUserAvatar :source="item.avatar_url" :user="item.id" :size="80" /><text class="nickname">{{ item.nickname }}</text></button>
+        <button v-if="item.id !== session.user?.id" class="follow-button lj-button--plain" :class="{ followed: item.following }" :disabled="busy || pending.includes(item.id) || !item.can_follow" @tap="follow(item)">{{ item.following ? (item.followed_by ? '互相关注' : '已关注') : '关注' }}</button>
+        <text v-else class="muted">我自己</text>
+      </view>
+      <PageStatus :busy="busy" :error="error" @retry="load(false, retryPage)" />
+      <text v-if="loaded && !busy && !error && !rows.length" class="status">{{ appliedSearch ? '未找到匹配的成员' : kind === 'following' ? '还没有关注的人' : '还没有粉丝' }}</text>
+      <button v-if="more" class="load-more lj-button--plain" :disabled="busy" @tap="load(true)">加载更多</button>
+    </template>
   </view>
 </template>
 <style scoped>

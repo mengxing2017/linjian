@@ -29,7 +29,7 @@ import { usePage, navigate, handlePageError } from '../../shared/use-page'
 import PageStatus from '../../shared/PageStatus.vue'
 import AppIcon from '../../shared/AppIcon.vue'
 import PostCard from './post-presentation/post-card/PostCard.vue'
-import { openUserHome } from './user-home-navigation'
+import { isCancelledAuthor, openUserHome } from './user-home-navigation'
 import PhoneBindingPanel from '../miniapp-users/PhoneBindingPanel.vue'
 import { createPostListActions } from './use-post-list-actions'
 import { mergePostState, postStateVersion } from './post-invalidations'
@@ -410,6 +410,11 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       const items = () => {
         const changed = new Set(invalidatedPosts(scope, id).filter(item => item.contentVersion > stateVersion).map(item => item.id))
         return filterVisiblePosts(scope, id, incoming().filter(post => readable(post) && !changed.has(post.id)))
+      }
+      const redacted = new Map(response.items.flatMap(item => !isPersonallyHidden(item) && isCancelledAuthor(item.author_id, item.account_state) ? [[item.id, feedSummary(item)] as const] : []))
+      for (const postId of redacted.keys()) forgetHomeFeedPost(id, postId)
+      if (posts.value.some(post => redacted.has(post.id) && !isPersonallyHidden(post) && !isCancelledAuthor(post.author_id, post.account_state))) {
+        commitRows(filterVisiblePosts(scope, id, posts.value.map(post => isPersonallyHidden(post) ? post : redacted.get(post.id) ?? post).filter(readable)), true)
       }
       const finish = (keepWindow = false) => {
         renderedQuery.value = key

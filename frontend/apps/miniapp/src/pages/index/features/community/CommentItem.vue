@@ -5,7 +5,7 @@ import { isPersonallyHidden, type Comment, type CommentListItem } from '../../..
 import AuthorAvatar from '../../../../features/community/AuthorAvatar.vue'
 import VerificationBadges from '../../../../features/community/VerificationBadges.vue'
 import AppIcon from '../../../../shared/AppIcon.vue'
-import { openUserHome } from '../../../../features/community/user-home-navigation'
+import { canOpenAuthorHome, openUserHome } from '../../../../features/community/user-home-navigation'
 import { formatContentTime, formatContentTimestamp } from '../../../../shared/content-date'
 import { useContentClock } from '../../../../shared/use-content-clock'
 const now = useContentClock()
@@ -51,11 +51,11 @@ async function openMore() {
     <view class="comment-main"><view class="folded-comment"><text role="status">{{ uncertain ? '屏蔽状态待确认' : '该评论已被你屏蔽' }}</text><button class="text-action lj-button--plain" :disabled="preferenceBusy" @tap.stop="emit('restore', item.id)">{{ uncertain ? '重试核对' : preferenceBusy ? '正在取消…' : '取消屏蔽' }}</button></view></view>
   </view>
   <view v-else :id="`comment-${item.id}`" class="comment-item" :class="{ highlighted, 'comment-reply': !!item.parent_id }">
-    <button class="author-home-button lj-button--plain" :disabled="!item.author_id || item.account_state === 'cancelled'" :aria-label="`进入${item.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(item.author_id)"><AuthorAvatar :source="item.account_state === 'cancelled' ? null : item.author_avatar_url" :author="item.author_id" :version="item.author_avatar_version" :size="item.parent_id ? 48 : 72" /></button>
+    <button class="author-home-button lj-button--plain" :disabled="!canOpenAuthorHome(item.author_id, item.account_state)" :aria-label="`进入${item.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(item.author_id, item.account_state)"><AuthorAvatar :source="item.account_state === 'cancelled' ? null : item.author_avatar_url" :author="item.author_id" :version="item.account_state === 'cancelled' ? null : item.author_avatar_version" :size="item.parent_id ? 48 : 72" /></button>
     <view class="comment-main">
       <view class="comment-heading">
         <view class="comment-author">
-          <button class="comment-name author-home-button lj-button--plain" :disabled="!item.author_id || item.account_state === 'cancelled'" @tap.stop="openUserHome(item.author_id)"><text class="comment-name-text">{{ item.author_name || '校园成员' }}</text></button>
+          <button class="comment-name author-home-button lj-button--plain" :disabled="!canOpenAuthorHome(item.author_id, item.account_state)" @tap.stop="openUserHome(item.author_id, item.account_state)"><text class="comment-name-text">{{ item.author_name || '校园成员' }}</text></button>
           <VerificationBadges v-if="item.account_state !== 'cancelled'" :badges="item.verification_badges" />
         </view>
         <button class="comment-more" aria-label="更多评论操作" :disabled="busy" @tap="openMore">⋯</button>

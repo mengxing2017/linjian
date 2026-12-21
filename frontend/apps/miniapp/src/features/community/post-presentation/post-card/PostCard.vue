@@ -7,6 +7,7 @@ import { formatContentTime, formatContentTimestamp } from '../../../../shared/co
 import { useContentClock } from '../../../../shared/use-content-clock'
 import { isPersonallyHidden, type HotPostSummary, type PostListItem as CommunityPost } from '../../api'
 import { postFeedCopy, postFeedStatus, postFeedTags, placeholderFeedPost } from '../../post-feed-card'
+import { canOpenAuthorHome, isCancelledAuthor } from '../../user-home-navigation'
 import AppIcon from '../../../../shared/AppIcon.vue'
 import PostGallery from '../../../media/PostGallery.vue'
 import PostActions from '../post-actions/PostActions.vue'
@@ -14,9 +15,15 @@ const props = withDefaults(defineProps<{ post?: CommunityPost; feedId?: string; 
 const feed = inject<ComputedRef<Map<string, CommunityPost>>>('linjian:feed-posts')
 const post = computed(() => (props.feedId && feed?.value.get(props.feedId)) || props.post)
 const now = useContentClock()
-const emit = defineEmits<{ open: [post: CommunityPost]; 'open-compact': [post: HotPostSummary]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; more: [post: CommunityPost]; restore: [post: CommunityPost]; 'open-author': [author: string] }>()
+const emit = defineEmits<{ open: [post: CommunityPost]; 'open-compact': [post: HotPostSummary]; like: [post: CommunityPost]; comment: [post: CommunityPost]; retry: [post: CommunityPost]; more: [post: CommunityPost]; restore: [post: CommunityPost]; 'open-author': [author: string] | [author: null, state: 'cancelled'] }>()
 const rankIcon = (rank: number) => rank === 1 ? 'hot-first' : rank === 2 ? 'hot-second' : rank === 3 ? 'hot-third' : 'following'
-function openAuthor() { if (post.value.author_id) emit('open-author', post.value.author_id) }
+const cancelledAuthor = computed(() => !isPersonallyHidden(post.value) && isCancelledAuthor(post.value.author_id, post.value.account_state))
+function openAuthor() {
+  const value = post.value
+  if (isPersonallyHidden(value)) return
+  if (cancelledAuthor.value) emit('open-author', null, 'cancelled')
+  else if (value.author_id && canOpenAuthorHome(value.author_id, value.account_state)) emit('open-author', value.author_id)
+}
 const status = computed(() => !isPersonallyHidden(post.value) && props.mine && props.userId && post.value.author_id === props.userId ? postFeedStatus(post.value) : '')
 const copy = computed(() => isPersonallyHidden(post.value) ? { title: '', summary: '' } : postFeedCopy(post.value))
 const tags = computed(() => postFeedTags(props.showTags && !isPersonallyHidden(post.value) ? post.value.tags : []))
@@ -31,11 +38,11 @@ const publishedDate = computed(() => isPersonallyHidden(post.value) ? '' : forma
   </view>
   <view v-else-if="!isPersonallyHidden(post)" class="feed-card" role="link" aria-label="查看帖子详情" @tap="emit('open', post)">
     <view class="feed-meta">
-      <button class="author-avatar-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openAuthor"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
-      <button class="feed-byline author-name-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openAuthor">
+      <button class="author-avatar-button lj-button--plain" :disabled="!canOpenAuthorHome(post.author_id, post.account_state)" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openAuthor"><AuthorAvatar :source="cancelledAuthor ? null : post.author_avatar_url" :author="post.author_id" :version="cancelledAuthor ? null : post.author_avatar_version" /></button>
+      <button class="feed-byline author-name-button lj-button--plain" :disabled="!canOpenAuthorHome(post.author_id, post.account_state)" @tap.stop="openAuthor">
         <view class="feed-author-row">
           <text class="feed-author">{{ post.author_name || '校园成员' }}</text>
-          <VerificationBadges :badges="post.verification_badges" />
+          <VerificationBadges v-if="!cancelledAuthor" :badges="post.verification_badges" />
         </view>
         <text class="feed-time" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ publishedDate }}</text>
       </button>

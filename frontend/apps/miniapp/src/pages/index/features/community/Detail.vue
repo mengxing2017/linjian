@@ -13,7 +13,7 @@ import PostActions from '../../../../features/community/post-presentation/post-a
 import CommentItem from './CommentItem.vue'
 import AuthorAvatar from '../../../../features/community/AuthorAvatar.vue'
 import VerificationBadges from '../../../../features/community/VerificationBadges.vue'
-import { openUserHome } from '../../../../features/community/user-home-navigation'
+import { canOpenAuthorHome, openUserHome } from '../../../../features/community/user-home-navigation'
 import { onUnmounted, ref, watch, nextTick } from 'vue'
 import { recordPage } from '../../../../features/statistics/activity'
 import { postAuditLabel, postVisibilityLabel } from '../../../../features/community/post-status'
@@ -264,7 +264,7 @@ async function openMore() {
   const choices: { label: string; action: () => unknown }[] = []
   if (canInteract.value) {
     choices.push({ label: interaction.value?.collected ? '取消收藏' : '收藏', action: () => detail.react('collect') })
-    if (post.value.author_id !== session.user?.id) choices.push({ label: interaction.value?.author_followed ? '取消关注' : '关注作者', action: () => detail.follow() })
+    if (post.value.author_id && post.value.author_id !== session.user?.id) choices.push({ label: interaction.value?.author_followed ? '取消关注' : '关注作者', action: () => detail.follow() })
   }
   if (post.value.author_id === session.user?.id) {
     if (!post.value.admin_author_only || post.value.audience !== 'author_only') choices.push({ label: post.value.audience === 'author_only' ? '恢复公开' : '设为仅自己可见', action: changeAudience })
@@ -310,11 +310,11 @@ defineExpose({
       <view class="card">
         <view v-if="post.is_top" class="post-pin-label" aria-label="学校置顶"><view class="post-pin-icon" aria-hidden="true" /><text>置顶</text></view>
         <view class="post-author-row">
-          <button class="author-home-button lj-button--plain" :disabled="!post.author_id" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(post.author_id)"><AuthorAvatar :source="post.author_avatar_url" :author="post.author_id" :version="post.author_avatar_version" /></button>
-          <button class="post-byline author-home-button lj-button--plain" :disabled="!post.author_id" @tap.stop="openUserHome(post.author_id)">
+          <button class="author-home-button lj-button--plain" :disabled="!canOpenAuthorHome(post.author_id, post.account_state)" :aria-label="`进入${post.author_name || '作者'}的个人主页`" @tap.stop="openUserHome(post.author_id, post.account_state)"><AuthorAvatar :source="post.account_state === 'cancelled' ? null : post.author_avatar_url" :author="post.author_id" :version="post.account_state === 'cancelled' ? null : post.author_avatar_version" /></button>
+          <button class="post-byline author-home-button lj-button--plain" :disabled="!canOpenAuthorHome(post.author_id, post.account_state)" @tap.stop="openUserHome(post.author_id, post.account_state)">
             <view class="post-author-heading">
               <text class="post-author-name">{{ post.author_name || '校园成员' }}</text>
-              <VerificationBadges :badges="post.verification_badges" />
+              <VerificationBadges v-if="post.account_state !== 'cancelled'" :badges="post.verification_badges" />
             </view>
             <text class="post-date muted" :aria-label="`发布于${formatContentTimestamp(post.display_published_at)}`">{{ formatContentTime(post.display_published_at, new Date(now)) }}</text>
           </button>
