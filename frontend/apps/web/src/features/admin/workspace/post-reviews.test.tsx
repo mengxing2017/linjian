@@ -69,6 +69,11 @@ async function open() {
   await detail.findByText('原始正文 第二行', { exact: false })
   return detail
 }
+it('displays the redacted author nickname in the audit list when the author ID is null', async () => {
+  vi.mocked(workspace.reviews).mockResolvedValue({ items: [{ ...post, author_id: null, author_nickname: '账号已注销' }] })
+  mount()
+  expect(await screen.findByText('账号已注销')).toBeTruthy()
+})
 it('shows the bounded preview on hover and requires opening full content before any approval action', async () => {
   const ending = '\n<script>末尾原文</script>'
   const content = '文'.repeat(20000 - ending.length) + ending

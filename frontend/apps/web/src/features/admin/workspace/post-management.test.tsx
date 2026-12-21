@@ -121,6 +121,11 @@ function mount(platformAdmin = false, effective = rolePermissions('admin')) {
     </SchoolPermissionsContext.Provider>,
   )
 }
+it('keeps rows whose author ID is redacted in the post management list', async () => {
+  vi.mocked(workspace.postManagement.list).mockResolvedValue({ items: [{ ...post, author_id: null, author_nickname: '账号已注销' }], order_revision: 8 })
+  mount()
+  expect(await screen.findByText('账号已注销')).toBeTruthy()
+})
 it('shows content provenance columns in order and separates creation privileges from school management', async () => {
   mount()
   await screen.findAllByText('公开昵称')

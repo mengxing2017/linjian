@@ -201,6 +201,21 @@ it.each(['feed', 'detail'])('renders body-only posts once with a usable entry in
   expect(screen.queryByRole('heading', { name: '校园动态' })).toBeNull()
   if (view === 'feed') expect(screen.getByRole('link', { name: '查看全文：正文内容' }).getAttribute('href')).toBe('/community/s/posts/post')
 })
+
+it.each(['feed', 'detail'])('shows a cancelled author without enabling a follow request in %s', async view => {
+  const post = {
+    id: 'post', school_id: 's', author_id: null, author_name: '账号已注销', account_state: 'cancelled' as const,
+    title: '', display_label: '内容隐私处理中', content: '内容隐私处理中', images: [], image_items: [], image_asset_ids: [], tags: [],
+    audit_status: 'approved' as const, visibility: 'visible' as const, revision: 1, is_top: false, like_count: 0, comment_count: 0,
+    display_published_at: '2026-11-23T00:00:00Z', published_at_text: '2026-11-23 08:00',
+  }
+  vi.mocked(communityApi.post).mockResolvedValue(post)
+  vi.mocked(communityApi.posts).mockResolvedValue({ items: [post], page: undefined })
+  show(view === 'detail' ? '/community/s/posts/post' : '/community')
+  expect(await screen.findByText('账号已注销')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /取消关注作者/ })).toBeNull()
+  expect(workspace.mutate).not.toHaveBeenCalled()
+})
 it.each(['feed', 'following', 'mine', 'detail'])(
   'shows a compact calendar date from the server publication time in %s',
   async (view) => {
