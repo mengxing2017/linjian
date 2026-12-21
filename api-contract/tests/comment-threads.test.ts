@@ -50,6 +50,24 @@ it('keeps a placeholder root without leaking inaccessible parent text', async ()
   expect(result.items[0].replies[0]).toMatchObject({ reply_context: { state: 'unavailable' } })
 })
 
+it('reads an anonymized public comment and its quote without unmasking a folded comment', async () => {
+  const value = structuredClone(threads)
+  const attributes = value.data[0].attributes
+  const author = { author_id: null, author_name: '账号已注销', account_state: 'cancelled' }
+  Object.assign(attributes.root, author)
+  Object.assign(attributes.replies[0].reply_context, author)
+  const result = await setup(value).api.commentThreads(school, post)
+  expect(result.items[0].root).toMatchObject({ ...author, content: '图书馆周末几点关门？' })
+  expect(result.items[0].replies[0]).toMatchObject({ reply_context: { ...author, excerpt: '图书馆周末几点关门？' } })
+  attributes.root_state = 'personally_hidden'
+  attributes.root = { ...author, id: root, school_id: school, post_id: post, root_id: root, parent_id: null,
+    state: 'personally_hidden', target_id: root, target_type: 'comment' }
+  attributes.replies[0].reply_context = { state: 'personally_hidden', id: root }
+  const folded = await setup(value).api.commentThreads(school, post)
+  expect(folded.items[0].root).toMatchObject({ ...author, state: 'personally_hidden' })
+  expect(folded.items[0].root).not.toHaveProperty('content')
+})
+
 it('rejects wrong scope, parent context, roots and malformed previews', async () => {
   const invalid = [
     (v: typeof threads) => { v.data[0].attributes.school_id = post },

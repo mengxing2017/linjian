@@ -50,6 +50,15 @@ it('preserves a mixed page of ordinary and cancelled authors and its pagination'
   expect(result.page).toEqual(fixture.meta.page)
 })
 
+it.each([{}, { kind: 'collect' as const }, { mine: true }])('keeps image metadata valid on a later page for %o', async filter => {
+  const page = { number: 2, size: 10, has_more: true }
+  const data = 'mine' in filter ? fixture.data : [cancelled]
+  const { api } = setup({ data, meta: { page } })
+  const result = await api.postSummaries(school, { ...filter, page: 2 })
+  expect(result.items[0]).toMatchObject({ image_count: 0, cover: null, image_previews: [] })
+  expect(result.page).toEqual(page)
+})
+
 it.each([true, false])('preserves pin state %s in summaries', async is_top => {
   const body = structuredClone(fixture)
   body.data[0].attributes.is_top = is_top
