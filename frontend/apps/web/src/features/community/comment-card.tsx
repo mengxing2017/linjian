@@ -44,7 +44,7 @@ export function CommentCard({ item, userId, busy, highlight, anchorPrefix = 'web
   const reference = item.reply_context
   const locallyHidden = reference && 'id' in reference && preferences?.hidden('comment', reference.id)
   const personallyHidden = locallyHidden || reference?.state === 'personally_hidden'
-  const available = !personallyHidden && reference?.state === 'available' && reference.account_state !== 'cancelled'
+  const available = !personallyHidden && reference?.state === 'available'
   const canReply = item.audit_status === 'approved' && item.visibility === 'visible' && !item.deleted && item.account_state !== 'cancelled'
   const like = likes.state(item)
   return <article id={`${anchorPrefix}${item.id}`} className={`community-comment${highlight === item.id ? ' community-comment-highlight' : ''}`} tabIndex={highlight === item.id ? -1 : undefined}>

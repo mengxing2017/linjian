@@ -12,7 +12,7 @@ const now = useContentClock()
 const props = defineProps<{ item: CommentListItem; userId?: string; busy: boolean; canInteract: boolean; canDelete?: boolean; highlighted?: boolean; preferenceBusy?: boolean; likeBusy?: boolean; uncertain?: boolean }>()
 const emit = defineEmits<{ reply: [item: Comment]; copy: [item: Comment]; remove: [item: Comment]; context: [id: string]; dislike: [item: Comment]; restore: [id: string]; like: [item: Comment]; report: [item: Comment] }>()
 const quoteOpen = ref(false)
-const available = computed(() => !isPersonallyHidden(props.item) && props.item.reply_context?.state === 'available' && props.item.reply_context.account_state !== 'cancelled')
+const available = computed(() => !isPersonallyHidden(props.item) && props.item.reply_context?.state === 'available')
 const showLike = computed(() => !isPersonallyHidden(props.item) && props.item.audit_status === 'approved' &&
   props.item.visibility === 'visible' && !props.item.deleted && props.item.account_state !== 'cancelled')
 const canReply = computed(() => showLike.value && !!props.item.author_id)
