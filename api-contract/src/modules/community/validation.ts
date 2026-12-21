@@ -56,6 +56,8 @@ export function readPost(resource: ResourceObject, school: string, id?: string):
 }
 export function readPostSummary(resource: ResourceObject, school: string): PostSummary {
   const value = decodeResource(resource)
+  const validAuthor = value.account_state === 'cancelled' ? value.author_id === null :
+    value.account_state === undefined && typeof value.author_id === 'string' && !!value.author_id
   if (value.state !== undefined && value.state !== 'available') return invalidDocument()
   if (value.audience !== undefined && value.audience !== 'public' && value.audience !== 'author_only') return invalidDocument()
   if (!validEmojiFields(value) || !validAuthorAvatar(value, school, 'posts')) return invalidDocument()
@@ -67,7 +69,7 @@ export function readPostSummary(resource: ResourceObject, school: string): PostS
     value.image_count !== value.image_previews.length ||
     value.cover !== (value.image_previews[0]?.url ?? null) ||
     typeof value.is_top !== 'boolean' ||
-    typeof value.title !== 'string' || typeof value.author_id !== 'string' ||
+    typeof value.title !== 'string' || !validAuthor ||
     typeof value.author_name !== 'string' || typeof value.published_at_text !== 'string' ||
     typeof value.display_published_at !== 'string' ||
     typeof value.display_label !== 'string' || !value.display_label.trim() || Array.from(value.display_label).length > 80 ||

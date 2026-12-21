@@ -36,6 +36,7 @@ export interface School extends Row {
     config: { [key: string]: Json } & { post_audit_mode?: AuditMode; comment_audit_mode?: AuditMode };
 }
 export type Post = Row & {
+    account_state?: 'cancelled';
     admin_author_only?: boolean;
     audience?: 'public' | 'author_only';
     author_avatar_url?: string | null;

@@ -10,7 +10,7 @@ export type CommunityPost = Post & {
   author_name: string
 }
 export interface PostSummary extends Pick<CommunityPost,
-  'id' | 'school_id' | 'author_id' | 'author_name' | 'author_avatar_url' | 'author_avatar_version' | 'verification_badges' | 'title' | 'display_label' |
+  'id' | 'school_id' | 'author_id' | 'author_name' | 'author_avatar_url' | 'author_avatar_version' | 'account_state' | 'verification_badges' | 'title' | 'display_label' |
   'audience' | 'tags' | 'audit_status' | 'visibility' | 'is_top' | 'revision' | 'display_published_at' |
   'published_at_text' | 'like_count' | 'comment_count'> {
   excerpt: string
@@ -55,6 +55,7 @@ export interface CommentLikeState {
   like_count: number
 }
 export type Comment = Row & {
+  account_state?: 'cancelled'
   state?: 'available'
   school_id: string
   post_id: string
