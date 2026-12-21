@@ -2,6 +2,7 @@ import { sessionCredentials } from './session-credentials'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive } from 'vue'
 import { createOnboarding } from '../src/pages/user/features/identity/use-onboarding'
+import { nearbyCandidate } from '../src/pages/user/features/school-context/school-recommendations'
 import type { OnboardingProgress, OnboardingReady } from '../src/features/identity/api'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
@@ -39,8 +40,9 @@ function setup(initial = pending) {
     '../site/SiteBrand.vue': brand,
     '../miniapp-users/Avatar.vue': { default: defineComponent({ props: ['source'], setup: props => () => h('image', { src: props.source }) }) },
     '../../app/auth-navigation': { redirectToLogin },
-    '../legal-documents/api': { legalTitles: { privacy_policy: '隐私政策' } },
+    '../legal-documents/api': { legalTitles: { user_agreement: '用户协议', privacy_policy: '隐私政策' } },
     '../school-context/api': { schoolsApi: {} },
+    '../school-context/school-recommendations': { nearbyCandidate },
     '../school-context/SchoolRecommendations.vue': { default: defineComponent({ setup: () => () => h('view') }) },
   }))
   return { form, navigation, login, onboarding, session, credentials, restoreSession, resumeReturnTarget, loadSchool, identity, resumeCancellation }
@@ -82,7 +84,7 @@ it('hides consent controls for returning users even when school selection is sti
   await form.begin()
   const mounted = onboarding()
   expect(text(mounted.root)).toContain('选择学校')
-  expect(text(mounted.root)).not.toContain('协议与政策')
+  expect(text(mounted.root)).not.toContain('我已阅读并同意')
   expect(findAll(mounted.root, target => ['checkbox', 'checkbox-group'].includes(target.type))).toHaveLength(0)
   mounted.unmount()
 })
@@ -92,8 +94,29 @@ it('shows school selection and consent only on the first onboarding page', async
   await form.begin()
   const mounted = onboarding()
   expect(text(mounted.root)).toContain('选择学校')
-  expect(text(mounted.root)).toContain('协议与政策')
+  expect(text(mounted.root)).toContain('我已阅读并同意')
   expect(findAll(mounted.root, target => target.type === 'checkbox')).toHaveLength(1)
+  mounted.unmount()
+})
+
+it.each(['none', 'agreement', 'privacy', 'both'])('only requires the shared checkbox for the %s configuration', async mode => {
+  const agreement = { ...documents[0], id: 'user_agreement' as const, kind: 'user_agreement' as const }
+  const configured = mode === 'none' ? [] : mode === 'agreement' ? [agreement] : mode === 'privacy' ? documents : [agreement, ...documents]
+  const { form, onboarding } = setup({ ...pending, first_login: true, school_id: null, documents: configured })
+  await form.begin()
+  form.choose('school')
+  const mounted = onboarding()
+  const primary = () => findAll(mounted.root, node => node.type === 'button' && text(node) === '确认学校并入驻')[0]
+  const checkboxes = findAll(mounted.root, node => node.type === 'checkbox-group')
+  expect(checkboxes).toHaveLength(configured.length ? 1 : 0)
+  expect(primary().props.disabled).toBe(!!configured.length)
+  if (configured.length) {
+    ;(checkboxes[0].props.onChange as (event: unknown) => void)({ detail: { value: ['accept'] } })
+    await nextTick()
+    expect(primary().props.disabled).toBe(false)
+  }
+  expect(text(mounted.root).includes('《用户协议》')).toBe(['agreement', 'both'].includes(mode))
+  expect(text(mounted.root).includes('《隐私政策》')).toBe(['privacy', 'both'].includes(mode))
   mounted.unmount()
 })
 

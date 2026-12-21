@@ -12,7 +12,7 @@ function setup(initial: OnboardingProgress = pending) {
   form.nickname.value = '校园小林'
   return { form, dependencies, identity }
 }
-it('loads documents and schools without authenticating or binding', async () => {
+it('loads documents without authenticating or binding', async () => {
   const { form, dependencies, identity } = setup()
   await form.show()
   form.choose('school')
@@ -123,6 +123,48 @@ it('treats configuration failure as an error, not an empty requirement set', asy
   expect(form.loaded.value).toBe(false)
   expect(dependencies.start).not.toHaveBeenCalled()
   expect(dependencies.ready).not.toHaveBeenCalled()
+})
+it('loads the school directory on demand and ignores results after the query changes', async () => {
+  const { form, identity } = setup()
+  await form.show()
+  expect(identity.onboardingSchools).not.toHaveBeenCalled()
+  let finish!: (rows: { id: string; name: string }[]) => void
+  identity.onboardingSchools.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  form.setQuery('旧查询')
+  const oldSearch = form.find()
+  form.setQuery('桂林')
+  identity.onboardingSchools.mockResolvedValueOnce([{ id: 'school', name: '桂林学校' }])
+  await form.find()
+  finish([{ id: 'old', name: '过期学校' }]); await oldSearch
+  expect(identity.onboardingSchools).toHaveBeenLastCalledWith('桂林', 1)
+  expect(form.schools.value).toEqual([{ id: 'school', name: '桂林学校' }])
+})
+it('keeps the server suggestion in memory without filling or overwriting the nickname', async () => {
+  const registration_profile = { default_avatar_url: '/avatar', nickname_required: true, upload_allowed: false }
+  const { form, identity } = setup({ ...pending, registration_profile: { ...registration_profile, suggested_nickname: '青遇123456789' } })
+  form.nickname.value = ''
+  await form.begin()
+  expect(form.nickname.value).toBe('')
+  identity.onboarding.mockResolvedValueOnce({ ...pending, registration_profile })
+  await form.show()
+  expect(form.suggestedNickname.value).toBe('青遇123456789')
+  form.useSuggestedNickname()
+  expect(form.nickname.value).toBe('青遇123456789')
+  form.nickname.value = '自己填写'
+  form.useSuggestedNickname()
+  expect(form.nickname.value).toBe('自己填写')
+  await form.cancel()
+  expect(form.suggestedNickname.value).toBe('')
+})
+it('clears only the school if it is no longer eligible at completion', async () => {
+  const { form, identity } = setup()
+  await form.show(); form.choose('inactive'); form.acceptDocuments(true)
+  identity.onboarding.mockResolvedValueOnce({ ...pending, state: 'school_required', accepted: documents }).mockRejectedValueOnce(Object.assign(new Error('学校不可用'), { code: 'school_unavailable', status: 404 }))
+  await form.submit()
+  expect(form.selected.value).toBe('')
+  expect(form.nickname.value).toBe('校园小林')
+  expect(form.checkedAll.value).toBe(true)
+  expect(form.writeUncertain.value).toBe(false)
 })
 it('cancels without accepting or navigating and ignores late identity results', async () => {
   const { form, dependencies } = setup()

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { createSchoolRecommendations } from '../src/pages/user/features/school-context/school-recommendations'
+import { createSchoolRecommendations, nearbyCandidate } from '../src/pages/user/features/school-context/school-recommendations'
+import type { SchoolRecommendation } from '../src/features/school-context/api'
 import { LocationFailure, location, normalizeCoordinates } from '../src/pages/user/features/school-context/location'
 
 const coordinates = normalizeCoordinates(23.12345678, 113.12345678)
@@ -8,6 +9,14 @@ function setup() {
   return { dependencies, controller: createSchoolRecommendations(dependencies) }
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+it('only preselects a near candidate with a clear distance advantage', () => {
+  const candidate = (distance_m: number) => ({ distance_m }) as SchoolRecommendation
+  expect(nearbyCandidate([])).toBeUndefined()
+  expect(nearbyCandidate([candidate(10_001)])).toBeUndefined()
+  expect(nearbyCandidate([candidate(1000), candidate(1499)])).toBeUndefined()
+  expect(nearbyCandidate([candidate(1000), candidate(1500)])).toEqual(candidate(1000))
+  expect(nearbyCandidate([candidate(10_000)])).toEqual(candidate(10_000))
+})
 it('normalizes native precision without accepting invalid coordinates', () => {
   expect(coordinates).toEqual({ latitude: 23.123457, longitude: 113.123457, coordinate_system: 'gcj02' })
   for (const [latitude, longitude] of [[NaN, 0], [0, Infinity], [90.0000001, 0], [0, -180.0000001]]) expect(() => normalizeCoordinates(latitude, longitude)).toThrow()

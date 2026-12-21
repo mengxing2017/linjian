@@ -74,14 +74,14 @@ it('keeps meaningful tag names even when they happen to equal the page name', as
   mounted.unmount()
 })
 
-it.each([false, true])('removes only the unbound onboarding title with bound=%s', bound => {
+it.each([false, true])('uses one custom navigation title and an accessible back arrow with bound=%s', bound => {
   vi.stubGlobal('uni', { canIUse: () => false })
   const form = {
-    bound: ref(bound), nickname: ref('成员'), nicknameLength: ref(2), avatarPath: ref(''),
+    bound: ref(bound), nickname: ref('成员'), nicknameLength: ref(2), avatarPath: ref(''), suggestedNickname: ref(''),
     writeUncertain: ref(false), locked: ref(false), documents: ref([{ kind: 'user_agreement', revision: 1 }]),
-    schools: ref([]), selected: ref(''), query: ref(''), more: ref(false), checked: ref({}),
+    schools: ref([]), selected: ref(bound ? 'school' : ''), query: ref(''), more: ref(false), checkedAll: ref(false),
     progress: ref({ first_login: true, registration_profile: {} }), busy: ref(false), error: ref(''),
-    loaded: ref(true), hide: vi.fn(),
+    loaded: ref(true), needsOnboarding: ref(true), needsConsent: ref(true), missing: ref([]), hide: vi.fn(), stopSearch: vi.fn(),
   }
   const screen = component(new URL('../src/pages/user/features/identity/Onboarding.vue', import.meta.url), {
     './LoginShell.vue': { default: shell }, '../miniapp-users/Avatar.vue': { default: blank },
@@ -90,15 +90,16 @@ it.each([false, true])('removes only the unbound onboarding title with bound=%s'
     '../legal-documents/api': { legalTitles }, './onboarding-form': { form },
     '../school-context/SchoolRecommendations.vue': { default: blank },
     '../school-context/api': { schoolsApi: {} },
+    '../school-context/school-recommendations': { nearbyCandidate: vi.fn() },
   })
   const mounted = mount(screen)
-  expect(findAll(mounted.root, target => target.props.class === 'heading').map(text)).toEqual(bound ? ['登录校园社区'] : [])
-  expect(text(mounted.root)).toContain(bound ? '使用微信身份继续登录。' : '选择你的学校，确认协议后完成入驻。')
-  expect(text(mounted.root)).toContain(bound ? '登录并进入' : '完成入驻并进入')
+  expect(findAll(mounted.root, target => target.props.class === 'entry-bar-title').map(text)).toEqual([bound ? '继续登录' : '确认入驻'])
+  expect(findAll(mounted.root, target => target.props['aria-label'] === '返回登录').map(text)).toEqual([''])
+  expect(text(mounted.root)).toContain(bound ? '当前绑定学校' : '还未选择学校')
   if (!bound) {
     expect(text(mounted.root)).toContain('头像与昵称')
     expect(text(mounted.root)).toContain('选择学校')
-    expect(text(mounted.root)).toContain('协议与政策')
+    expect(text(mounted.root)).toContain('我已阅读并同意')
     expect(findAll(mounted.root, target => target.type === 'checkbox')).toHaveLength(1)
   }
   mounted.unmount()
