@@ -23,6 +23,7 @@ function setup(initial = pending, withLocation = false) {
   const navigation = { redirectTo: vi.fn(), reLaunch: vi.fn(), canIUse: vi.fn().mockReturnValue(true),
     getPrivacySetting: withLocation ? getPrivacySetting : undefined,
     getSetting: vi.fn().mockResolvedValue({ authSetting: { 'scope.userLocation': true } }),
+    authorize: vi.fn().mockResolvedValue(undefined),
     getLocation: vi.fn().mockResolvedValue({ latitude: 25, longitude: 110 }),
   }
   const session = reactive({ user: null as null | typeof ready.user, ready: false, error: '' })
@@ -89,13 +90,55 @@ it('shows the server expiry for a timed ban on the login page', async () => {
   mounted.unmount()
 })
 
-it('routes only new users to the separate onboarding page', async () => {
+it('shows the location fallback instead of silently bypassing onboarding preflight when privacy APIs are missing', async () => {
   const { form, navigation, login } = setup({ ...pending, first_login: true, school_id: null, state: 'consent_required' })
   const mounted = login()
   await form.begin()
   await mounted.exposed.value.show()
+  await vi.waitFor(() => expect(text(mounted.root)).toContain('当前微信不支持位置隐私授权'))
+  expect(navigation.redirectTo).not.toHaveBeenCalled()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '跳过定位，手动选校')[0])
   expect(navigation.redirectTo).toHaveBeenCalledWith({ url: '/pages/user/onboarding' })
   expect(findAll(mounted.root, target => ['input', 'checkbox', 'checkbox-group'].includes(target.type))).toHaveLength(0)
+  mounted.unmount()
+})
+
+it.each([true, false])('waits for native location permission on an unbound account (first_login=%s)', async first_login => {
+  const { navigation, login, schoolsApi } = setup({ ...firstLogin, first_login })
+  const nativePrivacy = vi.fn(({ success }) => success({ needAuthorization: false }))
+  vi.stubGlobal('wx', { getPrivacySetting: nativePrivacy })
+  navigation.getSetting.mockResolvedValueOnce({ authSetting: {} })
+  let grant!: () => void
+  navigation.authorize.mockImplementationOnce(() => new Promise<void>(resolve => { grant = resolve }))
+  const mounted = login()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '微信登录')[0])
+  await vi.waitFor(() => expect(navigation.authorize).toHaveBeenCalledExactlyOnceWith({ scope: 'scope.userLocation' }))
+  expect(nativePrivacy).toHaveBeenCalledOnce()
+  expect(navigation.getLocation).not.toHaveBeenCalled()
+  expect(navigation.redirectTo).not.toHaveBeenCalled()
+  grant()
+  await vi.waitFor(() => expect(navigation.redirectTo).toHaveBeenCalledExactlyOnceWith({ url: '/pages/user/onboarding' }))
+  expect(navigation.getLocation).toHaveBeenCalledOnce()
+  expect(schoolsApi.onboardingRecommendations).toHaveBeenCalledOnce()
+  mounted.unmount()
+})
+
+it('waits for WeChat privacy consent before requesting location permission', async () => {
+  const { navigation, login } = setup(firstLogin)
+  const nativePrivacy = vi.fn(({ success }) => success({ needAuthorization: false }))
+    .mockImplementationOnce(({ success }) => success({ needAuthorization: true }))
+  vi.stubGlobal('wx', { getPrivacySetting: nativePrivacy })
+  navigation.getSetting.mockResolvedValueOnce({ authSetting: {} })
+  const mounted = login()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '微信登录')[0])
+  await vi.waitFor(() => expect(text(mounted.root)).toContain('同意并继续推荐'))
+  expect(navigation.authorize).not.toHaveBeenCalled()
+  expect(navigation.redirectTo).not.toHaveBeenCalled()
+  const consent = findAll(mounted.root, node => node.props['open-type'] === 'agreePrivacyAuthorization')[0]
+  const agree = consent.props.onAgreeprivacyauthorization as () => void
+  agree()
+  await vi.waitFor(() => expect(navigation.redirectTo).toHaveBeenCalledOnce())
+  expect(navigation.authorize).toHaveBeenCalledExactlyOnceWith({ scope: 'scope.userLocation' })
   mounted.unmount()
 })
 
@@ -180,12 +223,15 @@ it('discards a late recommendation when the user skips during the lookup', async
   mounted.unmount()
 })
 
-it('continues to manual onboarding if location is denied', async () => {
+it('offers settings or manual onboarding if location is denied', async () => {
   const { form, navigation, login, schoolsApi } = setup(firstLogin, true)
   navigation.getSetting.mockResolvedValueOnce({ authSetting: { 'scope.userLocation': false } })
   await form.begin()
   const mounted = login()
   await mounted.exposed.value.show()
+  await vi.waitFor(() => expect(text(mounted.root)).toContain('去设置开启位置权限'))
+  expect(navigation.redirectTo).not.toHaveBeenCalled()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '跳过定位，手动选校')[0])
   await vi.waitFor(() => expect(navigation.redirectTo).toHaveBeenCalledExactlyOnceWith({ url: '/pages/user/onboarding' }))
   expect(navigation.getLocation).not.toHaveBeenCalled()
   expect(schoolsApi.onboardingRecommendations).not.toHaveBeenCalled()
