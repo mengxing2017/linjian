@@ -4,6 +4,7 @@ import { createClient } from '../src/http/client'
 import { createCommunityClient } from '../src/modules/community'
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/post-summaries.json', import.meta.url), 'utf8'))
+const cancelled = JSON.parse(readFileSync(new URL('../fixtures/post-summary-cancelled.json', import.meta.url), 'utf8')).data
 const school = fixture.data[0].attributes.school_id
 
 function setup(body: unknown = fixture) {
@@ -28,6 +29,8 @@ it('rejects wrong scopes, full-post masquerades and malformed summaries', async 
     { is_top: undefined }, { is_top: null }, { is_top: 'true' }, { school_id: 'other' }, { excerpt: '🌟'.repeat(242) }, { excerpt: null },
     { content: '全文' }, { images: [] }, { cover: 1 }, { like_count: -1 }, { tags: [1] },
     { liked: undefined }, { liked: 0 }, { can_interact: undefined }, { can_share: 'true' }, { phone_verification_required: 1 },
+    { author_id: null }, { author_id: undefined }, { author_id: '' }, { account_state: 'cancelled' },
+    { author_id: null, account_state: 'cancelled', image_count: 1 },
   ]) {
     const body = { ...fixture, data: [{ ...fixture.data[0], attributes: { ...fixture.data[0].attributes, ...patch } }] }
     await expect(setup(body).api.postSummaries(school)).rejects.toMatchObject({ code: 'invalid_document' })
@@ -37,6 +40,14 @@ it('rejects wrong scopes, full-post masquerades and malformed summaries', async 
     await expect(api.postSummaries(school, { pageSize })).rejects.toThrow()
     expect(transport).not.toHaveBeenCalled()
   }
+})
+
+it('preserves a mixed page of ordinary and cancelled authors and its pagination', async () => {
+  const { api } = setup({ ...fixture, data: [fixture.data[0], cancelled] })
+  const result = await api.postSummaries(school)
+  expect(result.items.map(item => item.id)).toEqual([fixture.data[0].id, cancelled.id])
+  expect(result.items[1]).toMatchObject({ author_id: null, account_state: 'cancelled', author_name: '账号已注销', image_previews: [] })
+  expect(result.page).toEqual(fixture.meta.page)
 })
 
 it.each([true, false])('preserves pin state %s in summaries', async is_top => {

@@ -1,0 +1,33 @@
+{
+  "data": {
+    "type": "post-summaries",
+    "id": "40000000-0000-0000-0000-000000000004",
+    "attributes": {
+      "school_id": "40000000-0000-0000-0000-000000000001",
+      "author_id": null,
+      "author_name": "账号已注销",
+      "account_state": "cancelled",
+      "author_avatar_url": null,
+      "author_avatar_version": null,
+      "title": "内容隐私处理中",
+      "display_label": "内容隐私处理中",
+      "excerpt": "内容隐私处理中",
+      "cover": null,
+      "tags": [],
+      "audit_status": "approved",
+      "visibility": "visible",
+      "revision": 1,
+      "display_published_at": "2026-11-20T00:00:00Z",
+      "published_at_text": "2026-11-20 08:00",
+      "like_count": 0,
+      "liked": false,
+      "can_interact": true,
+      "can_share": true,
+      "phone_verification_required": false,
+      "comment_count": 0,
+      "image_previews": [],
+      "image_count": 0,
+      "is_top": false
+    }
+  }
+}
