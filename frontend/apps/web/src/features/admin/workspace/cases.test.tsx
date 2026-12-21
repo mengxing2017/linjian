@@ -2,11 +2,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Cases } from './cases'
-import { ApiError, reportWorkbench, type ReportWorkbenchCase } from './api'
+import { ApiError, reportWorkbench, workspace, type ReportWorkbenchCase } from './api'
 import { selectOption } from '../../../test/select-option'
 import { SchoolPermissionsContext } from './permissions-context'
 
-vi.mock('./api', async original => ({ ...await original<typeof import('./api')>(), reportWorkbench: { queue: vi.fn(), detail: vi.fn(), dispose: vi.fn() } }))
+vi.mock('./api', async original => ({ ...await original<typeof import('./api')>(), workspace: { review: vi.fn() }, reportWorkbench: { queue: vi.fn(), detail: vi.fn(), dispose: vi.fn() } }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
 const report: ReportWorkbenchCase = { id: 'report', school_id: 'school', post_id: 'post', comment_id: null,
@@ -31,6 +31,18 @@ async function decide(button: string, reason: string) {
   fireEvent.click(await screen.findByRole('button', { name: button }))
   await selectOption(await screen.findByRole('combobox', { name: '处理原因' }), reason)
 }
+
+it('opens the original public post with an anonymized author from the report', async () => {
+  vi.mocked(workspace.review).mockResolvedValue({ id: 'post', school_id: 'school', school_name: '校园', author_id: null,
+    author_nickname: '账号已注销', title: '测试帖子', display_label: '测试帖子', content: '完整公开帖子正文', images: [], tags: [],
+    audit_status: 'approved', visibility: 'visible', revision: 7, is_top: false, created_at: report.created_at,
+    content_revision: 1, review_digest: 'digest', decision_source: null, decided_at: null, moderator_id: null })
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: '查看原文' }))
+  expect(await screen.findByText('完整公开帖子正文')).toBeTruthy()
+  expect(screen.getByText('账号已注销')).toBeTruthy()
+  expect(workspace.review).toHaveBeenCalledWith('school', 'post', expect.any(AbortSignal))
+})
 
 it('loads the pending queue and sends a single disposition with both revisions', async () => {
   vi.mocked(reportWorkbench.dispose).mockResolvedValue(receipt)

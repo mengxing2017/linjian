@@ -41,6 +41,17 @@ function setup(beforePublicAction?: () => Promise<boolean>) {
   return { api, threadedApi, detail, invalidate, notify, confirm, changeScope: () => { key = 'another'; detail.reset() } }
 }
 
+it('renders the original post and public discussion when the author has cancelled', async () => {
+  const { api, detail } = setup()
+  const author = { author_id: null, author_name: '账号已注销', account_state: 'cancelled' }
+  api.post.mockResolvedValue({ ...post, ...author, content: '公开帖子原文' })
+  api.comments.mockResolvedValue({ items: [{ ...comment(), ...author, content: '公开评论原文' }] })
+  await detail.load()
+  expect(detail.error.value).toBe('')
+  expect(detail.post.value).toMatchObject({ ...author, content: '公开帖子原文' })
+  expect(detail.threads.value[0].root).toMatchObject({ ...author, content: '公开评论原文' })
+})
+
 it('applies confirmed comment likes in place and ignores writes from the previous scope', async () => {
   const { api, detail, changeScope } = setup()
   await detail.load()
