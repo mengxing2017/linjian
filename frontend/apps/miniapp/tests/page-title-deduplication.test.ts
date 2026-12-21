@@ -32,7 +32,7 @@ it.each([
   ['features/community/Notifications.vue', ['消息']],
   ['pages/user/policy.vue', ['legalTitles', '协议与政策']],
   ['pages/user/features/feedback/Feedback.vue', ['投诉反馈', '意见反馈']],
-  ['pages/user/phonePrivacy.vue', ['手机号实名认证与隐私规则']],
+  ['pages/user/phonePrivacy.vue', ['核验与隐私']],
 ] as const)('removes only redundant page-name headings from %s', (path, names) => {
   const template = parse(source(path)).descriptor.template!.content
   const headings = [...template.matchAll(/<text\b[^>]*class="(?:heading|notification-heading)"[^>]*>([\s\S]*?)<\/text>/g)]
@@ -54,7 +54,7 @@ it.each([
   ['pages/user/onboarding', '完善入驻信息'],
   ['pages/user/policy', '协议与政策'],
   ['pages/user/feedback', '意见反馈'],
-  ['pages/user/phonePrivacy', '手机号实名认证与隐私规则'],
+  ['pages/user/phonePrivacy', '核验与隐私'],
 ])('retains the configured identity of %s as %s', (path, title) => {
   expect(pages.find(page => page.path === path)?.style.navigationBarTitleText).toBe(title)
 })
@@ -160,23 +160,28 @@ it.each(['user_agreement', 'privacy_policy', undefined, 'invalid'] as const)('ke
   mounted.unmount()
 })
 
-it('keeps the phone rules version and full text with a single native page name', () => {
+it('organizes the phone rules and states the verification method directly', () => {
   const screen = component(new URL('../src/pages/user/phonePrivacy.vue', import.meta.url), {
     '../../app/page-lifecycle': { useProtectedScreen: () => ({ allowed: ref(true) }) },
     '../../shared/PageStatus.vue': { default: blank },
   })
   const mounted = mount(screen)
-  expect(findAll(mounted.root, target => target.props.class === 'heading')).toHaveLength(0)
-  expect(text(mounted.root)).toContain('规则版本：linjian-phone-v1')
-  expect(text(mounted.root)).toContain('微信手机号验证不等同身份证或学生身份认证。')
-  expect(text(mounted.root)).toContain('保留 180 天')
-  expect(text(mounted.root)).toContain('仍可浏览及按权限删除内容')
+  expect(findAll(mounted.root, target => target.props.class === 'rules-title').map(text)).toEqual([
+    '收集什么、用在哪里', '如何保存、保留多久', '如何更换、撤回或反馈',
+  ])
+  const rules = text(mounted.root)
+  expect(rules).not.toMatch(/linjian|核验与隐私/i)
+  expect(rules).toContain('平台采用微信手机号进行实名认证。')
+  expect(rules).toContain('不影响登录和在原有学校权限内浏览')
+  expect(rules).toContain('保留 180 天')
+  expect(rules).toContain('保留 24 小时')
+  expect(rules).toContain('仍可浏览及按权限删除内容')
   mounted.unmount()
 })
 
-it('uses the full unified phone rules name on the existing authorization link', () => {
+it('links to the phone rules from the authorization prompt', () => {
   const phone = {
-    binding: ref(), visible: ref(true), busy: ref(false), error: ref(''),
+    binding: ref(), visible: ref(true), busy: ref(false), reading: ref(false), error: ref(''), issue: ref(),
     ensure: vi.fn(), open: vi.fn(), close: vi.fn(), reset: vi.fn(), dispose: vi.fn(), authorize: vi.fn(),
   }
   const screen = component(new URL('../src/features/miniapp-users/PhoneBindingPanel.vue', import.meta.url), {
@@ -189,6 +194,6 @@ it('uses the full unified phone rules name on the existing authorization link', 
   const links = findAll(mounted.root, target => target.type === 'navigator')
   expect(links).toHaveLength(1)
   expect(links[0].props.url).toBe('/pages/user/phonePrivacy')
-  expect(text(links[0])).toBe('查看手机号实名认证与隐私规则')
+  expect(text(links[0])).toBe('查看核验与隐私说明')
   mounted.unmount()
 })

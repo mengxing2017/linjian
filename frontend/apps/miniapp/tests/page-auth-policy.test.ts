@@ -96,7 +96,7 @@ it.each(protectedPages)('denies visitor content and business loading on $path', 
   expect(page.mountedBusiness).not.toHaveBeenCalled()
   expect(page.show).not.toHaveBeenCalled()
   expect(text(page.mounted.root)).not.toContain('protected-business')
-  expect(text(page.mounted.root)).not.toContain('规则版本：linjian-phone-v1')
+  expect(text(page.mounted.root)).not.toContain('平台采用微信手机号进行实名认证')
   expect(uni.reLaunch).toHaveBeenCalledExactlyOnceWith({ url: '/pages/user/login' })
   page.mounted.unmount()
 })
@@ -115,7 +115,7 @@ it.each(protectedPages)('shows recoverable authentication errors and retries on 
   expect(retry).toHaveLength(1)
   tap(retry[0])
   await settle()
-  if (path === 'pages/user/phonePrivacy') expect(text(page.mounted.root)).toContain('规则版本：linjian-phone-v1')
+  if (path === 'pages/user/phonePrivacy') expect(text(page.mounted.root)).toContain('平台采用微信手机号进行实名认证')
   else {
     expect(page.mountedBusiness).toHaveBeenCalledOnce()
     expect(page.show).toHaveBeenCalledOnce()
