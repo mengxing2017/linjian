@@ -89,19 +89,21 @@ export function PostCards({
                 </Button>
               )
             })}
-            {p.author_id !== user.id && (
+            {!!p.author_id && p.author_id !== user.id && (
               <Button
                 disabled={busy}
-                onClick={() =>
+                onClick={() => {
+                  const authorId = p.author_id
+                  if (!authorId || authorId === user.id) return
                   run(() =>
                     workspace.mutate(
                       s,
-                      `follows/${p.author_id}`,
+                      `follows/${authorId}`,
                       undefined,
-                      follows.some((f) => f.id === p.author_id) ? 'DELETE' : 'PUT',
+                      follows.some((f) => f.id === authorId) ? 'DELETE' : 'PUT',
                     ),
                   )
-                }
+                }}
               >
                 关注 / 取消关注作者
               </Button>
