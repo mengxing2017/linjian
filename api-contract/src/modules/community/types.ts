@@ -88,8 +88,10 @@ export interface PersonallyHiddenPost {
   author_avatar_url?: string | null
   author_avatar_version?: string | null
 }
-export interface PersonallyHiddenComment extends Omit<PersonallyHiddenPost, 'target_type'> {
+export interface PersonallyHiddenComment extends Omit<PersonallyHiddenPost, 'target_type' | 'author_id'> {
   target_type: 'comment'
+  author_id: string | null
+  account_state?: 'cancelled'
   post_id: string
   parent_id: string | null
   root_id: string
