@@ -17,12 +17,14 @@ export function createOnboarding(dependencies: {
   const progress = ref<OnboardingProgress>()
   const busy = ref(false), error = ref(''), loaded = ref(false)
   const nickname = ref(''), avatarPath = ref(''), writeUncertain = ref(false)
+  const suggestedNickname = ref(''), searchBusy = ref(false), searchError = ref(''), searched = ref(false)
   const nicknameLength = computed(() => Array.from(nickname.value.trim()).length)
   const locked = computed(() => busy.value || writeUncertain.value)
   let pendingCompletion: OnboardingInput | undefined
   let uploadKey = '', uploadTicket = '', uploadedId = ''
   let avatarBytes: ArrayBuffer | undefined
   let generation = 0, key = '', fingerprint = ''
+  let searchGeneration = 0
   function clearAvatar() {
     if (avatarPath.value) dependencies.releaseAvatar?.(avatarPath.value)
     avatarPath.value = ''; uploadKey = ''; uploadTicket = ''; uploadedId = ''; avatarBytes = undefined
@@ -34,7 +36,8 @@ export function createOnboarding(dependencies: {
   function useDefaultAvatar() { if (!locked.value) clearAvatar() }
   function resetDraft() {
     clearAvatar(); nickname.value = ''; pendingCompletion = undefined; writeUncertain.value = false
-    key = ''; fingerprint = ''
+    key = ''; fingerprint = ''; suggestedNickname.value = ''; loaded.value = false
+    setQuery(''); selected.value = ''; bound.value = ''; documents.value = []
   }
   function reconcile(rows: LegalSummary[], accepted: LegalAcceptance[] = []) {
     const next: Record<string, number> = {}
@@ -45,19 +48,40 @@ export function createOnboarding(dependencies: {
     documents.value = rows
   }
   function apply(value: OnboardingProgress) {
+    if (progress.value && progress.value.ticket !== value.ticket) { resetDraft(); checked.value = {} }
     progress.value = value
     bound.value = value.school_id ?? ''
     if (bound.value) selected.value = bound.value
+    if (value.first_login) suggestedNickname.value = value.registration_profile?.suggested_nickname ?? suggestedNickname.value
+    else suggestedNickname.value = ''
     reconcile(value.documents, value.accepted)
     loaded.value = true
   }
-  const missing = computed(() => progress.value?.first_login === false ? [] : documents.value.filter(row => checked.value[row.kind] !== row.revision))
-  async function search(reset: boolean, current: () => boolean) {
-    const next = reset ? 1 : page.value + 1
-    const rows = await dependencies.identity.onboardingSchools(query.value, next)
-    if (!current()) return
-    schools.value = reset ? rows : [...schools.value, ...rows]
-    page.value = next; more.value = rows.length === 20
+  const requiresDocuments = computed(() => progress.value?.first_login !== false || (!!bound.value && progress.value.state === 'consent_required'))
+  const missing = computed(() => requiresDocuments.value ? documents.value.filter(row => checked.value[row.kind] !== row.revision) : [])
+  const checkedAll = computed(() => documents.value.length > 0 && !missing.value.length)
+  const needsConsent = computed(() => requiresDocuments.value && documents.value.length > 0)
+  const needsOnboarding = computed(() => !!progress.value && (!bound.value || progress.value.state === 'consent_required'))
+  function useSuggestedNickname() {
+    if (!locked.value && !nickname.value.trim()) nickname.value = suggestedNickname.value
+  }
+  function stopSearch() { searchGeneration++; searchBusy.value = false }
+  function setQuery(value: string) {
+    stopSearch(); query.value = value; schools.value = []; page.value = 1; more.value = false
+    searched.value = false; searchError.value = ''
+  }
+  async function find(reset = true) {
+    if (locked.value || (searchBusy.value && !reset) || (!reset && !more.value)) return
+    const turn = ++searchGeneration, next = reset ? 1 : page.value + 1
+    searchBusy.value = true; searchError.value = ''
+    try {
+      const rows = await dependencies.identity.onboardingSchools(query.value.trim(), next)
+      if (turn !== searchGeneration) return
+      schools.value = reset ? rows : [...schools.value, ...rows]
+      page.value = next; more.value = rows.length === 20; searched.value = true
+    } catch (failure) {
+      if (turn === searchGeneration) searchError.value = failure instanceof Error ? failure.message : '学校目录未能加载，请重试'
+    } finally { if (turn === searchGeneration) searchBusy.value = false }
   }
   async function run(action: (current: () => boolean) => Promise<void>) {
     if (busy.value) return
@@ -74,14 +98,19 @@ export function createOnboarding(dependencies: {
           error.value += `。封禁到期时间：${beijing.slice(0, 19).replace('T', ' ')}（北京时间）`
         }
       }
-      if (failure && typeof failure === 'object' && 'status' in failure && failure.status === 401) { progress.value = undefined; checked.value = {}; resetDraft() }
+      if (failure && typeof failure === 'object') {
+        if ('status' in failure && failure.status === 401) { progress.value = undefined; checked.value = {}; resetDraft() }
+        else if ('code' in failure && failure.code === 'school_unavailable' && !bound.value) {
+          selected.value = ''; setQuery(''); error.value = '该学校暂不可入驻，请重新选择学校'
+        }
+      }
     } finally { if (turn === generation) busy.value = false }
   }
   async function receive(value: OnboardingResult, current: () => boolean) {
     if (!current()) return false
     if (value.state === 'ready') { pendingCompletion = undefined; writeUncertain.value = false; await dependencies.ready(value); return false }
     apply(value)
-    if (!value.first_login && value.school_id) {
+    if (!value.first_login && value.school_id && value.state === 'school_required') {
       const result = await complete(value.ticket, value.school_id, undefined, current)
       if (!current()) return false
       if (result.state !== 'ready') throw new Error('登录尚未完成，请重试')
@@ -131,15 +160,17 @@ export function createOnboarding(dependencies: {
   }
   function show() {
     return run(async current => {
+      loaded.value = false
+      const needsStatus = !!progress.value
       if (progress.value) {
         const result = await dependencies.identity.onboarding('status', { ticket: progress.value.ticket })
         if (!(await receive(result, current))) return
       }
+      loaded.value = false
       const rows = await dependencies.documents.list()
       if (!current()) return
+      if (needsStatus && !rows.length && documents.value.length) throw new Error('协议配置已变化，请重试加载')
       reconcile(rows); loaded.value = true
-      const rowsSchools = await dependencies.identity.onboardingSchools(query.value, 1)
-      if (current()) { schools.value = rowsSchools; page.value = 1; more.value = rowsSchools.length === 20 }
     })
   }
   async function begin() {
@@ -160,7 +191,7 @@ export function createOnboarding(dependencies: {
         await receive(await sendCompletion(original, current), current)
         return
       }
-      if (!loaded.value) throw new Error('请先重试加载协议与学校')
+      if (!loaded.value) throw new Error('请先重试加载协议')
       if (!progress.value) {
         const result = await dependencies.start()
         if (!(await receive(result, current))) return
@@ -178,8 +209,11 @@ export function createOnboarding(dependencies: {
       if (await receive(result, current)) throw new Error('协议已更新，请重新阅读并确认')
     })
   }
-  function find(reset = true) { if (!writeUncertain.value) return run(async current => { await search(reset, current) }) }
-  function choose(id: string) { if (!locked.value && !bound.value) selected.value = id }
+  function choose(id: string) {
+    if (locked.value || bound.value) return
+    selected.value = id
+    if (loaded.value) error.value = ''
+  }
   async function recommendationTicket() {
     const turn = generation
     if (!progress.value) {
@@ -195,6 +229,7 @@ export function createOnboarding(dependencies: {
     if (locked.value) return
     checked.value = Object.fromEntries(documents.value.filter(row => values.includes(row.kind)).map(row => [row.kind, row.revision]))
   }
+  function acceptDocuments(accepted: boolean) { toggle(accepted ? documents.value.map(row => row.kind) : []) }
   async function cancel() {
     const ticket = progress.value?.ticket
     generation++; busy.value = false; progress.value = undefined; checked.value = {}; selected.value = ''; bound.value = ''; resetDraft(); error.value = '尚未登录，可重新选择学校并阅读协议后继续。'
@@ -202,6 +237,6 @@ export function createOnboarding(dependencies: {
     if (ticket) { try { await dependencies.identity.cancelOnboarding(ticket) } catch { if (turn === generation) error.value = '本次登录已在本机取消，请重新开始；服务端取消未确认。' } }
   }
   function dispose() { generation++; progress.value = undefined; checked.value = {}; selected.value = ''; bound.value = ''; busy.value = false; resetDraft() }
-  function hide() { generation++; busy.value = false }
-  return { nickname, nicknameLength, avatarPath, writeUncertain, locked, chooseAvatar, useDefaultAvatar, hide, documents, schools, selected, bound, query, more, checked, progress, busy, error, loaded, missing, begin, show, submit, find, choose, toggle, cancel, dispose, recommendationTicket }
+  function hide() { generation++; busy.value = false; stopSearch() }
+  return { nickname, nicknameLength, suggestedNickname, useSuggestedNickname, avatarPath, writeUncertain, locked, chooseAvatar, useDefaultAvatar, hide, documents, schools, selected, bound, query, more, checked, progress, busy, error, loaded, missing, checkedAll, needsConsent, needsOnboarding, begin, show, submit, find, stopSearch, setQuery, searchBusy, searchError, searched, choose, toggle, acceptDocuments, cancel, dispose, recommendationTicket }
 }

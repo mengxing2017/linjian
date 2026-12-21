@@ -4,6 +4,7 @@ import { brandingImageUrl } from '../../../../features/site/api'
 import { siteState } from '../../../../features/site/state'
 import { DEFAULT_SITE_LOGO } from '../../../../features/site/state-machine'
 import SiteLogoImage from './SiteLogoImage.vue'
+defineProps<{ compact?: boolean }>()
 const settings = siteState.settings
 const failed = ref('')
 const name = computed(() => settings.value?.site_name?.trim() ?? '')
@@ -19,7 +20,7 @@ function fail(url: string) {
 }
 </script>
 <template>
-  <view class="site-brand">
+  <view class="site-brand" :class="{ 'site-brand-compact': compact }">
     <SiteLogoImage :key="source" :src="source" :label="name ? `${name} 标志` : '站点标志'" @error="fail" />
     <text v-if="name" class="site-brand-name">{{ name }}</text>
   </view>
@@ -27,4 +28,7 @@ function fail(url: string) {
 <style scoped>
 .site-brand { display: flex; flex-direction: column; align-items: center; gap: 20rpx; }
 .site-brand-name { font-size: 48rpx; font-weight: 700; text-align: center; word-break: break-all; }
+.site-brand-compact { flex-direction: row; gap: 8px; }
+.site-brand-compact :deep(.site-logo-image) { width: 28px; height: 28px; border-radius: 7px; }
+.site-brand-compact .site-brand-name { font-size: 13px; text-align: left; }
 </style>

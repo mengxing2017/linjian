@@ -91,7 +91,7 @@
         { "path": "attentions", "style": { "navigationBarTitleText": "关注的人" } },
         { "path": "tag", "style": { "navigationBarTitleText": "校园标签" } },
         { "path": "login", "style": { "navigationBarTitleText": "微信登录" } },
-        { "path": "onboarding", "style": { "navigationBarTitleText": "完善入驻信息" } },
+        { "path": "onboarding", "style": { "navigationBarTitleText": "完善入驻信息", "navigationStyle": "custom" } },
         { "path": "userInfo", "style": { "navigationBarTitleText": "个人信息" } },
         { "path": "feedback", "style": { "navigationBarTitleText": "意见反馈" } }
       ]

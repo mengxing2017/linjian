@@ -3,6 +3,12 @@ import type { SchoolRecommendation, Cancellation } from '../../../../features/sc
 import { LocationFailure, type Coordinates } from './location'
 
 type State = 'idle' | 'authorizing' | 'privacy' | 'privacy-denied' | 'locating' | 'loading' | 'success' | 'empty' | 'denied' | 'failed'
+export function nearbyCandidate(items: SchoolRecommendation[]) {
+  const [closest, second] = items
+  if (!closest || !Number.isFinite(closest.distance_m) || closest.distance_m < 0 || closest.distance_m > 10_000) return undefined
+  return !second || (Number.isFinite(second.distance_m) && second.distance_m - closest.distance_m >= 500) ? closest : undefined
+}
+
 export function createSchoolRecommendations(dependencies: {
   privacyRequired: (signal?: Cancellation) => Promise<boolean>
   authorize: () => Promise<void>

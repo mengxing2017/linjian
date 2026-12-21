@@ -8,7 +8,7 @@ import { form } from './onboarding-form'
 import { resumeReturnTarget } from './resume-target'
 import { loadSchool } from '../../../../features/school-context/context'
 import { resumeCancellation } from '../../../../features/identity/cancellation-record'
-const { progress, bound, busy, error } = form
+const { needsOnboarding, busy, error } = form
 let entry = 0
 let checkingSession: Promise<void> | undefined
 const checking = ref(!!credentials.token)
@@ -58,14 +58,18 @@ function checkSession() {
   return checkingSession
 }
 async function submit() {
+  const turn = entry
   if (credentials.token) {
     await checkSession()
-    if (session.ready && session.user?.bound_school_id) await goHome()
+    if (turn === entry && session.ready && session.user?.bound_school_id) await goHome()
     return
   }
   await form.begin()
-  if (session.user?.bound_school_id) return
-  if (progress.value && !bound.value) await uni.redirectTo({ url: '/pages/user/onboarding' })
+  if (turn === entry && !session.user?.bound_school_id && needsOnboarding.value) await enterOnboarding()
+}
+async function enterOnboarding() {
+  try { await uni.redirectTo({ url: '/pages/user/onboarding' }) }
+  catch { entryError.value = '未能打开入驻页面，请重试' }
 }
 defineExpose({
   show: async () => {
@@ -83,28 +87,29 @@ defineExpose({
       try { await goHome() } finally { checking.value = false }
       return
     }
-    if (progress.value && !bound.value) await uni.redirectTo({ url: '/pages/user/onboarding' })
+    if (needsOnboarding.value) await enterOnboarding()
   },
   hide: () => { entry++ },
 })
 </script>
 <template>
   <LoginShell>
+  <template #hero>
+    <SiteBrand compact />
+    <text class="login-hero-title">在校园里相遇</text>
+    <text class="login-hero-description">认识同校的人，发现身边的新鲜事。</text>
+  </template>
   <view class="login">
     <template v-if="checking || (session.ready && session.user?.bound_school_id)">
-      <SiteBrand />
       <text class="heading">{{ checking ? '正在检查登录状态' : '正在进入' }}</text>
       <text class="muted">{{ checking ? '请稍候…' : '正在进入校园社区…' }}</text>
       <text v-if="entryError || error" class="error">{{ entryError || error }}</text>
       <button v-if="!checking" class="primary lj-button--block" @tap="goHome">重试进入</button>
     </template>
     <template v-else>
-      <SiteBrand />
-      <text class="heading">欢迎来到校园社区</text>
-      <text class="muted">使用微信身份登录，已入驻用户直接进入校园社区。</text>
       <text v-if="entryError || error || session.error" class="error">{{ entryError || error || session.error }}</text>
-      <button class="primary lj-button--block lj-button--multiline" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : '微信登录并进入' }}</button>
-      <text class="muted">仅首次入驻需要在下一页选择学校并确认协议。</text>
+      <button class="primary lj-button--block lj-button--multiline" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : '微信登录' }}</button>
+      <text class="muted">已入驻直接进入社区，首次登录请完善入驻信息。</text>
       <button class="lj-button--text" open-type="contact">登录遇到问题？联系平台申诉</button>
     </template>
   </view>

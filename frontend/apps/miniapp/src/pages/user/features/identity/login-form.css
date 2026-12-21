@@ -1,43 +1,8 @@
-.login {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  color: #415559;
-}
-.login .brand {
-  margin: 0;
-  text-align: center;
-  font-size: 48rpx;
-  font-weight: 700;
-  letter-spacing: 4rpx;
-}
-.login .heading {
-  margin: 0;
-  text-align: center;
-  font-size: 36rpx;
-  font-weight: 600;
-}
-.login .muted {
-  color: #5c6f73;
-  font-size: 26rpx;
-  line-height: 1.6;
-  text-align: center;
-}
-.login .primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.login .skip {
-  color: #5c6f73;
-  background: transparent;
-}
-.login .card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 0;
-  background: rgba(244, 248, 248, 0.9);
-  box-shadow: none;
-}
-.login .row {
-  flex-wrap: wrap;
-}
-
-.login .input { margin: 0; }
+.login { display: flex; flex-direction: column; gap: 7px; color: #17362f; }
+.login-hero-title, .login-hero-description { display: block; }
+.login-hero-title { margin-top: 5px; font-size: 30px; line-height: 1.25; font-weight: 750; }
+.login-hero-description { margin-top: 4px; font-size: 14px; line-height: 1.5; }
+.login .heading { text-align: center; font-size: 18px; font-weight: 650; }
+.login .muted { color: #50675d; font-size: 13px; line-height: 1.55; text-align: center; }
+.login .primary { min-height: 46px; border-radius: 10px; background: #175b47; border-color: #175b47; color: #fff; }
+.login .lj-button--text { min-height: 44px; color: #175b47; font-size: 13px; }
