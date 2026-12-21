@@ -93,9 +93,25 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             )
             .await
             .unwrap();
-        let post=app.community.post(&member,school.as_str().unwrap().parse().unwrap(),None,serde_json::from_value(json!({"title":"原作者的帖子","content":"正文包含待复核的联系方式","image_asset_ids":[],"tags":[]})).unwrap()).await.unwrap();
+        let title = "校园公告";
+        let content = "图书馆周末开放";
+        let post = app
+            .community
+            .post(
+                &member,
+                school.as_str().unwrap().parse().unwrap(),
+                None,
+                serde_json::from_value(
+                    json!({"title":title,"content":content,"image_asset_ids":[],"tags":[]}),
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
         let post_id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
         crate::approve_post(&pool, &actor, post_id).await;
+        let pending=app.community.post(&member,school_id,None,serde_json::from_value(json!({"title":"待审核标题","content":"待审核正文","image_asset_ids":[],"tags":[]})).unwrap()).await.unwrap();
+        let pending_id: Uuid = pending["id"].as_str().unwrap().parse().unwrap();
         if banned {
             let profile = repo.own(account).await.unwrap();
             repo.status(
@@ -415,12 +431,20 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         assert_eq!(projected["content"], "内容隐私处理中");
         assert_eq!(projected["image_items"], json!([]));
         crate::assert_summary_equivalent(&app, &reader_actor, school_id, Default::default()).await;
-        {
+        for (path, text_field, is_detail) in [
+            (
+                "post-summaries?search=%E5%9B%BE%E4%B9%A6%E9%A6%86",
+                "excerpt",
+                false,
+            ),
+            ("posts?search=%E5%9B%BE%E4%B9%A6%E9%A6%86", "content", false),
+            (&format!("posts/{post_id}"), "content", true),
+        ] {
             use crate::{Body, Request, ServiceExt, StatusCode, to_bytes};
             let response = linjian_api::http::app_router(app.clone())
                 .oneshot(
                     Request::builder()
-                        .uri(format!("/api/v1/schools/{school_id}/post-summaries"))
+                        .uri(format!("/api/v1/schools/{school_id}/{path}"))
                         .header("authorization", format!("Bearer {reader_token}"))
                         .body(Body::empty())
                         .unwrap(),
@@ -432,20 +456,40 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             let document: Value =
                 serde_json::from_slice(&to_bytes(response.into_body(), 1_000_000).await.unwrap())
                     .unwrap();
-            let row = document["data"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|row| row["id"] == post_id.to_string())
-                .unwrap();
+            let row = if is_detail {
+                &document["data"]
+            } else {
+                document["data"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| row["id"] == post_id.to_string())
+                    .unwrap()
+            };
             assert_eq!(row["attributes"]["author_id"], Value::Null);
-            assert_eq!(row["attributes"]["excerpt"], "内容隐私处理中");
-            assert_eq!(row["attributes"]["display_label"], "内容隐私处理中");
-            for key in ["content", "_summary_content", "image_asset_ids"] {
-                assert!(row["attributes"].get(key).is_none());
+            assert_eq!(row["attributes"]["author_name"], "账号已注销");
+            assert_eq!(row["attributes"]["account_state"], "cancelled");
+            assert!(row["attributes"]["author_avatar_url"].is_null());
+            assert_eq!(row["attributes"][text_field], content);
+            assert_eq!(row["attributes"]["title"], title);
+            assert_eq!(row["attributes"]["display_label"], title);
+            if text_field == "excerpt" {
+                for key in ["content", "_summary_content", "image_asset_ids"] {
+                    assert!(row["attributes"].get(key).is_none());
+                }
             }
-            assert!(!row.to_string().contains("联系方式"));
         }
+        let restricted=app.identity.0.privacy_projection(json!({"data":{"type":"post-management","id":pending_id,"attributes":{"school_id":school_id,"author_id":account,"audit_status":"approved","visibility":"visible","content":"待审核正文"}}})).await.unwrap();
+        assert_eq!(
+            restricted["data"]["attributes"]["content"],
+            "内容隐私处理中"
+        );
+        let management=app.identity.0.privacy_projection(json!({"data":{"type":"post-management","id":post_id,"attributes":{"school_id":school_id,"author_id":account,"audit_status":"approved","visibility":"visible","content":content,"review_note":"内部审核说明"}}})).await.unwrap();
+        assert_eq!(management["data"]["attributes"]["content"], content);
+        assert_eq!(
+            management["data"]["attributes"]["review_note"],
+            "内容隐私处理中"
+        );
         let nested=app.identity.0.privacy_projection(json!({"data":{"type":"posts","id":post_id,"attributes":{"author_id":account,"display_label":"旧标题","content":"旧正文","declared_student_name":"旧姓名"}}})).await.unwrap();
         assert_eq!(nested["data"]["attributes"]["content"], "内容隐私处理中");
         assert_eq!(
@@ -490,7 +534,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                 .await
                 .unwrap();
         assert!(document["author_id"].is_null());
-        assert_eq!(document["content"], "内容隐私处理中");
+        assert_eq!(document["content"], content);
         {
             use linjian_api::outbox::south::port::OutboxStore;
             let outbox = linjian_api::outbox::south::adapter::postgres::Repository(pool.clone());
@@ -532,6 +576,14 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             .await
             .unwrap();
         assert_eq!(preserved, account);
+        let after_cleanup: Value =
+            sqlx::query_scalar("SELECT linjian_post_document(p) FROM posts p WHERE id=$1")
+                .bind(post_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(after_cleanup["content"], content);
+        assert!(after_cleanup["author_id"].is_null());
         assert!(
             sqlx::query("UPDATE accounts SET active=true,lifecycle_state='active' WHERE id=$1")
                 .bind(account)
