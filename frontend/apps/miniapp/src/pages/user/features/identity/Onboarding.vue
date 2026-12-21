@@ -18,6 +18,7 @@ const { nickname, nicknameLength, suggestedNickname, avatarPath, writeUncertain,
 const canChooseAvatar = typeof uni.canIUse === 'function' && uni.canIUse('button.open-type.chooseAvatar')
 const nicknameInputType = typeof uni.canIUse === 'function' && uni.canIUse('input.type.nickname') ? 'nickname' : 'text'
 const recommendations = ref<InstanceType<typeof SchoolRecommendations>>()
+const prefetched = ref<SchoolRecommendation[]>([])
 const chosen = ref<OnboardingSchool & { distance_m?: number }>()
 const activeSchool = computed(() => chosen.value?.id === selected.value ? chosen.value : undefined)
 const schoolPicker = ref(false)
@@ -60,6 +61,7 @@ function choose(school: OnboardingSchool & { distance_m?: number }) {
   closePicker()
 }
 function pickNearby(items: SchoolRecommendation[]) {
+  prefetched.value = []
   if (!visible || !schoolPicker.value || manualIntent || selected.value) return
   const candidate = nearbyCandidate(items)
   if (candidate) choose(candidate)
@@ -123,6 +125,12 @@ async function show() {
     return
   }
   if (!needsOnboarding.value) { await goLogin(); return }
+  const items = form.takeRecommendations()
+  if (items.length) {
+    prefetched.value = items
+    const candidate = nearbyCandidate(items)
+    if (candidate && !locked.value && !selected.value) choose(candidate)
+  }
   await form.show()
   if (visible && turn === lifetime && !progress.value && !session.user?.bound_school_id) await goLogin()
 }
@@ -153,7 +161,8 @@ onUnmounted(hide)
             </view>
             <view class="entry-school-name"><text v-if="distance" class="entry-badge">附近推荐</text><text>{{ activeSchool?.name || (bound ? '当前绑定学校' : '还未选择学校') }}</text></view>
             <text v-if="schoolInfo" class="entry-muted">{{ schoolInfo }}</text>
-            <button v-if="!selected && !bound && progress?.first_login" class="entry-link entry-location lj-button--plain" :disabled="locked" @tap="openPicker(true)">使用位置推荐</button>
+            <button v-if="!bound && prefetched.length && !selected" class="entry-link entry-location lj-button--plain" :disabled="locked" @tap="openPicker()">查看 {{ prefetched.length }} 所附近学校</button>
+            <button v-else-if="!selected && !bound && progress?.first_login" class="entry-link entry-location lj-button--plain" :disabled="locked" @tap="openPicker(true)">使用位置推荐</button>
           </view>
           <view v-if="progress?.first_login && !bound" class="entry-section">
             <view class="entry-section-title"><text class="entry-number" aria-hidden="true">02</text><text>头像与昵称</text></view>
@@ -205,6 +214,12 @@ onUnmounted(hide)
           <text v-if="searchError" class="entry-error" role="alert">{{ searchError }}</text>
           <text v-else-if="searchBusy" class="entry-muted">正在加载学校…</text>
           <text v-else-if="searched && !schools.length" class="entry-muted">未找到学校，请更换关键词。</text>
+          <template v-if="!query.trim() && prefetched.length">
+            <text class="entry-muted">附近推荐</text>
+            <button v-for="school in prefetched" :key="school.id" class="lj-choice entry-option" :disabled="locked" @tap="choose(school)">
+              <text>{{ school.name }}</text><text v-if="school.province || school.city" class="entry-muted">{{ [school.province, school.city].filter(Boolean).join(' · ') }}</text>
+            </button>
+          </template>
           <SchoolRecommendations v-if="progress?.first_login && !query.trim()" ref="recommendations" :request="recommend" :disabled="locked" @choose="choose" @results="pickNearby" />
           <button v-for="school in schools" :key="school.id" class="lj-choice entry-option" :disabled="locked" @tap="choose(school)">
             <text>{{ school.name }}</text><text v-if="school.province || school.city" class="entry-muted">{{ [school.province, school.city].filter(Boolean).join(' · ') }}</text>

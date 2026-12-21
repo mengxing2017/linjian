@@ -15,10 +15,11 @@ export const location = {
       success: setting => resolve(setting.needAuthorization), fail: reject,
     }), '隐私授权状态读取超时，请重试或手动选择学校', { signal })
   },
-  async authorize() {
+  async authorize(signal?: Cancellation) {
     const setting = await platformOperation<{ authSetting: { 'scope.userLocation'?: boolean } }>((resolve, reject) => {
       void uni.getSetting({}).then(resolve, reject)
-    }, '权限状态读取超时，请重试或手动选择学校')
+    }, '权限状态读取超时，请重试或手动选择学校', { signal })
+    if (signal?.aborted) return
     if (setting.authSetting['scope.userLocation'] === false) throw new LocationFailure('denied', '未授权位置，无法推荐学校；仍可手动搜索选择')
     if (!setting.authSetting['scope.userLocation']) {
       try { await uni.authorize({ scope: 'scope.userLocation' }) }

@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { identityApi, type RegistrationProfile, type OnboardingInput, type LegalAcceptance, type OnboardingProgress, type OnboardingReady, type OnboardingResult, type OnboardingSchool } from '../../../../features/identity/api'
 import { legalDocuments, type LegalSummary } from '../../../../features/legal-documents/api'
+import type { SchoolRecommendation } from '../../../../features/school-context/api'
 
 export function createOnboarding(dependencies: {
   identity: Pick<typeof identityApi, 'onboarding' | 'onboardingSchools' | 'cancelOnboarding'> & Partial<Pick<typeof identityApi, 'uploadOnboardingAvatar'>>
@@ -25,6 +26,7 @@ export function createOnboarding(dependencies: {
   let avatarBytes: ArrayBuffer | undefined
   let generation = 0, key = '', fingerprint = ''
   let searchGeneration = 0
+  let recommendations: { ticket: string; items: SchoolRecommendation[] } | undefined
   function clearAvatar() {
     if (avatarPath.value) dependencies.releaseAvatar?.(avatarPath.value)
     avatarPath.value = ''; uploadKey = ''; uploadTicket = ''; uploadedId = ''; avatarBytes = undefined
@@ -35,6 +37,7 @@ export function createOnboarding(dependencies: {
   }
   function useDefaultAvatar() { if (!locked.value) clearAvatar() }
   function resetDraft() {
+    recommendations = undefined
     clearAvatar(); nickname.value = ''; pendingCompletion = undefined; writeUncertain.value = false
     key = ''; fingerprint = ''; suggestedNickname.value = ''; loaded.value = false
     setQuery(''); selected.value = ''; bound.value = ''; documents.value = []
@@ -214,6 +217,15 @@ export function createOnboarding(dependencies: {
     selected.value = id
     if (loaded.value) error.value = ''
   }
+  function stageRecommendations(ticket: string, items: SchoolRecommendation[]) {
+    if (progress.value?.ticket === ticket && progress.value.first_login && !bound.value && !selected.value)
+      recommendations = { ticket, items }
+  }
+  function takeRecommendations() {
+    const staged = recommendations
+    recommendations = undefined
+    return staged && staged.ticket === progress.value?.ticket && !bound.value && !selected.value ? staged.items : []
+  }
   async function recommendationTicket() {
     const turn = generation
     if (!progress.value) {
@@ -238,5 +250,5 @@ export function createOnboarding(dependencies: {
   }
   function dispose() { generation++; progress.value = undefined; checked.value = {}; selected.value = ''; bound.value = ''; busy.value = false; resetDraft() }
   function hide() { generation++; busy.value = false; stopSearch() }
-  return { nickname, nicknameLength, suggestedNickname, useSuggestedNickname, avatarPath, writeUncertain, locked, chooseAvatar, useDefaultAvatar, hide, documents, schools, selected, bound, query, more, checked, progress, busy, error, loaded, missing, checkedAll, needsConsent, needsOnboarding, begin, show, submit, find, stopSearch, setQuery, searchBusy, searchError, searched, choose, toggle, acceptDocuments, cancel, dispose, recommendationTicket }
+  return { nickname, nicknameLength, suggestedNickname, useSuggestedNickname, avatarPath, writeUncertain, locked, chooseAvatar, useDefaultAvatar, hide, documents, schools, selected, bound, query, more, checked, progress, busy, error, loaded, missing, checkedAll, needsConsent, needsOnboarding, begin, show, submit, find, stopSearch, setQuery, searchBusy, searchError, searched, choose, toggle, acceptDocuments, cancel, dispose, recommendationTicket, stageRecommendations, takeRecommendations }
 }

@@ -1,15 +1,23 @@
 <script setup lang="ts">
 import LoginShell from './LoginShell.vue'
 import SiteBrand from '../site/SiteBrand.vue'
-import { ref } from 'vue'
+import { nextTick, onUnmounted, ref } from 'vue'
 import { restoreSession, session } from '../../../../features/identity/session'
 import { credentials } from '../../../../app/credentials'
 import { form } from './onboarding-form'
 import { resumeReturnTarget } from './resume-target'
 import { loadSchool } from '../../../../features/school-context/context'
 import { resumeCancellation } from '../../../../features/identity/cancellation-record'
-const { needsOnboarding, busy, error } = form
+import { schoolsApi, type Cancellation, type SchoolRecommendation } from '../../../../features/school-context/api'
+import SchoolRecommendations from '../school-context/SchoolRecommendations.vue'
+import type { Coordinates } from '../school-context/location'
+const { needsOnboarding, progress, bound, selected, busy, error } = form
 let entry = 0
+let visible = true
+let preflightTicket = ''
+let openingOnboarding: Promise<void> | undefined
+const preflight = ref(false)
+const recommendations = ref<InstanceType<typeof SchoolRecommendations>>()
 let checkingSession: Promise<void> | undefined
 const checking = ref(!!credentials.token)
 const entryError = ref('')
@@ -65,14 +73,43 @@ async function submit() {
     return
   }
   await form.begin()
-  if (turn === entry && !session.user?.bound_school_id && needsOnboarding.value) await enterOnboarding()
+  if (visible && !session.user?.bound_school_id && needsOnboarding.value) await enterOnboarding()
 }
 async function enterOnboarding() {
-  try { await uni.redirectTo({ url: '/pages/user/onboarding' }) }
-  catch { entryError.value = '未能打开入驻页面，请重试' }
+  if (!visible || preflight.value || !progress.value || openingOnboarding) return
+  const { ticket, first_login } = progress.value
+  entryError.value = ''
+  if (first_login && !bound.value && !selected.value && preflightTicket !== ticket && typeof uni.getPrivacySetting === 'function') {
+    preflightTicket = ticket
+    preflight.value = true
+    await nextTick()
+    if (!preflight.value || progress.value?.ticket !== ticket) return
+    if (recommendations.value) void recommendations.value.recommend()
+    else await finishRecommendations([])
+    return
+  }
+  openingOnboarding = (async () => {
+    try { await uni.redirectTo({ url: '/pages/user/onboarding' }) }
+    catch { entryError.value = '未能打开入驻页面，请重试' }
+  })()
+  try { await openingOnboarding } finally { openingOnboarding = undefined }
+}
+async function recommend(coordinates: Coordinates, signal: Cancellation) {
+  const ticket = preflightTicket
+  if (!preflight.value || ticket !== progress.value?.ticket || signal.aborted) throw new Error('推荐已取消')
+  return (await schoolsApi.onboardingRecommendations({ ...coordinates, ticket }, signal)).items
+}
+async function finishRecommendations(items: SchoolRecommendation[]) {
+  if (!preflight.value) return
+  preflight.value = false
+  recommendations.value?.clear()
+  if (preflightTicket !== progress.value?.ticket) return
+  form.stageRecommendations(preflightTicket, items)
+  await enterOnboarding()
 }
 defineExpose({
   show: async () => {
+    visible = true
     const turn = ++entry
     try {
       if (resumeCancellation(credentials.bundle?.user.id ?? session.user?.id ?? '')) {
@@ -89,8 +126,9 @@ defineExpose({
     }
     if (needsOnboarding.value) await enterOnboarding()
   },
-  hide: () => { entry++ },
+  hide: () => { visible = false; entry++ },
 })
+onUnmounted(() => { visible = false; preflight.value = false; entry++ })
 </script>
 <template>
   <LoginShell>
@@ -106,9 +144,14 @@ defineExpose({
       <text v-if="entryError || error" class="error">{{ entryError || error }}</text>
       <button v-if="!checking" class="primary lj-button--block" @tap="goHome">重试进入</button>
     </template>
+    <template v-else-if="preflight">
+      <text class="heading">推荐附近学校</text>
+      <SchoolRecommendations ref="recommendations" preflight :request="recommend" @settled="finishRecommendations" />
+      <button class="lj-button--text" @tap="finishRecommendations([])">跳过定位，手动选校</button>
+    </template>
     <template v-else>
       <text v-if="entryError || error || session.error" class="error">{{ entryError || error || session.error }}</text>
-      <button class="primary lj-button--block lj-button--multiline" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : '微信登录' }}</button>
+      <button class="primary lj-button--block lj-button--multiline" :loading="busy" :disabled="busy" @tap="submit">{{ credentials.token ? '重试恢复登录' : needsOnboarding ? '继续入驻' : '微信登录' }}</button>
       <text class="muted">已入驻直接进入社区，首次登录请完善入驻信息。</text>
       <button class="lj-button--text" open-type="contact">登录遇到问题？联系平台申诉</button>
     </template>

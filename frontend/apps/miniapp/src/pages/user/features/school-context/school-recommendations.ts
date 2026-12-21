@@ -11,10 +11,11 @@ export function nearbyCandidate(items: SchoolRecommendation[]) {
 
 export function createSchoolRecommendations(dependencies: {
   privacyRequired: (signal?: Cancellation) => Promise<boolean>
-  authorize: () => Promise<void>
+  authorize: (signal?: Cancellation) => Promise<void>
   locate: (signal?: Cancellation) => Promise<Coordinates>
   request: (coordinates: Coordinates, signal: Cancellation) => Promise<SchoolRecommendation[]>
   failure: (error: unknown) => void
+  workBudgetMs?: number
 }) {
   const state = ref<State>('idle'), error = ref(''), items = shallowRef<SchoolRecommendation[]>([])
   let generation = 0
@@ -52,13 +53,16 @@ export function createSchoolRecommendations(dependencies: {
       const privacy = await timed(dependencies.privacyRequired(signal), 5000)
       if (!current()) return
       if (privacy) { state.value = 'privacy'; return }
-      await dependencies.authorize()
+      await dependencies.authorize(signal)
       if (!current()) return
-      state.value = 'locating'
-      const coordinates = await timed(dependencies.locate(signal), 10000)
-      if (!current()) return
-      state.value = 'loading'
-      const result = await timed(dependencies.request(coordinates, signal), 5000)
+      const lookup = async () => {
+        state.value = 'locating'
+        const coordinates = await timed(dependencies.locate(signal), 10000)
+        if (signal.aborted || !current()) return []
+        state.value = 'loading'
+        return timed(dependencies.request(coordinates, signal), 5000)
+      }
+      const result = dependencies.workBudgetMs ? await timed(lookup(), dependencies.workBudgetMs) : await lookup()
       if (!current()) return
       items.value = result
       state.value = result.length ? 'success' : 'empty'
