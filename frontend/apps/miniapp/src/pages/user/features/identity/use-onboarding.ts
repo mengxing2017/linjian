@@ -218,7 +218,7 @@ export function createOnboarding(dependencies: {
     if (loaded.value) error.value = ''
   }
   function stageRecommendations(ticket: string, items: SchoolRecommendation[]) {
-    if (progress.value?.ticket === ticket && progress.value.first_login && !bound.value && !selected.value)
+    if (progress.value?.ticket === ticket && !bound.value && !selected.value)
       recommendations = { ticket, items }
   }
   function takeRecommendations() {

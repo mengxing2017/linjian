@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import LoginShell from './LoginShell.vue'
 import SiteBrand from '../site/SiteBrand.vue'
-import { nextTick, onUnmounted, ref } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { restoreSession, session } from '../../../../features/identity/session'
 import { credentials } from '../../../../app/credentials'
 import { form } from './onboarding-form'
@@ -17,7 +17,9 @@ let visible = true
 let preflightTicket = ''
 let openingOnboarding: Promise<void> | undefined
 const preflight = ref(false)
-const recommendations = ref<InstanceType<typeof SchoolRecommendations>>()
+watch(() => progress.value?.ticket, ticket => {
+  if (preflight.value && ticket !== preflightTicket) preflight.value = false
+})
 let checkingSession: Promise<void> | undefined
 const checking = ref(!!credentials.token)
 const entryError = ref('')
@@ -77,15 +79,11 @@ async function submit() {
 }
 async function enterOnboarding() {
   if (!visible || preflight.value || !progress.value || openingOnboarding) return
-  const { ticket, first_login } = progress.value
+  const { ticket } = progress.value
   entryError.value = ''
-  if (first_login && !bound.value && !selected.value && preflightTicket !== ticket && typeof uni.getPrivacySetting === 'function') {
+  if (!bound.value && !selected.value && preflightTicket !== ticket) {
     preflightTicket = ticket
     preflight.value = true
-    await nextTick()
-    if (!preflight.value || progress.value?.ticket !== ticket) return
-    if (recommendations.value) void recommendations.value.recommend()
-    else await finishRecommendations([])
     return
   }
   openingOnboarding = (async () => {
@@ -102,7 +100,6 @@ async function recommend(coordinates: Coordinates, signal: Cancellation) {
 async function finishRecommendations(items: SchoolRecommendation[]) {
   if (!preflight.value) return
   preflight.value = false
-  recommendations.value?.clear()
   if (preflightTicket !== progress.value?.ticket) return
   form.stageRecommendations(preflightTicket, items)
   await enterOnboarding()
@@ -146,7 +143,7 @@ onUnmounted(() => { visible = false; preflight.value = false; entry++ })
     </template>
     <template v-else-if="preflight">
       <text class="heading">推荐附近学校</text>
-      <SchoolRecommendations ref="recommendations" preflight :request="recommend" @settled="finishRecommendations" />
+      <SchoolRecommendations preflight :request="recommend" @settled="finishRecommendations" />
       <button class="lj-button--text" @tap="finishRecommendations([])">跳过定位，手动选校</button>
     </template>
     <template v-else>

@@ -1,5 +1,6 @@
 import { platformOperation } from '../../../../shared/platform-operation'
 import type { Cancellation } from '../../../../features/school-context/api'
+declare const wx: Partial<Pick<typeof uni, 'getPrivacySetting' | 'openPrivacyContract'>> | undefined
 export type Coordinates = { latitude: number; longitude: number; coordinate_system: 'gcj02' }
 export class LocationFailure extends Error {
   constructor(public readonly reason: 'denied' | 'failed', message: string) { super(message) }
@@ -10,10 +11,18 @@ export function normalizeCoordinates(latitude: number, longitude: number): Coord
 }
 export const location = {
   async privacyRequired(signal?: Cancellation) {
-    if (typeof uni.getPrivacySetting !== 'function') throw new LocationFailure('failed', '当前微信版本不支持位置隐私授权，请升级微信或手动选择')
-    return platformOperation<boolean>((resolve, reject) => uni.getPrivacySetting({
+    const platform = typeof wx !== 'undefined' && typeof wx.getPrivacySetting === 'function' ? wx : uni
+    if (typeof platform.getPrivacySetting !== 'function') throw new LocationFailure('failed', '当前微信不支持位置隐私授权，请升级微信或手动选择')
+    return platformOperation<boolean>((resolve, reject) => platform.getPrivacySetting!({
       success: setting => resolve(setting.needAuthorization), fail: reject,
     }), '隐私授权状态读取超时，请重试或手动选择学校', { signal })
+  },
+  async openPrivacyContract() {
+    const platform = typeof wx !== 'undefined' && typeof wx.openPrivacyContract === 'function' ? wx : uni
+    if (typeof platform.openPrivacyContract !== 'function') throw new LocationFailure('failed', '当前微信无法打开隐私保护指引，请手动选择学校')
+    return platformOperation<void>((resolve, reject) => platform.openPrivacyContract!({
+      success: () => resolve(), fail: reject,
+    }), '隐私保护指引打开超时，请重试')
   },
   async authorize(signal?: Cancellation) {
     const setting = await platformOperation<{ authSetting: { 'scope.userLocation'?: boolean } }>((resolve, reject) => {

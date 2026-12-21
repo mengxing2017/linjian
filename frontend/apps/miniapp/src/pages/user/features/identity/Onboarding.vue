@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import SearchControls from '../../../../shared/SearchControls.vue'
 import LoginShell from './LoginShell.vue'
 import Avatar from '../../../../features/miniapp-users/Avatar.vue'
@@ -22,6 +22,7 @@ const prefetched = ref<SchoolRecommendation[]>([])
 const chosen = ref<OnboardingSchool & { distance_m?: number }>()
 const activeSchool = computed(() => chosen.value?.id === selected.value ? chosen.value : undefined)
 const schoolPicker = ref(false)
+const autoRecommend = ref(false)
 const nicknameFocused = ref(false)
 const consentBlocked = computed(() => needsConsent.value && !!missing.value.length)
 const distance = computed(() => {
@@ -33,6 +34,7 @@ const schoolInfo = computed(() => [activeSchool.value?.province, activeSchool.va
 let visible = true, lifetime = 0, manualIntent = false
 
 function closePicker() {
+  autoRecommend.value = false
   recommendations.value?.clear()
   form.stopSearch()
   schoolPicker.value = false
@@ -66,29 +68,29 @@ function pickNearby(items: SchoolRecommendation[]) {
   const candidate = nearbyCandidate(items)
   if (candidate) choose(candidate)
 }
-async function openPicker(withLocation = false) {
+function openPicker(withLocation = false) {
   if (locked.value || bound.value || schoolPicker.value) return
   manualIntent = false
   form.setQuery('')
+  autoRecommend.value = withLocation
   schoolPicker.value = true
   void form.find()
-  if (!withLocation) return
-  await nextTick()
-  if (visible && schoolPicker.value && !manualIntent) void recommendations.value?.recommend()
 }
 function updateQuery(value: string) {
   manualIntent = true
+  autoRecommend.value = false
   recommendations.value?.clear()
   form.setQuery(value)
 }
 function find() {
   manualIntent = true
+  autoRecommend.value = false
   recommendations.value?.clear()
   void form.find()
 }
 async function submit() {
   if (!loaded.value && !writeUncertain.value) { await show(); return }
-  if (!selected.value && !writeUncertain.value) { await openPicker(); return }
+  if (!selected.value && !writeUncertain.value) { openPicker(); return }
   if (!writeUncertain.value && consentBlocked.value) return
   const turn = lifetime
   await form.submit()
@@ -96,7 +98,7 @@ async function submit() {
   if (!progress.value && !session.user?.bound_school_id) { await goLogin(); return }
   if (!selected.value && error.value) {
     chosen.value = undefined
-    await openPicker()
+    openPicker()
   } else if (progress.value?.first_login && (!nicknameLength.value || nicknameLength.value > 100) && error.value) nicknameFocused.value = true
 }
 function open(kind: string) {
@@ -162,7 +164,7 @@ onUnmounted(hide)
             <view class="entry-school-name"><text v-if="distance" class="entry-badge">附近推荐</text><text>{{ activeSchool?.name || (bound ? '当前绑定学校' : '还未选择学校') }}</text></view>
             <text v-if="schoolInfo" class="entry-muted">{{ schoolInfo }}</text>
             <button v-if="!bound && prefetched.length && !selected" class="entry-link entry-location lj-button--plain" :disabled="locked" @tap="openPicker()">查看 {{ prefetched.length }} 所附近学校</button>
-            <button v-else-if="!selected && !bound && progress?.first_login" class="entry-link entry-location lj-button--plain" :disabled="locked" @tap="openPicker(true)">使用位置推荐</button>
+            <button v-else-if="!selected && !bound" class="entry-link entry-location lj-button--plain" :disabled="locked" @tap="openPicker(true)">使用位置推荐</button>
           </view>
           <view v-if="progress?.first_login && !bound" class="entry-section">
             <view class="entry-section-title"><text class="entry-number" aria-hidden="true">02</text><text>头像与昵称</text></view>
@@ -220,7 +222,7 @@ onUnmounted(hide)
               <text>{{ school.name }}</text><text v-if="school.province || school.city" class="entry-muted">{{ [school.province, school.city].filter(Boolean).join(' · ') }}</text>
             </button>
           </template>
-          <SchoolRecommendations v-if="progress?.first_login && !query.trim()" ref="recommendations" :request="recommend" :disabled="locked" @choose="choose" @results="pickNearby" />
+          <SchoolRecommendations v-if="!bound && !query.trim()" ref="recommendations" :request="recommend" :disabled="locked" :auto-start="autoRecommend" @choose="choose" @results="pickNearby" />
           <button v-for="school in schools" :key="school.id" class="lj-choice entry-option" :disabled="locked" @tap="choose(school)">
             <text>{{ school.name }}</text><text v-if="school.province || school.city" class="entry-muted">{{ [school.province, school.city].filter(Boolean).join(' · ') }}</text>
           </button>
