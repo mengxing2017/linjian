@@ -109,6 +109,18 @@ async fn defaults_and_initial_profile_are_stable_atomic_and_idempotent() {
     assert!(url.starts_with("/api/v1/miniapp/default-avatar-assets/student-v1-"));
     assert_eq!(start["registration_profile"]["nickname_required"], true);
     assert_eq!(start["registration_profile"]["upload_allowed"], false);
+    let prefix: String =
+        sqlx::query_scalar("SELECT nickname_prefix FROM miniapp_registration_settings WHERE id=1")
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+    let suggestion = start["registration_profile"]["suggested_nickname"]
+        .as_str()
+        .unwrap()
+        .strip_prefix(&prefix)
+        .unwrap();
+    assert_eq!(suggestion.len(), 9);
+    assert!(suggestion.bytes().all(|byte| byte.is_ascii_digit()));
     let router = linjian_api::http::app_router(fixture.app.clone());
     let response = router
         .clone()
@@ -145,6 +157,11 @@ async fn defaults_and_initial_profile_are_stable_atomic_and_idempotent() {
         .await
         .unwrap();
     assert_eq!(status["registration_profile"]["default_avatar_url"], url);
+    assert!(
+        status["registration_profile"]
+            .get("suggested_nickname")
+            .is_none()
+    );
     let account: Uuid = sqlx::query_scalar("SELECT account_id FROM miniapp_identities WHERE app_id='registration-app' AND openid='stable'").fetch_one(&fixture.pool).await.unwrap();
     let before = Repository(fixture.pool.clone()).own(account).await.unwrap();
     assert_eq!(before.avatar_url.as_deref(), Some(url));

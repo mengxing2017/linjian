@@ -5,7 +5,14 @@ import { createMiniappUsersClient } from '../src/modules/miniapp-users'
 import upload from '../fixtures/onboarding-avatar-upload.json'
 import profile from '../fixtures/onboarding-profile-input.json'
 import ready from '../fixtures/onboarding-ready.json'
+import progress from '../fixtures/onboarding-progress.json'
 const response = (body: unknown) => ({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
+it('reads the optional server nickname suggestion from the registration progress resource', async () => {
+  const transport = vi.fn<Transport>().mockResolvedValue(response(progress))
+  const api = createIdentityClient(createClient(transport))
+  const result = await api.startOnboarding('wechat-code')
+  expect(result).toMatchObject({ registration_profile: { suggested_nickname: '用户314159265' } })
+})
 it('submits a final registration profile through the existing JSON:API onboarding command', async () => {
   const transport = vi.fn<Transport>().mockResolvedValue(response(ready))
   const api = createIdentityClient(createClient(transport))
