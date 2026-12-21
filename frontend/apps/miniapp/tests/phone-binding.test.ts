@@ -19,6 +19,7 @@ it('does not request phone information on construction or browsing and cancellat
   expect(await phone.ensure()).toBe(false)
   expect(phone.visible.value).toBe(true)
   await phone.authorize({ detail: { errMsg: 'getPhoneNumber:fail user deny' } })
+  expect(phone.issue.value).toBe('cancelled')
   expect(api.bindPhone).not.toHaveBeenCalled()
   phone.close()
   expect(phone.visible.value).toBe(false)
@@ -31,7 +32,7 @@ it('sends only a one-use code with expected revision and never replays the origi
   expect(api.bindPhone).toHaveBeenCalledExactlyOnceWith({ code: 'once-code', request_id: 'new-request', revision: 0, notice_version: 'linjian-phone-v1' })
   expect(phone.visible.value).toBe(false)
   expect(phone.binding.value).toEqual(verified)
-  expect(notify).toHaveBeenCalledWith('验证完成，请确认后再提交')
+  expect(notify).toHaveBeenCalledWith('验证完成，请返回确认操作')
   expect(Object.keys(api)).toEqual(['phoneBinding', 'bindPhone', 'revokePhone'])
 })
 
@@ -78,4 +79,26 @@ it('ignores late callbacks when the authorization panel has been closed', async 
   phone.close()
   await phone.authorize({ detail: { code: 'late-code' } })
   expect(api.bindPhone).not.toHaveBeenCalled()
+})
+
+it('distinguishes explicit lack of support from a missing authorization code', async () => {
+  const { phone, api } = setup()
+  await phone.open()
+  await phone.authorize({ detail: { errMsg: 'getPhoneNumber:fail not supported' } })
+  expect(phone.issue.value).toBe('unsupported')
+  await phone.authorize({ detail: { errMsg: 'getPhoneNumber:fail timeout' } })
+  expect(phone.issue.value).toBe('incomplete')
+  expect(api.bindPhone).not.toHaveBeenCalled()
+})
+
+it('does not accept a code with a stale binding version after the status read fails', async () => {
+  const { phone, api } = setup()
+  await phone.open()
+  api.phoneBinding.mockRejectedValueOnce(new Error('offline'))
+  expect(await phone.ensure()).toBe(false)
+  expect(phone.issue.value).toBe('status')
+  await phone.authorize({ detail: { code: 'unused-code' } })
+  expect(api.bindPhone).not.toHaveBeenCalled()
+  await phone.open()
+  expect(phone.issue.value).toBeUndefined()
 })

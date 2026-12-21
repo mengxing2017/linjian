@@ -5,6 +5,8 @@ import * as phoneBinding from '../src/features/miniapp-users/phone-binding'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
+const authorization = (root: ReturnType<typeof mount>['root']) => findAll(root, node => node.props['open-type'] === 'getPhoneNumber')[0]
+const button = (root: ReturnType<typeof mount>['root'], title: string) => findAll(root, node => node.type === 'button' && text(node) === title)[0]
 
 function setup(props: Record<string, unknown> = { manage: true, manageLayout: 'row' }) {
   const unverified = { id: 'user', status: 'unverified', masked_phone: null, verified_at: null, revision: 0 }
@@ -53,7 +55,10 @@ it('keeps the default management card and the non-management ensure interface', 
   expect(text(screen.mounted.root)).toBe('')
   expect(await screen.mounted.exposed.value.ensure()).toBe(false)
   await nextTick()
-  expect(text(screen.mounted.root)).toContain('发布前，验证一下手机号')
+  expect(text(screen.mounted.root)).toContain('验证手机号')
+  expect(text(screen.mounted.root)).toContain('根据相关法规，发帖、评论等互动前需核验真实身份。青遇通过微信手机号完成核验。')
+  expect(text(screen.mounted.root)).toContain('号码不向其他用户展示，不用于营销。')
+  expect(text(screen.mounted.root)).not.toContain('请更新微信')
   screen.mounted.unmount()
 })
 
@@ -63,10 +68,11 @@ it('shows read failures neutrally and retains the explicit retry and close contr
   await mounted.exposed.value.open(); await nextTick()
   expect(text(mounted.root)).toContain('验证状态暂不可用，点击重试')
   expect(text(mounted.root)).not.toContain('未验证 ·')
-  expect(findAll(mounted.root, node => node.props['open-type'] === 'getPhoneNumber')[0].props.disabled).toBe(true)
-  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '重新读取状态')[0])
+  expect(text(mounted.root)).toContain('暂时无法读取验证状态，请重试。')
+  expect(authorization(mounted.root)).toBeUndefined()
+  tap(button(mounted.root, '重试读取状态'))
   await vi.waitFor(() => expect(text(mounted.root)).toContain('未验证 ·'))
-  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '暂不验证 / 关闭')[0])
+  tap(button(mounted.root, '暂不验证，继续浏览'))
   await nextTick()
   expect(findAll(mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
   expect(api.bindPhone).not.toHaveBeenCalled()
@@ -74,17 +80,57 @@ it('shows read failures neutrally and retains the explicit retry and close contr
 })
 
 it('preserves native authorization, request metadata and the verified masked status', async () => {
-  const { mounted, api } = setup()
+  const { mounted, api, notify } = setup()
   await mounted.exposed.value.open(); await nextTick()
   const native = findAll(mounted.root, node => node.props['open-type'] === 'getPhoneNumber')[0]
   expect(native.props.onTap).toBeUndefined()
   const authorize = native.props.onGetphonenumber as (event: { detail: { code?: string } }) => Promise<void>
   await authorize({ detail: {} }); await nextTick()
   expect(api.bindPhone).not.toHaveBeenCalled()
+  expect(text(mounted.root)).toContain('未完成微信授权，可稍后再验证。')
   await authorize({ detail: { code: 'wx-code' } }); await nextTick()
   expect(api.bindPhone).toHaveBeenCalledExactlyOnceWith({ code: 'wx-code', request_id: 'request-id', revision: 0, notice_version: 'linjian-phone-v1' })
   expect(text(mounted.root)).toContain('已验证 138****0261')
+  expect(notify).toHaveBeenCalledExactlyOnceWith({ title: '验证完成，请返回确认操作', icon: 'none' })
   expect(findAll(mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
+  mounted.unmount()
+})
+
+it('shows one disabled action while reading state, and permits closing via the icon', async () => {
+  const { mounted, api } = setup({})
+  let finish!: (value: unknown) => void
+  api.phoneBinding.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const opening = mounted.exposed.value.open()
+  await nextTick()
+  expect(button(mounted.root, '正在读取状态…').props.disabled).toBe(true)
+  expect(button(mounted.root, '重试读取状态')).toBeUndefined()
+  expect(authorization(mounted.root)).toBeUndefined()
+  const close = findAll(mounted.root, node => node.props['aria-label'] === '关闭验证弹窗')[0]
+  tap(close)
+  finish({ status: 'unverified', revision: 0 })
+  await opening; await nextTick()
+  expect(findAll(mounted.root, node => node.props.role === 'dialog')).toHaveLength(0)
+  mounted.unmount()
+})
+
+it('shows neutral cancellation, prevents duplicate binding, and offers retry on verification failure', async () => {
+  const { mounted, api, notify } = setup({})
+  await mounted.exposed.value.open(); await nextTick()
+  const authorize = authorization(mounted.root).props.onGetphonenumber as (event: { detail: { code?: string; errMsg?: string } }) => Promise<void>
+  await authorize({ detail: { errMsg: 'getPhoneNumber:fail user deny' } }); await nextTick()
+  const notice = findAll(mounted.root, node => node.props.role === 'status')[0]
+  expect(text(notice)).toBe('你已取消微信授权，可稍后再验证。')
+  expect(notice.props.class).not.toContain('phone-verify-warning')
+  let reject!: (cause: Error) => void
+  api.bindPhone.mockReturnValueOnce(new Promise((_resolve, failure) => { reject = failure }))
+  const binding = authorize({ detail: { code: 'wx-code' } }); await nextTick()
+  expect(button(mounted.root, '正在验证…').props.disabled).toBe(true)
+  await authorize({ detail: { code: 'other-code' } })
+  reject(new Error('offline')); await binding; await nextTick()
+  expect(api.bindPhone).toHaveBeenCalledOnce()
+  expect(text(mounted.root)).toContain('暂未完成验证，请重试。')
+  expect(button(mounted.root, '微信授权验证').props.disabled).toBe(false)
+  expect(notify).not.toHaveBeenCalled()
   mounted.unmount()
 })
 
@@ -92,6 +138,9 @@ it('requires confirmation for revocation and resets the row on scope change', as
   const { mounted, api, confirm, verified, resetScope } = setup()
   api.phoneBinding.mockResolvedValue(verified)
   await mounted.exposed.value.open(); await nextTick()
+  expect(text(mounted.root)).toContain('更换或撤回手机号')
+  expect(text(mounted.root)).not.toContain('社区身份核验')
+  expect(text(authorization(mounted.root))).toBe('微信授权更换手机号')
   const revoke = () => tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '撤回绑定并删除当前号码')[0])
   confirm.mockResolvedValueOnce(false)
   revoke()
