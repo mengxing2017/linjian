@@ -10,6 +10,34 @@ use linjian_api::{
     },
 };
 
+async fn post_image(pool: &PgPool, school: Uuid, owner: Uuid) -> Uuid {
+    let asset = Uuid::new_v4();
+    let files = linjian_api::media::south::adapter::filesystem::Files::default();
+    sqlx::query("INSERT INTO file_assets(id,school_id,owner_id,purpose,store_id,mime_type,size_bytes,width,height,sha256,upload_sha256,processing_version,state,idempotency_key,expires_at) VALUES($1,$2,$3,'post_image',$4,'image/jpeg',100,2,2,repeat('a',64),repeat('a',64),'post_jpeg_v2','ready',$1,now()+interval '1 day')")
+        .bind(asset).bind(school).bind(owner).bind(files.store_id).execute(pool).await.unwrap();
+    asset
+}
+
+async fn read_post_response(
+    app: &bootstrap::Application,
+    school: Uuid,
+    path: &str,
+    auth: (&str, String),
+) -> Value {
+    use crate::{Body, Request, ServiceExt, StatusCode, to_bytes};
+    let response = linjian_api::http::app_router(app.clone())
+        .oneshot(
+            Request::get(format!("/api/v1/schools/{school}/{path}"))
+                .header(auth.0, auth.1)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{path}");
+    serde_json::from_slice(&to_bytes(response.into_body(), 1_000_000).await.unwrap()).unwrap()
+}
+
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL and identity fingerprint keys"]
 async fn cancellation_preserves_discussions_and_registration_blocks_survive_identity_release() {
@@ -27,7 +55,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
+    let (admin_token, actor) = app
         .identity
         .0
         .session(
@@ -68,6 +96,9 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         .session(reader, SessionKind::Miniapp, None)
         .await
         .unwrap();
+    crate::phone_bindings_tests::verify_fixture_phone(&pool, reader).await;
+    let own_image = post_image(&pool, school_id, reader).await;
+    let auth = || ("authorization", format!("Bearer {reader_token}"));
     for (openid, banned) in [("ordinary", false), ("blocked", true)] {
         let progress = app
             .onboarding
@@ -95,6 +126,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             .unwrap();
         let title = "校园公告";
         let content = "图书馆周末开放";
+        let asset = post_image(&pool, school_id, account).await;
         let post = app
             .community
             .post(
@@ -102,7 +134,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                 school.as_str().unwrap().parse().unwrap(),
                 None,
                 serde_json::from_value(
-                    json!({"title":title,"content":content,"image_asset_ids":[],"tags":[]}),
+                    json!({"title":title,"content":content,"image_asset_ids":[asset],"tags":[]}),
                 )
                 .unwrap(),
             )
@@ -110,6 +142,31 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             .unwrap();
         let post_id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
         crate::approve_post(&pool, &actor, post_id).await;
+        let root_comment = Uuid::new_v4();
+        let reply_comment = Uuid::new_v4();
+        for (id, author, parent, text, visibility) in [
+            (root_comment, account, None, "公开评论正文", "visible"),
+            (
+                reply_comment,
+                reader,
+                Some(root_comment),
+                "同学的公开回复",
+                "visible",
+            ),
+            (Uuid::new_v4(), account, None, "隐藏评论正文", "hidden"),
+        ] {
+            sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,parent_id,content,audit_status,visibility) VALUES($1,$2,$3,$4,$5,$6,'approved',$7)")
+                .bind(id).bind(school_id).bind(post_id).bind(author).bind(parent).bind(text).bind(visibility).execute(&pool).await.unwrap();
+        }
+        if !banned {
+            let own = app.community.post(&reader_actor,school_id,None,serde_json::from_value(json!({"title":"我的公告","content":"我发的帖子","image_asset_ids":[own_image],"tags":[]})).unwrap()).await.unwrap();
+            let own_id: Uuid = own["id"].as_str().unwrap().parse().unwrap();
+            crate::approve_post(&pool, &actor, own_id).await;
+            for collected in [post_id, own_id] {
+                sqlx::query("INSERT INTO post_reactions(school_id,post_id,account_id,kind) VALUES($1,$2,$3,'collect')")
+                    .bind(school_id).bind(collected).bind(reader).execute(&pool).await.unwrap();
+            }
+        }
         let pending=app.community.post(&member,school_id,None,serde_json::from_value(json!({"title":"待审核标题","content":"待审核正文","image_asset_ids":[],"tags":[]})).unwrap()).await.unwrap();
         let pending_id: Uuid = pending["id"].as_str().unwrap().parse().unwrap();
         if banned {
@@ -474,11 +531,122 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             assert_eq!(row["attributes"]["title"], title);
             assert_eq!(row["attributes"]["display_label"], title);
             if text_field == "excerpt" {
+                assert_eq!(row["attributes"]["image_count"], 0);
+                assert_eq!(row["attributes"]["image_previews"], json!([]));
+                assert_eq!(row["attributes"]["cover"], Value::Null);
                 for key in ["content", "_summary_content", "image_asset_ids"] {
                     assert!(row["attributes"].get(key).is_none());
                 }
+            } else {
+                for key in ["images", "image_items", "image_asset_ids"] {
+                    assert_eq!(row["attributes"][key], json!([]));
+                }
             }
         }
+        let state = read_post_response(
+            &app,
+            school_id,
+            &format!("posts/{post_id}/interaction-state"),
+            auth(),
+        )
+        .await;
+        assert_eq!(state["data"]["id"], json!(post_id));
+        let threads = read_post_response(
+            &app,
+            school_id,
+            &format!("posts/{post_id}/comment-threads"),
+            auth(),
+        )
+        .await;
+        assert_eq!(threads["data"].as_array().unwrap().len(), 1);
+        let thread = &threads["data"][0]["attributes"];
+        assert_eq!(thread["root_state"], "available");
+        assert_eq!(thread["root"]["id"], json!(root_comment));
+        assert_eq!(thread["root"]["content"], "公开评论正文");
+        assert_eq!(thread["root"]["author_name"], "账号已注销");
+        assert_eq!(thread["root"]["author_id"], Value::Null);
+        assert!(thread["root"]["author_avatar_url"].is_null());
+        assert_eq!(thread["replies"][0]["content"], "同学的公开回复");
+        let flat_comments = read_post_response(
+            &app,
+            school_id,
+            &format!("posts/{post_id}/comments"),
+            auth(),
+        )
+        .await;
+        assert_eq!(flat_comments["data"].as_array().unwrap().len(), 2);
+        assert!(!flat_comments.to_string().contains("隐藏评论正文"));
+        let context = read_post_response(
+            &app,
+            school_id,
+            &format!("posts/{post_id}/comments/{root_comment}/context"),
+            auth(),
+        )
+        .await;
+        assert_eq!(
+            context["data"]["attributes"]["root"]["content"],
+            "公开评论正文"
+        );
+        let replies = read_post_response(
+            &app,
+            school_id,
+            &format!("comment-threads/{root_comment}/replies"),
+            auth(),
+        )
+        .await;
+        let reply = &replies["data"][0]["attributes"];
+        assert_eq!(reply["content"], "同学的公开回复");
+        assert_eq!(reply["reply_context"]["excerpt"], "公开评论正文");
+        assert_eq!(reply["reply_context"]["author_id"], Value::Null);
+        if !banned {
+            for filter in ["", "&kind=collect"] {
+                let path = format!("post-summaries?page[size]=1{filter}");
+                let first = read_post_response(&app, school_id, &path, auth()).await;
+                assert_eq!(first["data"][0]["attributes"]["author_id"], json!(reader));
+                assert_eq!(first["data"][0]["attributes"]["image_count"], 1);
+                assert_eq!(first["meta"]["page"]["has_more"], true);
+                let second =
+                    read_post_response(&app, school_id, &format!("{path}&page[number]=2"), auth())
+                        .await;
+                assert_eq!(second["data"][0]["id"], json!(post_id));
+                assert_eq!(second["data"][0]["attributes"]["image_count"], 0);
+                assert_eq!(second["meta"]["page"]["has_more"], false);
+            }
+            let own = read_post_response(&app, school_id, "post-summaries?mine=true", auth()).await;
+            assert_eq!(own["data"].as_array().unwrap().len(), 1);
+            let summary = &own["data"][0]["attributes"];
+            assert_eq!(summary["author_id"], json!(reader));
+            assert_eq!(summary["image_count"], 1);
+            assert_eq!(summary["cover"], summary["image_previews"][0]["url"]);
+        }
+        for path in [
+            format!("posts/{post_id}/review"),
+            format!("post-management/{post_id}"),
+        ] {
+            let review = read_post_response(
+                &app,
+                school_id,
+                &path,
+                ("cookie", format!("linjian_session={admin_token}")),
+            )
+            .await;
+            let original = &review["data"]["attributes"];
+            assert_eq!(original["content"], content);
+            assert_eq!(original["author_id"], Value::Null);
+            assert_eq!(original["author_nickname"], "账号已注销");
+            assert_eq!(original["images"], json!([]));
+        }
+        let managed_comment = read_post_response(
+            &app,
+            school_id,
+            &format!("comments/{root_comment}"),
+            ("cookie", format!("linjian_session={admin_token}")),
+        )
+        .await;
+        assert_eq!(
+            managed_comment["data"]["attributes"]["content"],
+            "公开评论正文"
+        );
         let restricted=app.identity.0.privacy_projection(json!({"data":{"type":"post-management","id":pending_id,"attributes":{"school_id":school_id,"author_id":account,"audit_status":"approved","visibility":"visible","content":"待审核正文"}}})).await.unwrap();
         assert_eq!(
             restricted["data"]["attributes"]["content"],
