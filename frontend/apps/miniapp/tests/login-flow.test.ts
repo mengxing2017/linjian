@@ -2,7 +2,9 @@ import { sessionCredentials } from './session-credentials'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive } from 'vue'
 import { createOnboarding } from '../src/pages/user/features/identity/use-onboarding'
-import { nearbyCandidate } from '../src/pages/user/features/school-context/school-recommendations'
+import { createSchoolRecommendations, nearbyCandidate } from '../src/pages/user/features/school-context/school-recommendations'
+import { location } from '../src/pages/user/features/school-context/location'
+import type { SchoolRecommendation } from '../src/features/school-context/api'
 import type { OnboardingProgress, OnboardingReady } from '../src/features/identity/api'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
@@ -11,13 +13,21 @@ afterEach(() => vi.unstubAllGlobals())
 const documents = [{ id: 'privacy_policy' as const, kind: 'privacy_policy' as const, revision: 1, updated_at: '2026-11-24T00:00:00Z' }]
 const pending: OnboardingProgress = { id: 'current', state: 'school_required', ticket: 'ticket', expires_at: '2026-11-24T00:10:00Z', first_login: false, school_id: 'school', documents, accepted: [] }
 const ready: OnboardingReady = { ...sessionCredentials(), state: 'ready', user: { id: 'user', username: 'user', display_name: '成员', platform_admin: false, bound_school_id: 'school', grants: [] } }
+const firstLogin = { ...pending, first_login: true, school_id: null }
+const nearbySchool: SchoolRecommendation = { id: 'nearby', name: '附近大学', short_name: '近大', province: '广西', city: '桂林市', distance_m: 600 }
 
-function setup(initial = pending) {
+function setup(initial = pending, withLocation = false) {
   const identity = { onboarding: vi.fn().mockResolvedValue(ready), onboardingSchools: vi.fn().mockResolvedValue([]), cancelOnboarding: vi.fn() }
   const form = createOnboarding({ identity, documents: { list: vi.fn().mockResolvedValue(documents) }, start: vi.fn().mockResolvedValue(initial), ready: vi.fn(), requestKey: () => 'request-key' })
-  const navigation = { redirectTo: vi.fn(), reLaunch: vi.fn(), canIUse: vi.fn().mockReturnValue(true) }
+  const getPrivacySetting = vi.fn(({ success }) => success({ needAuthorization: false }))
+  const navigation = { redirectTo: vi.fn(), reLaunch: vi.fn(), canIUse: vi.fn().mockReturnValue(true),
+    getPrivacySetting: withLocation ? getPrivacySetting : undefined,
+    getSetting: vi.fn().mockResolvedValue({ authSetting: { 'scope.userLocation': true } }),
+    getLocation: vi.fn().mockResolvedValue({ latitude: 25, longitude: 110 }),
+  }
   const session = reactive({ user: null as null | typeof ready.user, ready: false, error: '' })
-  const credentials = { token: '', revision: 1 }
+  const unsubscribe = () => () => {}
+  const credentials = { token: '', revision: 1, subscribe: unsubscribe }
   const restoreSession = vi.fn()
   const resumeReturnTarget = vi.fn().mockResolvedValue(false)
   const loadSchool = vi.fn().mockResolvedValue(true)
@@ -26,6 +36,14 @@ function setup(initial = pending) {
   vi.stubGlobal('uni', navigation)
   const dependencies = { './LoginShell.vue': { default: defineComponent({ setup: (_, { slots }) => () => h('view', slots.default?.()) }) }, './session': { session, restoreSession }, './onboarding-form': { form } }
   const brand = { default: defineComponent({ setup: () => () => h('view') }) }
+  const schoolsApi = { onboardingRecommendations: vi.fn().mockResolvedValue({ items: [nearbySchool] }) }
+  const recommendationComponent = () => component(new URL('../src/pages/user/features/school-context/SchoolRecommendations.vue', import.meta.url), {
+    '../../../../app/credentials': { credentials },
+    '../../../../shared/use-page': { handlePageError: vi.fn() },
+    '../../../../features/school-context/context': { onScopeChange: unsubscribe },
+    './location': { location },
+    './school-recommendations': { createSchoolRecommendations },
+  })
   const login = () => mount(component(new URL('../src/pages/user/features/identity/Login.vue', import.meta.url), {
     ...dependencies,
     '../../shared/use-page': { navigate: vi.fn() },
@@ -34,6 +52,8 @@ function setup(initial = pending) {
     './resume-target': { resumeReturnTarget },
     './cancellation-record': { resumeCancellation },
     '../school-context/context': { loadSchool },
+    '../../../../features/school-context/api': { schoolsApi },
+    '../school-context/SchoolRecommendations.vue': { default: recommendationComponent() },
   }))
   const onboarding = () => mount(component(new URL('../src/pages/user/features/identity/Onboarding.vue', import.meta.url), {
     ...dependencies,
@@ -45,7 +65,7 @@ function setup(initial = pending) {
     '../school-context/school-recommendations': { nearbyCandidate },
     '../school-context/SchoolRecommendations.vue': { default: defineComponent({ setup: () => () => h('view') }) },
   }))
-  return { form, navigation, login, onboarding, session, credentials, restoreSession, resumeReturnTarget, loadSchool, identity, resumeCancellation }
+  return { form, navigation, login, onboarding, session, credentials, restoreSession, resumeReturnTarget, loadSchool, identity, resumeCancellation, schoolsApi }
 }
 
 it('keeps returning users on the login route and completes login without school or consent controls', async () => {
@@ -76,6 +96,99 @@ it('routes only new users to the separate onboarding page', async () => {
   await mounted.exposed.value.show()
   expect(navigation.redirectTo).toHaveBeenCalledWith({ url: '/pages/user/onboarding' })
   expect(findAll(mounted.root, target => ['input', 'checkbox', 'checkbox-group'].includes(target.type))).toHaveLength(0)
+  mounted.unmount()
+})
+
+it('looks up a recommendation before redirecting and presents it on first entry', async () => {
+  const { form, navigation, login, onboarding, identity, schoolsApi } = setup(firstLogin, true)
+  let complete!: (result: { items: SchoolRecommendation[] }) => void
+  schoolsApi.onboardingRecommendations.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  const mounted = login()
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '微信登录')[0])
+  await vi.waitFor(() => expect(schoolsApi.onboardingRecommendations).toHaveBeenCalledWith(
+    { ticket: firstLogin.ticket, latitude: 25, longitude: 110, coordinate_system: 'gcj02' }, expect.objectContaining({ aborted: false }),
+  ))
+  expect(navigation.redirectTo).not.toHaveBeenCalled()
+  mounted.exposed.value.hide()
+  complete({ items: [nearbySchool] })
+  await vi.waitFor(() => expect(text(mounted.root)).toContain('继续入驻'))
+  expect(navigation.redirectTo).not.toHaveBeenCalled()
+  await mounted.exposed.value.show()
+  expect(navigation.redirectTo).toHaveBeenCalledExactlyOnceWith({ url: '/pages/user/onboarding' })
+  expect(navigation.getLocation).toHaveBeenCalledOnce()
+  mounted.unmount()
+
+  const page = onboarding()
+  identity.onboarding.mockResolvedValue(firstLogin)
+  await page.exposed.value.show()
+  expect(text(page.root)).toContain(nearbySchool.name)
+  expect(form.selected.value).toBe(nearbySchool.id)
+  expect(form.bound.value).toBe('')
+  page.unmount()
+})
+
+it('keeps ambiguous nearby schools available without prefilling a choice', async () => {
+  const { form, navigation, login, onboarding, identity, schoolsApi } = setup(firstLogin, true)
+  schoolsApi.onboardingRecommendations.mockResolvedValueOnce({ items: [nearbySchool, { ...nearbySchool, id: 'other', name: '另一所大学', distance_m: 700 }] })
+  await form.begin()
+  const mounted = login()
+  await mounted.exposed.value.show()
+  await vi.waitFor(() => expect(navigation.redirectTo).toHaveBeenCalledOnce())
+  mounted.unmount()
+
+  identity.onboarding.mockResolvedValue(firstLogin)
+  const page = onboarding()
+  await page.exposed.value.show()
+  expect(form.selected.value).toBe('')
+  tap(findAll(page.root, node => node.type === 'button' && text(node) === '查看 2 所附近学校')[0])
+  await nextTick()
+  expect(text(page.root)).toContain('另一所大学')
+  page.unmount()
+})
+
+it('skips from the privacy prompt without requesting or sharing a location', async () => {
+  const { form, navigation, login, schoolsApi } = setup(firstLogin, true)
+  navigation.getPrivacySetting!.mockImplementationOnce(({ success }) => success({ needAuthorization: true }))
+  await form.begin()
+  const mounted = login()
+  await mounted.exposed.value.show()
+  await vi.waitFor(() => expect(text(mounted.root)).toContain('查看隐私保护指引'))
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '跳过定位，手动选校')[0])
+  expect(navigation.redirectTo).toHaveBeenCalledExactlyOnceWith({ url: '/pages/user/onboarding' })
+  expect(navigation.getLocation).not.toHaveBeenCalled()
+  expect(schoolsApi.onboardingRecommendations).not.toHaveBeenCalled()
+  expect(form.takeRecommendations()).toEqual([])
+  mounted.unmount()
+})
+
+it('discards a late recommendation when the user skips during the lookup', async () => {
+  const { form, navigation, login, schoolsApi } = setup(firstLogin, true)
+  let complete!: (result: { items: SchoolRecommendation[] }) => void
+  const lookup = new Promise<{ items: SchoolRecommendation[] }>(resolve => { complete = resolve })
+  schoolsApi.onboardingRecommendations.mockReturnValueOnce(lookup)
+  await form.begin()
+  const mounted = login()
+  await mounted.exposed.value.show()
+  await vi.waitFor(() => expect(schoolsApi.onboardingRecommendations).toHaveBeenCalledOnce())
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '跳过定位，手动选校')[0])
+  complete({ items: [nearbySchool] })
+  await lookup
+  await nextTick()
+  expect(schoolsApi.onboardingRecommendations).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ aborted: true }))
+  expect(navigation.redirectTo).toHaveBeenCalledOnce()
+  expect(form.takeRecommendations()).toEqual([])
+  mounted.unmount()
+})
+
+it('continues to manual onboarding if location is denied', async () => {
+  const { form, navigation, login, schoolsApi } = setup(firstLogin, true)
+  navigation.getSetting.mockResolvedValueOnce({ authSetting: { 'scope.userLocation': false } })
+  await form.begin()
+  const mounted = login()
+  await mounted.exposed.value.show()
+  await vi.waitFor(() => expect(navigation.redirectTo).toHaveBeenCalledExactlyOnceWith({ url: '/pages/user/onboarding' }))
+  expect(navigation.getLocation).not.toHaveBeenCalled()
+  expect(schoolsApi.onboardingRecommendations).not.toHaveBeenCalled()
   mounted.unmount()
 })
 
@@ -140,7 +253,7 @@ it('does not offer a guest entry from the login page', () => {
 })
 
 it('resumes a valid target before falling back to home for an authenticated user', async () => {
-  const state = setup()
+  const state = setup(pending, true)
   state.credentials.token = 'valid'
   state.session.user = ready.user
   state.session.ready = true
@@ -150,6 +263,7 @@ it('resumes a valid target before falling back to home for an authenticated user
   expect(state.loadSchool).toHaveBeenCalledOnce()
   expect(state.resumeReturnTarget).toHaveBeenCalledOnce()
   expect(state.navigation.reLaunch).not.toHaveBeenCalled()
+  expect(state.navigation.getPrivacySetting).not.toHaveBeenCalled()
   mounted.unmount()
 })
 

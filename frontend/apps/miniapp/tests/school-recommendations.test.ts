@@ -65,6 +65,20 @@ it('ignores late results after manual searching, hiding, or scope invalidation',
   expect(controller.state.value).toBe('idle')
   expect(dependencies.request).not.toHaveBeenCalled()
 })
+it('limits the combined location and lookup time when prefetching', async () => {
+  vi.useFakeTimers()
+  const { dependencies } = setup()
+  dependencies.locate.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(coordinates), 2000)))
+  dependencies.request.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve([{ id: 'late' }]), 2000)))
+  const controller = createSchoolRecommendations({ ...dependencies, workBudgetMs: 3000 })
+  const pending = controller.recommend()
+  await vi.advanceTimersByTimeAsync(3000)
+  await pending
+  expect(controller.state.value).toBe('failed')
+  expect(dependencies.request).toHaveBeenCalledWith(coordinates, expect.objectContaining({ aborted: true }))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(controller.items.value).toEqual([])
+})
 it('deduplicates clicks and ignores location callbacks after a timeout', async () => {
   vi.useFakeTimers()
   const { dependencies, controller } = setup()
