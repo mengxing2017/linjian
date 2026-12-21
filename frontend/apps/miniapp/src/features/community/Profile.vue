@@ -82,6 +82,7 @@ defineExpose({
       <MenuItem title="我的收藏" icon="collection" @activate="navigate('/pages/index/search?view=collect')" />
       <MenuItem title="关注的人" icon="attention" @activate="navigate('/pages/user/attentions')" />
     </view>
+    <CustomerContacts ref="contacts" @retry-prepare="page.retryPrepare" />
     <text v-if="signoutError" class="error">{{ signoutError }}</text>
     <view v-if="session.user" class="card menu profile-menu">
       <MenuItem title="个人信息" icon="person" @activate="navigate('/pages/user/userInfo')" />
@@ -92,7 +93,6 @@ defineExpose({
       <LegalLinks ref="policies" inline />
       <MenuItem title="退出登录" :arrow="false" danger centered :disabled="signingOut" @activate="signout" />
     </view>
-    <CustomerContacts ref="contacts" @retry-prepare="page.retryPrepare" />
     <PageStatus :busy="busy && !profile" :error="error" @retry="page.reloadProfile" />
   </view>
 </template>
