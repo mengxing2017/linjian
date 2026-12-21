@@ -64,7 +64,7 @@
       "pages": [
         {
           "path": "phonePrivacy",
-          "style": { "navigationBarTitleText": "手机号实名认证与隐私规则" }
+          "style": { "navigationBarTitleText": "核验与隐私" }
         },
         { "path": "policy", "style": { "navigationBarTitleText": "协议与政策" } },
         { "path": "directMessage", "style": { "navigationBarTitleText": "私信", "disableScroll": true } },
