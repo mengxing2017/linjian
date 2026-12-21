@@ -79,6 +79,11 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         .clone();
     let repo = Repository(pool.clone());
     let school_id: Uuid = school.as_str().unwrap().parse().unwrap();
+    sqlx::query("INSERT INTO school_hot_rankings(school_id,month_enabled) VALUES($1,true)")
+        .bind(school_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     let reader = app
         .identity
         .bootstrap("summary-reader", "读者", "test-password-at-least-12", false)
@@ -542,6 +547,39 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                     assert_eq!(row["attributes"][key], json!([]));
                 }
             }
+        }
+        for path in [
+            "hot-posts",
+            "hot-posts?period=week",
+            "hot-posts?period=month",
+        ] {
+            let ranking = read_post_response(&app, school_id, path, auth()).await;
+            let ranked = ranking["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == json!(post_id))
+                .unwrap_or_else(|| panic!("post {post_id} should appear on {path}: {ranking}"));
+            assert_eq!(ranked["attributes"]["display_label"], title, "{path}");
+        }
+        let other_school = Uuid::new_v4();
+        for (id, ranked_school, expected) in [
+            (post_id, school_id, title),
+            (post_id, other_school, "内容隐私处理中"),
+            (pending_id, school_id, "内容隐私处理中"),
+        ] {
+            let projected = app
+                .identity
+                .0
+                .privacy_projection(json!({"data": {"type": "hot-posts", "id": id, "attributes": {
+                    "school_id": ranked_school, "display_label": title, "content": "非热榜字段", "author_id": account,
+                }}}))
+                .await
+                .unwrap();
+            let attributes = &projected["data"]["attributes"];
+            assert_eq!(attributes["display_label"], expected);
+            assert_eq!(attributes["content"], "内容隐私处理中");
+            assert!(attributes["author_id"].is_null());
         }
         let state = read_post_response(
             &app,
