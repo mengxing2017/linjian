@@ -10,6 +10,7 @@ import * as feedCopy from '../src/features/community/post-feed-card'
 import * as homeFeedCache from '../src/features/community/home-feed-cache'
 import * as invalidations from '../src/features/community/post-invalidations'
 import * as actions from '../src/features/community/use-post-list-actions'
+import { isCancelledAuthor } from '../src/features/community/user-home-navigation'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -63,7 +64,7 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   const navigate = vi.fn()
   vi.stubGlobal('uni', { pageScrollTo: vi.fn(), getStorageSync: (key: string) => storage.get(key), setStorageSync: (key: string, value: unknown) => storage.set(key, value), removeStorageSync: (key: string) => storage.delete(key) })
   const screen = component(new URL('../src/features/community/Feed.vue', import.meta.url), {
-    './user-home-navigation': { openUserHome: vi.fn() },
+    './user-home-navigation': { openUserHome: vi.fn(), isCancelledAuthor },
     '../../shared/page-window': pageWindow,
     '../../shared/PageWindow.vue': { default: component(new URL('../src/shared/PageWindow.vue', import.meta.url), { './page-window': pageWindow }) },
     './post-feed-card': feedCopy,
@@ -137,6 +138,23 @@ it('renders the cached home feed before a silent refresh and persists the fresh 
   expect(text(state.mounted.root)).toContain('最新帖子')
   expect(text(state.mounted.root)).not.toContain('缓存帖子')
   expect(homeFeedCache.readHomeFeed('user', 'school')?.items[0].id).toBe('fresh')
+  state.mounted.unmount()
+})
+
+it('replaces stale author data immediately when a silent refresh confirms cancellation', async () => {
+  const state = setup(undefined, { homePage: true, feedScrolled: true })
+  const old = { ...cachedPost, author_id: 'original-author', author_name: '旧昵称', cover: null, image_count: 0 }
+  uni.setStorageSync(feedCacheKey, { user: 'user', school: 'school', savedAt: Date.now(), more: false, items: [old] })
+  let finish!: (value: unknown) => void
+  state.posts.mockReturnValueOnce(new Promise(resolve => { finish = resolve }) as ReturnType<typeof state.posts>)
+  const opening = state.mounted.exposed.value.show()
+  await vi.waitFor(() => expect(text(state.mounted.root)).toContain('缓存帖子'))
+  finish({ items: [{ ...old, author_id: null, account_state: 'cancelled', author_name: '账号已注销', title: '内容隐私处理中', excerpt: '内容隐私处理中' }], page: { has_more: false } })
+  await opening; await nextTick()
+  expect(text(state.mounted.root)).not.toContain('缓存帖子')
+  const [card] = findAll(state.mounted.root, node => node.props.class === 'test-card')
+  expect(card.props['data-post']).toMatchObject({ author_id: null, account_state: 'cancelled', author_name: '账号已注销' })
+  expect(homeFeedCache.readHomeFeed('user', 'school')?.items.some(item => item.author_id === 'original-author')).toBe(false)
   state.mounted.unmount()
 })
 

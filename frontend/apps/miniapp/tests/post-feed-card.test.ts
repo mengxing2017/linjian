@@ -8,6 +8,7 @@ import { foldedPost } from '../src/features/community/api'
 import * as contentDate from '../src/shared/content-date'
 import * as copy from '../src/features/community/post-feed-card'
 import * as sharing from '../src/features/community/sharing'
+import * as authorNavigation from '../src/features/community/user-home-navigation'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 beforeEach(() => vi.stubGlobal('uni', {}))
 afterEach(() => vi.unstubAllGlobals())
@@ -101,6 +102,7 @@ it('keeps detail actions accessible and preserves interaction and native sharing
   mounted.unmount()
 })
 const card = component(new URL('../src/features/community/post-presentation/post-card/PostCard.vue', import.meta.url), {
+  '../../user-home-navigation': authorNavigation,
   '../../api': { isPersonallyHidden },
   '../../AuthorAvatar.vue': { default: defineComponent({ props: ['source', 'author', 'version'], setup: props => () => h('view', { class: 'test-avatar', ...props }) }) },
   '../../post-feed-card': copy,
@@ -286,5 +288,20 @@ it('opens the author from avatar or nickname without opening the enclosing post'
   tap(avatar)
   expect(openAuthor).toHaveBeenCalledWith('author')
   expect(open).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+it('opens a cancelled author placeholder without an author ID or a post-detail tap', async () => {
+  const open = vi.fn(), openAuthor = vi.fn()
+  const cancelled = { ...post, account_state: 'cancelled', author_id: null, author_name: '账号已注销' }
+  const mounted = mount(card, { post: cancelled, onOpen: open, onOpenAuthor: openAuthor })
+  const avatar = () => findAll(mounted.root, node => node.type === 'button' && node.props['aria-label'] === '进入账号已注销的个人主页')[0]
+  expect(avatar().props.disabled).toBe(false)
+  tap(avatar())
+  expect(openAuthor).toHaveBeenCalledWith(null, 'cancelled')
+  expect(open).not.toHaveBeenCalled()
+  mounted.props.post = { ...cancelled, account_state: undefined }
+  await nextTick()
+  expect(avatar().props.disabled).toBe(true)
   mounted.unmount()
 })

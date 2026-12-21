@@ -15,7 +15,7 @@ const user = '22222222-2222-4222-8222-222222222222'
 const blank = defineComponent({ setup: () => () => h('view') })
 const card = defineComponent({ setup: (_props, { slots }) => () => h('view', slots.more?.()) })
 async function flush() { for (let turn = 0; turn < 8; turn++) await nextTick() }
-function setup(own = false, canFollow = !own, badges?: UserProfile['verification_badges']) {
+function setup(own = false, canFollow = !own, badges?: UserProfile['verification_badges'], cancelled = false) {
   const value: UserProfile = {
     id: user, school_id: school, nickname: '小林', school_name: '邻间大学', avatar_url: null, avatar_version: null, verification_badges: badges,
     stats: { post_count: 12, collection_count: 8, received_like_count: 24, received_collect_count: 6, following_count: 3, follower_count: 9 },
@@ -38,15 +38,34 @@ function setup(own = false, canFollow = !own, badges?: UserProfile['verification
     './use-user-home': { createUserHome }, './user-follow': { setUserFollow }, './post-invalidations': { invalidateFollow: vi.fn(), invalidatePost: vi.fn() },
     './content-deletion': contentDeletion, './use-row-swipe': { useRowSwipe },
     './HomeDeletionRow.vue': { default: component(new URL('../src/pages/user/features/community/HomeDeletionRow.vue', import.meta.url), {}) },
-    './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': { formatContentTime: () => '', formatContentTimestamp: () => '' },
+    './user-home-navigation': { openUserHome: vi.fn(), cancelledHomePath: (_school: string, kind: string) => `/pages/user/relations?school=${school}&mode=cancelled&kind=${kind}` }, '../../shared/content-date': { formatContentTime: () => '', formatContentTimestamp: () => '' },
+    './use-cancelled-home-scope': { useCancelledHomeScope: () => ({ available: ref(true), loading: ref(false), reset: vi.fn(), show: vi.fn() }) },
     './use-post-list-actions': { createPostListActions: () => ({ reset: vi.fn(), pending: ref([]), errors: ref({}), unconfirmed: ref([]) }) },
     './CommunityUserAvatar.vue': { default: blank }, './AuthorAvatar.vue': { default: blank }, '../../../../features/community/post-presentation/post-card/PostCard.vue': { default: card },
     '../../shared/PageStatus.vue': { default: blank }, '../../shared/PageWindow.vue': { default: blank },
     '../miniapp-users/PhoneBindingPanel.vue': { default: blank },
   })
-  const mounted = mount(screen, { school, user })
+  const mounted = mount(screen, { school, user: cancelled ? '' : user, cancelled })
   return { mounted, api, confirm, navigate, showToast, setUserFollow }
 }
+
+it('renders the shared home layout with no user data and switches tabs without requesting content', async () => {
+  const { mounted, api, navigate } = setup(false, false, undefined, true)
+  await mounted.exposed.value.show()
+  expect(text(mounted.root)).toContain('账户已注销')
+  expect(text(mounted.root)).not.toMatch(/小林|邻间大学|编辑资料|＋ 关注/)
+  expect(findAll(mounted.root, node => node.props.class === 'stat-number').map(text)).toEqual(Array(6).fill('0'))
+  expect(text(mounted.root)).toContain('暂无可查看的动态')
+  tap(button(mounted.root, '评论')); await flush()
+  expect(text(mounted.root)).toContain('暂无可查看的评论')
+  tap(button(mounted.root, '赞同')); await flush()
+  expect(text(mounted.root)).toContain('还没有可查看的赞同')
+  tap(findAll(mounted.root, node => node.props['aria-label'] === '关注 0，查看详情')[0])
+  expect(navigate).toHaveBeenCalledWith(`/pages/user/relations?school=${school}&mode=cancelled&kind=following`)
+  await mounted.exposed.value.refresh(); await mounted.exposed.value.loadMore()
+  for (const request of [api.userProfile, api.userPosts, api.userComments, api.userLikedPosts]) expect(request).not.toHaveBeenCalled()
+  mounted.unmount()
+})
 it('deletes a versioned reply from its swipe action without opening the post', async () => {
   const { mounted, api, navigate } = setup(true)
   const reply = { id: 'reply', school_id: school, post_id: 'post', author_id: user, author_name: '小林', content: '简短回复', created_at: '2026-11-21T00:00:00Z', audit_status: 'pending', parent_id: 'parent', revision: 4, can_open_post: true, post: { id: 'post', title: '帖子', excerpt: '正文' } }

@@ -5,6 +5,7 @@ import * as icons from '../src/shared/icons'
 import * as iconVisual from '../src/features/operations/icon-visual'
 import { isPersonallyHidden } from '../src/features/community/api'
 import * as feedCopy from '../src/features/community/post-feed-card'
+import * as authorNavigation from '../src/features/community/user-home-navigation'
 import * as contentDate from '../src/shared/content-date'
 import * as sharing from '../src/features/community/sharing'
 import { component, findAll, mount, tap, text } from './support/vue-component'
@@ -95,6 +96,7 @@ it('shows graded flame icons and auto-scrolls every hot post without playback co
     '../../../../shared/AppIcon.vue': { default: cardIcon }, '../../sharing': sharing,
   })
   const card = component(new URL('../src/features/community/post-presentation/post-card/PostCard.vue', import.meta.url), {
+    '../../user-home-navigation': authorNavigation,
     '../../api': { isPersonallyHidden }, '../../post-feed-card': feedCopy, '../../../../shared/content-date': contentDate,
     '../../AuthorAvatar.vue': { default: empty }, '../../../media/PostGallery.vue': { default: empty },
     '../../../../shared/AppIcon.vue': { default: cardIcon }, '../post-actions/PostActions.vue': { default: actions },

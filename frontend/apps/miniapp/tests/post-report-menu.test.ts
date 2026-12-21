@@ -8,6 +8,7 @@ import * as sharing from '../src/features/community/sharing'
 import * as invalidations from '../src/features/community/post-invalidations'
 import * as contentDeletion from '../src/pages/index/features/community/content-deletion'
 import * as composerLayout from '../src/pages/index/features/community/comment-composer-layout'
+import { canOpenAuthorHome } from '../src/features/community/user-home-navigation'
 import { isPersonallyHidden } from '../src/features/community/api'
 import { ContentHiddenError } from '../src/features/community/api/contract'
 import { component, findAll, mount, tap, text } from './support/vue-component'
@@ -55,12 +56,12 @@ async function setup(intent = '', comment = '') {
   const screen = component(new URL('../src/pages/index/features/community/Detail.vue', import.meta.url), {
     '../../../../features/community/post-presentation/post-actions/PostActions.vue': { default: blank },
     './CommentComposer.vue': { default: component(new URL('../src/pages/index/features/community/CommentComposer.vue', import.meta.url), { './comment-composer-layout': composerLayout }) },
-    './user-home-navigation': { openUserHome: vi.fn() },
+    './user-home-navigation': { openUserHome: vi.fn(), canOpenAuthorHome },
     '../../shared/content-date': contentDate,
     '../../shared/PageWindow.vue': { default: blank },
     '../../shared/AppIcon.vue': { default: blank },
     './AuthorAvatar.vue': { default: blank },
-    './CommentItem.vue': { default: component(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), { './api': { isPersonallyHidden }, './user-home-navigation': { openUserHome: vi.fn() }, '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
+    './CommentItem.vue': { default: component(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), { './api': { isPersonallyHidden }, './user-home-navigation': { openUserHome: vi.fn(), canOpenAuthorHome }, '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: blank } }) },
     '../statistics/activity': { recordPage: vi.fn() },
     './post-status': postStatus,
     './api': { communityApi: api, isPersonallyHidden },

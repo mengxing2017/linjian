@@ -2,19 +2,31 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { isPersonallyHidden, type Comment } from '../src/features/community/api'
 import * as contentDate from '../src/shared/content-date'
+import { canOpenAuthorHome } from '../src/features/community/user-home-navigation'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
 const blank = defineComponent({ setup: () => () => h('view') })
 const icon = defineComponent({ props: ['name', 'size', 'selected'], setup: props => () => h('image', { name: props.name, size: props.size, selected: props.selected }) })
+const openUserHome = vi.fn()
 const commentItem = component(new URL('../src/pages/index/features/community/CommentItem.vue', import.meta.url), {
-  './api': { isPersonallyHidden }, './user-home-navigation': { openUserHome: vi.fn() },
+  './api': { isPersonallyHidden }, './user-home-navigation': { openUserHome, canOpenAuthorHome },
   '../../shared/content-date': contentDate, './AuthorAvatar.vue': { default: blank }, '../../shared/AppIcon.vue': { default: icon },
 })
 const item = { id: 'comment', author_id: 'author', author_name: '作者', audit_status: 'approved', visibility: 'visible', content: '评论正文', created_at: '2026-12-05T00:00:00Z' } as Comment
 
 const more = (root: Parameters<typeof findAll>[0]) => findAll(root, node => node.props['aria-label'] === '更多评论操作')[0]
 const likes = (root: Parameters<typeof findAll>[0]) => findAll(root, node => node.type === 'button' && typeof node.props['aria-pressed'] === 'boolean')
+
+it('lets a redacted comment author open the anonymous homepage without enabling reply', () => {
+  const mounted = mount(commentItem, { item: { ...item, author_id: null, author_name: '账号已注销', account_state: 'cancelled' }, busy: false, canInteract: true })
+  const author = findAll(mounted.root, node => node.props['aria-label'] === '进入账号已注销的个人主页')[0]
+  expect(author.props.disabled).toBe(false)
+  tap(author)
+  expect(openUserHome).toHaveBeenCalledWith(null, 'cancelled')
+  expect(likes(mounted.root)).toHaveLength(0)
+  mounted.unmount()
+})
 
 it.each([undefined, 'parent'])('puts disinterest in the menu for parent %s', async parent => {
   const showActionSheet = vi.fn().mockResolvedValue({ tapIndex: 1 })

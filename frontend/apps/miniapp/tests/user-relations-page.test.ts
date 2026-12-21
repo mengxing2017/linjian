@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 import { mergePageWindow } from '../src/shared/page-window'
 
@@ -10,7 +10,7 @@ const user = '22222222-2222-4222-8222-222222222222'
 const target = '33333333-3333-4333-8333-333333333333'
 const blank = defineComponent({ setup: () => () => h('view') })
 async function flush() { for (let turn = 0; turn < 8; turn++) await nextTick() }
-function setup(props: { school?: string; user?: string; initial?: string } = {}) {
+function setup(props: { school?: string; user?: string; initial?: string; cancelled?: boolean } = {}) {
   const item = { id: target, school_id: school, nickname: '林同学', avatar_url: null, avatar_version: null, following: true, followed_by: true, can_follow: true }
   const api = { userRelations: vi.fn().mockResolvedValue({ items: [item], page: { has_more: false } }) }
   const confirm = vi.fn().mockResolvedValue(true), openUserHome = vi.fn()
@@ -21,12 +21,24 @@ function setup(props: { school?: string; user?: string; initial?: string } = {})
     '../school-context/context': { scopeKey: () => scope.value, schoolContext: { id: school }, requireSchool: async () => true, onScopeChange: () => vi.fn() },
     '../../shared/use-page': { confirm, handlePageError: () => '加载失败' },
     './user-home-navigation': { openUserHome, validCommunityUserId: () => true },
+    './use-cancelled-home-scope': { useCancelledHomeScope: () => ({ available: ref(true), loading: ref(false), reset: vi.fn(), show: vi.fn() }) },
     './user-follow': { setUserFollow }, './post-invalidations': { invalidateFollow: vi.fn() },
     './CommunityUserAvatar.vue': { default: blank }, '../../shared/PageStatus.vue': { default: blank },
     '../../shared/PageWindow.vue': { default: blank }, '../../shared/page-window': { mergePageWindow },
   })
   return { mounted: mount(screen, { school, user, ...props }), api, confirm, openUserHome, setUserFollow, scope, item }
 }
+it('shows both relationship empty states without loading or mutating relations for a cancelled account', async () => {
+  const { mounted, api, setUserFollow } = setup({ user: '', cancelled: true })
+  await mounted.exposed.value.show(); await flush()
+  expect(text(mounted.root)).toContain('还没有关注的人')
+  tap(findAll(mounted.root, node => node.type === 'button' && text(node) === '粉丝')[0]); await flush()
+  expect(text(mounted.root)).toContain('还没有粉丝')
+  await mounted.exposed.value.refresh(); await mounted.exposed.value.loadMore()
+  expect(api.userRelations).not.toHaveBeenCalled()
+  expect(setUserFollow).not.toHaveBeenCalled()
+  mounted.unmount()
+})
 it('loads a scoped relationship tab and opens a member homepage', async () => {
   const { mounted, api, openUserHome } = setup()
   await mounted.exposed.value.show(); await flush()
