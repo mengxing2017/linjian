@@ -2,7 +2,7 @@ import { PermissionFixture } from '../../../test/permissions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { OperationResources } from './resources'
+import { HomeBanners } from './home-banners'
 import { HomePopups } from './home-popups'
 import { OperationFeedback } from './feedback'
 import { operationsApi as api, type OperationResource } from './api'
@@ -44,7 +44,7 @@ it('defaults to daily, offers only automatic frequencies, and publishes with the
     alt: '', action_label: '', action: { kind: 'none' as const }, priority: 0, sort_order: 0,
     starts_at: null, ends_at: null, strategy: 'daily' as const, interval_days: 1 }
   const draft = { id: 'notice', school_id: 'school', revision: 1, active: false, publication: null,
-    needs_repair: false, configuration: null, draft: configuration }
+    configuration: null, draft: configuration }
   vi.mocked(api.homePopups).mockResolvedValue({ items: [] })
   vi.mocked(api.saveHomePopup).mockResolvedValue(draft)
   vi.mocked(api.publishHomePopup).mockResolvedValue({ ...draft, active: true, publication: 1, draft: null, configuration })
@@ -75,7 +75,7 @@ it('defaults to daily, offers only automatic frequencies, and publishes with the
   await waitFor(() => expect(api.publishHomePopup).toHaveBeenCalledWith('school', 'notice', 1, false))
 })
 it('shows all banner business columns with only explicitly granted read permission', async () => {
-  show(<OperationResources school="school" platformAdmin={false} schoolAdmin={false} module="home-banners" />, 'operator', ['operation.banner.read'])
+  show(<HomeBanners school="school" platformAdmin={false} />, 'operator', ['operation.banner.read'])
   await screen.findByText('校内广告')
   expect(screen.getAllByRole('columnheader').map(v => v.textContent)).toEqual(['广告', '配置状态', '展示时间（本地）', '详情入口', '累计效果', '操作'])
   expect(screen.queryByRole('button', { name: '新建广告' })).toBeNull()
@@ -86,7 +86,7 @@ it('shows all banner business columns with only explicitly granted read permissi
 it('preserves an editor and its revision after a conflicting save', async () => {
   vi.mocked(api.save).mockRejectedValue(Object.assign(new Error('版本冲突，请刷新'), { status: 409 }))
   vi.mocked(api.get).mockResolvedValue({ ...record, revision: 3, title: '他人改过的标题' })
-  show(<OperationResources school="school" platformAdmin={false} schoolAdmin module="home-banners" />)
+  show(<HomeBanners school="school" platformAdmin={false} />)
   fireEvent.click(within((await screen.findByText('校内广告')).closest('tr')!).getByRole('button', { name: /编\s*辑/ }))
   const dialog = within(await screen.findByRole('dialog', { name: '编辑广告' }))
   fireEvent.change(dialog.getByLabelText('广告标题'), { target: { value: '新的标题' } })
@@ -105,35 +105,13 @@ it('preserves an editor and its revision after a conflicting save', async () => 
 })
 it('saves without requiring a preview and keeps preview optional', async () => {
   vi.mocked(api.save).mockResolvedValue(record)
-  show(<OperationResources school="school" platformAdmin={false} schoolAdmin module="home-banners" />)
+  show(<HomeBanners school="school" platformAdmin={false} />)
   fireEvent.click(within((await screen.findByText('校内广告')).closest('tr')!).getByRole('button', { name: /编\s*辑/ }))
   const dialog = within(await screen.findByRole('dialog'))
   expect(dialog.getByAltText('广告横幅预览')).toBeTruthy()
   expect(api.save).not.toHaveBeenCalled()
   fireEvent.click(dialog.getByRole('button', { name: '保存广告' }))
   await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1))
-})
-it('requires an explicit replacement for a legacy home destination', async () => {
-  vi.mocked(api.list).mockResolvedValue({ items: [{ ...record, action: { kind: 'internal_page', page: 'feed' } }] })
-  vi.mocked(api.save).mockResolvedValue(record)
-  show(<OperationResources school="school" platformAdmin={false} schoolAdmin module="home-banners" />)
-  fireEvent.click(within((await screen.findByText('校内广告')).closest('tr')!).getByRole('button', { name: /编\s*辑/ }))
-  const dialog = within(await screen.findByRole('dialog', { name: '编辑广告' }))
-  fireEvent.click(dialog.getByRole('button', { name: '保存广告' }))
-  expect(await dialog.findAllByText('原小程序首页入口已停用，请重新选择详情去向')).toBeTruthy()
-  expect(api.save).not.toHaveBeenCalled()
-  fireEvent.mouseDown(dialog.getByRole('combobox', { name: '详情去向' }))
-  fireEvent.click(screen.getAllByText('无详情入口').at(-1)!)
-  fireEvent.click(dialog.getByRole('button', { name: '保存广告' }))
-  await waitFor(() => expect(api.save).toHaveBeenCalledWith('school', 'home-banners', expect.objectContaining({ action: { kind: 'none' } }), 'ad'))
-})
-it('keeps start and end display times in one field pair for QR codes', async () => {
-  show(<OperationResources school="school" platformAdmin={false} schoolAdmin module="group-qrcodes" />)
-  fireEvent.click(within((await screen.findByText('校内广告')).closest('tr')!).getByRole('button', { name: /编\s*辑/ }))
-  const dialog = within(await screen.findByRole('dialog'))
-  const start = dialog.getByText('开始展示时间（本地）').closest('.form-pair')
-  expect(start).toBeTruthy()
-  expect(start?.textContent).toContain('结束展示时间')
 })
 it('keeps feedback status read only and shows its explicit type', async () => {
   const f = { id: 'f', school_id: 'school', account_id: 'u', school_name: '本校', reporter_name: '用户', feedback_type: 'bug_report', content: '问题反馈', contact: '', images: [], state: 'dismissed', submitted_ip: null, revision: 1, created_at: '2026-11-10T00:00:00Z', updated_at: '2026-11-10T00:00:00Z' } as const
@@ -161,7 +139,7 @@ it('keeps feedback deletion in the list and out of the detail drawer', async () 
 
 it('lets an explicitly authorized school operator manage banners with a real 3:1 preview and clear quota errors', async () => {
   vi.mocked(api.save).mockRejectedValue(new Error('当前范围最多配置 9 条首页广告，请先删除不再使用的广告'))
-  show(<OperationResources school="school" platformAdmin={false} schoolAdmin={false} module="home-banners" />, 'operator')
+  show(<HomeBanners school="school" platformAdmin={false} />, 'operator')
   await screen.findByText('校内广告')
   expect(screen.getByRole('button', { name: '新建广告' })).toBeTruthy()
   const row = screen.getByText('校内广告').closest('tr')!
@@ -183,7 +161,7 @@ it('lets an explicitly authorized school operator manage banners with a real 3:1
 })
 
 it.each(['admin', 'operator'])('does not grant banner configuration to the %s role alone', async role => {
-  show(<OperationResources school="school" platformAdmin={false} schoolAdmin={role === 'admin'} module="home-banners" />, role, [])
+  show(<HomeBanners school="school" platformAdmin={false} />, role, [])
   await screen.findByText('尚未获得此项权限，请联系平台管理员授权。')
   expect(api.list).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: '新建广告' })).toBeNull()
@@ -206,7 +184,7 @@ it('derives timing with inclusive starts, exclusive ends and separate repair sta
 })
 
 it('only applies advanced filters on submit and resets them on scope switch', async () => {
-  show(<OperationResources school="school" schoolName="本校" platformAdmin={false} schoolAdmin={false} module="home-banners" />, 'operator', ['operation.banner.read'])
+  show(<HomeBanners school="school" schoolName="本校" platformAdmin={false} />, 'operator', ['operation.banner.read'])
   await screen.findByText('校内广告')
   fireEvent.click(screen.getByRole('button', { name: '更多筛选' }))
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '详情入口' }))
@@ -226,7 +204,7 @@ it('only applies advanced filters on submit and resets them on scope switch', as
 })
 
 it('keeps create and update independent and retries only the read after successful save', async () => {
-  show(<OperationResources school="school" platformAdmin={false} schoolAdmin={false} module="home-banners" />, 'operator', ['operation.banner.read', 'operation.banner.create'])
+  show(<HomeBanners school="school" platformAdmin={false} />, 'operator', ['operation.banner.read', 'operation.banner.create'])
   await screen.findByRole('button', { name: '查看 校内广告' })
   fireEvent.click(screen.getByRole('button', { name: '新建广告' }))
   const dialog = within(await screen.findByRole('dialog', { name: '新建广告' }))
@@ -245,7 +223,7 @@ it('keeps create and update independent and retries only the read after successf
 
 it('requires refreshed records after a delete conflict instead of repeating the stale revision', async () => {
   vi.mocked(api.remove).mockRejectedValue(Object.assign(new Error('冲突'), { status: 409 }))
-  show(<OperationResources school="school" schoolName="本校" platformAdmin={false} schoolAdmin module="home-banners" />)
+  show(<HomeBanners school="school" schoolName="本校" platformAdmin={false} />)
   fireEvent.click(await screen.findByRole('button', { name: '删除 校内广告' }))
   expect(await screen.findByText('确认删除「校内广告」（本校）？')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
@@ -259,7 +237,7 @@ it('requires refreshed records after a delete conflict instead of repeating the 
 })
 
 it('uses the platform endpoint for a platform administrator and does not offer school post targets', async () => {
-  show(<OperationResources school="school" platformAdmin schoolAdmin module="home-banners" />, 'admin', [])
+  show(<HomeBanners school="school" platformAdmin />, 'admin', [])
   await screen.findByText('校内广告')
   fireEvent.click(screen.getByRole('button', { name: '平台默认' }))
   await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(undefined, 'home-banners', { defaults: false, page: 1, size: 20 }, expect.any(AbortSignal)))

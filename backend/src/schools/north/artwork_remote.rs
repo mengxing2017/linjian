@@ -209,12 +209,11 @@ mod tests {
             "/api/v1/schools/01a201bc-0058-7006-9181-9e875955c7e4/resource-artwork",
             "/api/v1/platform/resource-artwork",
         ] {
-            let uri =
-                format!("{path}?page[number]=1&page[size]=30&context=operation.qrcode.create")
-                    .parse()
-                    .unwrap();
+            let uri = format!("{path}?page[number]=1&page[size]=30&context=operation.popup.create")
+                .parse()
+                .unwrap();
             let Query(query) = Query::<ArtworkQuery>::try_from_uri(&uri).unwrap();
-            assert_eq!(query.context.as_deref(), Some("operation.qrcode.create"));
+            assert_eq!(query.context.as_deref(), Some("operation.popup.create"));
             assert_eq!(query.page.page, Some(1));
             assert_eq!(query.page.page_size, Some(30));
             assert_eq!(query.page.bounds().unwrap(), (30, 0));
@@ -223,7 +222,7 @@ mod tests {
 
     #[test]
     fn artwork_query_defaults_pagination() {
-        for value in ["/", "/?context=operation.qrcode.create"] {
+        for value in ["/", "/?context=operation.popup.create"] {
             let uri = value.parse().unwrap();
             let Query(query) = Query::<ArtworkQuery>::try_from_uri(&uri).unwrap();
             assert_eq!(query.page.bounds().unwrap(), (30, 0));
@@ -238,7 +237,7 @@ mod tests {
             "mine=invalid",
             "page[number]=1&page[number]=2",
         ] {
-            let uri = format!("/?context=operation.qrcode.create&{query}")
+            let uri = format!("/?context=operation.popup.create&{query}")
                 .parse()
                 .unwrap();
             assert!(

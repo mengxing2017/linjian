@@ -22,8 +22,7 @@ impl ResourceAction {
         match self {
             Self::None {} => Ok(()),
             Self::InternalPage { page, object_id } => require(
-                matches!(page.as_str(), "feed" | "post")
-                    && ((page == "post") == object_id.is_some()),
+                page == "post" && object_id.is_some_and(|id| !id.is_nil()),
                 "请选择支持的本站页面",
             ),
         }
@@ -35,7 +34,7 @@ mod tests {
     use super::*;
     #[test]
     fn retired_pages_are_rejected() {
-        for page in ["resources", "legal", "/arbitrary"] {
+        for page in ["feed", "resources", "legal", "/arbitrary"] {
             assert!(
                 ResourceAction::InternalPage {
                     page: page.into(),
@@ -47,8 +46,8 @@ mod tests {
         }
         assert!(
             ResourceAction::InternalPage {
-                page: "feed".into(),
-                object_id: None
+                page: "post".into(),
+                object_id: Some(Uuid::new_v4())
             }
             .validate()
             .is_ok()

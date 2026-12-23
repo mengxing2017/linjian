@@ -19,7 +19,7 @@ impl PostgresReadiness {
 impl ReadinessProbe for PostgresReadiness {
     async fn is_ready(&self) -> bool {
         let probe = sqlx::query_scalar::<_, bool>(
-            "SELECT schema_generation = 1 FROM application_metadata WHERE singleton = TRUE",
+            "SELECT schema_generation = 2 FROM application_metadata WHERE singleton = TRUE",
         )
         .fetch_optional(&self.pool);
         match tokio::time::timeout(Duration::from_secs(2), probe).await {

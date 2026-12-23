@@ -5,7 +5,7 @@
     "attributes": {
       "server_time": "2026-11-10T09:00:00Z",
       "home_entries": {"id":"school","revision":1,"carousel":{"autoplay":true,"interval_seconds":5},"items":[{"id":"entry-one","title":"校园公告","icon_key":"megaphone","icon_visual":{"version":2,"asset_key":"megaphone","tone":"scarlet"},"promoted":false,"ends_at":null,"action":{"kind":"internal_page","page":"post","object_id":"50000000-0000-0000-0000-000000000001"}},{"id":"entry-two","title":"合作小程序","icon_key":"star","promoted":false,"ends_at":null,"action":{"kind":"mini_program","target_title":"合作小程序"}}]},
-      "qrcode": null,
+      "home_popups": [],
       "banners": [],
       "customer": {
         "enabled": false

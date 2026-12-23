@@ -22,9 +22,10 @@ it('resets the automatic daily cap at Shanghai midnight and excludes the end ins
   expect(automaticHomePopups([active], now + 1, now, () => 0)).toEqual([])
 })
 
-it('retains old QR frequency for reminder one and resets it for a later reminder', () => {
-  const migrated = popup('qr', { style: 'qrcode', publication: 5, strategy: 'once' })
-  const read = (key: string) => key.includes('home-popup') ? undefined : now - 1
-  expect(readPopupHistory('user', 'school', migrated, read)).toBe(now - 1)
-  expect(readPopupHistory('user', 'school', { ...migrated, reminder: 2 }, read)).toBe(0)
+it('ignores old QR frequency keys and remembers the current reminder only', () => {
+  const candidate = popup('qr', { style: 'qrcode', publication: 5, strategy: 'once' })
+  const read = (key: string) => key.includes('group-qrcode') || key.endsWith(':qr:1') ? now - 1 : undefined
+  expect(readPopupHistory('user', 'school', candidate, key => key.includes('group-qrcode') ? now - 1 : undefined)).toBe(0)
+  expect(readPopupHistory('user', 'school', candidate, read)).toBe(now - 1)
+  expect(readPopupHistory('user', 'school', { ...candidate, reminder: 2 }, read)).toBe(0)
 })

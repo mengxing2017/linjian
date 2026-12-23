@@ -403,7 +403,7 @@ impl LifecycleStore for Repository {
         if status == "banned" {
             ensure_block(&mut tx, account, None, "封禁账号注销", "account_ban").await?;
         }
-        sqlx::query("UPDATE accounts SET lifecycle_state='closing',closing_at=now(),username='linjian-cancelled-'||id::text,active=false,password_hash=NULL,wx_openid=NULL,display_name='账号已注销',avatar_url='' WHERE id=$1").bind(account).execute(&mut *tx).await?;
+        sqlx::query("UPDATE accounts SET lifecycle_state='closing',closing_at=now(),username='linjian-cancelled-'||id::text,active=false,password_hash=NULL,display_name='账号已注销',avatar_url='' WHERE id=$1").bind(account).execute(&mut *tx).await?;
         revoke_credentials(&mut tx, account).await?;
         sqlx::query("DELETE FROM sessions WHERE account_id=$1")
             .bind(account)

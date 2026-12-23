@@ -198,7 +198,7 @@ export function resourceType(path: string): string {
   if(kind==='home-popups' && parts[parts.length - 1]==='statistics')return 'home-popup-statistics';
   if(kind==='home-popups' || kind==='home-popup-events')return kind;
   if(kind==='operation-service-tags')return 'operation-service-tags';
-  if(kind && ['group-qrcodes','home-banners','customer-config','feedback','home-shortcuts','operation-events','operation-action-events','operation-reports'].includes(kind))return kind;
+  if(kind && ['home-banners','customer-config','feedback','home-shortcuts','operation-events','operation-action-events','operation-reports'].includes(kind))return kind;
   if(kind==='blocked-words')return 'blocked-words';
   if(kind==='blocked-word-imports')return 'blocked-word-imports';
   if(kind && ['source-outbox','home-menu-tags','home-menu-settings','home-menu-imports'].includes(kind))return kind;

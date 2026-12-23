@@ -1,5 +1,5 @@
 import type { HomePopupCandidate } from './api'
-import { popupKey, shanghaiDay } from './policy'
+import { shanghaiDay } from './policy'
 
 export function popupHistoryKey(user: string, school: string, popup: HomePopupCandidate) {
   return `linjian:miniapp:home-popup:${user}:${school}:${popup.id}:${popup.reminder}`
@@ -10,8 +10,7 @@ export function popupAutomaticKey(user: string, school: string) {
 }
 
 export function readPopupHistory(user: string, school: string, popup: HomePopupCandidate, read: (key: string) => unknown) {
-  return Number(read(popupHistoryKey(user, school, popup))) ||
-    (popup.reminder === 1 && popup.style === 'qrcode' ? Number(read(popupKey(user, school, popup.id))) : 0) || 0
+  return Number(read(popupHistoryKey(user, school, popup))) || 0
 }
 
 export function isPopupCurrent(popup: HomePopupCandidate, now: number) {

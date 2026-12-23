@@ -35,12 +35,9 @@ impl DisplayStore for Repository {
             let home = services::home_catalog(&mut tx, s).await?;
             let now = chrono::Utc::now();
             let popups = home_popups::candidates(&mut tx, s, now).await?;
-            let qrcode = home_popups::legacy_projection(&mut tx, s, &popups)
-                .await?
-                .or_else(|| rows.iter().find(|row| row["kind"] == "qrcode").cloned());
             let config = home_entries::config(&mut tx, s).await?;
             let entries = home_entries::display(&mut tx, s, &config, now, false).await?;
-            json!({"id":"current","server_time":now,"home_entries":entries,"home_popups":popups,"shortcuts":home["shortcuts"],"config_token":home["token"],"qrcode":qrcode,"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
+            json!({"id":"current","server_time":now,"home_entries":entries,"home_popups":popups,"shortcuts":home["shortcuts"],"config_token":home["token"],"banners":rows,"customer":display})
         };
         tx.commit().await?;
         Ok(result)

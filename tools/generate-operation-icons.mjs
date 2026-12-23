@@ -13,7 +13,7 @@ const chunks = []
 let offset = 0
 
 for (const [namespace, mapping] of Object.entries({ home, service })) {
-  const file = namespace === 'home' ? 'home-entry-icons.tsv' : 'service-icons-v1.tsv'
+  const file = namespace === 'home' ? 'home-entry-icons.tsv' : 'service-icons.tsv'
   const existing = read(`backend/assets/${file}`).trimEnd().split('\n').map((row) => row.split('\t')[0])
   if (existing.length !== Object.keys(mapping).length || existing.some((key) => !glyphs[mapping[key]])) {
     throw new Error(`Incomplete icon map for ${file}`)

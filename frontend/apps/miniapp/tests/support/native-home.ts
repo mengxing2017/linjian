@@ -38,7 +38,7 @@ export function nativeHome(load: () => Promise<unknown>) {
       MAX_HOME_BANNERS: 9, HOME_BANNER_RATIO: 4, HOME_BANNER_INTERVAL: 4000, HOME_BANNER_DURATION: 500,
       operationsApi: { display: load, event: async () => {} },
     },
-    './policy': { uuid: () => 'cycle', popupKey: () => 'key', shouldPopup: () => false },
+    './policy': { uuid: () => 'cycle' },
     '../media/files': {
       releaseImages() {}, pruneBannerImages() {}, removeBannerImage() {},
       bannerImageKey: (image: { image_url: string }) => image.image_url,

@@ -14,10 +14,6 @@
   object-fit: contain;
 }
 
-.operation-icon-legacy {
-  background: #edf2f5;
-  color: #435871;
-}
 
 .operation-icon-tone {
   display: grid;

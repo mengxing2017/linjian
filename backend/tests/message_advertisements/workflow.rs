@@ -42,9 +42,6 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
-        Self::with_migrator(&database::MIGRATOR).await
-    }
-    async fn with_migrator(migrator: &sqlx::migrate::Migrator) -> Self {
         let admin = PgPool::connect(
             &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated URL required"),
         )
@@ -52,7 +49,7 @@ impl Fixture {
         .unwrap();
         let schema = format!("message_advertisements_{}", Uuid::new_v4().simple());
         let pool = isolated(&admin, &schema).await;
-        migrator.run(&pool).await.unwrap();
+        database::migrate(&pool).await.unwrap();
         let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
         let root_id = app
             .managed_accounts
@@ -1011,103 +1008,6 @@ async fn message_advertisements_snapshot_separator_budget_and_evidence() {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn message_advertisements_separator_migration_preserves_legacy_bytes() {
-    let previous = sqlx::migrate::Migrator {
-        migrations: std::borrow::Cow::Owned(
-            database::MIGRATOR
-                .iter()
-                .filter(|migration| migration.version < 18)
-                .cloned()
-                .collect(),
-        ),
-        ..sqlx::migrate::Migrator::DEFAULT
-    };
-    let fixture = Fixture::with_migrator(&previous).await;
-    fixture.prepare_route().await;
-    let approved = fixture
-        .approve(&fixture.submit(&fixture.create("😀").await).await)
-        .await;
-    let event = fixture.post().await;
-    let repository = linjian_api::content_publication::south::adapter::postgres::Repository(
-        fixture.pool.clone(),
-    );
-    let preparation = repository.claim().await.unwrap().unwrap();
-    assert_eq!(preparation.id, event);
-    let content = "原有消息正文\n😀";
-    let legacy = Composition {
-        content: content.into(),
-        result: "applied",
-        base_length: "原有消息正文".chars().count(),
-        final_length: content.chars().count(),
-    };
-    freeze_snapshot(
-        &fixture,
-        &preparation,
-        &approved,
-        &legacy,
-        "summary-20-ad-tail-v1",
-    )
-    .await
-    .unwrap();
-    let before = migration::export(&fixture.pool, &fixture.app.media.0.1)
-        .await
-        .unwrap();
-    database::migrate(&fixture.pool).await.unwrap();
-    database::migrate(&fixture.pool).await.unwrap();
-    let after = migration::export(&fixture.pool, &fixture.app.media.0.1)
-        .await
-        .unwrap();
-    assert_eq!(before.digest, after.digest);
-    let next = fixture.post().await;
-    assert!(
-        Worker::new(
-            linjian_api::content_publication::south::adapter::postgres::Repository(
-                fixture.pool.clone()
-            )
-        )
-        .run_with(&NoLink)
-        .await
-        .unwrap()
-    );
-    let (content, version): (String, String) =
-        sqlx::query_as("SELECT payload->>'content',message_version FROM forum_outbox WHERE id=$1")
-            .bind(next)
-            .fetch_one(&fixture.pool)
-            .await
-            .unwrap();
-    assert_eq!(content, "原有消息正文\n\n😀");
-    assert_eq!(version, "summary-20-ad-tail-v2");
-    let snapshot = migration::export(&fixture.pool, &fixture.app.media.0.1)
-        .await
-        .unwrap();
-    let target_schema = format!(
-        "advertisement_separator_restore_{}",
-        Uuid::new_v4().simple()
-    );
-    let target = isolated(&fixture.admin, &target_schema).await;
-    database::migrate(&target).await.unwrap();
-    migration::import(&target, &snapshot, false, &fixture.app.media.0.1)
-        .await
-        .unwrap();
-    assert_eq!(
-        snapshot.digest,
-        migration::export(&target, &fixture.app.media.0.1)
-            .await
-            .unwrap()
-            .digest
-    );
-    target.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP SCHEMA {target_schema} CASCADE"
-    )))
-    .execute(&fixture.admin)
-    .await
-    .unwrap();
-    fixture.close().await;
-}
-
-#[tokio::test]
-#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn message_advertisements_freeze_atomic_snapshot_and_retry_bytes() {
     use linjian_api::outbox::south::{
         adapter::postgres::Repository as Deliveries, port::OutboxStore,
@@ -1210,18 +1110,18 @@ async fn message_advertisements_freeze_atomic_snapshot_and_retry_bytes() {
     let snapshot = migration::export(&fixture.pool, &fixture.app.media.0.1)
         .await
         .unwrap();
-    assert_eq!(snapshot.schema_version, 18);
+    assert_eq!(snapshot.schema_version, migration::SCHEMA_VERSION);
     let mut obsolete: migration::Snapshot =
         serde_json::from_value(serde_json::to_value(&snapshot).unwrap()).unwrap();
     obsolete.schema_version = 6;
     assert!(
-        matches!(migration::import(&fixture.pool,&obsolete,false,&fixture.app.media.0.1).await,
+        matches!(migration::import(&fixture.pool,&obsolete,None,&fixture.app.media.0.1).await,
         Err(Error::Invalid(message)) if message.contains("版本"))
     );
     let target_schema = format!("message_advertisements_restore_{}", Uuid::new_v4().simple());
     let target = isolated(&fixture.admin, &target_schema).await;
     database::migrate(&target).await.unwrap();
-    migration::import(&target, &snapshot, false, &fixture.app.media.0.1)
+    migration::import(&target, &snapshot, None, &fixture.app.media.0.1)
         .await
         .unwrap();
     let restored = migration::export(&target, &fixture.app.media.0.1)

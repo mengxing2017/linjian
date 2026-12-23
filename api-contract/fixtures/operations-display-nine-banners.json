@@ -5,7 +5,7 @@
     "attributes": {
       "server_time": "2026-11-10T09:00:00Z",
       "home_entries": {"id":"school","revision":0,"carousel":{"autoplay":true,"interval_seconds":5},"items":[]},
-      "qrcode": null,
+      "home_popups": [],
       "banners": [
         {
           "school_id": "30000000-0000-0000-0000-000000000001",

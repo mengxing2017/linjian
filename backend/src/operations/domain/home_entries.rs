@@ -137,10 +137,10 @@ impl Entry {
             Action::InternalPage {
                 page,
                 object_id: None,
-            } if !entry.active && matches!(page.as_str(), "feed" | "post") => {}
+            } if !entry.active && page == "post" => {}
             Action::InternalPage { page, object_id } => require(
                 page == "post" && object_id.is_some_and(|id| !id.is_nil()),
-                "请选择目标帖子，首页目标已停用",
+                "请选择目标帖子",
             )?,
             Action::MiniProgram { short_link } => {
                 *short_link = short_link.trim().to_owned();
@@ -182,7 +182,6 @@ pub struct Icon {
     pub key: &'static str,
     pub label: &'static str,
     pub group: &'static str,
-    pub svg_path: &'static str,
 }
 
 pub fn icons() -> impl Iterator<Item = Icon> {
@@ -194,7 +193,6 @@ pub fn icons() -> impl Iterator<Item = Icon> {
                 key: fields.next()?,
                 label: fields.next()?,
                 group: fields.next()?,
-                svg_path: fields.next()?,
             })
         })
 }
@@ -241,7 +239,7 @@ mod tests {
         };
         assert!(config.validate().is_err());
         config.items[0].active = false;
-        config.validate().unwrap();
+        assert!(config.validate().is_err());
         config.items[0].action = Action::MiniProgram {
             short_link: "https://example.com".into(),
         };

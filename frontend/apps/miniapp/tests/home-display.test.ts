@@ -6,7 +6,7 @@ function deferred<T>() {
   const promise = new Promise<T>(finish => { resolve = finish })
   return { promise, resolve }
 }
-const value = (id: string): Display => ({ id, server_time: new Date().toISOString(), banners: [], qrcode: null, shortcuts: [], categories: [], config_token: '', customer: { enabled: false } })
+const value = (id: string): Display => ({ id, server_time: new Date().toISOString(), banners: [], home_popups: [], shortcuts: [], categories: [], config_token: '', customer: { enabled: false } })
 it('deduplicates display reads and fences a hidden entry without allowing an old completion to clear the new request', async () => {
   const old = deferred<Display>(), next = deferred<Display>()
   let calls = 0

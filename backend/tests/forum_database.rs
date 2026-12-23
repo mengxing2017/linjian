@@ -191,7 +191,7 @@ async fn fresh_baseline_initializes_once_with_current_constraints() {
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        (1..=19).collect::<Vec<_>>()
+        (1..=14).collect::<Vec<_>>()
     );
     let router = linjian_api::http::app_router(bootstrap::build_application(
         pool.clone(),
@@ -685,7 +685,7 @@ async fn forum_migration_auth_and_outbox() {
         .unwrap();
     assert!(!snapshot.tables.contains_key("sessions"));
     assert!(snapshot.tables.contains_key("forum_outbox"));
-    let report = migration::import(&target, &snapshot, false, &Default::default())
+    let report = migration::import(&target, &snapshot, Some("fixture-app"), &Default::default())
         .await
         .unwrap();
     assert_eq!(report["history_enqueued"], false);
@@ -694,7 +694,7 @@ async fn forum_migration_auth_and_outbox() {
         .unwrap();
     assert_eq!(snapshot.digest, reexport.digest);
     assert!(
-        migration::import(&target, &snapshot, false, &Default::default())
+        migration::import(&target, &snapshot, Some("fixture-app"), &Default::default())
             .await
             .is_err(),
         "nonempty target must not be overwritten"
@@ -5202,18 +5202,6 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         )
         .await
         .unwrap();
-    let qr = ops
-        .execute(
-            &actor,
-            None,
-            Command::Save {
-                kind: "qrcode".into(),
-                id: None,
-                input: input(global["image_ref"].clone(), "平台群"),
-            },
-        )
-        .await
-        .unwrap();
     assert!(
         ops.execute(
             &actor,
@@ -5234,7 +5222,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     assert_eq!(display["banners"].as_array().unwrap().len(), 2);
     assert_eq!(display["banners"][0]["id"], banner["id"]);
     assert_eq!(display["banners"][1]["id"], platform["id"]);
-    assert_eq!(display["qrcode"]["id"], qr["id"]);
+    assert!(display.get("qrcode").is_none());
     let image_path = display["banners"][0]["image_url"].as_str().unwrap();
     assert_eq!(
         image_path,
@@ -5917,7 +5905,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     );
     // HTTP verifies the JSON:API boundary plus Origin/CSRF, not just repository methods.
     let router = linjian_api::http::app_router(app);
-    let path = format!("/api/v1/schools/{s}/group-qrcodes");
+    let path = format!("/api/v1/schools/{s}/home-banners");
     for private_path in [
         "/api/v1/platform/customer-config".to_owned(),
         format!("/api/v1/schools/{s}/operations-display"),
@@ -5952,7 +5940,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     for path in [
-        "/api/v1/platform/group-qrcodes",
+        "/api/v1/platform/home-popups",
         "/api/v1/platform/home-banners",
         "/api/v1/platform/customer-config",
     ] {
@@ -5977,7 +5965,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
                 .header("cookie", format!("linjian_session={token}"))
                 .header("content-type", "application/vnd.api+json")
                 .body(Body::from(
-                    json!({"data":{"type":"group-qrcodes","attributes":{}}}).to_string(),
+                    json!({"data":{"type":"home-banners","attributes":{}}}).to_string(),
                 ))
                 .unwrap(),
         )

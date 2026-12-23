@@ -1,6 +1,6 @@
 import type { Client, Cancellation } from '../../http/client'
 import type { IconTone, IconVisual } from './home-entries'
-export type BannerAction = { kind: 'none' } | { kind: 'internal_page'; page: 'feed' | 'post'; object_id?: string | null }
+export type BannerAction = { kind: 'none' } | { kind: 'internal_page'; page: 'post'; object_id?: string | null }
 export type TargetAction = { kind: 'mini_program'; short_link: string } | { kind: 'copy_link'; url: string } | { kind: 'qr_code'; asset_id: string }
 export interface TargetInput {
   action: Extract<TargetAction, { kind: 'mini_program' }>

@@ -483,7 +483,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     database::migrate(&target).await.unwrap();
     let files = linjian_api::media::south::adapter::filesystem::Files::default();
     let snapshot = migration::export(&pool, &files).await.unwrap();
-    migration::import(&target, &snapshot, false, &files)
+    migration::import(&target, &snapshot, None, &files)
         .await
         .unwrap();
     assert_eq!(

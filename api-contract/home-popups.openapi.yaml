@@ -61,7 +61,7 @@ paths:
   /api/v1/schools/{school}/operations-display:
     parameters: [{ $ref: '#/components/parameters/School' }]
     get:
-      responses: { '200': { description: 返回统一的 server_time、home_popups 候选数组和旧版 qrcode 投影 } }
+      responses: { '200': { description: 返回统一的 server_time 和必填的 home_popups 候选数组，不返回旧版单条二维码投影 } }
   /api/v1/schools/{school}/home-popup-images/{id}:
     parameters: [{ $ref: '#/components/parameters/School' }, { $ref: '#/components/parameters/Id' }]
     get:
@@ -118,7 +118,7 @@ components:
               required: [kind, page]
               properties:
                 kind: { const: internal_page }
-                page: { enum: [feed, post] }
+                page: { const: post }
                 object_id: { $ref: '#/components/schemas/Id' }
         priority: { type: integer }
         sort_order: { type: integer }

@@ -1074,20 +1074,84 @@ async fn draft_expiry_and_immutable_history_protect_files() {
         "snapshot protection grants no read access"
     );
     let mut snapshot = migration::export(&f.pool, &f.app.media.0.1).await.unwrap();
-    assert_eq!(snapshot.schema_version, 18);
+    assert_eq!(snapshot.schema_version, migration::SCHEMA_VERSION);
     let target_name = format!("forum_gc_restore_{}", Uuid::new_v4().simple());
     let target = isolated(&f.admin, &target_name).await;
     database::migrate(&target).await.unwrap();
     let target_root = f.root.join("restored");
-    let target_files = Files::open(Config::local(target_root)).unwrap();
-    snapshot.schema_version = 7;
-    assert!(
-        migration::import(&target, &snapshot, false, &target_files)
+    let target_files = Files::open(Config::local(target_root.clone())).unwrap();
+    let current_tables = snapshot.tables.clone();
+    let current_digest = snapshot.digest.clone();
+    for old_version in [16, 17, 18, 20] {
+        snapshot.schema_version = old_version;
+        if old_version < migration::SCHEMA_VERSION {
+            snapshot
+                .tables
+                .insert("operation_entry_reviews".to_owned(), Vec::new());
+        }
+        snapshot.digest =
+            linjian_api::business::hash(&serde_json::to_string(&snapshot.tables).unwrap());
+        let error = migration::import(&target, &snapshot, None, &target_files)
             .await
-            .is_err()
-    );
-    snapshot.schema_version = 17;
-    migration::import(&target, &snapshot, false, &target_files)
+            .unwrap_err();
+        assert!(
+            matches!(error, linjian_api::business::Error::Invalid(message) if message.contains("格式 19"))
+        );
+        let empty: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM accounts) AND NOT EXISTS(SELECT 1 FROM forum_outbox) AND NOT EXISTS(SELECT 1 FROM migration_runs)")
+            .fetch_one(&target).await.unwrap();
+        assert!(empty);
+        for id in snapshot.files.keys() {
+            assert!(!target_root.join(format!("{id}.blob")).exists());
+        }
+    }
+    snapshot.schema_version = migration::SCHEMA_VERSION;
+    for (table, field, extra, message) in [
+        ("accounts", None, false, "快照表清单不匹配"),
+        ("operation_entry_reviews", None, true, "快照表清单不匹配"),
+        ("accounts", Some("username"), false, "快照列清单不匹配"),
+        ("accounts", Some("wx_openid"), true, "快照列清单不匹配"),
+    ] {
+        snapshot.tables.clone_from(&current_tables);
+        if let Some(field) = field {
+            let row = snapshot.tables.get_mut(table).unwrap()[0]
+                .as_object_mut()
+                .unwrap();
+            if extra {
+                row.insert(field.to_owned(), Value::Null);
+            } else {
+                row.remove(field).unwrap();
+            }
+        } else if extra {
+            snapshot.tables.insert(table.to_owned(), Vec::new());
+        } else {
+            snapshot.tables.remove(table).unwrap();
+        }
+        snapshot.digest =
+            linjian_api::business::hash(&serde_json::to_string(&snapshot.tables).unwrap());
+        assert!(matches!(
+            migration::import(&target, &snapshot, None, &target_files).await,
+            Err(linjian_api::business::Error::Invalid(error)) if error == message
+        ));
+    }
+    snapshot.tables.clone_from(&current_tables);
+    snapshot.tables.get_mut("file_assets").unwrap()[0]["width"] = json!(0);
+    snapshot.digest =
+        linjian_api::business::hash(&serde_json::to_string(&snapshot.tables).unwrap());
+    assert!(matches!(
+        migration::import(&target, &snapshot, None, &target_files).await,
+        Err(linjian_api::business::Error::Database(error)) if error.contains("file_assets_width_check")
+    ));
+    let restored_accounts: i64 = sqlx::query_scalar("SELECT count(*) FROM accounts")
+        .fetch_one(&target)
+        .await
+        .unwrap();
+    assert_eq!(restored_accounts, 0);
+    for id in snapshot.files.keys() {
+        assert!(!target_root.join(format!("{id}.blob")).exists());
+    }
+    snapshot.tables = current_tables;
+    snapshot.digest = current_digest;
+    migration::import(&target, &snapshot, None, &target_files)
         .await
         .unwrap();
     let again = migration::export(&target, &target_files).await.unwrap();

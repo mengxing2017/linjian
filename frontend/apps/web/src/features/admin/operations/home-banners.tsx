@@ -125,7 +125,7 @@ function BannerScope({ activeSchool, schoolName, selected, defaults, scope, setS
     } },
     { title: '展示时间（本地）', width: 176, render: (_, item) => item.starts_at || item.ends_at
       ? <div className="home-banner-numbers"><div>起 {formatLocalDateTime(item.starts_at, '不限')}</div><div>止 {formatLocalDateTime(item.ends_at, '不限')}</div></div> : '不限时' },
-    { title: '详情入口', width: 114, render: (_, { action }) => action.kind === 'none' ? '无详情入口' : action.page === 'feed' ? '原小程序首页入口（已停用）' : <>
+    { title: '详情入口', width: 114, render: (_, { action }) => action.kind === 'none' ? '无详情入口' : <>
       本校帖子<small className="home-banner-target" title={action.object_id ?? undefined}>{action.object_id ?? '—'}</small>
     </> },
     { title: '累计效果', width: 110, render: (_, item) => <div className="home-banner-numbers"><div>曝光 {item.views.toLocaleString()}</div><div>点击 {item.clicks.toLocaleString()}</div></div> },

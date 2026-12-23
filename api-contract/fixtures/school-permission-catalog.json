@@ -3,7 +3,7 @@
     "type": "school-permission-catalogs",
     "id": "current",
     "attributes": {
-      "catalog_version": "2026-12-19.4",
+      "catalog_version": "2026-12-23.1",
       "tree": {
         "categories": [
           {
@@ -61,16 +61,6 @@
             "id": "display",
             "label": "运营展示",
             "modules": [
-              {
-                "id": "qrcodes",
-                "label": "群二维码",
-                "permission_keys": [
-                  "operation.qrcode.read",
-                  "operation.qrcode.create",
-                  "operation.qrcode.update",
-                  "operation.qrcode.delete"
-                ]
-              },
               {
                 "id": "banners",
                 "label": "首页广告位",
@@ -448,80 +438,6 @@
             "content.case.read"
           ],
           "high_risk": false
-        },
-        {
-          "id": "P14",
-          "key": "operation.qrcode.read",
-          "name": "查看群二维码",
-          "description": "本校二维码列表、详情和管理图片",
-          "group": "运营展示",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": true
-          },
-          "requires": [],
-          "high_risk": false
-        },
-        {
-          "id": "P15",
-          "key": "operation.qrcode.create",
-          "name": "新增群二维码",
-          "description": "新建本校二维码，含该业务必需上传；不含平台默认二维码",
-          "group": "运营展示",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [
-            "operation.qrcode.read"
-          ],
-          "high_risk": false
-        },
-        {
-          "id": "P16",
-          "key": "operation.qrcode.update",
-          "name": "编辑群二维码",
-          "description": "修改、启停、展示时机与排序字段",
-          "group": "运营展示",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [
-            "operation.qrcode.read"
-          ],
-          "high_risk": false
-        },
-        {
-          "id": "P17",
-          "key": "operation.qrcode.delete",
-          "name": "删除群二维码",
-          "description": "删除本校二维码",
-          "group": "运营展示",
-          "applicable_roles": [
-            "admin",
-            "operator"
-          ],
-          "default_by_role": {
-            "admin": true,
-            "operator": false
-          },
-          "requires": [
-            "operation.qrcode.read"
-          ],
-          "high_risk": true
         },
         {
           "id": "P18",

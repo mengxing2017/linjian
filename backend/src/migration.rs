@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 use sqlx::{Connection, PgPool, Row};
 use std::collections::BTreeMap;
 
+pub const SCHEMA_VERSION: u32 = 19;
+
 pub const TABLES: &[&str] = &[
     "schools",
     "accounts",
@@ -52,7 +54,6 @@ pub const TABLES: &[&str] = &[
     "operation_service_tags",
     "operation_resources",
     "operation_entry_versions",
-    "operation_entry_reviews",
     "media_assets",
     "operational_media",
     "operation_resource_publications",
@@ -135,64 +136,65 @@ pub async fn export(
     tx.commit().await?;
     lock.release().await?;
     Ok(Snapshot {
-        schema_version: 18,
+        schema_version: SCHEMA_VERSION,
         digest: digest(&tables),
         tables,
         files: payloads,
     })
 }
+pub fn validate_header(snapshot: &Snapshot) -> Result<()> {
+    require(
+        snapshot.schema_version == SCHEMA_VERSION,
+        "快照版本不受支持，仅支持格式 19",
+    )?;
+    require(
+        snapshot.digest == digest(&snapshot.tables),
+        "快照摘要不匹配",
+    )?;
+    require(
+        snapshot.tables.len() == TABLES.len()
+            && TABLES
+                .iter()
+                .all(|table| snapshot.tables.contains_key(*table)),
+        "快照表清单不匹配",
+    )
+}
+
+fn validate_wechat_app(identities: &[Value], confirmed_app: Option<&str>) -> Result<()> {
+    require(
+        identities.is_empty()
+            || confirmed_app.is_some_and(|app| {
+                !app.is_empty()
+                    && identities
+                        .iter()
+                        .all(|row| row["app_id"].as_str() == Some(app))
+            }),
+        "含微信身份的快照必须确认同一小程序 AppID，并与目标 LINJIAN_WX_APP_ID 一致",
+    )
+}
+
 pub async fn import(
     pool: &PgPool,
     snapshot: &Snapshot,
-    same_wechat_app: bool,
+    confirmed_app: Option<&str>,
     files: &crate::media::south::adapter::filesystem::Files,
 ) -> Result<Value> {
-    require(
-        matches!(snapshot.schema_version, 16..=18) && snapshot.digest == digest(&snapshot.tables),
-        "快照版本或摘要不匹配",
-    )?;
-    require(
-        snapshot
-            .tables
-            .get("school_shortcut_overrides")
-            .is_none_or(Vec::is_empty),
-        "快照含历史服务入口显隐记录",
-    )?;
-    require(
-        snapshot
-            .tables
-            .keys()
-            .all(|table| table == "school_shortcut_overrides" || TABLES.contains(&table.as_str()))
-            && TABLES.iter().all(|table| {
-                *table == "operation_service_tags"
-                    || snapshot.tables.contains_key(*table)
-                    || (snapshot.schema_version < 18
-                        && matches!(
-                            *table,
-                            "operation_home_popup_drafts" | "operation_home_popup_events"
-                        ))
-            }),
-        "快照表清单不完整",
-    )?;
-    require(
-        same_wechat_app
-            || !snapshot.tables["accounts"]
-                .iter()
-                .any(|v| !v["wx_openid"].is_null()),
-        "含微信身份的快照必须确认迁移同一小程序 AppID；不同 AppID 需先完成显式身份映射",
-    )?;
+    validate_header(snapshot)?;
+    validate_wechat_app(&snapshot.tables["miniapp_identities"], confirmed_app)?;
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(78234610245)")
         .execute(&mut *tx)
         .await?;
-    let target: Option<String> =
-        sqlx::query_scalar("SELECT application FROM application_metadata WHERE singleton")
-            .fetch_optional(&mut *tx)
-            .await?;
+    let target: Option<String> = sqlx::query_scalar(
+        "SELECT application FROM application_metadata WHERE singleton AND schema_generation=2",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
     require(
         target.as_deref() == Some("linjian"),
         "目标必须是 Linjian 独立数据库",
     )?;
+    let mut writable_columns = BTreeMap::new();
     for table in TABLES {
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "LOCK TABLE {table} IN EXCLUSIVE MODE"
@@ -205,6 +207,29 @@ pub async fn import(
         .fetch_one(&mut *tx)
         .await?;
         require(!exists, "目标已有业务数据，拒绝覆盖；请使用新的隔离库")?;
+        let columns: Vec<(String, bool)> = sqlx::query_as(
+            "SELECT column_name::text, is_generated='NEVER' FROM information_schema.columns
+             WHERE table_schema=current_schema() AND table_name=$1 ORDER BY ordinal_position",
+        )
+        .bind(table)
+        .fetch_all(&mut *tx)
+        .await?;
+        for row in &snapshot.tables[*table] {
+            require(
+                row.as_object().is_some_and(|fields| {
+                    fields.len() == columns.len()
+                        && columns.iter().all(|(name, _)| fields.contains_key(name))
+                }),
+                "快照列清单不匹配",
+            )?;
+        }
+        writable_columns.insert(
+            *table,
+            columns
+                .into_iter()
+                .filter_map(|(name, writable)| writable.then_some(name))
+                .collect::<Vec<_>>(),
+        );
     }
     sqlx::query("SET CONSTRAINTS ALL DEFERRED")
         .execute(&mut *tx)
@@ -217,7 +242,7 @@ pub async fn import(
         expected_files.len() == snapshot.files.len(),
         "文件包清单不完整",
     )?;
-    for asset in expected_files {
+    for asset in &expected_files {
         let id = crate::business::uuid(asset, "id")?;
         let bytes = snapshot
             .files
@@ -229,7 +254,6 @@ pub async fn import(
                     == asset["sha256"].as_str(),
             "文件摘要或大小不匹配",
         )?;
-        files.write(id, bytes.clone()).await?;
     }
     for table in [
         "schools",
@@ -267,11 +291,8 @@ pub async fn import(
         .await?;
     }
     for table in TABLES {
-        let Some(rows) = snapshot.tables.get(*table) else {
-            continue;
-        };
-        let columns:Vec<String>=sqlx::query("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 AND is_generated='NEVER' ORDER BY ordinal_position").bind(table).fetch_all(&mut *tx).await?.iter().map(|r|r.get("column_name")).collect();
-        // Table/column names are introspected, never taken from the snapshot.
+        let rows = &snapshot.tables[*table];
+        let columns = &writable_columns[*table];
         let quoted = columns
             .iter()
             .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
@@ -282,20 +303,8 @@ pub async fn import(
             if *table == "file_assets" {
                 row["store_id"] = json!(files.store_id);
             }
-            if *table == "operation_resources" && snapshot.schema_version < 18 {
-                row["popup_priority"] = json!(0);
-                row["popup_alt"] = json!("");
-                row["popup_action_label"] = json!("");
-                row["popup_reminder"] = json!(1);
-                row["popup_needs_repair"] = json!(false);
-            }
             sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table}({quoted}) SELECT {quoted} FROM jsonb_populate_record(NULL::{table},$1)"))).bind(&row).execute(&mut *tx).await?;
         }
-    }
-    if snapshot.schema_version < 18 {
-        sqlx::raw_sql(include_str!("database/home_popup_cutover.sql"))
-            .execute(&mut *tx)
-            .await?;
     }
     // Validate the restored cyclic references before altering trigger configuration.
     sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
@@ -353,16 +362,6 @@ pub async fn import(
     // New/removed/generated columns must not silently hide a data loss.
     for table in TABLES {
         let mut expected = snapshot.tables[*table].clone();
-        let cols:Vec<String>=sqlx::query_scalar("SELECT column_name::text FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 ORDER BY ordinal_position").bind(table).fetch_all(&mut *tx).await?;
-        for row in &mut expected {
-            require(
-                row.as_object()
-                    .ok_or(Error::Conflict)?
-                    .keys()
-                    .all(|key| cols.contains(key)),
-                "快照包含目标不支持的列，拒绝静默丢弃数据",
-            )?;
-        }
         normalize(&mut expected);
         require(actual[*table] == expected, "导入后数据核对失败，事务已回滚")?;
     }
@@ -383,6 +382,28 @@ pub async fn import(
         .bind(batch_id)
         .execute(&mut *tx)
         .await?;
+    for asset in expected_files {
+        let id = crate::business::uuid(asset, "id")?;
+        files.write(id, snapshot.files[&id].clone()).await?;
+    }
     tx.commit().await?;
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imports_wechat_identities_only_for_the_confirmed_app() {
+        let identities = [json!({"app_id":"current-app"})];
+        assert!(validate_wechat_app(&[], None).is_ok());
+        assert!(validate_wechat_app(&identities, Some("current-app")).is_ok());
+        assert!(validate_wechat_app(&identities, None).is_err());
+        assert!(validate_wechat_app(&identities, Some("")).is_err());
+        assert!(validate_wechat_app(&identities, Some("different-app")).is_err());
+        assert!(
+            validate_wechat_app(&[json!({"openid":"missing-app"})], Some("current-app")).is_err()
+        );
+    }
 }

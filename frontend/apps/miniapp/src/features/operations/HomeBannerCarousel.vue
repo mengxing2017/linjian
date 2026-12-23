@@ -237,7 +237,7 @@ function expire() {
 function click(v: OperationResource, fromImage = true) {
   if (!live() || !current(v) || retained[v.id] || props.overlay.obscured.value || (fromImage && swiped) || selectedBanner.value?.id !== v.id || bannerStates.value[v.id] !== 'ready' || !paths.value[v.id]) return
   const action = v.action
-  if (action?.kind === 'none' || (action?.kind === 'internal_page' && action.page === 'feed')) {
+  if (action?.kind === 'none') {
     if (props.overlay.openBanner(v.id)) metric(v, 'click')
     return
   }

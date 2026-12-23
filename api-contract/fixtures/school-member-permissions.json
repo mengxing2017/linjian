@@ -10,7 +10,7 @@
       "active": true,
       "mode": "school",
       "revision": "9007199254740994",
-      "catalog_version": "2026-12-19.4",
+      "catalog_version": "2026-12-23.1",
       "overrides": [
         {
           "permission_key": "post.recommend",
@@ -35,7 +35,6 @@
         "content.case.read",
         "content.case.resolve",
         "content.simulation.manage",
-        "operation.qrcode.read",
         "operation.feedback.read",
         "school.home_menu.read",
         "school.blocked_word.read",

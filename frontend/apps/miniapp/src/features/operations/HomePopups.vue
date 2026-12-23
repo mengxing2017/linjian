@@ -2,7 +2,7 @@
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { operationsApi, type Display, type HomePopupCandidate, type HomePopupEvent } from './api'
 import { automaticHomePopups, isPopupCurrent, popupAutomaticKey, popupHistoryKey, readPopupHistory, sortHomePopups } from './home-popup-policy'
-import { popupKey, uuid } from './policy'
+import { uuid } from './policy'
 import { schoolContext, scopeKey } from '../school-context/context'
 import { session } from '../identity/session'
 import { imagePath, invalidateImage, releaseImages } from '../media/files'
@@ -22,7 +22,7 @@ const visible = computed(() => props.overlay.state.value.kind === 'groupQr' && p
 const preview = computed(() => props.overlay.state.value.kind === 'groupQrPreview' && props.overlay.state.value.id === overlayId)
 const rows = computed(() => {
   void clock.value
-  return sortHomePopups((props.snapshot.home_popups ?? []).filter(popup => isPopupCurrent(popup, now())))
+  return sortHomePopups(props.snapshot.home_popups.filter(popup => isPopupCurrent(popup, now())))
 })
 let generation = 0, opportunityUsed = false, choosing = false, attempt = ''
 const loadTurn = ref(0)
@@ -47,7 +47,7 @@ function send(popup: HomePopupCandidate, event_type: HomePopupEvent['event_type'
 }
 
 function current(popup: HomePopupCandidate) {
-  return props.active && !!session.user && (props.snapshot.home_popups ?? []).some(row => row.id === popup.id && row.publication === popup.publication && isPopupCurrent(row, now()))
+  return props.active && !!session.user && props.snapshot.home_popups.some(row => row.id === popup.id && row.publication === popup.publication && isPopupCurrent(row, now()))
 }
 
 function shown(turn: number) {
@@ -55,7 +55,6 @@ function shown(turn: number) {
   if (!popup || !user || turn !== loadTurn.value || !props.ready || !visible.value || !current(popup)) return
   const stamp = now()
   uni.setStorageSync(popupHistoryKey(user, school, popup), stamp)
-  if (popup.style === 'qrcode' && popup.reminder === 1) uni.setStorageSync(popupKey(user, school, popup.id), stamp)
   uni.setStorageSync(popupAutomaticKey(user, school), stamp)
   send(popup, 'view')
 }
@@ -173,7 +172,7 @@ watch([() => props.snapshot, () => props.active, () => props.offset, clock], () 
   if (!props.active) return
   if (selected.value && !current(selected.value)) close()
   const stamp = now()
-  const end = Math.min(...(props.snapshot.home_popups ?? []).map(row => row.ends_at ? Date.parse(row.ends_at) : Infinity).filter(time => time > stamp))
+  const end = Math.min(...props.snapshot.home_popups.map(row => row.ends_at ? Date.parse(row.ends_at) : Infinity).filter(time => time > stamp))
   if (Number.isFinite(end)) expiry = setTimeout(() => { clock.value++; emit('refresh') }, Math.min(end - stamp + 1, 2147483647))
   void automatic()
 }, { immediate: true })

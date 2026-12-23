@@ -20,11 +20,11 @@ enum Command {
     },
 }
 async fn execute(pool: &PgPool, command: Command) -> Result<(), Box<dyn std::error::Error>> {
-    let files = linjian_api::media::south::adapter::filesystem::Files::open(
-        linjian_api::media::config::Config::from_env()?,
-    )?;
     match command {
         Command::Export { file } => {
+            let files = linjian_api::media::south::adapter::filesystem::Files::open(
+                linjian_api::media::config::Config::from_env()?,
+            )?;
             let snapshot = migration::export(pool, &files).await?;
             let mut options = std::fs::OpenOptions::new();
             options.write(true).create_new(true);
@@ -44,6 +44,15 @@ async fn execute(pool: &PgPool, command: Command) -> Result<(), Box<dyn std::err
             same_wechat_app,
         } => {
             let snapshot = serde_json::from_reader(std::fs::File::open(file)?)?;
+            migration::validate_header(&snapshot)?;
+            let confirmed_app = if same_wechat_app {
+                Some(std::env::var("LINJIAN_WX_APP_ID")?)
+            } else {
+                None
+            };
+            let files = linjian_api::media::south::adapter::filesystem::Files::open(
+                linjian_api::media::config::Config::from_env()?,
+            )?;
             let existing: Option<String> =
                 sqlx::query_scalar("SELECT to_regclass('application_metadata')::text")
                     .fetch_one(pool)
@@ -58,7 +67,7 @@ async fn execute(pool: &PgPool, command: Command) -> Result<(), Box<dyn std::err
             database::migrate(pool).await?;
             println!(
                 "{}",
-                migration::import(pool, &snapshot, same_wechat_app, &files).await?
+                migration::import(pool, &snapshot, confirmed_app.as_deref(), &files).await?
             );
         }
     }

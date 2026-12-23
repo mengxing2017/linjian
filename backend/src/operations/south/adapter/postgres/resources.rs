@@ -6,14 +6,14 @@ pub(super) fn needle(s: Option<&str>) -> String {
         .replace('%', "\\%")
         .replace('_', "\\_")
 }
-pub(super) const RESOURCE_VIEW: &str = "SELECT to_jsonb(r)||jsonb_build_object('school_name',coalesce(s.name,'平台默认'),'needs_repair',(char_length(btrim(r.title)) NOT BETWEEN 1 AND 100 OR (r.kind='qrcode' AND char_length(r.content)>255) OR NOT EXISTS(SELECT 1 FROM operational_media m WHERE m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id)),'image_url',CASE WHEN r.image_ref IS NULL THEN NULL ELSE CASE WHEN r.school_id IS NULL THEN '/api/v1/platform/resource-artwork/'||(r.image_ref->>'id') ELSE '/api/v1/schools/'||r.school_id||'/operations-images/'||r.id END END) FROM operation_resources r LEFT JOIN schools s ON s.id=r.school_id";
+pub(super) const RESOURCE_VIEW: &str = "SELECT to_jsonb(r)||jsonb_build_object('school_name',coalesce(s.name,'平台默认'),'needs_repair',(char_length(btrim(r.title)) NOT BETWEEN 1 AND 100 OR NOT EXISTS(SELECT 1 FROM operational_media m WHERE m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id)),'image_url',CASE WHEN r.image_ref IS NULL THEN NULL ELSE CASE WHEN r.school_id IS NULL THEN '/api/v1/platform/resource-artwork/'||(r.image_ref->>'id') ELSE '/api/v1/schools/'||r.school_id||'/operations-images/'||r.id END END) FROM operation_resources r LEFT JOIN schools s ON s.id=r.school_id";
 async fn resource_get(
     tx: &mut Transaction<'_, Postgres>,
     s: Option<Uuid>,
     kind: &str,
     id: Uuid,
 ) -> Result<Value> {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND (r.kind=$2 OR ($2='qrcode' AND r.kind='home_popup' AND r.popup_style='qrcode' AND r.popup_publication IS NOT NULL AND r.popup_strategy IN ('always','daily','interval'))) AND r.id=$3 AND r.deleted_at IS NULL"))).bind(s).bind(kind).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND r.kind=$2 AND r.id=$3 AND r.deleted_at IS NULL"))).bind(s).bind(kind).bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)
 }
 pub(super) async fn check_action(
     tx: &mut Transaction<'_, Postgres>,
@@ -39,23 +39,13 @@ pub(super) async fn effective_resources_with<
     executor: E,
     s: Uuid,
 ) -> Result<Vec<Value>> {
-    let mut rows:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('image_url',CASE WHEN r.image_ref->>'kind'='asset' THEN '/api/v1/schools/'||($1::uuid)::text||'/operation-media/'||r.id ELSE NULL END,'action_available',CASE WHEN r.action->>'kind'='internal_page' AND r.action->>'page'='post' THEN EXISTS(SELECT 1 FROM posts p WHERE p.id::text=r.action->>'object_id' AND p.school_id=$1 AND linjian_post_public(p)) ELSE true END) FROM operation_resources r WHERE r.deleted_at IS NULL AND r.kind IN ('banner','qrcode') AND (r.kind NOT IN ('banner','qrcode') OR (char_length(btrim(r.title)) BETWEEN 1 AND 100 AND (r.kind<>'qrcode' OR char_length(r.content)<=255) AND EXISTS(SELECT 1 FROM operational_media m WHERE m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id))) AND r.active AND (r.starts_at IS NULL OR r.starts_at<=now()) AND (r.ends_at IS NULL OR r.ends_at>now()) AND (r.school_id=$1 OR (r.school_id IS NULL AND (r.kind='banner' OR NOT EXISTS(SELECT 1 FROM operation_resources c WHERE c.school_id=$1 AND c.kind=r.kind AND c.deleted_at IS NULL AND c.active AND (c.kind NOT IN ('banner','qrcode') OR (char_length(btrim(c.title)) BETWEEN 1 AND 100 AND (c.kind<>'qrcode' OR char_length(c.content)<=255) AND EXISTS(SELECT 1 FROM operational_media cm WHERE cm.id::text=c.image_ref->>'id' AND cm.school_id IS NOT DISTINCT FROM c.school_id))) AND (c.starts_at IS NULL OR c.starts_at<=now()) AND (c.ends_at IS NULL OR c.ends_at>now()))))) ORDER BY (r.school_id IS NULL),r.sort_order DESC,r.id ASC").bind(s).fetch_all(executor).await?;
-    let mut qr = false;
-    let mut banners = 0;
-    rows.retain(|r| {
-        if r["kind"] == "qrcode" {
-            if qr {
-                return false;
-            }
-            qr = true;
-        }
-        if r["kind"] == "banner" {
-            banners += 1;
-            return banners <= MAX_HOME_BANNERS;
-        }
-        true
-    });
-    Ok(rows)
+    Ok(sqlx::query_scalar("SELECT to_jsonb(r)||jsonb_build_object('image_url',CASE WHEN r.image_ref->>'kind'='asset' THEN '/api/v1/schools/'||($1::uuid)::text||'/operation-media/'||r.id END,
+        'action_available',CASE WHEN r.action->>'kind'='internal_page' AND r.action->>'page'='post' THEN EXISTS(SELECT 1 FROM posts p WHERE p.id::text=r.action->>'object_id' AND p.school_id=$1 AND linjian_post_public(p)) ELSE true END)
+        FROM operation_resources r WHERE r.kind='banner' AND r.deleted_at IS NULL AND r.active
+        AND char_length(btrim(r.title)) BETWEEN 1 AND 100 AND EXISTS(SELECT 1 FROM operational_media m WHERE m.id::text=r.image_ref->>'id' AND m.school_id IS NOT DISTINCT FROM r.school_id)
+        AND (r.starts_at IS NULL OR r.starts_at<=now()) AND (r.ends_at IS NULL OR r.ends_at>now()) AND (r.school_id=$1 OR r.school_id IS NULL)
+        ORDER BY (r.school_id IS NULL),r.sort_order DESC,r.id ASC LIMIT $2")
+        .bind(s).bind(MAX_HOME_BANNERS as i64).fetch_all(executor).await?)
 }
 
 impl ResourceStore for Repository {
@@ -70,49 +60,15 @@ impl ResourceStore for Repository {
         };
         let result = match c {
             ResourceCommand::List { kind, q } => {
-                auth_read(
-                    &mut tx,
-                    a,
-                    s,
-                    &format!(
-                        "operation.{}.read",
-                        if kind == "qrcode" { "qrcode" } else { "banner" }
-                    ),
-                )
-                .await?;
+                auth_read(&mut tx, a, s, &format!("operation.{}.read", "banner")).await?;
                 let scope = if q.defaults { None } else { s };
                 let (limit, offset) = q.page().fetch_bounds()?;
-                let mut rows:Vec<Value>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND (r.kind=$2 OR ($2='qrcode' AND r.kind='home_popup' AND r.popup_style='qrcode' AND r.popup_publication IS NOT NULL AND r.popup_strategy IN ('always','daily','interval'))) AND r.deleted_at IS NULL AND r.title ILIKE '%'||$3||'%' AND ($4='' OR r.active=($4='normal')) AND ($5='' OR r.popup_strategy=$5) AND ($6='' OR r.action->>'kind'=$6) AND ($7::timestamptz IS NULL OR r.starts_at>=$7) AND ($8::timestamptz IS NULL OR r.ends_at<=$8) ORDER BY r.sort_order DESC,r.id ASC LIMIT $9 OFFSET $10"))).bind(scope).bind(&kind).bind(needle(q.search.as_deref())).bind(q.status.unwrap_or_default()).bind(q.strategy.unwrap_or_default()).bind(q.action.unwrap_or_default()).bind(q.starts_at).bind(q.ends_at).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
-                for row in &mut rows {
-                    if kind == "qrcode" {
-                        home_popups::legacy_row(row);
-                    }
-                    if row["image_ref"].is_object()
-                        && let Some(s) = s
-                    {
-                        row["image_url"] = json!(format!(
-                            "/api/v1/schools/{s}/operations-images/{}",
-                            row["id"].as_str().unwrap_or("")
-                        ));
-                    }
-                }
+                let rows:Vec<Value>=sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{RESOURCE_VIEW} WHERE r.school_id IS NOT DISTINCT FROM $1 AND r.kind=$2 AND r.deleted_at IS NULL AND r.title ILIKE '%'||$3||'%' AND ($4='' OR r.active=($4='normal')) AND ($5='' OR r.popup_strategy=$5) AND ($6='' OR r.action->>'kind'=$6) AND ($7::timestamptz IS NULL OR r.starts_at>=$7) AND ($8::timestamptz IS NULL OR r.ends_at<=$8) ORDER BY r.sort_order DESC,r.id ASC LIMIT $9 OFFSET $10"))).bind(scope).bind(&kind).bind(needle(q.search.as_deref())).bind(q.status.unwrap_or_default()).bind(q.strategy.unwrap_or_default()).bind(q.action.unwrap_or_default()).bind(q.starts_at).bind(q.ends_at).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
                 json!(rows)
             }
             ResourceCommand::Get { kind, id } => {
-                auth_read(
-                    &mut tx,
-                    a,
-                    s,
-                    &format!(
-                        "operation.{}.read",
-                        if kind == "qrcode" { "qrcode" } else { "banner" }
-                    ),
-                )
-                .await?;
-                let mut row = resource_get(&mut tx, s, &kind, id).await?;
-                if kind == "qrcode" {
-                    home_popups::legacy_row(&mut row);
-                }
+                auth_read(&mut tx, a, s, &format!("operation.{}.read", "banner")).await?;
+                let row = resource_get(&mut tx, s, &kind, id).await?;
                 row
             }
             ResourceCommand::Save { kind, id, input: v } => {
@@ -122,7 +78,7 @@ impl ResourceStore for Repository {
                     s,
                     &format!(
                         "operation.{}.{}",
-                        if kind == "qrcode" { "qrcode" } else { "banner" },
+                        "banner",
                         if id.is_some() { "update" } else { "create" }
                     ),
                 )
@@ -155,14 +111,6 @@ impl ResourceStore for Repository {
                 }
                 let ImageRef::Asset { id: asset } = v.image_ref;
                 check_image(&mut tx, s, asset).await?;
-                if kind == "qrcode"
-                    && (v.active
-                        || prior.as_ref().is_none_or(|old| {
-                            old["image_ref"]["id"].as_str() != Some(asset.to_string().as_str())
-                        }))
-                {
-                    check_qr(&mut tx, &self.1, s, asset).await?;
-                }
                 if !a.platform_admin {
                     let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_assets WHERE id=$1 AND artwork_permission LIKE $2)").bind(asset).bind(format!("operation.{kind}.%" )).fetch_one(&mut *tx).await?;
                     if !valid {
@@ -193,16 +141,7 @@ impl ResourceStore for Repository {
                 current
             }
             ResourceCommand::Delete { kind, id, revision } => {
-                auth(
-                    &mut tx,
-                    a,
-                    s,
-                    &format!(
-                        "operation.{}.delete",
-                        if kind == "qrcode" { "qrcode" } else { "banner" }
-                    ),
-                )
-                .await?;
+                auth(&mut tx, a, s, &format!("operation.{}.delete", "banner")).await?;
                 let n=sqlx::query("UPDATE operation_resources SET deleted_at=now(),revision=revision+1 WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 AND kind=$3 AND revision=$4 AND deleted_at IS NULL").bind(id).bind(s).bind(kind).bind(revision).execute(&mut *tx).await?.rows_affected();
                 if n != 1 {
                     return Err(Error::Conflict);

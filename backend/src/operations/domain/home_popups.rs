@@ -55,10 +55,6 @@ impl Configuration {
         )?;
         self.action.validate()
     }
-
-    pub fn legacy_qrcode(&self) -> bool {
-        self.style == "qrcode" && matches!(self.action, ResourceAction::None {})
-    }
 }
 
 #[derive(Deserialize)]

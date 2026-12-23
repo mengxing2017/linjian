@@ -26,18 +26,15 @@ const message = (error: unknown) => error instanceof Error ? error.message : '�
 const fresh = (): HomeEntryInput => ({ id:crypto.randomUUID(), title:'', icon_key:'star', promoted:false, active:false, starts_at:null, ends_at:null, action:{ kind:'image', asset_id:null, description:'' } })
 const initialAction = (kind: HomeEntryAction['kind']): HomeEntryAction => kind === 'image' ? { kind, asset_id:null, description:'' }
   : kind === 'internal_page' ? { kind, page:'post', object_id:null } : { kind, short_link:'' }
-const legacyHome = (item: HomeEntryInput) => item.action.kind === 'internal_page' && item.action.page === 'feed'
 
 function iconImage(icon?: HomeEntryIcon, tone?: IconTone | null, visual?: IconVisual) {
-  const legacy = icon && <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={icon.svg_path} /></svg>
-  return <OperationIcon visual={visual ?? icon?.icon_visual} tone={tone} legacy={legacy} />
+  return <OperationIcon visual={visual ?? icon?.icon_visual} tone={tone} />
 }
 function problem(item: HomeEntryInput) {
   if (!item.title.trim() || [...item.title.trim()].length > 8) return '名称须为 1–8 个字符'
   if (item.starts_at && item.ends_at && Date.parse(item.starts_at) >= Date.parse(item.ends_at)) return '结束时间必须晚于开始时间'
   if (item.action.kind === 'mini_program') return shortLinkProblem(item.action.short_link, item.active)
   if (!item.active) return ''
-  if (legacyHome(item)) return '请重新选择点击动作，首页目标已停用'
   if (item.action.kind === 'image' && !item.action.asset_id) return '请上传展示图片'
   if (item.action.kind === 'internal_page' && item.action.page === 'post' && !item.action.object_id) return '请选择目标帖子'
   return ''
@@ -202,7 +199,7 @@ function HomeEntryEditor({ school }: { school: string }) {
         columns={[
           { title: '顺序', dataIndex: 'order', width: 65 },
           { title: '快捷入口', render: (_, { item }) => <Space>{iconImage(icons.find(icon => icon.key === item.icon_key), item.icon_tone)}<strong>{item.title}</strong>{item.promoted && <Tag color="gold">推广</Tag>}</Space> },
-          { title: '点击动作', render: (_, { item }) => legacyHome(item) ? '首页目标已停用' : actions[item.action.kind] },
+          { title: '点击动作', render: (_, { item }) => actions[item.action.kind] },
           { title: '启用状态', render: (_, { item }) => <Tag color={item.active ? 'green' : undefined}>{item.active ? '已启用' : '已停止'}</Tag> },
           { title: '展示状态', render: (_, { item }) => {
             const state = statuses[snapshot.display_statuses?.[item.id]]
@@ -275,9 +272,8 @@ function EntryEditor({ school, item, icons, onChange, onBusy }: { school:string;
       <span title={item.title}>{item.title || '入口名称'}</span>
       {item.promoted && <small>推广</small>}
     </div>
-    <label><RequiredLabel required={item.active && legacyHome(item)}>点击动作</RequiredLabel><Select aria-required={item.active && legacyHome(item)} aria-label="点击动作" value={legacyHome(item) ? undefined : action.kind} placeholder="请重新选择点击动作" options={Object.entries(actions).map(([value,label]) => ({ value:value as HomeEntryAction['kind'],label }))} onChange={kind => patch({action:initialAction(kind)})} /></label>
+    <label>点击动作<Select aria-label="点击动作" value={action.kind} placeholder="请重新选择点击动作" options={Object.entries(actions).map(([value,label]) => ({ value:value as HomeEntryAction['kind'],label }))} onChange={kind => patch({action:initialAction(kind)})} /></label>
     {action.kind === 'image' && <><MediaPicker school={school} context="operation.home_entry.publish" label="展示图片" required={item.active} value={action.asset_id} onChange={asset_id => patch({action:{...action,asset_id}})} onBusyChange={onBusy} /><label>图片说明<Input.TextArea maxLength={255} value={action.description} onChange={event => patch({action:{...action,description:event.target.value}})} /></label></>}
-    {legacyHome(item) && <Alert type="warning" title="首页目标已停用，请重新选择点击动作后启用。" />}
     {action.kind === 'internal_page' && action.page === 'post' && <label><RequiredLabel required={item.active}>目标帖子</RequiredLabel><Select aria-required={item.active} aria-label="目标帖子" showSearch filterOption={false} onSearch={setPostSearch} value={action.object_id ?? undefined} loading={posts.isFetching} options={(posts.data?.items ?? []).map(post => ({value:post.id,label:post.display_label}))} onChange={object_id => patch({action:{...action,object_id}})} /></label>}
     {action.kind === 'mini_program' && <label><RequiredLabel required={item.active}>微信小程序短链</RequiredLabel><Input aria-label="微信小程序短链" value={action.short_link} aria-required={item.active} onChange={event => patch({action:{...action,short_link:event.target.value}})} /><small>在目标小程序右上角「…」选择「复制链接」后粘贴。</small></label>}
     <label>开始时间（北京时间）<Input type="datetime-local" value={inputTime(item.starts_at)} onChange={event => patch({starts_at:isoTime(event.target.value)})} /></label>

@@ -8,7 +8,7 @@ export interface IconVisual {
 
 export type HomeEntryAction =
   | { kind: 'image'; asset_id: string | null; description: string }
-  | { kind: 'internal_page'; page: 'feed' | 'post'; object_id: string | null }
+  | { kind: 'internal_page'; page: 'post'; object_id: string | null }
   | { kind: 'mini_program'; short_link: string }
 
 export interface HomeEntryInput {
@@ -32,7 +32,7 @@ export interface HomeEntryManagement {
   config: HomeEntryConfig
   display_statuses: Record<string, HomeEntryDisplayStatus>
 }
-export interface HomeEntryIcon { key: string; label: string; group: string; svg_path: string; icon_visual?: IconVisual }
+export interface HomeEntryIcon { key: string; label: string; group: string; icon_visual?: IconVisual }
 
 export type HomeEntryDisplayAction =
   | { kind: 'image'; description: string; image_url: string | null }

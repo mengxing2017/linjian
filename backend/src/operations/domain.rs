@@ -129,8 +129,9 @@ fn one() -> i32 {
 }
 impl ResourceInput {
     pub fn validate(&mut self, kind: &str) -> Result<()> {
+        require(kind == "banner", "不支持此运营资源类型")?;
         self.title = text(&self.title, 1, 100)?;
-        self.content = text(&self.content, 0, if kind == "qrcode" { 255 } else { 20000 })?;
+        self.content = text(&self.content, 0, 20000)?;
         require(self.revision >= 0, "版本无效")?;
         require(
             matches!(
@@ -151,12 +152,6 @@ impl ResourceInput {
             "结束展示时间必须晚于开始",
         )?;
         self.action.validate()?;
-        if kind == "qrcode" {
-            require(
-                matches!(self.action, ResourceAction::None {}),
-                "群二维码只提供图片展示",
-            )?;
-        }
         Ok(())
     }
 }

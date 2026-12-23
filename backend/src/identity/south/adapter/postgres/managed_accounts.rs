@@ -113,7 +113,7 @@ impl Repository {
             return Err(block.into());
         }
         sqlx::query(
-            "UPDATE accounts SET platform_admin=false,active=false,password_hash=NULL,wx_openid=NULL, \
+            "UPDATE accounts SET platform_admin=false,active=false,password_hash=NULL, \
              lifecycle_state='cancelled',cancelled_at=now() WHERE id=$1",
         )
         .bind(target)

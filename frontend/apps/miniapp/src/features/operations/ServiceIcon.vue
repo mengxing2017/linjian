@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 import type { IconVisual } from './api'
 import { fallbackIcon, operationIcon } from './icon-visual'
 
-const props = defineProps<{ name: string; namespace?: 'home' | 'service'; visual?: IconVisual; label?: string }>()
-const selected = computed(() => operationIcon(props.namespace ?? 'service', props.name, props.visual))
+const props = defineProps<{ visual?: IconVisual; label?: string }>()
+const selected = computed(() => operationIcon(props.visual))
 const failed = ref(''), fallbackFailed = ref(false)
 const icon = computed(() => failed.value === selected.value.asset ? fallbackIcon : selected.value)
 const initial = computed(() => Array.from(props.label ?? '')[0] ?? '·')

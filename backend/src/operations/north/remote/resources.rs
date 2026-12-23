@@ -6,14 +6,13 @@ pub(super) fn router() -> Router<Application> {
         get(post_options),
     );
     for root in ["/api/v1/schools/{school}", "/api/v1/platform"] {
-        for k in ["group-qrcodes", "home-banners"] {
-            router = router
-                .route(&format!("{root}/{k}"), get(list).post(save))
-                .route(
-                    &format!("{root}/{k}/{{id}}"),
-                    get(one).patch(save).delete(delete),
-                );
-        }
+        let k = "home-banners";
+        router = router
+            .route(&format!("{root}/{k}"), get(list).post(save))
+            .route(
+                &format!("{root}/{k}/{{id}}"),
+                get(one).patch(save).delete(delete),
+            );
     }
     router.route(
         "/api/v1/schools/{school}/operations-images/{id}",
@@ -21,24 +20,13 @@ pub(super) fn router() -> Router<Application> {
     )
 }
 
-fn kind(uri: &axum::http::Uri) -> Result<(&'static str, &'static str)> {
-    if uri.path().split('/').any(|s| s == "group-qrcodes") {
-        Ok(("qrcode", "group-qrcodes"))
-    } else if uri.path().split('/').any(|s| s == "home-banners") {
-        Ok(("banner", "home-banners"))
-    } else {
-        Err(Error::NotFound)
-    }
-}
-
 async fn list(
     State(a): State<Application>,
     actor: Actor,
     Path(p): Keys,
-    OriginalUri(uri): OriginalUri,
     Params(q): Params<Query>,
 ) -> Result<ApiResponse> {
-    let (k, t) = kind(&uri)?;
+    let (k, t) = ("banner", "home-banners");
     let page = q.page();
     let v = a
         .operation_resources
@@ -55,13 +43,8 @@ async fn list(
     ))
 }
 
-async fn one(
-    State(a): State<Application>,
-    actor: Actor,
-    Path(p): Keys,
-    OriginalUri(uri): OriginalUri,
-) -> Result<ApiResponse> {
-    let (k, t) = kind(&uri)?;
+async fn one(State(a): State<Application>, actor: Actor, Path(p): Keys) -> Result<ApiResponse> {
+    let (k, t) = ("banner", "home-banners");
     Ok(resource(
         t,
         a.operation_resources
@@ -81,13 +64,9 @@ async fn save(
     State(a): State<Application>,
     actor: Actor,
     Path(p): Keys,
-    OriginalUri(uri): OriginalUri,
     input: Input,
 ) -> Result<ApiResponse> {
-    let (k, t) = kind(&uri)?;
-    if k == "qrcode" {
-        return Err(Error::Invalid("请升级后台后在首页运营弹窗中编辑".into()));
-    }
+    let (k, t) = ("banner", "home-banners");
     Ok(resource(
         t,
         a.operation_resources
@@ -108,13 +87,9 @@ async fn delete(
     State(a): State<Application>,
     actor: Actor,
     Path(p): Keys,
-    OriginalUri(uri): OriginalUri,
     input: Input,
 ) -> Result<ApiResponse> {
-    let (k, t) = kind(&uri)?;
-    if k == "qrcode" {
-        return Err(Error::Invalid("请升级后台后在首页运营弹窗中删除".into()));
-    }
+    let (k, t) = ("banner", "home-banners");
     a.operation_resources
         .execute(
             &actor,

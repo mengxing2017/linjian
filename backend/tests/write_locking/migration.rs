@@ -6,16 +6,6 @@ async fn definitions(pool: &PgPool) -> Vec<String> {
         .fetch_all(pool).await.unwrap()
 }
 
-fn normalize(body: &str) -> String {
-    body.lines()
-        .filter(|line| !line.trim_start().starts_with("--"))
-        .collect::<Vec<_>>()
-        .join(" ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 async fn publication(pool: &PgPool) -> Value {
     sqlx::query_scalar("SELECT jsonb_build_object('posts',(SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM posts p),'events',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM forum_outbox o),'versions',(SELECT jsonb_agg(to_jsonb(v) ORDER BY post_id) FROM forum_source_versions v),'snapshots',(SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM forum_publication_snapshots s))")
         .fetch_one(pool).await.unwrap()
@@ -42,7 +32,7 @@ async fn publish(pool: &PgPool, school: Uuid, author: Uuid, title: &str) {
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn school_lock_migration_only_changes_lock_modes_and_preserves_publication() {
+async fn fresh_baseline_uses_shared_school_locks_and_deferred_sorting() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
@@ -50,7 +40,7 @@ async fn school_lock_migration_only_changes_lock_modes_and_preserves_publication
     .unwrap();
     let schema = format!("school_lock_upgrade_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &schema).await;
-    database::MIGRATOR.run_to(19, &pool).await.unwrap();
+    database::migrate(&pool).await.unwrap();
     let school = Uuid::new_v4();
     let author = Uuid::new_v4();
     sqlx::query(
@@ -63,21 +53,17 @@ async fn school_lock_migration_only_changes_lock_modes_and_preserves_publication
     sqlx::query("INSERT INTO accounts(id,username,display_name,platform_admin) VALUES($1,'legacy-author','历史迁移作者',true)")
         .bind(author).execute(&pool).await.unwrap();
     publish(&pool, school, author, "迁移前已发布正文").await;
-    let old = definitions(&pool).await;
-    let before = publication(&pool).await;
-    assert_eq!(before["events"].as_array().unwrap().len(), 1);
-    database::MIGRATOR.run_to(20, &pool).await.unwrap();
-    let new = definitions(&pool).await;
-    assert_eq!(old.len(), 2);
-    assert_eq!(new.len(), 2);
-    for (old, new) in old.iter().zip(&new) {
-        assert!(old.contains("FROM schools WHERE") && old.contains("FOR UPDATE"));
-        assert_eq!(
-            normalize(&old.replace("FOR UPDATE", "FOR SHARE")),
-            normalize(new)
-        );
-    }
-    assert_eq!(before, publication(&pool).await);
+    let definitions = definitions(&pool).await;
+    assert_eq!(definitions.len(), 2);
+    assert!(
+        definitions
+            .iter()
+            .all(|body| body.contains("FROM schools WHERE") && body.contains("FOR SHARE"))
+    );
+    assert_eq!(
+        publication(&pool).await["events"].as_array().unwrap().len(),
+        1
+    );
     let triggers: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_trigger WHERE tgrelid='posts'::regclass AND tgfoid='forum_enqueue_post()'::regprocedure AND NOT tgisinternal")
         .fetch_one(&pool).await.unwrap();
     assert_eq!(triggers, 1);

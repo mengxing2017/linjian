@@ -11,13 +11,13 @@ use linjian_api::{
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
-async fn home_popup_artwork_upload_accepts_create_and_update_contexts_after_migration() {
+async fn home_popup_artwork_upload_accepts_create_and_update_contexts_on_fresh_database() {
     let admin = PgPool::connect(&std::env::var("LINJIAN_TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
     let schema = format!("popup_artwork_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &schema).await;
-    database::MIGRATOR.run_to(37, &pool).await.unwrap();
+    database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let account = app
         .managed_accounts
@@ -64,15 +64,10 @@ async fn home_popup_artwork_upload_accepts_create_and_update_contexts_after_migr
         )
     };
     assert_eq!(
-        upload("operation.popup.create").await.unwrap().status(),
-        StatusCode::INTERNAL_SERVER_ERROR
+        upload("operation.qrcode.create").await.unwrap().status(),
+        StatusCode::FORBIDDEN
     );
-    database::migrate(&pool).await.unwrap();
-    for context in [
-        "operation.popup.create",
-        "operation.popup.update",
-        "operation.qrcode.create",
-    ] {
+    for context in ["operation.popup.create", "operation.popup.update"] {
         let response = upload(context).await.unwrap();
         let status = response.status();
         let body: Value =
@@ -107,24 +102,7 @@ async fn home_popup_publish_is_scoped_and_keeps_edits_private() {
         .await
         .unwrap();
     let pool = isolated(&admin, &format!("home_popups_{}", Uuid::new_v4().simple())).await;
-    database::MIGRATOR.run_to(36, &pool).await.unwrap();
-    let legacy = Uuid::new_v4();
-    sqlx::query("INSERT INTO operation_resources(id,kind,title,active,sort_order,views,popup_strategy) VALUES($1,'qrcode','存量群码',false,5,6,'interval')")
-        .bind(legacy).execute(&pool).await.unwrap();
     database::migrate(&pool).await.unwrap();
-    let migrated: serde_json::Value =
-        sqlx::query_scalar("SELECT to_jsonb(r) FROM operation_resources r WHERE id=$1")
-            .bind(legacy)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(migrated["kind"], "home_popup");
-    assert_eq!(migrated["popup_style"], "qrcode");
-    assert_eq!(migrated["popup_strategy"], "interval");
-    assert_eq!(migrated["sort_order"], 5);
-    assert_eq!(migrated["views"], 6);
-    assert_eq!(migrated["active"], false);
-    assert_eq!(migrated["popup_needs_repair"], true);
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let account = app
         .managed_accounts

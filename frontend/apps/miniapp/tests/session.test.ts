@@ -32,7 +32,7 @@ beforeEach(() => {
     getStorageInfoSync: vi
       .fn()
       .mockReturnValue({
-        keys: ['linjian:miniapp:group-qrcode:u:s:r', 'linjian:miniapp:group-qrcode:other:s:r'],
+        keys: ['linjian:miniapp:home-popup:u:s:r', 'linjian:miniapp:home-popup:other:s:r'],
       }),
     setStorageSync: vi.fn(),
     removeStorageSync: vi.fn(),
@@ -132,8 +132,8 @@ it('clears local credentials even when server logout cannot be confirmed', async
   await expect(logout()).rejects.toThrow('offline')
   expect(credentials.token).toBe('')
   expect(session.user).toBeNull()
-  expect(uni.removeStorageSync).toHaveBeenCalledWith('linjian:miniapp:group-qrcode:u:s:r')
-  expect(uni.removeStorageSync).not.toHaveBeenCalledWith('linjian:miniapp:group-qrcode:other:s:r')
+  expect(uni.removeStorageSync).toHaveBeenCalledWith('linjian:miniapp:home-popup:u:s:r')
+  expect(uni.removeStorageSync).not.toHaveBeenCalledWith('linjian:miniapp:home-popup:other:s:r')
 })
 
 it('still revokes the remote family when local storage removal fails', async () => {

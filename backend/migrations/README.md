@@ -1,55 +1,17 @@
-# 空库分类基线
+# Linjian 空库基线
 
-项目尚未上线，数据库仅支持从空的独立 Linjian 库初始化。最终结构直接定义在以下 10 个分类基线中；已吸收并删除 `0011`—`0020` 的增量脚本，不保留升级中间状态、历史数据回填或旧协议转换。
+仅支持首次在空的、使用 UTF-8 编码的独立 Linjian 库初始化。部署人员在首装前重建目标空库；应用不清库、不覆盖旧 SQLx 账本，也不运行旧运营升级桥接。部署后新增迁移按编号追加，不改已执行文件。
 
-SQLx 按编号依次执行：
-
-| 文件 | 内容 |
+| 顺序 | 领域 |
 | --- | --- |
-| `0001_identity_schools_settings.sql` | 账号、生命周期、注销、学校、成员权限、会话、审计、站点配置及法律文件 |
-| `0002_media.sql` | 文件资产、图片处理约束、引用与租约、运营媒体、二维码验证及 Logo 变体 |
-| `0003_community.sql` | 帖子、图片及发布快照、评论线程、通知与投递去重、互动、审核、案件及导入 |
-| `0004_miniapp.sql` | 小程序身份、注册禁令、默认头像、注册上传配额、菜单、换校、手机号核验及入驻会话 |
-| `0005_operations.sql` | 广告、二维码、服务入口、发布快照、营销及报告 |
-| `0006_source_outbox.sql` | 来源连接、学校路由、v2 Outbox、发布准备、消息广告及冻结证据 |
-| `0007_statistics.sql` | 注册事实、活跃事件、统计覆盖范围与快照 |
-| `0008_foreign_keys.sql` | 跨表外键，解决跨域及循环依赖 |
-| `0009_functions_triggers.sql` | 当前函数、权限目录、依赖函数的约束及触发器 |
-| `0010_initial_data.sql` | 安装元数据与默认配置，不包含业务数据 |
+| `0001_identity.sql`、`0002_schools_site_legal.sql` | 账号与会话、学校与权限、站点与法律文档 |
+| `0003_media.sql`、`0004_miniapp_lifecycle.sql` | 媒体与 Logo、微信身份和生命周期、资料与认证 |
+| `0005_community.sql`、`0006_direct_messages.sql` | 帖子、评论、互动、通知、审核与私信 |
+| `0007_operations.sql`、`0008_source_publication.sql`、`0009_statistics.sql` | 运营入口与弹窗、来源和 Outbox、统计 |
+| `0010_cross_context_references.sql` | 跨领域外键 |
+| `0011_identity_school_media_rules.sql`、`0012_community_messaging_rules.sql`、`0013_operations_source_rules.sql` | 领域函数、视图、依赖函数的检查和触发器 |
+| `0014_initial_data.sql` | 代际 2 标记与默认值，不含业务数据 |
 
-函数仅保留最终定义。学校广告的查看、新增、修改和删除均要求平台显式授权。评论根关系从首次写入即受约束，通知去重记录随实际通知产生。帖子、运营入口与反馈删除时执行对应的关联和媒体生命周期规则，不运行存量修复。
+离线 `forum-snapshot` 仅接收格式 19；16–18 不转换。详见 [快照与部署手册](../../docs/runbooks/migration.md)。
 
-帖子和反馈图片分别只接受 `post_jpeg_v2`、`feedback_jpeg_v2`，必须为非空且不超过 1 MiB 的 JPEG；不接受 v1 或无版本图片。其他资产用途保持各自校验。二维码策略为静态 PNG/JPEG、≤512 KiB、短边≥256px、长边≤1600px，验证记录必须由真实校验产生。
-
-离线快照仅接受当前格式 16，保留评论线程、通知去重证据、账号通知作用域及非敏感结果，不转换旧快照。来源凭据只在后端，论坛正文与 Outbox 仍在同一事务提交。
-
-曾执行整理前迁移的可丢弃测试库需要重新创建为空库，不能只清除 `_sqlx_migrations` 后重跑。标准 SQLx migrator 保留校验和验证。正式部署后新增结构变更继续追加 forward-only migration。
-
-后续 `0018_message_advertisement_separator.sql` 以 forward-only 方式升级广告冻结约束：新消息使用 `summary-20-ad-tail-v2`，追加广告与超长省略统一计入两个 LF；历史 `v1` 快照仍按一个 LF 校验。迁移不重写冻结请求或历史证据，不修改既有迁移及其校验和，离线快照可保留两种冻结版本。
-
-`0019_seed_display_time.sql` 放开仿真帖未来展示时间的来源触发器限制，保留来源、学校、作者、批次撤销和时间不可变约束。公共可见函数改为 STABLE，按服务端查询时间判断仿真帖是否到时；普通来源行为不变。配套显式时刻谓词用于无等待的边界回归，迁移不改写已有帖子或新增发送任务。
-
-`0020_school_write_locking.sql` 将内容发布触发器与来源意图函数的学校保护改为行级 `FOR SHARE`，配合应用普通内容写入的共享守卫，允许同校不同内容事务并行。学校资料、停用和来源配置等管理操作仍保留排他保护；正文、审核证据与 Outbox 的事务边界不变。升级须排空写入及相关后台事务后同步部署应用和迁移，禁止新应用的共享守卫与旧触发器的排他升级路径混跑。回退须先验证应用 / 函数组合；需要恢复旧锁策略时追加补偿迁移，不修改历史迁移。
-
-同一 `0020` 迁移还将排序版本计数触发器改为提交时执行的可延迟约束触发器，避免不同帖子从事务早期便争用全校计数行。计数仍与正文原子提交，回滚不增加版本；它并未被删除或换成非事务序列。后台批量排序先取得学校排他锁，再锁版本与帖子，并在返回新版本前显式执行待处理计数触发器。该组合也必须随应用同步部署，不能仅替换数据库触发器后继续运行旧排序实现。
-
-`0021_official_identity_display_name.sql` 将固定官方管理号的显示名称更新为“邻间管理号”，兼容新库安装和已有数据库升级；历史迁移及其校验和保持不变。
-
-带存量运营数据的数据库通过 `backend/src/database.rs` 的应用迁移入口升级 `0023_entry_external_actions.sql`：暂存统计、归档不可直接转换的旧外部服务数据、运行原迁移并恢复兼容统计在同一事务内完成。历史 SQL 与 SQLx 校验和不变。不要手工清空运营表；部署前应备份并排空旧版本写入，详见 [服务入口发布说明](../../docs/guide/operation-services.md#发布和验收)。
-
-`0024_remove_official_marketing.sql` 删除小程序平台广告单元、学校启用设置及客户端生命周期事件，并清理对应成员权限覆盖和权限目录条目。不影响首页站内广告、服务入口及本校消息广告。部署前停用已有单元并排空仍引用这些表的旧 API 实例与后台任务，确认旧客户端广告兼容窗口已结束；本迁移会永久删除营销数据。若需留档，在执行前另行导出。离线快照升级到格式 16，不接受格式 15。
-
-`0031_platform_service_entries.sql` 保留有效的已批准当前短链版本 ID 和审核记录，停用配置不完整的存量外部服务，收回学校服务入口权限。升级后由平台管理员接管入口和分校显隐。
-
-`0045_school_admin_hot_ranking_defaults.sql` 默认授予学校管理员本校热榜查看和管理权限，运营默认值不变。升级前，在旧版「学校成员与权限」中核对显式禁止查看的学校管理员，按原授权意图同时禁止管理；若存在冲突，迁移会回滚且不修改现有授权。处置后排空旧版成员授权写入，再一并部署迁移和新版应用。
-
-验证：
-
-```sh
-python3 tools/test_migrations.py --bin-dir /path/to/postgresql/bin
-make check-web
-devbox run -- make check-backend
-devbox run -- cargo run --locked --manifest-path backend/Cargo.toml --example test_database
-```
-
-SQL 检查使用临时 PostgreSQL 单用户模式。最后一个命令创建独立临时 PostgreSQL，仅通过 `LINJIAN_TEST_DATABASE_URL` 执行集成测试，无生产地址回退。研发验收不进入业务运行门禁。
+迁移验证命令：`python3 tools/test_migrations.py --bin-dir /path/to/postgresql/bin`。

@@ -942,48 +942,14 @@ async fn platform_manages_service_status_versions_and_metrics() {
         .await,
         Err(Error::Invalid(_))
     ));
-    sqlx::query(
-        "UPDATE operation_resources SET active=true, action=$2,target_version_id=NULL WHERE id=$1",
-    )
-    .bind(post_entry_id)
-    .bind(&legacy["action"])
-    .execute(&pool)
-    .await
-    .unwrap();
-    let legacy_detail = ops
-        .execute(
-            &root,
-            Some(school),
-            Command::Services(ServiceCommand::Detail(post_entry_id)),
-        )
-        .await
-        .unwrap();
-    assert_eq!(legacy_detail["action"]["page"], "feed");
-    let status = |revision, active| {
-        Command::Services(ServiceCommand::SetShortcutStatus {
-            id: post_entry_id,
-            input: ShortcutStatusInput { revision, active },
-        })
-    };
-    let stopped = ops
-        .execute(&root, Some(school), status(revision + 1, false))
-        .await
-        .unwrap();
-    assert!(matches!(
-        ops.execute(
-            &root,
-            Some(school),
-            status(stopped["revision"].as_i64().unwrap(), true)
-        )
-        .await,
-        Err(Error::Invalid(_))
-    ));
+    assert!(sqlx::query("UPDATE operation_resources SET action=$2 WHERE id=$1")
+        .bind(post_entry_id).bind(&legacy["action"]).execute(&pool).await.is_err());
     }).await;
     let snapshot = migration::export(&pool, &Default::default()).await.unwrap();
     let target_schema = format!("service_restore_{}", Uuid::new_v4().simple());
     let target_pool = isolated(&admin, &target_schema).await;
     database::migrate(&target_pool).await.unwrap();
-    migration::import(&target_pool, &snapshot, false, &Default::default())
+    migration::import(&target_pool, &snapshot, None, &Default::default())
         .await
         .unwrap();
     let restored:(i64,i64)=sqlx::query_as("SELECT clicks,api_success FROM operation_daily_metrics WHERE school_id=$1 AND resource_id=$2").bind(school).bind(id).fetch_one(&target_pool).await.unwrap();

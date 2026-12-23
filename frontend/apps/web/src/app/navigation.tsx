@@ -219,7 +219,7 @@ const navigationPermissions: Record<string, readonly string[]> = {
   posts: ['content.post.read', 'content.comment.read'],
   'direct-message-moderation': ['content.direct_message.read'],
   'home-menu': ['school.home_menu.read'], cases: ['content.case.read'],
-  'blocked-words': ['school.blocked_word.read'], 'group-qrcodes': ['operation.popup.read', 'operation.qrcode.read'],
+  'blocked-words': ['school.blocked_word.read'], 'group-qrcodes': ['operation.popup.read'],
   'home-banners': ['operation.banner.read'], feedback: ['operation.feedback.read'],
   'hot-ranking': ['operation.hot-ranking.read'], 'hot-ranking-settings': ['operation.hot-ranking.read'],
   'operation-reports': ['operation.report.read'],

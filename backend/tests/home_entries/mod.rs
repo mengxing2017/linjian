@@ -280,7 +280,7 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         .unwrap();
     let schema = format!("home_entries_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &schema).await;
-    database::MIGRATOR.run_to(33, &pool).await.unwrap();
+    database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let account = app
         .managed_accounts
@@ -337,17 +337,8 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
             .unwrap();
         sqlx::query("INSERT INTO school_member_authorizations (school_id,account_id,revision,updated_by) VALUES ($1,$2,7,$3) ON CONFLICT (school_id,account_id) DO UPDATE SET revision=7")
             .bind(school).bind(account).bind(root.id).execute(&pool).await.unwrap();
-        for (key, effect) in [
-            ("operation.home_entry.read", "allow"),
-            (
-                "operation.home_entry.publish",
-                if role == "admin" { "allow" } else { "deny" },
-            ),
-            ("operation.banner.create", "deny"),
-        ] {
-            sqlx::query("INSERT INTO school_member_permission_overrides (school_id,account_id,permission_key,effect,updated_by) VALUES ($1,$2,$3,$4,$5)")
-                .bind(school).bind(account).bind(key).bind(effect).bind(root.id).execute(&pool).await.unwrap();
-        }
+        sqlx::query("INSERT INTO school_member_permission_overrides (school_id,account_id,permission_key,effect,updated_by) VALUES ($1,$2,'operation.banner.create','deny',$3)")
+            .bind(school).bind(account).bind(root.id).execute(&pool).await.unwrap();
         school_managers.push(manager);
     }
     assert_eq!(
@@ -658,7 +649,7 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     );
     for manager in &school_managers {
         let revision: i64 = sqlx::query_scalar("SELECT revision FROM school_member_authorizations WHERE school_id=$1 AND account_id=$2").bind(school).bind(manager.id).fetch_one(&pool).await.unwrap();
-        assert_eq!(revision, 8);
+        assert_eq!(revision, 7);
         let keys: Vec<String> = sqlx::query_scalar("SELECT permission_key FROM school_member_permission_overrides WHERE school_id=$1 AND account_id=$2").bind(school).bind(manager.id).fetch_all(&pool).await.unwrap();
         assert_eq!(keys, ["operation.banner.create"]);
         assert!(matches!(
@@ -700,48 +691,6 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     assert_eq!(details.len(), 4);
     assert!(matches!(resolve(school, 4).await, Err(Error::NotFound)));
 
-    let legacy_feed = Uuid::new_v4();
-    let legacy_entries = [
-        (
-            Uuid::new_v4(),
-            true,
-            json!({"kind":"mini_program","version_id":Uuid::new_v4()}),
-        ),
-        (
-            Uuid::new_v4(),
-            false,
-            json!({"kind":"mini_program","version_id":null}),
-        ),
-        (
-            legacy_feed,
-            true,
-            json!({"kind":"internal_page","page":"feed","object_id":null}),
-        ),
-    ];
-    for (order, (id, active, action)) in (1..).zip(legacy_entries) {
-        sqlx::query("INSERT INTO operation_home_entry_items (school_id,id,sort_order,item) VALUES ($1,$2,$3,$4)")
-            .bind(school).bind(id).bind(order).bind(json!({"id":id,"title":"旧入口","icon_key":"star","active":active,"promoted":false,"action":action}))
-            .execute(&pool).await.unwrap();
-    }
-    sqlx::query("INSERT INTO operation_home_entry_configs (school_id,revision,autoplay,interval_seconds,edited_by) VALUES ($1,7,false,7,$2)")
-        .bind(schools[1]).bind(root.id).execute(&pool).await.unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../migrations/0032_home_entry_short_links.sql"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
-    let migrated = execute(school, Home::Read).await.unwrap();
-    assert_eq!(migrated["config"]["revision"], 5);
-    assert_eq!(migrated["config"]["items"].as_array().unwrap().len(), 2);
-    assert_eq!(
-        migrated["config"]["items"][1]["id"],
-        legacy_feed.to_string()
-    );
-    assert_eq!(
-        execute(schools[1], Home::Read).await.unwrap()["config"]["revision"],
-        7
-    );
     let display = crate::operations_fixture::Service(
         linjian_api::operations::south::adapter::postgres::Repository(
             app.pool.clone(),

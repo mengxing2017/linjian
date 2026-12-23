@@ -23,13 +23,13 @@ it('enables native mode for home shortcut impression observers', () => {
   expect(source).toContain('createObserver(instance.proxy, { nativeMode: true })')
 })
 
-function setup(qrcode: Record<string, unknown> | null = {}, banners: Record<string, unknown>[] = [], entries: Record<string, unknown>[] = [], home_popups?: HomePopupCandidate[]) {
+function setup(banners: Record<string, unknown>[] = [], entries: Record<string, unknown>[] = [], home_popups: HomePopupCandidate[] = []) {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-30T04:00:00Z'))
   const available = vi.fn(), display = vi.fn().mockResolvedValue({
     server_time: new Date().toISOString(), banners, home_popups, customer: { enabled: true, service: '/service', business: '/business' },
     home_entries: { id: 'school', revision: 1, carousel: { autoplay: true, interval_seconds: 5 }, items: entries },
-    qrcode: qrcode && { id: 'qr', title: '本校交流群', content: '扫码查看', active: true, image_url: '/qr-image', starts_at: null, ends_at: null, popup_strategy: 'daily', popup_interval_days: 1, ...qrcode },
+
   })
   const imagePath = vi.fn().mockResolvedValue('/local-qr')
   const releaseImages = vi.fn(), setStorageSync = vi.fn(), showToast = vi.fn(), previewImage = vi.fn()
@@ -104,7 +104,7 @@ function popupImageEvent(image: TestNode, type: 'onLoad' | 'onError') {
 
 it.each([false, true])('preloads the popup QR and waits for both feed and image readiness (feed first: %s)', async (feedFirst) => {
   const popup = popupCandidate()
-  const env = setup(null, [], [], [popup])
+  const env = setup([], [], [popup])
   env.getStorageSync.mockReturnValue(0)
   env.mounted.props.popupReady = false
   const download = deferred<string>()
@@ -138,7 +138,7 @@ it.each([false, true])('preloads the popup QR and waits for both feed and image 
 
 it('skips a popup whose image fails to render and shows an eligible text-only fallback', async () => {
   const popup = popupCandidate(), fallback = popupCandidate({ id: 'fallback', priority: -1, title: '文字通知', style: 'text', image_url: null })
-  const env = setup(null, [], [], [popup, fallback])
+  const env = setup([], [], [popup, fallback])
   env.getStorageSync.mockReturnValue(0)
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root)
@@ -163,7 +163,7 @@ it('uses component-safe class selectors in shortcut component styles', () => {
 it('renders four shortcuts across two swipeable pages and supports exactly the configured actions', async () => {
   const entry = (id: string, action: object) => ({ id, title: id, icon_key: 'star', promoted: false, ends_at: null, action })
   const internal = { kind: 'internal_page', page: 'post', object_id: '50000000-0000-0000-0000-000000000001' }
-  const env = setup(null, [], [entry('校内页面', internal), entry('活动图片', { kind: 'image', image_url: '/uploaded-event', description: '海报' }), entry('合作小程序', { kind: 'mini_program', target_title: '校友小程序' }), entry('末页链接', internal)])
+  const env = setup([], [entry('校内页面', internal), entry('活动图片', { kind: 'image', image_url: '/uploaded-event', description: '海报' }), entry('合作小程序', { kind: 'mini_program', target_title: '校友小程序' }), entry('末页链接', internal)])
   await env.mounted.exposed.value.show(); await settle()
   const root = env.mounted.root
   const carousel = findAll(root, node => node.type === 'swiper')[0]
@@ -195,7 +195,7 @@ it('renders four shortcuts across two swipeable pages and supports exactly the c
 
 it('never opens a shortcut while loading, after expiry, or after switching schools', async () => {
   const target = { id: 'external', title: '外部入口', icon_key: 'star', ends_at: null, action: { kind: 'mini_program', target_title: '外部入口' } }
-  const env = setup(null, [], [target])
+  const env = setup([], [target])
   const response = { id: target.id, action: { kind: 'mini_program', target_title: target.title, short_link: 'mp://FixtureToken' } }
   const pending = deferred<typeof response>()
   env.resolveHomeEntry.mockImplementationOnce(() => pending.promise)
@@ -219,7 +219,7 @@ it('never opens a shortcut while loading, after expiry, or after switching schoo
 })
 
 it('lets the user retry a shortcut image and enlarge it', async () => {
-  const env = setup(null, [], [{ id: 'image', title: '活动图片', icon_key: 'star', ends_at: null, action: { kind: 'image', image_url: '/event', description: '海报' } }])
+  const env = setup([], [{ id: 'image', title: '活动图片', icon_key: 'star', ends_at: null, action: { kind: 'image', image_url: '/event', description: '海报' } }])
   env.imagePath.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('/local-event')
   await env.mounted.exposed.value.show(); await settle()
   const button = (title: string) => findAll(env.mounted.root, node => node.type === 'button' && text(node) === title)[0]
@@ -234,8 +234,8 @@ it('lets the user retry a shortcut image and enlarge it', async () => {
   expect(env.releaseImages).toHaveBeenCalledWith(expect.any(Object))
 })
 
-it('ignores legacy group QR and contact configuration on the homepage', async () => {
-  const env = setup({ popup_strategy: 'always' })
+it('does not read contact configuration on the homepage', async () => {
+  const env = setup()
   await env.mounted.exposed.value.show(); await settle()
   expect(text(env.mounted.root)).not.toMatch(/平台客服|商务合作|本校交流群/)
   expect(env.imagePath).not.toHaveBeenCalled()
@@ -243,7 +243,7 @@ it('ignores legacy group QR and contact configuration on the homepage', async ()
 })
 
 it('shows the first banner and loads only one image at a time, including native rendering', async () => {
-  const env = setup(null, [
+  const env = setup([
     { id: 'fast', active: true, image_url: '/fast' },
     { id: 'slow', active: true, image_url: '/slow' },
   ])
@@ -269,11 +269,11 @@ function banner(id: string, extra: Record<string, unknown> = {}) { return { id, 
 function swiper(root: TestNode) { return findAll(root, node => node.type === 'swiper')[0] }
 function bannerImage(root: TestNode, source = '/local-qr') { return findAll(root, node => node.type === 'image' && node.props.src === source)[0] }
 
-const cacheKey = 'linjian:miniapp:home-banners:v1:school'
+const cacheKey = 'linjian:miniapp:home-banners:v2:school'
 
 it('keeps the rendered banner and its height across a same-scope warm entry', async () => {
   const configured = [banner('first')]
-  const env = setup(null, configured)
+  const env = setup(configured)
   await env.mounted.exposed.value.show(); await settle()
   imageEvent(bannerImage(env.mounted.root), 'onLoad'); await settle()
   const rendered = bannerImage(env.mounted.root)
@@ -293,9 +293,9 @@ it('keeps the rendered banner and its height across a same-scope warm entry', as
 })
 
 it('renders cached banners before the request settles and replaces them with the fresh response', async () => {
-  const env = setup(null)
+  const env = setup()
   const cached = banner('cached'), fresh = banner('fresh')
-  env.getStorageSync.mockImplementation(key => key === cacheKey ? { version: 1, banners: [cached] } : 0)
+  env.getStorageSync.mockImplementation(key => key === cacheKey ? { version: 2, banners: [cached] } : 0)
   env.imagePath.mockImplementation(async (_school, source) => `/local${source}`)
   const request = deferred<unknown>()
   env.display.mockReturnValueOnce(request.promise)
@@ -307,16 +307,16 @@ it('renders cached banners before the request settles and replaces them with the
   await showing; await settle()
   expect(bannerImage(env.mounted.root, '/local/cached')).toBeUndefined()
   expect(bannerImage(env.mounted.root, '/local/fresh')).toBeDefined()
-  expect(env.setStorageSync).toHaveBeenLastCalledWith(cacheKey, { version: 1, banners: [fresh] })
+  expect(env.setStorageSync).toHaveBeenLastCalledWith(cacheKey, { version: 2, banners: [fresh] })
   await env.mounted.exposed.value.refresh(); await settle()
   expect(swiper(env.mounted.root)).toBeUndefined()
-  expect(env.setStorageSync).toHaveBeenLastCalledWith(cacheKey, { version: 1, banners: [] })
+  expect(env.setStorageSync).toHaveBeenLastCalledWith(cacheKey, { version: 2, banners: [] })
   expect(env.pruneBannerImages).toHaveBeenLastCalledWith('school', [])
 })
 
 it('keeps a usable cache without showing a failure notice', async () => {
-  const env = setup(null)
-  env.getStorageSync.mockReturnValue({ version: 1, banners: [banner('cached')] })
+  const env = setup()
+  env.getStorageSync.mockReturnValue({ version: 2, banners: [banner('cached')] })
   env.display.mockRejectedValue(new Error('offline'))
   await env.mounted.exposed.value.show(); await settle()
   expect(bannerImage(env.mounted.root)).toBeDefined()
@@ -324,10 +324,26 @@ it('keeps a usable cache without showing a failure notice', async () => {
   expect(env.setStorageSync).not.toHaveBeenCalled()
 })
 
+it.each([1, 2])('rejects a legacy banner cache payload (version %s)', async version => {
+  const env = setup()
+  const oldKey = 'linjian:miniapp:home-banners:v1:school'
+  const oldAction = { kind: 'internal_page', page: 'feed', object_id: null }
+  env.getStorageSync.mockImplementation(key => {
+    if (key === oldKey) return { version: 1, banners: [banner('old-key')] }
+    if (key === cacheKey) return { version, banners: [version === 1 ? banner('old-version') : banner('old-action', { action: oldAction })] }
+    return undefined
+  })
+  env.display.mockRejectedValue(new Error('offline'))
+  await env.mounted.exposed.value.show(); await settle()
+  expect(env.getStorageSync).toHaveBeenCalledWith(cacheKey)
+  expect(env.getStorageSync).not.toHaveBeenCalledWith(oldKey)
+  expect(swiper(env.mounted.root)).toBeUndefined()
+})
+
 it('keeps the rendered banner during replacement, blocks its action, and prunes after handoff', async () => {
   const old = banner('one')
   const replacement = { ...old, image_url: '/new-image' }
-  const env = setup(null, [old])
+  const env = setup([old])
   env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
   await env.mounted.exposed.value.show(); await settle()
   const rendered = bannerImage(env.mounted.root, '/one-local')
@@ -353,8 +369,8 @@ it('keeps the rendered banner during replacement, blocks its action, and prunes 
 })
 
 it('fetches directly without a usable cache and ignores late responses after switching schools', async () => {
-  const env = setup(null)
-  env.getStorageSync.mockImplementation(key => key === cacheKey ? { version: 1, banners: [banner('expired', { ends_at: '2026-11-30T04:00:00Z' })] } : undefined)
+  const env = setup()
+  env.getStorageSync.mockImplementation(key => key === cacheKey ? { version: 2, banners: [banner('expired', { ends_at: '2026-11-30T04:00:00Z' })] } : undefined)
   env.display.mockRejectedValueOnce(new Error('offline'))
   await env.mounted.exposed.value.show(); await settle()
   expect(swiper(env.mounted.root)).toBeUndefined()
@@ -373,7 +389,7 @@ it('fetches directly without a usable cache and ignores late responses after swi
 })
 
 it('caps banners at nine and only preloads the next slide after each advance', async () => {
-  const env = setup(null, Array.from({ length: 10 }, (_, index) => banner(String(index))))
+  const env = setup(Array.from({ length: 10 }, (_, index) => banner(String(index))))
   env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
   await env.mounted.exposed.value.show(); await settle()
   expect(findAll(env.mounted.root, node => node.type === 'swiper-item')).toHaveLength(9)
@@ -394,8 +410,8 @@ it('caps banners at nine and only preloads the next slide after each advance', a
   expect(swiper(env.mounted.root).props.circular).toBe(true)
 })
 
-it('treats a legacy home destination as an image preview without a details button', async () => {
-  const env = setup(null, [banner('one', { action: { kind: 'internal_page', page: 'feed' } })])
+it('shows an image preview without a details button for an actionless banner', async () => {
+  const env = setup([banner('one', { action: { kind: 'none' } })])
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root)
   imageEvent(image, 'onLoad'); await settle()
@@ -414,7 +430,7 @@ it('treats a legacy home destination as an image preview without a details butto
 
 it('opens a post from the banner and prevents duplicate navigation', async () => {
   const action = { kind: 'internal_page', page: 'post', object_id: '50000000-0000-0000-0000-000000000001' }
-  const env = setup(null, [banner('one', { action })])
+  const env = setup([banner('one', { action })])
   const pending = deferred<void>()
   env.executeBannerAction.mockReturnValueOnce(pending.promise)
   await env.mounted.exposed.value.show(); await settle()
@@ -429,7 +445,7 @@ it('opens a post from the banner and prevents duplicate navigation', async () =>
 
 it('reports unavailable post targets without opening or counting a click', async () => {
   const action = { kind: 'internal_page', page: 'post', object_id: '50000000-0000-0000-0000-000000000001' }
-  const env = setup(null, [banner('one', { action, action_available: false })])
+  const env = setup([banner('one', { action, action_available: false })])
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root)
   imageEvent(image, 'onLoad'); await settle(); tap(image); await settle()
@@ -440,7 +456,7 @@ it('reports unavailable post targets without opening or counting a click', async
 })
 
 it('rejects malformed destinations without navigating or recording a click', async () => {
-  const env = setup(null, [banner('one', { action: { kind: 'internal_page', page: 'post', object_id: 'bad-id' } })])
+  const env = setup([banner('one', { action: { kind: 'internal_page', page: 'post', object_id: 'bad-id' } })])
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root)
   imageEvent(image, 'onLoad'); await settle(); tap(image); await settle()
@@ -451,7 +467,7 @@ it('rejects malformed destinations without navigating or recording a click', asy
 
 it('reports a failed post navigation and allows a retry', async () => {
   const action = { kind: 'internal_page', page: 'post', object_id: '50000000-0000-0000-0000-000000000001' }
-  const env = setup(null, [banner('one', { action })])
+  const env = setup([banner('one', { action })])
   env.executeBannerAction.mockRejectedValueOnce(new Error('导航失败'))
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root)
@@ -462,7 +478,7 @@ it('reports a failed post navigation and allows a retry', async () => {
 })
 
 it('pauses on touch and preview, does not open after a swipe, and resumes on closing', async () => {
-  const env = setup(null, [banner('one'), banner('two')])
+  const env = setup([banner('one'), banner('two')])
   env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
   await env.mounted.exposed.value.show(); await settle()
   const image = bannerImage(env.mounted.root, '/one-local'), slider = swiper(env.mounted.root)
@@ -487,7 +503,7 @@ it('pauses on touch and preview, does not open after a swipe, and resumes on clo
 })
 
 it('holds the current banner if the preloaded image fails and still allows a manual retry', async () => {
-  const env = setup(null, [banner('one'), banner('two')])
+  const env = setup([banner('one'), banner('two')])
   env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
   await env.mounted.exposed.value.show(); await settle()
   imageEvent(bannerImage(env.mounted.root, '/one-local'), 'onLoad'); await settle()
@@ -506,7 +522,7 @@ it('holds the current banner if the preloaded image fails and still allows a man
 })
 
 it('retries one failed image and ignores old render events and school responses', async () => {
-  const env = setup(null, [banner('one')])
+  const env = setup([banner('one')])
   await env.mounted.exposed.value.show(); await settle()
   const old = bannerImage(env.mounted.root)
   imageEvent(old, 'onError'); await settle()
@@ -524,7 +540,7 @@ it('retries one failed image and ignores old render events and school responses'
 })
 
 it('preserves the current resource when an earlier banner expires and closes an expired preview', async () => {
-  const env = setup(null, [banner('one', { ends_at: '2026-11-30T04:00:01Z' }), banner('two', { ends_at: '2026-11-30T04:00:03Z' })])
+  const env = setup([banner('one', { ends_at: '2026-11-30T04:00:01Z' }), banner('two', { ends_at: '2026-11-30T04:00:03Z' })])
   env.imagePath.mockImplementation(async (_school, source) => `${source}-local`)
   await env.mounted.exposed.value.show(); await settle()
   const slider = swiper(env.mounted.root)

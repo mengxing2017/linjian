@@ -1,4 +1,4 @@
-export { OperationResources } from './resources'
+export { HomeBanners } from './home-banners'
 export { CustomerConfiguration } from './customer'
 export { OperationFeedback } from './feedback'
 export { OperationServices } from './services'

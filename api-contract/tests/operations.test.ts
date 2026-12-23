@@ -5,7 +5,7 @@ import { createOperationsClient } from '../src/modules/operations'
 import type { HomeEntryConfig } from '../src/modules/operations/home-entries'
 import type { HomePopupEvent } from '../src/modules/operations'
 
-it('reads popup candidates alongside the legacy QR and sends popup events as JSON:API', async () => {
+it('reads popup candidates without a legacy single QR field and sends popup events as JSON:API', async () => {
   const body = JSON.parse(readFileSync(new URL('../fixtures/operations-display-home-popups.json', import.meta.url), 'utf8'))
   const headers = { 'content-type': 'application/vnd.api+json' }
   const transport = vi.fn().mockResolvedValueOnce({ status: 200, headers, body })
@@ -13,7 +13,7 @@ it('reads popup candidates alongside the legacy QR and sends popup events as JSO
   const api = createOperationsClient(createClient(transport))
   const display = await api.display('school')
   expect(display.home_popups?.[0]).toMatchObject({ id: 'notice', style: 'text', publication: 2, reminder: 1 })
-  expect(display.qrcode?.id).toBe('qr')
+  expect(display).not.toHaveProperty('qrcode')
   const event: HomePopupEvent = { event_id: 'event', resource_id: 'notice', publication: 2, attempt_id: 'attempt', entry: 'auto', event_type: 'view' }
   await expect(api.homePopupEvent('school', event)).resolves.toEqual({ id: 'event', accepted: true })
   const request = transport.mock.calls[1][0]
@@ -148,14 +148,9 @@ it('reads a hidden display and sends metric IDs and revisioned deletions as JSON
 })
 it('decodes defaults, customer state and historical feedback without inventing absent metadata', async () => {
   const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/operations-${name}.json`, import.meta.url), 'utf8'))
-  const transport = vi.fn().mockResolvedValueOnce({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: fixture('qrcodes') })
-    .mockResolvedValueOnce({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: fixture('customer') })
+  const transport = vi.fn().mockResolvedValueOnce({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: fixture('customer') })
     .mockResolvedValueOnce({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body: fixture('feedback') })
   const api = createOperationsClient(createClient(transport))
-  const rows = await api.list('school', 'group-qrcodes', { defaults: true, page: 1, size: 20 })
-  expect(rows.items[0]).toMatchObject({ school_id: null, popup_strategy: 'daily', popup_interval_days: 1 })
-  expect(transport.mock.calls[0][0].path).toContain('defaults=true')
-  expect(rows.page?.has_more).toBe(false)
   expect(await api.customer()).toMatchObject({ enabled: false, revision: 0, fallback_asset_id: null })
   expect((await api.feedback('school')).items[0]).toMatchObject({ feedback_type: 'bug_report', submitted_ip: null, state: 'dismissed' })
 })
@@ -186,4 +181,12 @@ it('warns about banner quality without rejecting square or low-resolution artwor
   expect(MAX_HOME_BANNERS).toBe(9)
   expect(homeBannerWarnings({ width: 1500, height: 500, size_bytes: 100000 })).toEqual([])
   expect(homeBannerWarnings({ width: 800, height: 800, size_bytes: 600000 })).toHaveLength(3)
+})
+
+it('rejects the legacy single QR operations display', async () => {
+  const body = JSON.parse(readFileSync(new URL('../fixtures/operations-display.json', import.meta.url), 'utf8'))
+  delete body.data.attributes.home_popups
+  body.data.attributes.qrcode = null
+  const transport = vi.fn().mockResolvedValue({ status: 200, headers: { 'content-type': 'application/vnd.api+json' }, body })
+  await expect(createOperationsClient(createClient(transport)).display('school')).rejects.toThrow('无效的首页运营响应')
 })

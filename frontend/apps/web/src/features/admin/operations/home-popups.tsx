@@ -11,15 +11,14 @@ import { MediaPicker } from './media-picker'
 
 const styles = { text: '文字', poster: '海报', qrcode: '二维码' }
 const strategies = { once: '本次发布仅一次', daily: '每天首次', interval: '每隔 N 天', always: '每次进入均有资格' }
-const strategyLabels = { ...strategies, manual: '旧配置（不自动弹出）' }
+const strategyLabels = { ...strategies, manual: '不自动弹出' }
 const statuses = { draft: '草稿', hidden: '已停用', scheduled: '待生效', expired: '已过期', normal: '展示中' }
-const exclusions: Record<string, string> = { ...statuses, repair: '待修复', asset_unavailable: '素材不可用' }
+const exclusions: Record<string, string> = { ...statuses, asset_unavailable: '素材不可用' }
 const eventLabels = { view: '成功展示', action_click: '动作点击', close: '关闭', asset_failure: '素材失败' }
 const entryLabels = { auto: '自动弹出', announcement: '校园公告', school_group: '校园群' }
 const options = <Key extends string>(labels: Record<Key, string>) => Object.entries(labels).map(([value, label]) => ({ value: value as Key, label: label as string }))
 const localDate = (value: string | null) => value ? new Date(Date.parse(value) - new Date(value).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
 const iso = (value: string) => value ? new Date(value).toISOString() : null
-const legacy = (item?: HomePopupRecord) => [item?.configuration, item?.draft].every(config => !config || config.style === 'qrcode' && config.action.kind === 'none')
 const title = (item: HomePopupRecord) => item.draft?.title ?? item.configuration?.title ?? ''
 const status = (item: HomePopupRecord) => !item.publication ? 'draft' : !item.active ? 'hidden'
   : item.configuration?.starts_at && Date.parse(item.configuration.starts_at) > Date.now() ? 'scheduled'
@@ -37,10 +36,10 @@ export function HomePopups({ school, platformAdmin }: { school?: string; platfor
   const scope = defaults && platformAdmin ? undefined : school
   const readOnly = defaults && !platformAdmin
   const capture = useOperationScope(`${school}:${defaults}`)
-  const generic = (verb: string) => platformAdmin || can(`operation.popup.${verb}`)
-  const allowed = (verb: string, row?: HomePopupRecord) => !readOnly && (generic(verb) || legacy(row) && can(`operation.qrcode.${verb}`))
+  const permitted = (verb: string) => platformAdmin || can(`operation.popup.${verb}`)
+  const allowed = (verb: string) => !readOnly && permitted(verb)
   const query = useQuery({ queryKey: ['linjian', 'home-popups', school, defaults, page, search, filter],
-    enabled: platformAdmin || !!school && (generic('read') || can('operation.qrcode.read')),
+    enabled: platformAdmin || !!school && permitted('read'),
     queryFn: ({ signal }) => api.homePopups(scope, { page, size: 20, search, status: filter, defaults: readOnly }, signal) })
 
   async function run(work: () => Promise<unknown>, refresh = true) {
@@ -80,13 +79,13 @@ export function HomePopups({ school, platformAdmin }: { school?: string; platfor
     <Table<HomePopupRecord> rowKey="id" scroll={{ x: 850 }} loading={query.isFetching} pagination={false} dataSource={query.data?.items ?? []} columns={[
       { title: '名称', render: (_, item) => title(item) },
       { title: '样式', render: (_, item) => styles[(item.draft ?? item.configuration)?.style ?? 'text'] },
-      { title: '状态', render: (_, item) => <Space><Tag>{item.needs_repair ? '待修复' : statuses[status(item)]}</Tag>{item.publication && item.draft ? <Tag>有待发布草稿</Tag> : null}</Space> },
+      { title: '状态', render: (_, item) => <Space><Tag>{statuses[status(item)]}</Tag>{item.publication && item.draft ? <Tag>有待发布草稿</Tag> : null}</Space> },
       { title: '展示频率', render: (_, item) => {
         const strategy = (item.configuration ?? item.draft)?.strategy
         return strategy ? strategyLabels[strategy] : '—'
       } },
       { title: '操作', render: (_, item) => <Space wrap>
-        <Button type="link" onClick={() => setEditing(item)}>{allowed('update', item) ? '编辑' : '查看'}</Button>
+        <Button type="link" onClick={() => setEditing(item)}>{allowed('update') ? '编辑' : '查看'}</Button>
         {item.publication && !readOnly && <Button type="link" disabled={busy} onClick={() => {
           const current = capture()
           void run(async () => {
@@ -94,8 +93,8 @@ export function HomePopups({ school, platformAdmin }: { school?: string; platfor
             if (current()) setStatistics(value)
           }, false)
         }}>统计</Button>}
-        {item.publication && !item.needs_repair && allowed('update', item) && <Button type="link" disabled={busy} onClick={() => void run(() => api.setHomePopupVisibility(scope, item.id, item.revision, !item.active))}>{item.active ? '停用' : '恢复'}</Button>}
-        {allowed('delete', item) && <Button type="link" danger disabled={busy} onClick={() => {
+        {item.publication && allowed('update') && <Button type="link" disabled={busy} onClick={() => void run(() => api.setHomePopupVisibility(scope, item.id, item.revision, !item.active))}>{item.active ? '停用' : '恢复'}</Button>}
+        {allowed('delete') && <Button type="link" danger disabled={busy} onClick={() => {
           const current = capture()
           Modal.confirm({ title: `删除「${title(item)}」？`, content: '删除后停止展示，历史统计保留。', onOk: () => current() ? run(() => api.deleteHomePopup(scope, item.id, item.revision)) : undefined })
         }}>删除</Button>}
@@ -103,8 +102,8 @@ export function HomePopups({ school, platformAdmin }: { school?: string; platfor
     ]} />
     <PaginationControls page={page} more={query.data?.page?.has_more} busy={query.isFetching} subject="首页运营弹窗" change={setPage} />
     {editing !== undefined && <Editor key={`${scope}:${editing?.id ?? 'new'}`} school={scope} item={editing ?? undefined}
-      generic={generic(editing ? 'update' : 'create')} canEdit={editing ? allowed('update', editing) : allowed('create')}
-      canPublish={editing ? allowed('update', editing) || !editing.publication && allowed('create', editing) : allowed('create')}
+      canEdit={editing ? allowed('update') : allowed('create')}
+      canPublish={editing ? allowed('update') || !editing.publication && allowed('create') : allowed('create')}
       onChange={() => void query.refetch()} onClose={() => setEditing(undefined)} />}
 
     <Modal open={!!preview} title="校园公告候选" onCancel={() => setPreview(undefined)} footer={null}>
@@ -128,13 +127,13 @@ export function HomePopups({ school, platformAdmin }: { school?: string; platfor
   </section>
 }
 
-function Editor({ school, item, generic, canEdit, canPublish, onChange, onClose }: {
-  school?: string; item?: HomePopupRecord; generic: boolean; canEdit: boolean; canPublish: boolean; onChange: () => void; onClose: () => void
+function Editor({ school, item, canEdit, canPublish, onChange, onClose }: {
+  school?: string; item?: HomePopupRecord; canEdit: boolean; canPublish: boolean; onChange: () => void; onClose: () => void
 }) {
   const [footer, setFooter] = useState<HTMLDivElement | null>(null)
   const [record, setRecord] = useState(item)
   const [config, setConfig] = useState<HomePopupConfiguration>(() => item?.draft ?? item?.configuration ?? {
-    style: generic ? 'text' : 'qrcode', title: '', content: '', image_asset_id: null, alt: '', action_label: '', action: { kind: 'none' },
+    style: 'text', title: '', content: '', image_asset_id: null, alt: '', action_label: '', action: { kind: 'none' },
     priority: 0, sort_order: 0, starts_at: null, ends_at: null, strategy: 'daily', interval_days: 1,
   })
   const [dirty, setDirty] = useState(!item), [uploading, setUploading] = useState(false), [busy, setBusy] = useState(false)
@@ -147,10 +146,8 @@ function Editor({ school, item, generic, canEdit, canPublish, onChange, onClose 
   const context = record ? 'operation.popup.update' : 'operation.popup.create'
   const action = config.action.kind === 'none' ? 'none' : config.action.page
   const postId = config.action.kind === 'internal_page' ? config.action.object_id : undefined
-  const verb = record ? 'update' : 'create'
-  const artwork = `${generic ? 'operation.popup' : 'operation.qrcode'}.${verb}`
   const artworkRoot = school ? `/api/v1/schools/${school}` : '/api/v1/platform'
-  const posts = useQuery({ queryKey: ['linjian', 'popup-post-options', school, context, postSearch], enabled: !!school && action === 'post' && generic && canEdit,
+  const posts = useQuery({ queryKey: ['linjian', 'popup-post-options', school, context, postSearch], enabled: !!school && action === 'post' && canEdit,
     queryFn: ({ signal }) => api.postOptions(school!, context, postSearch, signal) })
 
   async function write(publish: boolean) {
@@ -177,18 +174,17 @@ function Editor({ school, item, generic, canEdit, canPublish, onChange, onClose 
     {error && <Alert type="error" title={error} />}
     {message && <Alert type="success" title={message} />}
     <Form layout="vertical" disabled={!canEdit || busy}>
-      <Form.Item label="内容样式"><Select aria-label="内容样式" value={config.style} disabled={!generic || !canEdit} options={options(styles)} onChange={style => update({ style, image_asset_id: null })} /></Form.Item>
+      <Form.Item label="内容样式"><Select aria-label="内容样式" value={config.style} disabled={!canEdit} options={options(styles)} onChange={style => update({ style, image_asset_id: null })} /></Form.Item>
       <Form.Item label="标题" required><Input aria-label="标题" value={config.title} maxLength={100} onChange={event => update({ title: event.target.value })} /></Form.Item>
       <Form.Item label="正文" required={config.style === 'text'}><Input.TextArea aria-label="正文" rows={4} maxLength={2000} value={config.content} onChange={event => update({ content: event.target.value })} /></Form.Item>
       {config.style !== 'text' && <Form.Item label={config.style === 'qrcode' ? '二维码图片' : '海报图片'} required>
-        <MediaPicker school={school} context={canEdit ? artwork : `${generic ? 'operation.popup' : 'operation.qrcode'}.read`}
+        <MediaPicker school={school} context={canEdit ? context : 'operation.popup.read'}
           label={config.style === 'qrcode' ? '二维码图片' : '海报图片'} value={config.image_asset_id} qrCode={config.style === 'qrcode'}
           disabled={!canEdit || busy} onChange={image_asset_id => update({ image_asset_id })} onBusyChange={setUploading} />
       </Form.Item>}
       {config.style === 'poster' && <Form.Item label="替代文字" required><Input aria-label="替代文字" maxLength={255} value={config.alt} onChange={event => update({ alt: event.target.value })} /></Form.Item>}
-      <Form.Item label="站内动作"><Select aria-label="站内动作" value={action} disabled={!generic || !canEdit}
+      <Form.Item label="站内动作"><Select aria-label="站内动作" value={action} disabled={!canEdit}
         options={[{ value: 'none', label: '无' }, ...(school ? [{ value: 'post', label: '打开本校公开帖子' }] : [])]}
-        labelRender={({ value, label }) => value === 'feed' ? '旧配置（首页）' : label}
         onChange={value => update({ action: value === 'post' ? { kind: 'internal_page', page: 'post' } : { kind: 'none' } })} /></Form.Item>
       {action === 'post' && <Form.Item label="公开帖子" required><Select aria-label="公开帖子" showSearch filterOption={false} onSearch={setPostSearch} value={postId ?? undefined}
         options={(posts.data?.items ?? []).map(post => ({ value: post.id, label: post.display_label }))}
@@ -224,7 +220,7 @@ function Editor({ school, item, generic, canEdit, canPublish, onChange, onClose 
     <Modal open={preview} footer={null} title={config.title || '弹窗预览'} onCancel={() => setPreview(false)}>
       <p style={{ whiteSpace: 'pre-wrap' }}>{config.content}</p>
       {config.image_asset_id && <img style={{ maxWidth: '100%', maxHeight: 320, objectFit: 'contain' }}
-        src={`${artworkRoot}/resource-artwork/${config.image_asset_id}${school ? `?context=${encodeURIComponent(canEdit ? artwork : artwork.replace(/\.(create|update)$/, '.read'))}` : ''}`} alt={config.alt || config.title} />}
+        src={`${artworkRoot}/resource-artwork/${config.image_asset_id}${school ? `?context=${encodeURIComponent(canEdit ? context : 'operation.popup.read')}` : ''}`} alt={config.alt || config.title} />}
       {action !== 'none' && <Button disabled>{config.action_label || '查看详情'}</Button>}
     </Modal>
   </Drawer>

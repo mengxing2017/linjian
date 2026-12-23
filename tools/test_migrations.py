@@ -16,14 +16,14 @@ def main():
         parser.error('set LINJIAN_POSTGRES_BIN or --bin-dir')
     pg = Path(args.bin_dir).resolve()
     files = sorted(Path('backend/migrations').glob('*.sql'))
-    sql = '\n'.join(p.read_text() for p in files)
+    sql = '\n'.join(f'BEGIN;\n{p.read_text()}\nCOMMIT;' for p in files) + '\n'
     sql += Path('backend/tests/fresh_baseline.sql').read_text()
     sql += Path('backend/tests/source_messages.sql').read_text()
     # -j terminates an input unit on a blank line. Send one SQL statement per
     # unit, preserving dollar-quoted function bodies and explicit transactions.
     sql = re.sub(r'\n\s*\n', '\n', sql)
-    tokens = re.findall(r"\$\$[\s\S]*?\$\$|'(?:''|[^'])*'|--[^\n]*|;|[^;$'\-]+|.", sql)
-    sql = ''.join(';\n\n' if token == ';' else token for token in tokens)
+    tokens = re.finditer(r"(?P<dollar>\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$)[\s\S]*?(?P=dollar)|'(?:''|[^'])*'|--[^\n]*|;|[^;$'\-]+|.", sql)
+    sql = ''.join(';\n\n' if token == ';' else token for token in (match.group() for match in tokens))
 
     with tempfile.TemporaryDirectory(prefix='linjian-sql-') as directory:
         data = Path(directory) / 'data'

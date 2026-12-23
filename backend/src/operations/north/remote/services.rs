@@ -68,7 +68,6 @@ pub(super) fn router() -> Router<Application> {
             get(list_tags),
         )
         .route("/api/v1/service-icons", get(icons::catalog))
-        .route("/api/v1/service-icons/v1/{file}", get(icons::image))
         .route("/api/v1/operation-icons/v2/{file}", get(icons::image_v2))
         .route(
             "/api/v1/schools/{school}/home-shortcuts/post-options",

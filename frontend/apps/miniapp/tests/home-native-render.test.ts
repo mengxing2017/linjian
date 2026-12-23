@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { nativeHome } from './support/native-home'
 
-const emptyDisplay = () => ({ server_time: new Date().toISOString(), banners: [], qrcode: null })
+const emptyDisplay = () => ({ server_time: new Date().toISOString(), banners: [], home_popups: [] })
 
 it('finishes native home activation with an empty display while the display request is still pending', async () => {
   let resolve!: (value: ReturnType<typeof emptyDisplay>) => void

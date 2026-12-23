@@ -137,7 +137,7 @@ function OwnedServices({ school, active }: { school?: string; active: boolean })
       { title: '入口名称', render: (_, row) => String(row.title ?? row.name ?? '') },
       { title: '跳转类型', render: (_, row) => {
         const action = row.action as ShortcutInput['action'] | undefined
-        if (action?.kind === 'internal_page') return action.page === 'post' ? '帖子详情' : '论坛首页（历史目标）'
+        if (action?.kind === 'internal_page') return '帖子详情'
         return action?.kind === 'external' ? '第三方小程序' : '—'
       } },
       { title: '启用状态', render: (_, row) => <Space>
@@ -352,14 +352,12 @@ function ShortcutActionEditor({ action, school, disabled, prefix, feedback, chan
   const [postSearch, setPostSearch] = useState('')
   const postAction = school && action.kind === 'internal_page' && action.page === 'post' ? action : undefined
   const selectedPost = postAction?.object_id ?? null
-  const legacy = action.kind === 'internal_page' && !postAction
   const keyword = postSearch.trim()
   const posts = useQuery({ queryKey: ['linjian', 'service-post-options', school, keyword, selectedPost], enabled: Boolean(postAction), placeholderData: keepPreviousData, queryFn: () => serviceApi.postOptions(school!, keyword, selectedPost) })
   const selectedLabel = posts.data?.items.find(post => post.id === selectedPost)?.display_label
   return <>
     <h3 id={`${prefix}-action`}>{required('点击后打开')}</h3>
-    {legacy && <Alert type="warning" title="此入口使用历史跳转目标，请选择新目标后保存。" />}
-    <Radio.Group role="radiogroup" aria-labelledby={`${prefix}-action`} aria-required {...feedback.aria('action')} name={`${prefix}-destination`} className="service-editor-choices" disabled={disabled} value={legacy || action.kind === 'none' ? undefined : action.kind}
+    <Radio.Group role="radiogroup" aria-labelledby={`${prefix}-action`} aria-required {...feedback.aria('action')} name={`${prefix}-destination`} className="service-editor-choices" disabled={disabled} value={action.kind === 'none' ? undefined : action.kind}
       onChange={event => { setPostSearch(''); change(event.target.value === 'internal_page' ? { kind: 'internal_page', page: 'post', object_id: null } : externalAction()) }}>
       {school && <Radio value="internal_page">帖子详情</Radio>}<Radio value="external">第三方小程序</Radio>
     </Radio.Group>{feedback.hint('action')}

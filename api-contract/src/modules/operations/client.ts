@@ -61,7 +61,11 @@ export function createOperationsClient(c: Client) {
       }),
     submit: (s: string, v: FeedbackInput) =>
       c.requestResource<{ id: string; submitted: boolean }>(`${root(s)}/feedback`, 'POST', v),
-    display: (s: string) => c.requestResource<Display>(`${root(s)}/operations-display`),
+    display: async (s: string) => {
+      const display = await c.requestResource<Display>(`${root(s)}/operations-display`)
+      if (!Array.isArray(display.home_popups) || Object.prototype.hasOwnProperty.call(display, 'qrcode')) throw new Error('无效的首页运营响应')
+      return display
+    },
     homePopups: (school?: string, query: Filters = {}, signal?: Cancellation) => c.requestCollection<HomePopupRecord>(`${popups(school)}${operationsQuery(query)}`, signal),
     homePopupStatistics: (school: string | undefined, id: string) => c.requestResource<HomePopupStatistics>(`${popups(school, id)}/statistics`),
     saveHomePopup: (school: string | undefined, revision: number, configuration: HomePopupConfiguration, id?: string) =>

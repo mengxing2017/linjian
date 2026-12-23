@@ -22,7 +22,8 @@ it('exposes a versioned display tree that references every permission exactly on
 it('provides all current leaves with valid dependencies and separate role defaults', () => {
   const catalog = fixture('school-permission-catalog').data.attributes
   const keys = new Set(catalog.permissions.map((item: { key: string }) => item.key))
-  expect(keys.size).toBe(55)
+  expect(keys.size).toBe(51)
+  expect([...keys]).not.toContain('operation.qrcode.read')
   for (const [kind, allowed] of [['student', true], ['merchant', false]]) {
     expect(catalog.permissions).toContainEqual(expect.objectContaining({
       key: `identity.verification.${kind}.review`, applicable_roles: ['admin'],

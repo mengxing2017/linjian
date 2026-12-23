@@ -13,7 +13,6 @@ export function ServiceIconPicker({ label, value, feedback, hint, disabled, onCh
   const icon = (name: string, override?: IconTone | null) => <OperationIcon
     visual={items.find(item => item.name === name)?.icon_visual}
     tone={override}
-    legacy={<img src={`/api/v1/service-icons/v1/${encodeURIComponent(name)}.png`} alt="" />}
   />
   const renderIcon = (name: string, label: string, override?: IconTone | null) => <Space size={6} className="service-editor-icon-value">{icon(name, override)}{label}</Space>
   const options = Array.from(groups, group => ({ label: group, options: items.filter(icon => icon.group === group).map(icon => ({

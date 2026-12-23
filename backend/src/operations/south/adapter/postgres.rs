@@ -23,7 +23,7 @@ mod transactions;
 use customer_contact::customer;
 use media::{MediaRequest, check_image, check_qr};
 pub use resources::effective_resources;
-use resources::{RESOURCE_VIEW, check_action, effective_resources_with, needle};
+use resources::{check_action, effective_resources_with, needle};
 use transactions::{audit, auth, auth_read, read_transaction, school};
 
 #[derive(Clone)]

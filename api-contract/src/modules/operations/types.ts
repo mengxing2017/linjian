@@ -33,7 +33,6 @@ export interface HomePopupRecord {
   revision: number
   active: boolean
   publication: number | null
-  needs_repair: boolean
   configuration: HomePopupConfiguration | null
   draft: HomePopupConfiguration | null
 }
@@ -62,7 +61,7 @@ export interface HomePopupEvent {
   entry: HomePopupEntry
   event_type: 'view' | 'action_click' | 'close' | 'asset_failure'
 }
-export type Module = 'group-qrcodes' | 'home-banners'
+export type Module = 'home-banners'
 export type FeedbackType = 'product_suggestion' | 'bug_report' | 'other'
 export interface OperationInput {
   revision: number
@@ -81,7 +80,7 @@ export interface OperationResource extends OperationInput {
   id: string
   school_id: string | null
   school_name: string
-  kind: 'qrcode' | 'banner'
+  kind: 'banner'
   image_url: string | null
   views: number
   clicks: number
@@ -127,8 +126,7 @@ export interface Display {
   id: string
   server_time: string
   home_entries: HomeEntryDisplay
-  qrcode: OperationResource | null
-  home_popups?: HomePopupCandidate[]
+  home_popups: HomePopupCandidate[]
   banners: OperationResource[]
   shortcuts: EffectiveService[]
   config_token: string

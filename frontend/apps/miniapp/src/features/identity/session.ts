@@ -144,9 +144,9 @@ export async function logout() {
   } finally {
     if (epoch === credentials.revision) {
       try {
-        const prefix = `linjian:miniapp:group-qrcode:${user}:`
+        const prefixes = [`linjian:miniapp:home-popup:${user}:`, `linjian:miniapp:home-popup:auto:${user}:`]
         for (const key of uni.getStorageInfoSync().keys)
-          if (key.startsWith(prefix)) uni.removeStorageSync(key)
+          if (prefixes.some(prefix => key.startsWith(prefix))) uni.removeStorageSync(key)
       } catch {
         session.error = '本地缓存清理失败'
       }

@@ -11,7 +11,7 @@ import { createServiceNavigation } from './service-navigation'
 import ServiceNavigationPanel from './ServiceNavigationPanel.vue'
 import { displayDenied } from '../../shared/display-snapshots'
 const items = shallowRef<EffectiveService[]>([])
-type Card = Pick<EffectiveService, 'id' | 'title' | 'icon' | 'icon_visual'> & { expires: number }
+type Card = Pick<EffectiveService, 'id' | 'title' | 'icon_visual'> & { expires: number }
 const preview = shallowRef<Card[]>([])
 let snapshot: { scope: string; expires: number; cards: Card[] } | undefined
 let previewTimer: ReturnType<typeof setTimeout> | undefined
@@ -66,8 +66,8 @@ async function show() {
     offset = Number.isFinite(timestamp) ? timestamp - Date.now() : 0
     items.value = data.featured.filter(valid).slice(0, 3)
     const expires = Date.now() + 5 * 60_000
-    snapshot = Number.isFinite(timestamp) ? { scope: displayScope, expires, cards: items.value.map(({ id, title, icon, icon_visual, ends_at }) => ({
-      id, title, icon, icon_visual, expires: ends_at ? Math.min(expires, Date.parse(ends_at) - offset) : expires,
+    snapshot = Number.isFinite(timestamp) ? { scope: displayScope, expires, cards: items.value.map(({ id, title, icon_visual, ends_at }) => ({
+      id, title, icon_visual, expires: ends_at ? Math.min(expires, Date.parse(ends_at) - offset) : expires,
     })) } : undefined
     clearPreview()
     hasServices.value = data.items.length > 0 || items.value.length > 0
@@ -113,10 +113,10 @@ defineExpose({ show, hide, pause, refresh: show })
 </script>
 <template>
   <view><view v-if="error" @tap="show">{{ error }}</view><view v-if="preview.length" class="services-home">
-    <view class="services-grid" aria-label="校园服务"><view v-for="item in preview" :key="item.id" class="service-card" aria-disabled="true"><ServiceIcon :name="item.icon" :visual="item.icon_visual" :label="item.title" /><text class="service-title">{{ item.title }}</text></view></view>
+    <view class="services-grid" aria-label="校园服务"><view v-for="item in preview" :key="item.id" class="service-card" aria-disabled="true"><ServiceIcon :visual="item.icon_visual" :label="item.title" /><text class="service-title">{{ item.title }}</text></view></view>
   </view><view v-else-if="hasServices" class="services-home">
     <view class="services-grid" aria-label="校园服务"><button v-for="item in items" :id="`service-${item.id}`" :key="item.id" class="service-card lj-button--plain" :aria-label="item.title + (item.action.kind === 'external' ? '，第三方小程序' : '')" @tap="open(item)">
-      <ServiceIcon :name="item.icon" :visual="item.icon_visual" :label="item.title" />
+      <ServiceIcon :visual="item.icon_visual" :label="item.title" />
       <text class="service-title">{{ item.title }}{{ item.action.kind === 'external' ? ' ↗' : '' }}</text>
     </button><button class="service-card lj-button--plain" @tap="more"><ServiceIcon name="service" label="更多服务" /><text class="service-title">更多服务</text></button></view>
   </view><ServiceNavigationPanel :navigation="navigation" /></view>

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Select } from 'antd'
 import type { IconTone, IconVisual } from './api'
 import tones from './operation-icon-tones.json'
@@ -7,10 +7,9 @@ import './operation-icon.css'
 const neutral: IconVisual = { version: 2, asset_key: 'fallback', tone: 'slate' }
 const defaultTone = 'default'
 
-export function OperationIcon({ visual, tone, legacy }: { visual?: IconVisual; tone?: IconTone | null; legacy?: ReactNode }) {
+export function OperationIcon({ visual, tone }: { visual?: IconVisual; tone?: IconTone | null }) {
   const [failed, setFailed] = useState('')
   const [fallbackFailed, setFallbackFailed] = useState(false)
-  if (!visual && legacy) return <span className="operation-icon operation-icon-legacy">{legacy}</span>
   const known = visual?.version === 2 && /^[a-z-]+$/.test(visual.asset_key) && Object.hasOwn(tones, visual.tone)
   const usable = known && visual.asset_key !== failed
   const selected = usable ? visual : neutral

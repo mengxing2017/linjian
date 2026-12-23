@@ -7,7 +7,6 @@
       "banners": [],
       "shortcuts": [],
       "customer": { "enabled": false },
-      "qrcode": { "id": "qr", "kind": "qrcode", "title": "校园群", "active": true, "popup_strategy": "daily", "popup_interval_days": 1 },
       "home_popups": [
         {
           "id": "notice", "school_id": "school", "style": "text", "title": "活动公告", "content": "报名开始",

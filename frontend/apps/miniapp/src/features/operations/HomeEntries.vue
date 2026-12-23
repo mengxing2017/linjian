@@ -153,7 +153,7 @@ onUnmounted(() => { if (deadline) globalThis.clearTimeout(deadline); close() })
       <swiper-item v-for="(page, pageIndex) in pages" :key="pageIndex">
         <view class="entry-row">
           <button v-for="item in page" :key="item.id" class="entry-button lj-button--plain" :aria-label="item.title + (item.promoted ? '，推广' : '')" @tap.stop="open(item)">
-            <ServiceIcon namespace="home" :name="item.icon_key" :visual="item.icon_visual" :label="item.title" />
+            <ServiceIcon :visual="item.icon_visual" :label="item.title" />
             <text class="entry-title">{{ item.title }}</text><text v-if="item.promoted" class="promotion">推广</text>
           </button>
         </view>

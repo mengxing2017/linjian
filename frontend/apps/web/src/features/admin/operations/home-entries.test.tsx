@@ -15,14 +15,14 @@ vi.mock('./api', async original => ({
 }))
 vi.mock('./media-picker', () => ({ MediaPicker: () => null }))
 
-const legacy: HomeEntryInput = {
-  id: 'legacy', title: '回到首页', icon_key: 'star', active: false, promoted: false, starts_at: null, ends_at: null,
-  action: { kind: 'internal_page', page: 'feed', object_id: null },
+const draft: HomeEntryInput = {
+  id: 'draft', title: '入口草稿', icon_key: 'star', active: false, promoted: false, starts_at: null, ends_at: null,
+  action: { kind: 'image', asset_id: null, description: '' },
 }
 const entry: HomeEntryInput = {
-  ...legacy, id: 'entry', title: '校园活动', action: { kind: 'mini_program', short_link: 'mp://FixtureToken' },
+  ...draft, id: 'entry', title: '校园活动', action: { kind: 'mini_program', short_link: 'mp://FixtureToken' },
 }
-function snapshot(revision: number, items = [legacy]): Snapshot {
+function snapshot(revision: number, items = [draft]): Snapshot {
   return {
     id: 'school', server_time: '2026-12-16T02:00:00Z', config: { revision, carousel: { autoplay: true, interval_seconds: 5 }, items },
     display_statuses: Object.fromEntries(items.map(item => [item.id, item.active ? 'displaying' : 'not_displayed'])),
@@ -57,11 +57,10 @@ it('does not load management data with old school grants', () => {
 })
 
 it('saves a single stopped entry and runs enable and stop independently', async () => {
-  vi.mocked(operationsApi.createHomeEntry).mockImplementation(async (_school, _revision, item) => snapshot(2, [legacy, item]))
-  vi.mocked(operationsApi.setHomeEntryStatus).mockImplementation(async (_school, id, revision, active) => snapshot(revision + 1, [legacy, { ...entry, id, active }]))
+  vi.mocked(operationsApi.createHomeEntry).mockImplementation(async (_school, _revision, item) => snapshot(2, [draft, item]))
+  vi.mocked(operationsApi.setHomeEntryStatus).mockImplementation(async (_school, id, revision, active) => snapshot(revision + 1, [draft, { ...entry, id, active }]))
   mount()
   expect(await screen.findByRole('columnheader', { name: '展示状态' })).toBeTruthy()
-  expect(screen.getByText('首页目标已停用')).toBeTruthy()
   expect(screen.queryByRole('button', { name: '发布列表' })).toBeNull()
   click('新增入口')
   const drawer = within(await screen.findByRole('dialog'))
@@ -107,21 +106,21 @@ it('keeps the edit on conflict and retries with the refreshed revision', async (
 })
 
 it('sorts the full list while the table is filtered and previews the saved snapshot', async () => {
-  vi.mocked(operationsApi.homeEntries).mockResolvedValue(snapshot(1, [legacy, entry]))
-  const sorted = snapshot(2, [entry, legacy])
+  vi.mocked(operationsApi.homeEntries).mockResolvedValue(snapshot(1, [draft, entry]))
+  const sorted = snapshot(2, [entry, draft])
   vi.mocked(operationsApi.orderHomeEntries).mockResolvedValue(sorted)
   vi.mocked(operationsApi.previewHomeEntries).mockResolvedValue({ id: 'school', revision: 2, carousel: sorted.config.carousel, items: [] })
   mount()
   await screen.findByText(entry.title)
   fireEvent.change(screen.getByRole('textbox', { name: '搜索入口名称' }), { target: { value: entry.title } })
-  expect(screen.queryByText(legacy.title)).toBeNull()
+  expect(screen.queryByText(draft.title)).toBeNull()
   click('调整顺序')
   const drawer = within(await screen.findByRole('dialog'))
-  expect(drawer.getByText(/回到首页/)).toBeTruthy()
+  expect(drawer.getByRole('button', { name: `下移 ${draft.title}` })).toBeTruthy()
   click(`上移 ${entry.title}`)
   click('保存')
   expect(await screen.findByText('顺序已保存')).toBeTruthy()
-  expect(operationsApi.orderHomeEntries).toHaveBeenCalledWith('school', 1, [entry.id, legacy.id])
+  expect(operationsApi.orderHomeEntries).toHaveBeenCalledWith('school', 1, [entry.id, draft.id])
   click('首页预览')
   expect(await screen.findByText('该时段暂无可展示入口')).toBeTruthy()
   expect(operationsApi.previewHomeEntries).toHaveBeenCalledWith('school', sorted.config, '2026-12-16T10:00:00+08:00', expect.anything())

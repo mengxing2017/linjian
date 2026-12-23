@@ -1,14 +1,13 @@
 import { MAX_HOME_BANNERS, type OperationResource } from './api'
 
-const PREFIX = 'linjian:miniapp:home-banners:v1:'
-const VERSION = 1
+const PREFIX = 'linjian:miniapp:home-banners:v2:'
+const VERSION = 2
 
 function validAction(action: unknown): action is OperationResource['action'] {
   if (!action || typeof action !== 'object') return false
   const value = action as { kind?: unknown; page?: unknown; object_id?: unknown }
   if (value.kind === 'none') return true
-  if (value.kind !== 'internal_page' || (value.page !== 'feed' && value.page !== 'post')) return false
-  return value.object_id === undefined || value.object_id === null || typeof value.object_id === 'string'
+  return value.kind === 'internal_page' && value.page === 'post' && typeof value.object_id === 'string'
 }
 
 function validBanner(value: unknown): value is OperationResource {

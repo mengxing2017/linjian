@@ -78,7 +78,7 @@ mod tests {
     use crate::operations::domain::{home_entries, services};
 
     #[test]
-    fn all_legacy_icon_keys_resolve_to_visible_v2_assets() {
+    fn all_catalog_icon_keys_resolve_to_visible_v2_assets() {
         assert_eq!(INDEX.home.len(), home_entries::icons().count());
         assert_eq!(INDEX.service.len(), services::icons::catalog().count());
         for (key, visual) in home_entries::icons()

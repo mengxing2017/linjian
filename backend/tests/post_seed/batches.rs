@@ -615,7 +615,7 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
         linjian_api::media::config::Config::local(directory.clone()),
     )
     .unwrap();
-    migration::import(&target, &snapshot, false, &files)
+    migration::import(&target, &snapshot, None, &files)
         .await
         .unwrap();
     let restored = migration::export(&target, &files).await.unwrap();
