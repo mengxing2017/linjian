@@ -3,6 +3,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const SPLIT_CONTEXTS: &[&str] = &[
+    "community",
+    "content_publication",
+    "direct_messages",
+    "identity",
+    "miniapp_users",
+    "operations",
+    "outbox",
+    "schools",
+    "source_access",
+    "statistics",
+    "verifications",
+];
+
 fn rust_sources(path: &Path) -> Vec<PathBuf> {
     if path.is_file() {
         return vec![path.to_path_buf()];
@@ -53,14 +67,13 @@ fn production_module_entries_only_declare_and_reexport() {
 
 #[test]
 fn governed_domains_do_not_depend_on_transport_or_adapters() {
-    for context in [
-        "community",
-        "identity",
-        "statistics",
-        "operations",
-        "direct_messages",
-    ] {
-        for path in rust_sources(&source_root().join(context).join("domain")) {
+    for context in SPLIT_CONTEXTS {
+        let root = source_root().join(context);
+        for path in [root.join("domain.rs"), root.join("domain")]
+            .iter()
+            .filter(|path| path.exists())
+            .flat_map(|path| rust_sources(path))
+        {
             let source = fs::read_to_string(&path).unwrap();
             for forbidden in [
                 "axum::",
@@ -81,14 +94,7 @@ fn governed_domains_do_not_depend_on_transport_or_adapters() {
 
 #[test]
 fn governed_north_layers_use_ports_instead_of_concrete_repositories() {
-    for context in [
-        "audit",
-        "identity",
-        "community",
-        "operations",
-        "statistics",
-        "direct_messages",
-    ] {
+    for context in SPLIT_CONTEXTS.iter().copied().chain(["audit"]) {
         for layer in ["local", "remote"] {
             let base = source_root().join(context).join("north");
             for path in [base.join(format!("{layer}.rs")), base.join(layer)] {
@@ -96,8 +102,15 @@ fn governed_north_layers_use_ports_instead_of_concrete_repositories() {
                     continue;
                 }
                 for path in rust_sources(&path) {
+                    if context == "miniapp_users" && path.ends_with("north/local/phone.rs") {
+                        continue;
+                    }
                     let source = fs::read_to_string(&path).unwrap();
-                    for forbidden in ["sqlx::", "adapter::", "PgPool", "PgConnection"] {
+                    let forbidden = ["sqlx::", "adapter::", "PgPool", "PgConnection", "reqwest::"];
+                    for forbidden in forbidden
+                        .into_iter()
+                        .chain((layer == "remote").then_some("south::"))
+                    {
                         assert!(
                             !source.contains(forbidden),
                             "{} depends on {forbidden}",
@@ -106,6 +119,69 @@ fn governed_north_layers_use_ports_instead_of_concrete_repositories() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn split_local_entrypoints_only_declare_and_reexport() {
+    for context in SPLIT_CONTEXTS {
+        let path = source_root().join(context).join("north/local.rs");
+        let source = fs::read_to_string(&path)
+            .unwrap()
+            .replace("#[cfg(test)]", "");
+        for line in source
+            .split(';')
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+        {
+            assert!(
+                line.starts_with("mod ")
+                    || line.starts_with("pub mod ")
+                    || line.starts_with("pub(crate) mod ")
+                    || line.starts_with("pub use "),
+                "{} contains implementation: {line}",
+                path.display(),
+            );
+        }
+    }
+}
+
+#[test]
+fn split_services_do_not_expose_their_stores() {
+    for context in SPLIT_CONTEXTS {
+        for path in rust_sources(&source_root().join(context).join("north/local")) {
+            let source = fs::read_to_string(&path).unwrap();
+            for token in ["pub fn store(", "(pub R)"] {
+                assert!(
+                    !source.contains(token),
+                    "{} contains {token}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn operations_and_direct_messages_do_not_restore_context_wide_dispatch() {
+    for (context, domain_entry, legacy_dispatch) in [
+        ("operations", "domain.rs", "pub enum Command {"),
+        ("direct_messages", "domain/model.rs", "pub enum Operation {"),
+    ] {
+        let root = source_root().join(context);
+        for (file, forbidden) in [
+            ("north/local.rs", "fn execute("),
+            ("south/port.rs", "pub trait Store:"),
+            (domain_entry, legacy_dispatch),
+        ] {
+            let path = root.join(file);
+            let source = fs::read_to_string(&path).unwrap();
+            assert!(
+                !source.contains(forbidden),
+                "{} contains {forbidden}",
+                path.display()
+            );
         }
     }
 }

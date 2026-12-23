@@ -6,6 +6,7 @@ mod operations_fixture;
 mod pool_governance;
 mod post_audience;
 mod post_read_cache;
+mod source_bindings;
 mod user_profiles;
 mod verification_review;
 mod write_locking;
