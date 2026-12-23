@@ -580,9 +580,12 @@ it('shows known activity zero and hides the CSV action from a read-only school a
   })
   const report = activityReport()
   const zeros = { ...report.summary, active_users: 0, registered_participants: 0, participation_rate: null }
-  vi.mocked(statisticsApi.report).mockResolvedValue({ ...report, summary: zeros, period: 'day', granularity: 'hour', buckets: [{ ...report.buckets[0], metrics: zeros }] })
+  vi.mocked(statisticsApi.report).mockResolvedValue({ ...report, coverage: { ...report.coverage, activity_status: 'complete' }, summary: zeros, period: 'day', granularity: 'hour', buckets: [{ ...report.buckets[0], metrics: zeros }] })
   show(false, '&statistics_period=day&statistics_date=2026-11-16', 'activity')
   expect(await screen.findByText('所选期间可用指标均为 0。')).toBeTruthy()
+  expect(screen.getAllByText('本期无记录')).toHaveLength(2)
+  expect(screen.queryByText('本期汇总不可用')).toBeNull()
+  expect(screen.queryByText('活跃采集起点尚未确认')).toBeNull()
   fireEvent.click(screen.getByRole('radio', { name: '参与率' }))
   expect(screen.getByText('本期访问活跃为 0，参与率不可用。')).toBeTruthy()
   fireEvent.click(screen.getByText('周期明细与导出'))
