@@ -12,15 +12,39 @@ pub(super) async fn coverage(
     )
     .fetch_one(&mut **tx)
     .await?;
-    // Explicitly verified client deployment is necessary before claiming complete access coverage.
-    let activity_start:Option<DateTime<Utc>>=sqlx::query_scalar("SELECT min(start_at) FROM statistics_coverage WHERE family='activity' AND status='complete' AND end_at IS NULL").fetch_one(&mut **tx).await?;
+    let verified_activity_start:Option<DateTime<Utc>>=sqlx::query_scalar("SELECT min(start_at) FROM statistics_coverage WHERE family='activity' AND status='complete' AND end_at IS NULL").fetch_one(&mut **tx).await?;
     let retained_from:DateTime<Utc>=sqlx::query_scalar("SELECT date_trunc('month',now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai' - make_interval(months=>$1)").bind(retention).fetch_one(&mut **tx).await?;
-    let activity_start = activity_start.map(|start| start.max(retained_from));
     let runs=sqlx::query("SELECT started_at,sealed_at,heartbeat_at,closed_at,failed FROM statistics_activity_runs WHERE closed_at IS NULL OR closed_at>=$1 ORDER BY started_at").bind(retained_from).fetch_all(&mut **tx).await?;
-    let mut activity_end = None;
+    let empty_prefix = if verified_activity_start.is_none() && !unknown_time {
+        sqlx::query_scalar::<_, DateTime<Utc>>(
+            "WITH first_run AS (
+                SELECT coalesce(min(started_at),$1) AS until FROM statistics_activity_runs
+             )
+             SELECT until FROM first_run
+             WHERE EXISTS(SELECT 1 FROM statistics_coverage WHERE family='registration'
+                        AND status='complete' AND end_at IS NULL AND reason='fresh_database')
+                AND NOT EXISTS(SELECT 1 FROM statistics_coverage WHERE family='registration'
+                        AND status<>'complete' AND start_at<until AND coalesce(end_at,$1)>start_at)
+                AND NOT EXISTS(SELECT 1 FROM statistics_registrations WHERE registered_at<until)
+                AND NOT EXISTS(SELECT 1 FROM miniapp_users u JOIN accounts a ON a.id=u.account_id
+                        WHERE a.account_kind='ordinary' AND u.created_at<until)
+                AND NOT EXISTS(SELECT 1 FROM statistics_activity_events WHERE occurred_at<until)",
+        )
+        .bind(now)
+        .fetch_optional(&mut **tx)
+        .await?
+    } else {
+        None
+    };
+    let activity_start = verified_activity_start
+        .or_else(|| empty_prefix.map(|_| DateTime::UNIX_EPOCH))
+        .map(|start| start.max(retained_from));
+    let mut activity_end = empty_prefix;
     let mut live_through = None;
     let mut gaps = Vec::new();
-    let mut previous_end = activity_start;
+    let mut previous_end = empty_prefix
+        .map(|end| end.max(retained_from))
+        .or(activity_start);
     for r in runs {
         let start: DateTime<Utc> = r.get("started_at");
         let sealed: DateTime<Utc> = r.get("sealed_at");
