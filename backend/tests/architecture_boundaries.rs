@@ -17,6 +17,17 @@ const SPLIT_CONTEXTS: &[&str] = &[
     "verifications",
 ];
 
+const SPLIT_POSTGRES_CONTEXTS: &[&str] = &[
+    "content_publication",
+    "direct_messages",
+    "identity",
+    "miniapp_users",
+    "operations",
+    "outbox",
+    "source_access",
+    "verifications",
+];
+
 fn rust_sources(path: &Path) -> Vec<PathBuf> {
     if path.is_file() {
         return vec![path.to_path_buf()];
@@ -177,6 +188,50 @@ fn operations_and_direct_messages_do_not_restore_context_wide_dispatch() {
         ] {
             let path = root.join(file);
             let source = fs::read_to_string(&path).unwrap();
+            assert!(
+                !source.contains(forbidden),
+                "{} contains {forbidden}",
+                path.display()
+            );
+        }
+    }
+}
+
+#[test]
+fn split_postgres_entrypoints_do_not_execute_use_cases() {
+    for context in SPLIT_POSTGRES_CONTEXTS {
+        let path = source_root()
+            .join(context)
+            .join("south/adapter/postgres.rs");
+        let source = fs::read_to_string(&path).unwrap().to_ascii_lowercase();
+        for forbidden in [
+            "async fn ",
+            "sqlx::query",
+            "include_str!",
+            ".begin(",
+            ".commit(",
+            "select ",
+            "insert into ",
+            "delete from ",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{} contains {forbidden}",
+                path.display()
+            );
+        }
+    }
+}
+
+#[test]
+fn direct_message_postgres_uses_scoped_commands_only() {
+    let root = source_root().join("direct_messages/south/adapter");
+    for path in [root.join("postgres.rs"), root.join("postgres")]
+        .iter()
+        .flat_map(|path| rust_sources(path))
+    {
+        let source = fs::read_to_string(&path).unwrap();
+        for forbidden in ["enum Operation", "Operation::", "fn execute("] {
             assert!(
                 !source.contains(forbidden),
                 "{} contains {forbidden}",
