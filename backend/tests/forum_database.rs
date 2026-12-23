@@ -163,6 +163,48 @@ async fn file_coordination_keeps_the_pool_slot_and_reuses_a_single_connection() 
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
+async fn fresh_baseline_rejects_nonempty_schema_and_incompatible_ledger() {
+    let admin = PgPool::connect(
+        &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
+    )
+    .await
+    .unwrap();
+    let schema = format!("forum_refuse_{}", Uuid::new_v4().simple());
+    let pool = isolated(&admin, &schema).await;
+    sqlx::raw_sql("CREATE TABLE existing_data(value int); INSERT INTO existing_data VALUES (7)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(matches!(database::migrate(&pool).await,
+        Err(sqlx::migrate::MigrateError::ExecuteMigration(error, 1)) if error.to_string().contains("requires an empty schema")));
+    sqlx::query("INSERT INTO _sqlx_migrations(version, description, success, checksum, execution_time) VALUES (1, 'old identity migration', true, '\\x01', 0)")
+        .execute(&pool).await.unwrap();
+    assert!(matches!(
+        database::migrate(&pool).await,
+        Err(sqlx::migrate::MigrateError::VersionMismatch(1))
+    ));
+    assert_eq!(
+        sqlx::query_scalar::<_, i32>("SELECT value FROM existing_data")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        7
+    );
+    assert!(
+        !sqlx::query_scalar::<_, bool>("SELECT to_regclass('application_metadata') IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&admin)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn fresh_baseline_initializes_once_with_current_constraints() {
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
