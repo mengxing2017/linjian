@@ -1,5 +1,11 @@
 use super::super::south::adapter::postgres::Repository;
 use crate::business::{Error, Result, require};
+
+impl crate::identity::south::port::MiniappIdentityProvider for Service {
+    async fn exchange(&self, code: &str) -> Result<(String, String)> {
+        self.wechat_identity(code).await
+    }
+}
 #[derive(Clone)]
 pub struct Service {
     pub repository: Repository,

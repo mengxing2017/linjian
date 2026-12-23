@@ -25,12 +25,7 @@ fn cached(response: ApiResponse, value: &'static str) -> Response {
 }
 
 async fn public_read(State(app): State<Application>, headers: HeaderMap) -> Result<Response> {
-    let settings = app.site.public().await?;
-    let bytes = serde_json::to_vec(&settings).map_err(|_| crate::business::Error::Unavailable)?;
-    let etag = format!(
-        "\"{}\"",
-        crate::media::south::adapter::filesystem::digest(&bytes)
-    );
+    let (settings, etag) = app.site.public_with_etag().await?;
     let mut response = if matches_etag(&headers, &etag) {
         (
             StatusCode::NOT_MODIFIED,

@@ -1,6 +1,25 @@
 use crate::business::{Result, require, text};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+pub struct CommandOutcome {
+    pub response: serde_json::Value,
+    pub login: Option<LoginActivity>,
+}
+
+pub struct LoginActivity {
+    pub account: Uuid,
+    pub school: Uuid,
+    pub event: Uuid,
+}
+
+impl From<serde_json::Value> for CommandOutcome {
+    fn from(response: serde_json::Value) -> Self {
+        Self {
+            response,
+            login: None,
+        }
+    }
+}
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Acceptance {

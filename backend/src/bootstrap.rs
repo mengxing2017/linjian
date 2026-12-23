@@ -71,6 +71,10 @@ impl Options {
 }
 #[derive(Clone)]
 pub struct Application {
+    pub content_publication: crate::content_publication::north::local::Service,
+    pub source_access: crate::source_access::north::local::Service,
+    pub outbox: crate::outbox::north::local::Service,
+    pub miniapp_users: crate::miniapp_users::north::local::Service,
     pub direct_messages: crate::direct_messages::north::local::Service<
         crate::direct_messages::south::adapter::postgres::Repository,
     >,
@@ -119,15 +123,28 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
     let post_read_cache = options.post_read_cache.clone();
     let files = options.files.clone();
     let admin_captcha = options.admin_captcha.clone();
+    let activity = crate::statistics::south::adapter::recorder::Recorder::new(
+        options.statistics.queue_capacity,
+    );
+    let activity_sink = crate::statistics::north::local::Activity::new(activity.clone());
     Application {
+        content_publication: crate::content_publication::north::local::Service(
+            crate::content_publication::south::adapter::postgres::Repository(pool.clone()),
+        ),
+        source_access: crate::source_access::north::local::Service(pool.clone()),
+        outbox: crate::outbox::north::local::Service(pool.clone()),
+        miniapp_users: crate::miniapp_users::north::local::Service(
+            crate::miniapp_users::south::adapter::postgres::Repository(pool.clone()),
+        ),
         direct_messages: crate::direct_messages::north::local::Service(
             crate::direct_messages::south::adapter::postgres::Repository(pool.clone()),
         ),
         operations: crate::operations::north::local::Service(
             crate::operations::south::adapter::postgres::Repository(pool.clone(), files.clone()),
         ),
-        onboarding: crate::onboarding::north::local::Service(
+        onboarding: crate::onboarding::north::local::Service::new(
             crate::onboarding::south::adapter::postgres::Repository(pool.clone()),
+            activity_sink.clone(),
         ),
         legal_documents: crate::legal_documents::north::local::Service(
             crate::legal_documents::south::adapter::postgres::Repository(pool.clone()),
@@ -154,10 +171,9 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
                 options.statistics.clone(),
             ),
             options.statistics.concurrency,
+            activity_sink.clone(),
         ),
-        activity: crate::statistics::south::adapter::recorder::Recorder::new(
-            options.statistics.queue_capacity,
-        ),
+        activity,
         system: SystemService::new(PostgresReadiness::new(pool.clone())),
         options,
         lifecycle: crate::identity::north::local::lifecycle::Service(
@@ -189,11 +205,12 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
             cipher: crate::miniapp_users::south::adapter::phone_cipher::PhoneCipher::from_env()
                 .ok(),
         },
-        community_avatars: crate::community::north::local::Service(
+        community_avatars: crate::community::north::local::Service::new(
             crate::community::south::adapter::postgres::AuthorAvatarRepository(
                 pool.clone(),
                 files.clone(),
             ),
+            activity_sink.clone(),
         ),
         post_seeds: crate::community::north::local::post_seed::Service(
             crate::community::south::adapter::postgres::post_seed::Repository(
@@ -201,11 +218,12 @@ pub fn build_application(pool: PgPool, options: Options) -> Application {
                 files.clone(),
             ),
         ),
-        community: crate::community::north::local::Service(
+        community: crate::community::north::local::Service::new(
             crate::community::south::adapter::postgres::Repository::with_post_cache(
                 pool.clone(),
                 post_read_cache,
             ),
+            activity_sink,
         ),
         integrations: crate::integrations::north::local::Service::new(pool.clone()),
         media: crate::media::north::local::Service(

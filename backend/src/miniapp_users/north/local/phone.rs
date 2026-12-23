@@ -20,6 +20,14 @@ pub struct Service<
 }
 
 impl<Store: PhoneBindingStore, Provider: PhoneProvider> Service<Store, Provider> {
+    pub async fn current(&self, actor: &Actor) -> Result<PhoneBinding> {
+        self.store.phone_binding(actor).await
+    }
+
+    pub async fn revoke(&self, actor: &Actor, revision: i64) -> Result<PhoneBinding> {
+        self.store.revoke_phone(actor, revision).await
+    }
+
     pub async fn bind(&self, actor: &Actor, input: BindPhoneInput) -> Result<PhoneBinding> {
         if actor.is_admin_browser() {
             return Err(Error::Forbidden);

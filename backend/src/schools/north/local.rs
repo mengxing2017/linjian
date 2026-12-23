@@ -23,6 +23,41 @@ impl<R: Store> Service<R> {
 }
 
 impl Service<Repository> {
+    pub async fn search(
+        &self,
+        actor: &Actor,
+        query: &super::super::domain::profile::SchoolQuery,
+        platform: bool,
+    ) -> Result<Vec<Value>> {
+        self.0.search_schools(actor, query, platform).await
+    }
+
+    pub async fn detail(&self, actor: &Actor, school: Uuid) -> Result<Value> {
+        let school_view = self.0.school_detail(actor, school).await?;
+        if actor.is_admin_browser() && actor.has_permission(school, "school.profile.read") {
+            serde_json::to_value(school_view).map_err(|_| crate::business::Error::Unavailable)
+        } else {
+            Ok(school_view.directory())
+        }
+    }
+
+    pub async fn branding(
+        &self,
+        school: Uuid,
+        slot: &str,
+        files: crate::media::south::adapter::filesystem::Files,
+    ) -> Result<(String, Vec<u8>)> {
+        self.0.branding(school, slot, files).await
+    }
+
+    pub async fn create_profile(
+        &self,
+        actor: &Actor,
+        input: Value,
+    ) -> Result<super::super::domain::profile::SchoolView> {
+        self.0.save_school(actor, None, input).await
+    }
+
     pub async fn create(
         &self,
         a: &Actor,

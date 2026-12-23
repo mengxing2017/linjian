@@ -43,6 +43,10 @@ pub struct ConnectionSettings {
 #[derive(Clone)]
 pub struct Service(pub PgPool);
 impl Service {
+    pub async fn bindings(&self, actor: &Actor, school: Uuid) -> Result<SchoolRouteSettings> {
+        Repository(self.0.clone()).bindings(actor, school).await
+    }
+
     pub async fn list(&self, a: &Actor) -> Result<ConnectionSettings> {
         ensure(a.platform_admin, "forbidden")?;
         let config = ConnectionConfig::from_env()?;

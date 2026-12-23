@@ -1,4 +1,3 @@
-use super::local::Service;
 use crate::{
     bootstrap::Application,
     business::{Actor, Page, Result},
@@ -17,7 +16,7 @@ async fn list(
     Path(s): Path<Uuid>,
     Query(page): Query<Page>,
 ) -> Result<ApiResponse> {
-    let rows = Service(a.pool).list(&actor, s, page.clone()).await?;
+    let rows = a.outbox.list(&actor, s, page.clone()).await?;
     Ok(collection("source-outbox", rows, &page))
 }
 async fn detail(
@@ -27,7 +26,7 @@ async fn detail(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "source-outbox",
-        Service(a.pool).detail(&actor, s, id).await?,
+        a.outbox.detail(&actor, s, id).await?,
     ))
 }
 async fn replay(
@@ -36,7 +35,7 @@ async fn replay(
     Path((s, id)): Path<(Uuid, Uuid)>,
     input: Input,
 ) -> Result<ApiResponse> {
-    Service(a.pool)
+    a.outbox
         .replay(
             &actor,
             s,
@@ -53,7 +52,7 @@ async fn terminate(
     Path((school, id)): Path<(Uuid, Uuid)>,
     input: Input,
 ) -> Result<ApiResponse> {
-    Service(app.pool)
+    app.outbox
         .terminate(
             &actor,
             school,

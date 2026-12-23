@@ -8,6 +8,25 @@ use serde_json::Value;
 use uuid::Uuid;
 
 impl<R: PostCommands + ContentPolicy> Service<R> {
+    pub async fn create_post(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        input: PostInput,
+    ) -> Result<Value> {
+        let result = self.post(actor, school, None, input).await?;
+        if !actor.is_admin_browser() {
+            self.1.record(
+                actor.id,
+                Some(school),
+                "post_create",
+                None,
+                result["id"].as_str().and_then(|id| id.parse().ok()),
+            );
+        }
+        Ok(result)
+    }
+
     pub async fn post(&self, a: &Actor, s: Uuid, id: Option<Uuid>, v: PostInput) -> Result<Value> {
         a.authorize(s, "member")?;
         let v = v.normalized()?;

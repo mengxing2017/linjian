@@ -158,7 +158,7 @@ async fn serve_inner(
     let import_cleanup =
         crate::community::south::adapter::postgres::Repository::new(application.pool.clone());
     let media_cleanup = application.media.0.clone();
-    let onboarding_cleanup = application.onboarding.0.clone();
+    let onboarding_cleanup = application.onboarding.clone();
     let direct_message_cleanup = application.direct_messages.clone();
     let session_cleanup = application.identity.0.clone();
     let lifecycle_cleanup = application.identity.0.clone();

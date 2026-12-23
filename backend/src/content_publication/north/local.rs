@@ -1,14 +1,23 @@
 use crate::{
-    business::Result,
+    business::{Actor, Result},
     content_publication::{
-        domain::{Failure, Policy},
+        domain::{Failure, Policy, Retry},
         south::{
             adapter::postgres::Repository,
-            port::{MiniappLinkProvider, PreparationStore},
+            port::{MiniappLinkProvider, PreparationStore, RetryStore},
         },
     },
 };
 use sqlx::PgPool;
+use uuid::Uuid;
+#[derive(Clone)]
+pub struct Service<R: RetryStore = Repository>(pub R);
+impl<R: RetryStore> Service<R> {
+    pub async fn retry(&self, actor: &Actor, school: Uuid, id: Uuid, input: Retry) -> Result<()> {
+        self.0.retry(actor, school, id, input).await
+    }
+}
+
 #[derive(Clone)]
 pub struct Worker {
     pub store: Repository,

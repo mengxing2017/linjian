@@ -12,7 +12,7 @@ use crate::{
         },
     },
     onboarding::{
-        domain::{Command, RegistrationAvatar, profile_hash},
+        domain::{Command, CommandOutcome, LoginActivity, RegistrationAvatar, profile_hash},
         south::port::Store,
     },
 };
@@ -71,7 +71,8 @@ impl Store for Repository {
                     profile: None,
                 },
             )
-            .await?;
+            .await?
+            .response;
         if let Some(profile) = result
             .get_mut("registration_profile")
             .and_then(Value::as_object_mut)
@@ -87,7 +88,7 @@ impl Store for Repository {
     async fn schools(&self, query: &str, page: i64) -> Result<Vec<Value>> {
         Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',name,'short_name',short_name,'province',province,'city',city) FROM schools WHERE active AND ($1='' OR strpos(lower(name||' '||short_name||' '||province||' '||city),lower($1))>0) ORDER BY name,id LIMIT 20 OFFSET $2").bind(query).bind((page-1)*20).fetch_all(&self.0).await?)
     }
-    async fn command(&self, action: &str, input: Command) -> Result<Value> {
+    async fn command(&self, action: &str, input: Command) -> Result<CommandOutcome> {
         require(
             action == "complete" || input.profile.is_none(),
             "资料只能在完成入驻时提交",
@@ -152,7 +153,7 @@ impl Store for Repository {
         if action == "cancel" {
             sqlx::query("UPDATE miniapp_onboarding_attempts SET cancelled=true,result=NULL WHERE token_hash=$1").bind(hash(&input.ticket)).execute(&mut *transaction).await?;
             transaction.commit().await?;
-            return Ok(json!({"state":"cancelled"}));
+            return Ok(json!({"state":"cancelled"}).into());
         }
         if attempt.get::<bool, _>("completed") {
             if action == "complete"
@@ -187,7 +188,21 @@ impl Store for Repository {
             if !session_valid {
                 return Err(Error::Unauthorized);
             }
-            return Ok(value);
+            let login = if action == "complete" {
+                Some(LoginActivity {
+                    account: account.ok_or(Error::Unauthorized)?,
+                    school: attempt
+                        .get::<Option<Uuid>, _>("completion_school")
+                        .ok_or(Error::Unauthorized)?,
+                    event: input.request_key.ok_or(Error::Conflict)?,
+                })
+            } else {
+                None
+            };
+            return Ok(CommandOutcome {
+                response: value,
+                login,
+            });
         }
         sqlx::query("SELECT id FROM legal_document_catalog FOR SHARE")
             .execute(&mut *transaction)
@@ -328,7 +343,14 @@ impl Store for Repository {
             sqlx::query("UPDATE miniapp_onboarding_attempts SET completed=true,completion_key=$2,result=$3,result_expires_at=now()+interval '2 minutes',completion_school=$4,completion_profile_hash=$5 WHERE token_hash=$1").bind(hash(&input.ticket)).bind(key.to_string()).bind(result_cipher::encrypt(&input.ticket,&result)?).bind(school).bind(submitted_profile_hash).execute(&mut *transaction).await?;
             sqlx::query("INSERT INTO audit_events(id,actor_id,school_id,action,detail) VALUES($1,$2,$3,'onboarding.complete','{}')").bind(Uuid::now_v7()).bind(account).bind(school).execute(&mut *transaction).await?;
             transaction.commit().await?;
-            return Ok(result);
+            return Ok(CommandOutcome {
+                response: result,
+                login: Some(LoginActivity {
+                    account,
+                    school,
+                    event: key,
+                }),
+            });
         }
         let registration_profile = if !previous {
             let saved_key: Option<String> = if let Some(id) = account {
@@ -349,7 +371,7 @@ impl Store for Repository {
         };
         let result = json!({"registration_profile":registration_profile,"state":if covered {"school_required"} else {"consent_required"},"ticket":input.ticket,"documents":documents,"accepted":accepted,"first_login":!previous,"school_id":bound,"expires_at":attempt.get::<chrono::DateTime<chrono::Utc>,_>("expires_at")});
         transaction.commit().await?;
-        Ok(result)
+        Ok(result.into())
     }
 }
 impl Repository {

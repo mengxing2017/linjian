@@ -55,14 +55,7 @@ pub(super) async fn create(
     input_document: Input,
 ) -> Result<ApiResponse> {
     let v = input_document.decode::<CreatePostInput>("posts")?.into();
-    let result = a.community.post(&actor, s, None, v).await?;
-    a.activity.event(
-        &actor,
-        Some(s),
-        "post_create",
-        None,
-        result["id"].as_str().and_then(|id| id.parse().ok()),
-    );
+    let result = a.community.create_post(&actor, s, v).await?;
     Ok(resource(
         "posts",
         crate::community::domain::public_post::project(result)?,

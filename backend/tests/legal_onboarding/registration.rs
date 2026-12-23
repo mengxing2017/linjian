@@ -533,7 +533,7 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
             .is_err()
     );
     assert!(sqlx::query("UPDATE legal_document_revisions SET content='tampered' WHERE kind='privacy_policy' AND revision=4").execute(&pool).await.is_err());
-    app.onboarding.0.cleanup().await.unwrap();
+    app.onboarding.cleanup().await.unwrap();
     let remaining: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM miniapp_onboarding_attempts WHERE token_hash=ANY($1)",
     )

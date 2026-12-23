@@ -1,7 +1,7 @@
 use crate::{
     bootstrap::Application,
     business::{Actor, Result},
-    content_publication::{domain::Retry, south::adapter::postgres::Repository},
+    content_publication::domain::Retry,
     http::jsonapi::{ApiResponse, Input, completed},
 };
 use axum::{
@@ -16,7 +16,7 @@ async fn retry(
     Path((school, id)): Path<(Uuid, Uuid)>,
     input: Input,
 ) -> Result<ApiResponse> {
-    Repository(a.pool)
+    a.content_publication
         .retry(
             &actor,
             school,

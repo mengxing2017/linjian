@@ -91,7 +91,7 @@ async fn lease(
     let v: Lease = input.decode("media-draft-leases")?;
     Ok(crate::http::jsonapi::resource(
         "media-draft-leases",
-        a.media.0.lease(&actor, s, draft, v.asset_ids).await?,
+        a.media.lease(&actor, s, draft, v.asset_ids).await?,
     ))
 }
 pub fn router() -> Router<Application> {

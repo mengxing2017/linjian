@@ -4,8 +4,7 @@ use crate::{
     http::jsonapi::{Input, resource, singleton},
     source_access::{
         domain::*,
-        north::local::{BindingInput, ConnectionInput, Service},
-        south::adapter::postgres::Repository,
+        north::local::{BindingInput, ConnectionInput},
     },
 };
 use axum::{
@@ -63,7 +62,7 @@ async fn list(State(a): State<Application>, actor: Actor) -> Result<Response> {
     Ok(singleton(
         "source-connections",
         "list",
-        serde_json::to_value(Service(a.pool).list(&actor).await?)
+        serde_json::to_value(a.source_access.list(&actor).await?)
             .map_err(|_| Fault("temporarily_unavailable"))?,
     )
     .into_response())
@@ -73,7 +72,7 @@ async fn save(State(a): State<Application>, actor: Actor, input: Input) -> Resul
     let v = input
         .decode::<ConnectionInput>("source-connections")
         .map_err(|_| Fault("invalid_request"))?;
-    Ok(resource("source-connections", Service(a.pool).save(&actor, v).await?).into_response())
+    Ok(resource("source-connections", a.source_access.save(&actor, v).await?).into_response())
 }
 async fn bindings(
     State(a): State<Application>,
@@ -83,7 +82,7 @@ async fn bindings(
     Ok(singleton(
         "source-bindings",
         school,
-        serde_json::to_value(Repository(a.pool).bindings(&actor, school).await?)
+        serde_json::to_value(a.source_access.bindings(&actor, school).await?)
             .map_err(|_| Fault("temporarily_unavailable"))?,
     )
     .into_response())
@@ -100,7 +99,7 @@ async fn bind(
         .map_err(|_| Fault("invalid_request"))?;
     Ok(resource(
         "source-bindings",
-        Service(a.pool)
+        a.source_access
             .bind(&actor, school, v, expected_revision(&headers)?)
             .await?,
     )

@@ -89,3 +89,9 @@ pub trait Store: Clone + Send + Sync + 'static {
 }
 pub mod captcha;
 pub mod lifecycle;
+pub trait MiniappIdentityProvider: Sync {
+    fn exchange(
+        &self,
+        code: &str,
+    ) -> impl std::future::Future<Output = crate::business::Result<(String, String)>> + Send;
+}

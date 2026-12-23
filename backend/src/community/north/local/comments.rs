@@ -9,6 +9,21 @@ use serde_json::Value;
 use uuid::Uuid;
 
 impl<R: CommentStore + ContentPolicy> Service<R> {
+    pub async fn create_comment(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        post: Uuid,
+        input: CommentInput,
+    ) -> Result<Value> {
+        let result = self.comment(actor, school, post, input).await?;
+        if !actor.is_admin_browser() {
+            self.1
+                .record(actor.id, Some(school), "comment_create", None, Some(post));
+        }
+        Ok(result)
+    }
+
     pub async fn comment(&self, a: &Actor, s: Uuid, id: Uuid, v: CommentInput) -> Result<Value> {
         a.authorize(s, "member")?;
         text(&v.content, 1, 2000)?;

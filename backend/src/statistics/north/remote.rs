@@ -156,15 +156,7 @@ async fn activity(
         return Err(Error::Forbidden);
     }
     let v: ActivityInput = input.decode("miniapp-activity-events")?;
-    v.validate()?;
-    a.statistics.validate_activity(&actor, &v).await?;
-    a.activity.event(
-        &actor,
-        Some(v.school_id),
-        &v.kind,
-        Some(v.event_id),
-        v.post_id,
-    );
+    a.statistics.submit_activity(&actor, &v).await?;
     Ok((
         StatusCode::ACCEPTED,
         singleton(

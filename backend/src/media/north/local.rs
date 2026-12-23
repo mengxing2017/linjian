@@ -7,6 +7,24 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct Service(pub Repository);
 impl Service {
+    pub fn default_avatar(&self, key: &str) -> Result<&'static [u8]> {
+        crate::media::default_avatars::bytes(key)
+    }
+
+    pub fn default_avatars(&self) -> Result<Vec<crate::media::default_avatars::DefaultAvatar>> {
+        crate::media::default_avatars::catalog()
+    }
+
+    pub async fn lease(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        draft: Uuid,
+        assets: Vec<Uuid>,
+    ) -> Result<Value> {
+        self.0.lease(actor, school, draft, assets).await
+    }
+
     pub async fn put(
         &self,
         a: &Actor,

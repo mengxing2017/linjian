@@ -10,6 +10,11 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 #[derive(Clone)]
 pub struct Repository(pub PgPool);
+impl crate::content_publication::south::port::RetryStore for Repository {
+    async fn retry(&self, actor: &Actor, school: Uuid, id: Uuid, input: Retry) -> Result<()> {
+        Repository::retry(self, actor, school, id, input).await
+    }
+}
 impl Repository {
     pub async fn retry(&self, a: &Actor, school: Uuid, id: Uuid, input: Retry) -> Result<()> {
         a.platform()?;

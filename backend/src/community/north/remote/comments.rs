@@ -56,9 +56,7 @@ pub(super) async fn comment(
     input_document: Input,
 ) -> Result<ApiResponse> {
     let v = input_document.decode::<CommentInput>("comments")?;
-    let result = a.community.comment(&actor, s, id, v).await?;
-    a.activity
-        .event(&actor, Some(s), "comment_create", None, Some(id));
+    let result = a.community.create_comment(&actor, s, id, v).await?;
     Ok(resource("comments", result))
 }
 pub(super) async fn delete_comment(

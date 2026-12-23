@@ -12,7 +12,13 @@ mod posts;
 mod reviews;
 
 #[derive(Clone)]
-pub struct Service<R>(pub R);
+pub struct Service<R>(pub R, crate::statistics::north::local::Activity);
+
+impl<R> Service<R> {
+    pub fn new(store: R, activity: crate::statistics::north::local::Activity) -> Self {
+        Self(store, activity)
+    }
+}
 
 pub mod account_notifications;
 

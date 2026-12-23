@@ -1,4 +1,4 @@
-use crate::schools::{domain::profile::SchoolQuery, south::adapter::postgres::Repository};
+use crate::schools::domain::profile::SchoolQuery;
 use crate::{
     bootstrap::Application,
     business::{Actor, Result},
@@ -68,32 +68,21 @@ async fn directory(
     actor: Actor,
     Query(q): Query<SchoolQuery>,
 ) -> Result<ApiResponse> {
-    page(
-        Repository(a.pool).search_schools(&actor, &q, false).await?,
-        &q,
-    )
+    page(a.schools.search(&actor, &q, false).await?, &q)
 }
 async fn platform_list(
     State(a): State<Application>,
     actor: Actor,
     Query(q): Query<SchoolQuery>,
 ) -> Result<ApiResponse> {
-    page(
-        Repository(a.pool).search_schools(&actor, &q, true).await?,
-        &q,
-    )
+    page(a.schools.search(&actor, &q, true).await?, &q)
 }
 async fn detail(
     State(a): State<Application>,
     actor: Actor,
     Path(s): Path<Uuid>,
 ) -> Result<ApiResponse> {
-    let row = Repository(a.pool).school_detail(&actor, s).await?;
-    if actor.is_admin_browser() && actor.has_permission(s, "school.profile.read") {
-        Ok(resource("schools", row))
-    } else {
-        Ok(resource("schools", row.directory()))
-    }
+    Ok(resource("schools", a.schools.detail(&actor, s).await?))
 }
 async fn branding(
     State(a): State<Application>,
@@ -101,7 +90,8 @@ async fn branding(
     Path((s, slot)): Path<(Uuid, String)>,
 ) -> Result<axum::response::Response> {
     use axum::response::IntoResponse;
-    let (mime, bytes) = Repository(a.pool)
+    let (mime, bytes) = a
+        .schools
         .branding(s, &slot, a.options.files.clone())
         .await?;
     Ok((
@@ -128,7 +118,7 @@ async fn create(
     let v = input_document.decode::<Value>("schools")?;
     Ok(resource(
         "schools",
-        Repository(a.pool).save_school(&actor, None, v).await?,
+        a.schools.create_profile(&actor, v).await?,
     ))
 }
 async fn update(

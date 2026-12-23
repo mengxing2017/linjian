@@ -1,19 +1,66 @@
 use crate::{
     business::{Actor, Error, Result, require},
-    statistics::{domain::*, south::port::StatisticsStore},
+    statistics::{
+        domain::*,
+        south::port::{ActivityRecorder, StatisticsStore},
+    },
 };
+use std::sync::Arc;
 use uuid::Uuid;
 #[derive(Clone)]
-pub struct Service<R: StatisticsStore>(pub R, std::sync::Arc<tokio::sync::Semaphore>);
+pub struct Activity(Arc<dyn ActivityRecorder + Send + Sync>);
+impl Activity {
+    pub fn new(recorder: impl ActivityRecorder + Send + Sync + 'static) -> Self {
+        Self(Arc::new(recorder))
+    }
+
+    pub fn record(
+        &self,
+        account: Uuid,
+        school: Option<Uuid>,
+        kind: &str,
+        event: Option<Uuid>,
+        post: Option<Uuid>,
+    ) {
+        self.0.record(ActivityEvent {
+            post_id: post,
+            event_id: event.unwrap_or_else(Uuid::new_v4),
+            account_id: account,
+            school_id: school,
+            kind: kind.into(),
+            occurred_at: chrono::Utc::now(),
+        });
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R: StatisticsStore>(pub R, Arc<tokio::sync::Semaphore>, Activity);
 impl<R: StatisticsStore> Service<R> {
-    pub fn new(store: R, concurrency: usize) -> Self {
+    pub fn new(store: R, concurrency: usize, activity: Activity) -> Self {
         Self(
             store,
-            std::sync::Arc::new(tokio::sync::Semaphore::new(concurrency)),
+            Arc::new(tokio::sync::Semaphore::new(concurrency)),
+            activity,
         )
     }
-    pub async fn validate_activity(&self, a: &Actor, v: &ActivityInput) -> Result<()> {
-        self.0.validate_activity(a, v).await
+    pub async fn validate_activity(&self, actor: &Actor, input: &ActivityInput) -> Result<()> {
+        self.0.validate_activity(actor, input).await
+    }
+
+    pub async fn submit_activity(&self, a: &Actor, v: &ActivityInput) -> Result<()> {
+        if a.is_admin_browser() {
+            return Err(Error::Forbidden);
+        }
+        v.validate()?;
+        self.validate_activity(a, v).await?;
+        self.2.record(
+            a.id,
+            Some(v.school_id),
+            &v.kind,
+            Some(v.event_id),
+            v.post_id,
+        );
+        Ok(())
     }
     pub async fn report(&self, a: &Actor, s: Option<Uuid>, q: Query) -> Result<Report> {
         if !a.is_admin_browser() {
@@ -273,8 +320,14 @@ mod tests {
         );
         assert!(header.iter().any(|value| value == "注册用户内容参与率(%)"));
         let rows: Vec<_> = reader.records().map(|row| row.unwrap()).collect();
-        let cutoff_column = header.iter().position(|name| name == "活跃数据截至").unwrap();
-        assert_eq!(&rows.last().unwrap()[cutoff_column], "2026-11-17T00:00:00+08:00");
+        let cutoff_column = header
+            .iter()
+            .position(|name| name == "活跃数据截至")
+            .unwrap();
+        assert_eq!(
+            &rows.last().unwrap()[cutoff_column],
+            "2026-11-17T00:00:00+08:00"
+        );
         for (row, status) in rows
             .iter()
             .zip(["已结束", "统计中", "部分周期", "尚未发生"])

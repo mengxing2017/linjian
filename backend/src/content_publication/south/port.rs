@@ -1,5 +1,14 @@
 use super::super::domain::{Failure, Link, Preparation};
 use crate::business::Result;
+pub trait RetryStore {
+    fn retry(
+        &self,
+        actor: &crate::business::Actor,
+        school: uuid::Uuid,
+        id: uuid::Uuid,
+        input: super::super::domain::Retry,
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
+}
 pub trait MiniappLinkProvider: Send + Sync {
     fn generate(
         &self,

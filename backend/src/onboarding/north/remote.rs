@@ -1,6 +1,6 @@
 use crate::{
     bootstrap::Application,
-    business::{Actor, Error, Result, SessionKind, text},
+    business::{Error, Result},
     http::jsonapi::{Input, resource, singleton},
     onboarding::domain::{Command, Start},
 };
@@ -59,14 +59,12 @@ async fn start(
         return Err(Error::Forbidden);
     }
     let value: Start = input.decode("onboarding")?;
-    let (app_id, openid) = app
-        .integrations
-        .wechat_identity(&text(&value.code, 1, 256)?)
-        .await?;
     Ok(response(singleton(
         "onboarding",
         "current",
-        app.onboarding.start(&app_id, &openid).await?,
+        app.onboarding
+            .start_with_code(&value.code, &app.integrations)
+            .await?,
     )))
 }
 async fn command(
@@ -85,15 +83,7 @@ async fn command(
         return Err(Error::NotFound);
     }
     let value: Command = input.decode("onboarding")?;
-    let event_id = value.request_key;
     let result = app.onboarding.command(&action, value).await?;
-    if action == "complete" && result["state"] == "ready" {
-        let mut user: Actor =
-            serde_json::from_value(result["user"].clone()).map_err(|_| Error::Unavailable)?;
-        user.session_kind = SessionKind::Miniapp;
-        app.activity
-            .event(&user, user.bound_school_id, "login", event_id, None);
-    }
     Ok(response(singleton("onboarding", "current", result)))
 }
 #[derive(Deserialize)]

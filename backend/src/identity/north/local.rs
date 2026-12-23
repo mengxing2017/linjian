@@ -1,6 +1,6 @@
 use super::super::domain;
 use crate::business::{Actor, Error, Result, SessionKind, require, text};
-use crate::identity::south::port::{PasswordEngine, Store};
+use crate::identity::south::port::{MiniappIdentityProvider, PasswordEngine, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -90,6 +90,15 @@ impl<
     }
     pub fn new(store: R, passwords: Passwords, captcha: Captchas) -> Self {
         Self(store, passwords::Work::new(passwords), captcha)
+    }
+    pub async fn reauthenticate_miniapp_with_code(
+        &self,
+        input: crate::identity::domain::miniapp::Reauthenticate,
+        provider: &impl MiniappIdentityProvider,
+    ) -> Result<Value> {
+        crate::identity::domain::miniapp::validate_secret(&input.refresh_token)?;
+        let (app, openid) = provider.exchange(&text(&input.code, 1, 256)?).await?;
+        self.reauthenticate_miniapp(input, &app, &openid).await
     }
     pub async fn reauthenticate_miniapp(
         &self,

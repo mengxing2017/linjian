@@ -23,6 +23,14 @@ impl<R: Store> Service<R> {
         self.0.public().await
     }
 
+    pub async fn public_with_etag(&self) -> Result<(PublicSiteSettings, String)> {
+        let settings = self.public().await?;
+        let bytes =
+            serde_json::to_vec(&settings).map_err(|_| crate::business::Error::Unavailable)?;
+        let digest = crate::media::south::adapter::filesystem::digest(&bytes);
+        Ok((settings, format!("\"{digest}\"")))
+    }
+
     pub async fn miniapp_login_background(&self) -> Result<(String, Vec<u8>)> {
         self.0.miniapp_login_background().await
     }
