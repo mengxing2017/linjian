@@ -170,11 +170,36 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
         expected
     );
 
-    sqlx::query("UPDATE posts SET visibility='hidden',revision=revision+1 WHERE id=$1")
+    let read_version = || async {
+        sqlx::query_scalar::<_, Uuid>("SELECT version FROM post_read_versions WHERE school_id=$1")
+            .bind(school)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let original_version = read_version().await;
+    let hide = "UPDATE posts SET visibility='hidden',revision=revision+1 WHERE id=$1";
+    let mut transaction = pool.begin().await.unwrap();
+    sqlx::query(hide)
         .bind(post)
-        .execute(&pool)
+        .execute(&mut *transaction)
         .await
         .unwrap();
+    assert_eq!(read_version().await, original_version);
+    transaction.rollback().await.unwrap();
+    assert_eq!(read_version().await, original_version);
+    assert_eq!(
+        second
+            .community
+            .posts
+            .detail(&readers[1], school, post)
+            .await
+            .unwrap()["content"],
+        "公开正文"
+    );
+
+    sqlx::query(hide).bind(post).execute(&pool).await.unwrap();
+    assert_ne!(read_version().await, original_version);
     for instance in [&first, &second] {
         assert!(
             instance
