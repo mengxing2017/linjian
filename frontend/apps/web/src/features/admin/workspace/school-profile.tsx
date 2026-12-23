@@ -353,12 +353,12 @@ export function SchoolForm({
           <h3 className="school-form-section">品牌与图片</h3>
           {(
             [
-              ['logo_asset_id', '图标'],
-              ['header_bg_asset_id', '头部背景图'],
+              ['logo_asset_id', '图标', '小程序推荐尺寸：288 × 288 px（1:1）。图标以圆角方形展示，建议主体居中。'],
+              ['header_bg_asset_id', '头部背景图', '小程序推荐尺寸：2048 × 768 px（8:3）。背景图会按容器填充裁切，建议将重要内容放在中央。'],
             ] as const
-          ).map(([key, label]) => (
+          ).map(([key, label, dimensionHint]) => (
             <div className="school-profile-media" key={key}>
-              <Form.Item name={key} label={label}>
+              <Form.Item name={key} label={label} extra={dimensionHint}>
                 <MediaPicker context="school.profile.update" school={school.id} value={form.getFieldValue(key) ?? null} label={label} onChange={id => form.setFieldValue(key, id)} onBusyChange={setBusy} />
               </Form.Item>
             </div>
