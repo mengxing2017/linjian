@@ -37,12 +37,14 @@ async fn hot_posts(
         Some(period) => {
             application
                 .community
+                .hot_posts
                 .display_hot_posts(&actor, school, period, query.limit)
                 .await
         }
         None => {
             application
                 .community
+                .hot_posts
                 .hot_posts(
                     &actor,
                     school,
@@ -86,6 +88,7 @@ async fn settings(
         SETTINGS,
         school,
         app.community
+            .hot_posts
             .manage_hot_ranking(&actor, school, AdminCommand::Settings)
             .await?,
     ))
@@ -101,6 +104,7 @@ async fn save_settings(
         SETTINGS,
         school,
         app.community
+            .hot_posts
             .manage_hot_ranking(
                 &actor,
                 school,
@@ -119,6 +123,7 @@ async fn list(
     let page = query.page.unwrap_or(1).max(1);
     let mut value = app
         .community
+        .hot_posts
         .manage_hot_ranking(&actor, school, AdminCommand::List(query))
         .await?;
     Ok(resource(RECOMMENDATIONS, value["items"].take())
@@ -134,6 +139,7 @@ async fn create(
     Ok(resource(
         RECOMMENDATIONS,
         app.community
+            .hot_posts
             .manage_hot_ranking(
                 &actor,
                 school,
@@ -152,6 +158,7 @@ async fn update(
     Ok(resource(
         RECOMMENDATIONS,
         app.community
+            .hot_posts
             .manage_hot_ranking(
                 &actor,
                 school,
@@ -177,6 +184,7 @@ async fn withdraw(
     Ok(resource(
         RECOMMENDATIONS,
         app.community
+            .hot_posts
             .manage_hot_ranking(&actor, school, AdminCommand::Withdraw(id, revision))
             .await?,
     ))
@@ -206,6 +214,7 @@ async fn preview(
         PREVIEW,
         school,
         app.community
+            .hot_posts
             .manage_hot_ranking(&actor, school, AdminCommand::Preview(input, false))
             .await?,
     ))
@@ -221,6 +230,7 @@ async fn preview_draft(
         PREVIEW,
         school,
         app.community
+            .hot_posts
             .manage_hot_ranking(
                 &actor,
                 school,
@@ -244,6 +254,7 @@ async fn candidates(
 ) -> Result<ApiResponse> {
     let mut value = app
         .community
+        .hot_posts
         .manage_hot_ranking(&actor, school, AdminCommand::Candidates(query.search))
         .await?;
     Ok(resource("hot-ranking-candidates", value["items"].take()))

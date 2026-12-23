@@ -18,7 +18,9 @@ async fn catalog(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "school-permission-catalogs",
-        app.schools.permission_catalog(&actor, school).await?,
+        app.school_permissions
+            .permission_catalog(&actor, school)
+            .await?,
     ))
 }
 async fn mine(
@@ -28,7 +30,7 @@ async fn mine(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "school-member-permissions",
-        app.schools
+        app.school_permissions
             .member_permissions(&actor, school, actor.id)
             .await?,
     ))
@@ -40,7 +42,7 @@ async fn detail(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "school-member-permissions",
-        app.schools
+        app.school_permissions
             .member_permissions(&actor, school, target)
             .await?,
     ))
@@ -69,7 +71,7 @@ async fn members(
     candidates: bool,
 ) -> Result<ApiResponse> {
     let rows = app
-        .schools
+        .school_permissions
         .management_members(&actor, school, &query, candidates)
         .await?;
     Ok(collection(
@@ -95,7 +97,7 @@ async fn save(
     let command: Save = input.decode("school-member-authorizations")?;
     Ok(resource(
         "school-member-permissions",
-        app.schools
+        app.school_permissions
             .save_authorization(&actor, school, target, command)
             .await?,
     ))
@@ -109,7 +111,7 @@ async fn action(
     let command: Action = input.decode("school-member-authorization-actions")?;
     Ok(resource(
         "school-member-permissions",
-        app.schools
+        app.school_permissions
             .authorization_action(&actor, school, target, command)
             .await?,
     ))
@@ -123,7 +125,7 @@ async fn recommendation(
     let command: Recommendation = input.decode("post-recommendation-capabilities")?;
     Ok(resource(
         "school-member-permissions",
-        app.schools
+        app.school_permissions
             .set_recommendation_permission(&actor, school, target, command)
             .await?,
     ))

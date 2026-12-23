@@ -12,6 +12,7 @@ async fn text_post_still_creates_audited_content() {
     let created = fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.first,
             fixture.school,
@@ -64,6 +65,7 @@ async fn content_guard_still_blocks_identity_mutation_until_transaction_end() {
         fixture
             .app
             .community
+            .post_commands
             .post(
                 &fixture.first,
                 fixture.school,
@@ -150,6 +152,7 @@ async fn failed_text_write_rolls_back_content_audit_publication_and_outbox() {
         fixture
             .app
             .community
+            .post_commands
             .post(
                 &fixture.first,
                 fixture.school,

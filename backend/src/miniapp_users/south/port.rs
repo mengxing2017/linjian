@@ -2,7 +2,10 @@ use crate::{
     business::Actor,
     miniapp_users::domain::registration::{RegistrationSettings, RegistrationSettingsInput},
 };
-use crate::{business::Result, miniapp_users::domain::UserView};
+use crate::{
+    business::Result,
+    miniapp_users::domain::{MobileInput, ProfileInput, Query, SchoolInput, StatusInput, UserView},
+};
 use std::future::Future;
 use uuid::Uuid;
 
@@ -24,6 +27,61 @@ pub trait RegistrationStore: Clone + Send + Sync {
 }
 pub trait ProfileStore: Clone + Send + Sync {
     fn own(&self, id: Uuid) -> impl Future<Output = Result<UserView>> + Send;
+    fn profile(
+        &self,
+        actor: &Actor,
+        input: ProfileInput,
+    ) -> impl Future<Output = Result<UserView>> + Send;
+}
+
+pub trait ManagementStore: Clone + Send + Sync {
+    fn list(
+        &self,
+        actor: &Actor,
+        school: Option<Uuid>,
+        query: &Query,
+    ) -> impl Future<Output = Result<Vec<UserView>>> + Send;
+    fn detail(
+        &self,
+        actor: &Actor,
+        school: Option<Uuid>,
+        account: Uuid,
+    ) -> impl Future<Output = Result<UserView>> + Send;
+    fn status(
+        &self,
+        actor: &Actor,
+        school: Option<Uuid>,
+        account: Uuid,
+        input: StatusInput,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn platform_mobile(
+        &self,
+        actor: &Actor,
+        account: Uuid,
+        input: MobileInput,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn school(
+        &self,
+        actor: &Actor,
+        account: Uuid,
+        input: SchoolInput,
+    ) -> impl Future<Output = Result<()>> + Send;
+}
+
+pub trait AvatarStore: Clone + Send + Sync {
+    type Files: Clone + Send + Sync;
+    fn upload(
+        &self,
+        actor: &Actor,
+        bytes: Vec<u8>,
+        files: Self::Files,
+    ) -> impl Future<Output = Result<Uuid>> + Send;
+    fn avatar(
+        &self,
+        actor: &Actor,
+        asset: Uuid,
+        files: Self::Files,
+    ) -> impl Future<Output = Result<(String, Vec<u8>)>> + Send;
 }
 
 pub enum PhoneReservation {

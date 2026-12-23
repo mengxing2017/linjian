@@ -35,10 +35,12 @@ async fn recommendations(
     input: Input,
 ) -> Result<Response> {
     let query: RecommendationQuery = input.decode("school-recommendation-queries")?;
-    Ok(
-        recommendations_response(app.schools.school_recommendations(&actor, &query).await?)
-            .into_response(),
+    Ok(recommendations_response(
+        app.school_recommendations
+            .school_recommendations(&actor, &query)
+            .await?,
     )
+    .into_response())
 }
 async fn onboarding_recommendations(
     State(app): State<Application>,
@@ -50,7 +52,7 @@ async fn onboarding_recommendations(
     }
     let query: OnboardingQuery = input.decode("school-recommendation-queries")?;
     Ok(recommendations_response(
-        app.schools
+        app.school_recommendations
             .onboarding_school_recommendations(&query)
             .await?,
     )
@@ -135,7 +137,7 @@ async fn bind(
     actor: Actor,
     Path(s): Path<Uuid>,
 ) -> Result<ApiResponse> {
-    a.schools.bind(&actor, s).await?;
+    a.school_member_binding.bind(&actor, s).await?;
     Ok(completed())
 }
 

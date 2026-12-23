@@ -11,8 +11,6 @@ async fn display(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "operations-display",
-        a.operations
-            .execute(&actor, Some(s), Command::Display)
-            .await?,
+        a.operation_display.read(&actor, Some(s)).await?,
     ))
 }

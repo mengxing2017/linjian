@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::SessionKind,
     schools::domain::school_recommendations::{OnboardingQuery, Query, Scene},
@@ -77,9 +78,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
     )
     .await
     .unwrap();
-    let (token, actor) = app
-        .identity
-        .0
+    let (token, actor) = IdentityRepository(app.pool.clone())
         .session(user, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -100,7 +99,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
             schools.push(id);
         }
         let rows = app
-            .schools
+            .school_recommendations
             .school_recommendations(&actor, &location(Scene::Binding))
             .await
             .unwrap();
@@ -150,7 +149,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
         .await
         .unwrap();
     let tied = app
-        .schools
+        .school_recommendations
         .school_recommendations(&actor, &location(Scene::Binding))
         .await
         .unwrap();
@@ -159,15 +158,18 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
     assert_eq!(tied[0].school["id"], expected[0].to_string());
     assert_eq!(tied[1].school["id"], expected[1].to_string());
     assert!(tied[0].distance_m < 0.001);
-    app.schools.bind(&actor, schools[34]).await.unwrap();
+    app.school_member_binding
+        .bind(&actor, schools[34])
+        .await
+        .unwrap();
     assert!(
-        app.schools
+        app.school_recommendations
             .school_recommendations(&actor, &location(Scene::Binding))
             .await
             .is_err()
     );
     let rows = app
-        .schools
+        .school_recommendations
         .school_recommendations(&actor, &location(Scene::Browsing))
         .await
         .unwrap();
@@ -179,7 +181,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
         .await
         .unwrap();
     assert!(
-        app.schools
+        app.school_recommendations
             .school_recommendations(&actor, &location(Scene::Browsing))
             .await
             .unwrap()
@@ -191,7 +193,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
         .await
         .unwrap();
     assert!(
-        app.schools
+        app.school_recommendations
             .school_recommendations(&actor, &location(Scene::Browsing))
             .await
             .is_err()
@@ -207,7 +209,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
         .await
         .unwrap();
     assert!(
-        app.schools
+        app.school_recommendations
             .school_recommendations(&actor, &location(Scene::Browsing))
             .await
             .is_err()
@@ -227,7 +229,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
     };
     let before = counts(&pool).await;
     assert_eq!(
-        app.schools
+        app.school_recommendations
             .onboarding_school_recommendations(&query)
             .await
             .unwrap()
@@ -267,7 +269,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
         .await
         .unwrap();
     assert!(
-        app.schools
+        app.school_recommendations
             .onboarding_school_recommendations(&query)
             .await
             .is_err()
@@ -287,7 +289,7 @@ async fn school_recommendations_are_nearest_five_read_only_and_permission_scoped
         ..query
     };
     assert!(
-        app.schools
+        app.school_recommendations
             .onboarding_school_recommendations(&query)
             .await
             .unwrap()
@@ -369,7 +371,7 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "coordinates-root",
             "平台",
@@ -378,9 +380,7 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         )
         .await
         .unwrap();
-    let (token, actor) = app
-        .identity
-        .0
+    let (token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -429,16 +429,13 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         json!({"name":"清空","latitude":null,"longitude":null}),
     ] {
         assert!(
-            app.schools
-                .0
+            linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
                 .save_school(&actor, None, input)
                 .await
                 .is_err()
         );
     }
-    let school = app
-        .schools
-        .0
+    let school = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
         .save_school(
             &actor,
             None,
@@ -446,9 +443,7 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         )
         .await
         .unwrap();
-    let updated = app
-        .schools
-        .0
+    let updated = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
         .save_school(
             &actor,
             Some(school.id),
@@ -489,17 +484,14 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
             );
         }
     }
-    let unchanged = app
-        .schools
-        .0
+    let unchanged = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
         .school_detail(&actor, school.id)
         .await
         .unwrap();
     assert_eq!(unchanged.revision, updated.revision);
     assert_eq!(unchanged.area, "天河区");
     assert!(
-        app.schools
-            .0
+        linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
             .save_school(
                 &actor,
                 Some(school.id),
@@ -521,8 +513,7 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         .await
         .unwrap();
     assert_eq!(
-        app.schools
-            .0
+        linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
             .school_detail(&actor, school.id)
             .await
             .unwrap()
@@ -530,8 +521,7 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
         ""
     );
     assert!(
-        app.schools
-            .0
+        linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
             .save_school(
                 &actor,
                 Some(school.id),
@@ -540,9 +530,7 @@ async fn school_coordinates_are_required_without_breaking_partial_updates() {
             .await
             .is_err()
     );
-    let repaired = app
-        .schools
-        .0
+    let repaired = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
         .save_school(
             &actor,
             Some(school.id),

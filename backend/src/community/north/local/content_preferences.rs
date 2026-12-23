@@ -1,4 +1,3 @@
-use super::Service;
 use crate::{
     business::{Actor, Page, Result},
     community::{domain::content_preference::ContentTarget, south::port::ContentPreferenceStore},
@@ -40,5 +39,14 @@ impl<R: ContentPreferenceStore> Service<R> {
         self.0
             .content_preferences(actor, school, target, page)
             .await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

@@ -34,8 +34,8 @@ async fn run(
 ) -> Result<ApiResponse> {
     Ok(resource(
         kind,
-        app.operations
-            .execute(&actor, scope, Command::Services(command))
+        app.operation_services
+            .execute(&actor, scope, command)
             .await?,
     ))
 }

@@ -6,8 +6,12 @@ use serde_json::Value;
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub struct Service<R>(pub R);
+pub struct Service<R>(R);
 impl<R: Store> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
+    }
+
     pub async fn avatar_png(&self, actor: &Actor, school: Uuid, slot: u8) -> Result<Vec<u8>> {
         self.read(actor, school, "avatars", None, SeedQuery::default())
             .await?;

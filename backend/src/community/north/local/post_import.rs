@@ -1,4 +1,3 @@
-use super::Service;
 use crate::business::{Actor, Result, require};
 use crate::community::domain::post_import::*;
 use crate::community::south::port::{ContentPolicy, PostImportStore};
@@ -61,5 +60,14 @@ impl<R: PostImportStore + ContentPolicy> Service<R> {
         a.platform()?;
         require(v.revision > 0, "版本号无效")?;
         self.0.import_commit(a, s, id, v).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

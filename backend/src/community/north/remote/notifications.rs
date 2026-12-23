@@ -8,7 +8,10 @@ pub(super) async fn notices(
 ) -> Result<ApiResponse> {
     Ok(collection(
         "notifications",
-        a.community.notifications(&actor, s, page.clone()).await?,
+        a.community
+            .notifications
+            .notifications(&actor, s, page.clone())
+            .await?,
         &page,
     ))
 }
@@ -20,6 +23,7 @@ pub(super) async fn notification_summary(
     use axum::response::IntoResponse;
     let summary = application
         .community
+        .notifications
         .notification_summary(&actor, school)
         .await?;
     let mut response = resource("notification-summaries", summary).into_response();
@@ -34,6 +38,6 @@ pub(super) async fn read(
     actor: Actor,
     Path((s, id)): Path<(Uuid, Uuid)>,
 ) -> Result<ApiResponse> {
-    a.community.read(&actor, s, id).await?;
+    a.community.notifications.read(&actor, s, id).await?;
     Ok(completed())
 }

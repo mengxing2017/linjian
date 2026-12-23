@@ -8,10 +8,7 @@ pub(super) fn router() -> Router<Application> {
 }
 
 async fn upload(State(a): State<Application>, actor: Actor, b: Bytes) -> Result<ApiResponse> {
-    let id = a
-        .miniapp_users
-        .upload(&actor, b.to_vec(), a.options.files.clone())
-        .await?;
+    let id = a.miniapp_avatars.upload(&actor, b.to_vec()).await?;
     Ok(singleton(
         "miniapp-avatar-assets",
         id,
@@ -24,10 +21,7 @@ async fn avatar(
     actor: Actor,
     Path(id): Path<Uuid>,
 ) -> Result<Response> {
-    let (mime, bytes) = a
-        .miniapp_users
-        .avatar(&actor, id, a.options.files.clone())
-        .await?;
+    let (mime, bytes) = a.miniapp_avatars.avatar(&actor, id).await?;
     Ok((
         [
             (header::CONTENT_TYPE, mime),

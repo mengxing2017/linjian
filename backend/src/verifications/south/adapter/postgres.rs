@@ -9,7 +9,7 @@ use crate::schools::south::adapter::postgres::permissions::authorize;
 use crate::verifications::domain::{
     Decision, DecisionScope, REVIEW_PERMISSIONS, Submission, expires_at, own_school,
 };
-use crate::verifications::south::port::Store;
+use crate::verifications::south::port::{ApplicationStore, MaintenanceStore, QualificationStore};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -111,7 +111,7 @@ async fn review_audit(
     Ok(())
 }
 
-impl Store for Repository {
+impl ApplicationStore for Repository {
     fn policy(&self) -> Value {
         json!({
             "id": "v1",
@@ -119,7 +119,6 @@ impl Store for Repository {
             "max_image_bytes": self.policy.max_file_bytes
         })
     }
-
     async fn upload(
         &self,
         actor: &Actor,
@@ -156,7 +155,6 @@ impl Store for Repository {
             .await?;
         Ok(json!({"id":id,"purpose":purpose,"expires_at":expires}))
     }
-
     async fn list(
         &self,
         owner: Option<(Uuid, Uuid)>,
@@ -179,7 +177,6 @@ impl Store for Repository {
         sqlx::query_scalar("SELECT document FROM verification_application_documents WHERE ($1::uuid IS NULL OR account_id=$1) AND ($2::uuid IS NULL OR school_id=$2) AND ($3::text IS NULL OR status=$3) AND ($4::text IS NULL OR kind=$4) ORDER BY submitted_at DESC,id DESC LIMIT $5 OFFSET $6")
             .bind(account).bind(owner_school.or(school)).bind(status).bind(&page.kind).bind(limit).bind(offset).fetch_all(&self.pool).await.map_err(Into::into)
     }
-
     async fn detail(&self, id: Uuid, owner: Option<(Uuid, Uuid)>) -> Result<Value> {
         let (account, school) = owner
             .map(|(account, school)| (Some(account), Some(school)))
@@ -187,7 +184,6 @@ impl Store for Repository {
         sqlx::query_scalar("SELECT document FROM verification_application_documents WHERE id=$1 AND ($2::uuid IS NULL OR (account_id=$2 AND school_id=$3))")
             .bind(id).bind(account).bind(school).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
     }
-
     async fn school_list(&self, actor: &Actor, school: Uuid, page: &Page) -> Result<Vec<Value>> {
         let mut tx = self.pool.begin().await?;
         let mut kinds = school_kinds(&mut tx, actor, school).await?;
@@ -212,7 +208,6 @@ impl Store for Repository {
         tx.commit().await?;
         Ok(items)
     }
-
     async fn school_detail(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
         let kinds = school_kinds(&mut tx, actor, school).await?;
@@ -220,7 +215,6 @@ impl Store for Repository {
         tx.commit().await?;
         Ok(document)
     }
-
     async fn school_preview(
         &self,
         actor: &Actor,
@@ -241,7 +235,6 @@ impl Store for Repository {
         tx.commit().await?;
         Ok(bytes)
     }
-
     async fn school_student_number(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
         if !school_kinds(&mut tx, actor, school)
@@ -257,12 +250,6 @@ impl Store for Repository {
         tx.commit().await?;
         Ok(json!({"id":id,"student_number":number}))
     }
-
-    async fn qualifications(&self, actor: &Actor, school: Uuid) -> Result<Vec<Value>> {
-        sqlx::query_scalar("SELECT jsonb_build_object('id',id,'kind',kind,'expires_at',expires_at) FROM verification_qualifications WHERE school_id=$1 AND account_id=$2 AND expires_at>statement_timestamp() ORDER BY kind")
-            .bind(school).bind(actor.id).fetch_all(&self.pool).await.map_err(Into::into)
-    }
-
     async fn submit(&self, actor: &Actor, school: Uuid, mut input: Submission) -> Result<Value> {
         let student = input.kind == "student";
         require(student || input.kind == "merchant", "认证类型无效")?;
@@ -363,7 +350,6 @@ impl Store for Repository {
         tx.commit().await?;
         self.detail(input.id, Some((actor.id, school))).await
     }
-
     async fn decide(
         &self,
         actor: &Actor,
@@ -473,7 +459,31 @@ impl Store for Repository {
         tx.commit().await?;
         self.detail(id, own.then_some((account, school))).await
     }
+    async fn preview(&self, id: Uuid, owner: Option<(Uuid, Uuid)>) -> Result<Vec<u8>> {
+        let (account, school) = owner
+            .map(|(account, school)| (Some(account), Some(school)))
+            .unwrap_or_default();
+        let (store,size,hash): (Uuid,i64,String) = sqlx::query_as("SELECT m.store_id,m.size_bytes,m.hash FROM verification_materials m LEFT JOIN verification_applications v ON v.id=m.application_id WHERE m.id=$1 AND m.ready AND ($2::uuid IS NULL OR (m.account_id=$2 AND m.school_id=$3)) AND ((m.application_id IS NULL AND $2 IS NOT NULL AND m.delete_at>statement_timestamp()) OR (v.status='pending' AND v.deadline>statement_timestamp()))")
+            .bind(id).bind(account).bind(school).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)?;
+        self.files().await?.read(store, id, size, hash).await
+    }
+    async fn student_number(&self, actor: &Actor, id: Uuid) -> Result<Value> {
+        actor.platform()?;
+        let mut tx = self.pool.begin().await?;
+        let encrypted: Vec<u8> = sqlx::query_scalar("SELECT coalesce(n.ciphertext,CASE WHEN v.status='pending' AND v.deadline>statement_timestamp() THEN v.number_cipher END) FROM verification_applications v LEFT JOIN verification_student_numbers n ON n.application_id=v.id WHERE v.id=$1")
+            .bind(id).fetch_optional(&mut *tx).await?.flatten().ok_or(Error::NotFound)?;
+        let number = secrets::decrypt(id, encrypted)?;
+        sqlx::query("INSERT INTO verification_audit(application_id,actor_id,action) VALUES($1,$2,'student_number_viewed')").bind(id).bind(actor.id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(json!({"id":id,"student_number":number}))
+    }
+}
 
+impl QualificationStore for Repository {
+    async fn qualifications(&self, actor: &Actor, school: Uuid) -> Result<Vec<Value>> {
+        sqlx::query_scalar("SELECT jsonb_build_object('id',id,'kind',kind,'expires_at',expires_at) FROM verification_qualifications WHERE school_id=$1 AND account_id=$2 AND expires_at>statement_timestamp() ORDER BY kind")
+            .bind(school).bind(actor.id).fetch_all(&self.pool).await.map_err(Into::into)
+    }
     async fn remove(
         &self,
         actor: &Actor,
@@ -521,27 +531,9 @@ impl Store for Repository {
         tx.commit().await?;
         Ok(())
     }
+}
 
-    async fn preview(&self, id: Uuid, owner: Option<(Uuid, Uuid)>) -> Result<Vec<u8>> {
-        let (account, school) = owner
-            .map(|(account, school)| (Some(account), Some(school)))
-            .unwrap_or_default();
-        let (store,size,hash): (Uuid,i64,String) = sqlx::query_as("SELECT m.store_id,m.size_bytes,m.hash FROM verification_materials m LEFT JOIN verification_applications v ON v.id=m.application_id WHERE m.id=$1 AND m.ready AND ($2::uuid IS NULL OR (m.account_id=$2 AND m.school_id=$3)) AND ((m.application_id IS NULL AND $2 IS NOT NULL AND m.delete_at>statement_timestamp()) OR (v.status='pending' AND v.deadline>statement_timestamp()))")
-            .bind(id).bind(account).bind(school).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)?;
-        self.files().await?.read(store, id, size, hash).await
-    }
-
-    async fn student_number(&self, actor: &Actor, id: Uuid) -> Result<Value> {
-        actor.platform()?;
-        let mut tx = self.pool.begin().await?;
-        let encrypted: Vec<u8> = sqlx::query_scalar("SELECT coalesce(n.ciphertext,CASE WHEN v.status='pending' AND v.deadline>statement_timestamp() THEN v.number_cipher END) FROM verification_applications v LEFT JOIN verification_student_numbers n ON n.application_id=v.id WHERE v.id=$1")
-            .bind(id).fetch_optional(&mut *tx).await?.flatten().ok_or(Error::NotFound)?;
-        let number = secrets::decrypt(id, encrypted)?;
-        sqlx::query("INSERT INTO verification_audit(application_id,actor_id,action) VALUES($1,$2,'student_number_viewed')").bind(id).bind(actor.id).execute(&mut *tx).await?;
-        tx.commit().await?;
-        Ok(json!({"id":id,"student_number":number}))
-    }
-
+impl MaintenanceStore for Repository {
     async fn cleanup(&self) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         Self::expire(&mut tx, None).await?;

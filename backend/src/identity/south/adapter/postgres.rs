@@ -222,7 +222,7 @@ impl Repository {
     }
 }
 
-impl crate::identity::south::port::Store for Repository {
+impl crate::identity::south::port::MiniappSessionStore for Repository {
     async fn reauthenticate_miniapp(
         &self,
         input: &crate::identity::domain::miniapp::Reauthenticate,
@@ -240,6 +240,9 @@ impl crate::identity::south::port::Store for Repository {
     async fn logout_miniapp(&self, refresh: &str) -> Result<()> {
         Repository::logout_miniapp(self, refresh).await
     }
+}
+
+impl crate::identity::south::port::CredentialStore for Repository {
     async fn account(&self, username: &str) -> Result<Option<(Uuid, String)>> {
         Repository::account(self, username).await
     }
@@ -255,6 +258,9 @@ impl crate::identity::south::port::Store for Repository {
     async fn failed(&self, username: &str) -> Result<()> {
         Repository::failed(self, username).await
     }
+}
+
+impl crate::identity::south::port::BrowserSessionStore for Repository {
     async fn session(
         &self,
         id: Uuid,
@@ -263,12 +269,18 @@ impl crate::identity::south::port::Store for Repository {
     ) -> Result<(String, Actor)> {
         Repository::session(self, id, kind, origin).await
     }
-    async fn authenticate(&self, token: &str, kind: SessionKind) -> Result<Actor> {
-        Repository::authenticate(self, token, kind).await
-    }
     async fn logout(&self, h: &str) -> Result<()> {
         Repository::logout(self, h).await
     }
+}
+
+impl crate::identity::south::port::AuthenticationStore for Repository {
+    async fn authenticate(&self, token: &str, kind: SessionKind) -> Result<Actor> {
+        Repository::authenticate(self, token, kind).await
+    }
+}
+
+impl crate::identity::south::port::ManagedAccountStore for Repository {
     async fn create(
         &self,
         username: &str,

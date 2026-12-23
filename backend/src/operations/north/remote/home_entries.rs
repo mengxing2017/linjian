@@ -1,8 +1,5 @@
 use super::*;
-use crate::operations::{
-    domain::home_entries::{Carousel, Change, Command as EntryCommand, Entry},
-    south::port::MediaRequest,
-};
+use crate::operations::domain::home_entries::{Carousel, Change, Command as EntryCommand, Entry};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -43,8 +40,8 @@ async fn execute(
 ) -> Result<ApiResponse> {
     Ok(resource(
         kind,
-        app.operations
-            .execute(&actor, Some(school), Command::HomeEntries(command))
+        app.operation_home_entries
+            .execute(&actor, Some(school), command)
             .await?,
     ))
 }
@@ -210,15 +207,8 @@ async fn image(
     Params(revision): Params<Revision>,
 ) -> Result<Response> {
     binary(
-        app.operations
-            .download(
-                &actor,
-                school,
-                MediaRequest::HomeEntry {
-                    id,
-                    revision: revision.revision,
-                },
-            )
+        app.operation_home_entries
+            .image(&actor, school, id, revision.revision)
             .await?,
     )
 }

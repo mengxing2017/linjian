@@ -15,6 +15,7 @@ pub(super) async fn account_read_all(
     crate::business::require(body.is_empty(), "全部已读不接受请求体")?;
     application
         .community
+        .account_notifications
         .read_all_account_notifications(&actor)
         .await?;
     Ok(private(completed()))
@@ -36,7 +37,10 @@ pub(super) async fn account_notices(
     let page = query.page()?;
     Ok(private(collection(
         "notifications",
-        a.community.account_notifications(&actor, query).await?,
+        a.community
+            .account_notifications
+            .account_notifications(&actor, query)
+            .await?,
         &page,
     )))
 }
@@ -46,7 +50,10 @@ pub(super) async fn account_summary(
 ) -> Result<Response> {
     Ok(private(resource(
         "account-notification-summaries",
-        a.community.account_notification_summary(&actor).await?,
+        a.community
+            .account_notifications
+            .account_notification_summary(&actor)
+            .await?,
     )))
 }
 pub(super) async fn account_read(
@@ -54,7 +61,10 @@ pub(super) async fn account_read(
     actor: Actor,
     Path(id): Path<Uuid>,
 ) -> Result<Response> {
-    a.community.read_account_notification(&actor, id).await?;
+    a.community
+        .account_notifications
+        .read_account_notification(&actor, id)
+        .await?;
     Ok(private(completed()))
 }
 
@@ -68,6 +78,7 @@ pub(super) async fn account_delete(
     crate::business::require(body.is_empty(), "删除通知不接受请求体")?;
     application
         .community
+        .account_notifications
         .delete_account_notification(&actor, id)
         .await?;
     Ok(private(completed()))

@@ -39,17 +39,8 @@ pub(super) async fn media(
     Params(query): Params<MediaQuery>,
 ) -> Result<Response> {
     binary(
-        app.operations
-            .download(
-                &actor,
-                school,
-                crate::operations::south::port::MediaRequest::Service {
-                    id,
-                    asset,
-                    version: query.version,
-                    channel: query.channel,
-                },
-            )
+        app.operation_services
+            .image(&actor, school, id, asset, query.version, query.channel)
             .await?,
     )
 }

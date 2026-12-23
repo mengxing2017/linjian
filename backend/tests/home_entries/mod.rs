@@ -1,13 +1,12 @@
+use crate::operations_fixture::{Command, MediaRequest};
 use crate::{
     PgPool, Uuid, Value, bootstrap, database, isolated, json,
     member_permissions_fixture::SchoolFixtures,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind},
-    operations::{
-        domain::home_entries::{Command as Home, Config, Preview},
-        south::port::{Command, MediaRequest},
-    },
+    operations::domain::home_entries::{Command as Home, Config, Preview},
 };
 
 #[tokio::test]
@@ -22,14 +21,12 @@ async fn home_entry_management_applies_individual_changes_over_http() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root_id = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
     let origin = "http://localhost:5173";
-    let (token, root) = app
-        .identity
-        .0
+    let (token, root) = IdentityRepository(app.pool.clone())
         .session(root_id, SessionKind::AdminBrowser, Some(origin))
         .await
         .unwrap();
@@ -158,11 +155,15 @@ async fn home_entry_management_applies_individual_changes_over_http() {
         enabled["display_statuses"][short_link.to_string()],
         "displaying"
     );
-    let display = app
-        .operations
-        .execute(&root, Some(school), Command::Display)
-        .await
-        .unwrap();
+    let display = crate::operations_fixture::Service(
+        linjian_api::operations::south::adapter::postgres::Repository(
+            app.pool.clone(),
+            app.options.files.clone(),
+        ),
+    )
+    .execute(&root, Some(school), Command::Display)
+    .await
+    .unwrap();
     assert_eq!(
         display["home_entries"]["items"][0]["id"],
         short_link.to_string()
@@ -225,16 +226,21 @@ async fn home_entry_management_applies_individual_changes_over_http() {
         "not_displayed"
     );
     assert!(matches!(
-        app.operations
-            .execute(
-                &root,
-                Some(school),
-                Command::HomeEntries(Home::Resolve {
-                    id: short_link,
-                    revision: 6
-                })
+        crate::operations_fixture::Service(
+            linjian_api::operations::south::adapter::postgres::Repository(
+                app.pool.clone(),
+                app.options.files.clone()
             )
-            .await,
+        )
+        .execute(
+            &root,
+            Some(school),
+            Command::HomeEntries(Home::Resolve {
+                id: short_link,
+                revision: 6
+            })
+        )
+        .await,
         Err(Error::NotFound)
     ));
     let (status, deleted) = send(school, "DELETE", &link_path, json!({"revision":7}), true).await;
@@ -277,13 +283,11 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     database::MIGRATOR.run_to(33, &pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let account = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, root) = app
-        .identity
-        .0
+    let (_, root) = IdentityRepository(app.pool.clone())
         .session(
             account,
             SessionKind::AdminBrowser,
@@ -301,14 +305,19 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         schools.push(school["id"].as_str().unwrap().parse::<Uuid>().unwrap());
     }
     let execute = |school, command| {
-        app.operations
-            .execute(&root, Some(school), Command::HomeEntries(command))
+        crate::operations_fixture::Service(
+            linjian_api::operations::south::adapter::postgres::Repository(
+                app.pool.clone(),
+                app.options.files.clone(),
+            ),
+        )
+        .execute(&root, Some(school), Command::HomeEntries(command))
     };
     let school = schools[0];
     let mut school_managers = Vec::new();
     for role in ["admin", "operator"] {
         let account = app
-            .identity
+            .managed_accounts
             .bootstrap(
                 &format!("home-{role}"),
                 "学校账号",
@@ -317,13 +326,8 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
             )
             .await
             .unwrap();
-        app.schools
-            .grant(&root, school, account, role)
-            .await
-            .unwrap();
-        let (_, manager) = app
-            .identity
-            .0
+        app.grant(&root, school, account, role).await.unwrap();
+        let (_, manager) = IdentityRepository(app.pool.clone())
             .session(
                 account,
                 SessionKind::AdminBrowser,
@@ -402,7 +406,13 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     );
     assert!(matches!(resolve(schools[1], 1).await, Err(Error::NotFound)));
     let download = |school, revision| {
-        app.operations.download(
+        crate::operations_fixture::Service(
+            linjian_api::operations::south::adapter::postgres::Repository(
+                app.pool.clone(),
+                app.options.files.clone(),
+            ),
+        )
+        .download(
             &root,
             school,
             MediaRequest::HomeEntry {
@@ -431,10 +441,15 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     assert!(execute(school, Home::Icons).await.is_ok());
     assert!(execute(school, preview()).await.is_ok());
     assert!(
-        app.operations
-            .execute(&root, Some(school), post_options())
-            .await
-            .is_ok()
+        crate::operations_fixture::Service(
+            linjian_api::operations::south::adapter::postgres::Repository(
+                app.pool.clone(),
+                app.options.files.clone()
+            )
+        )
+        .execute(&root, Some(school), post_options())
+        .await
+        .is_ok()
     );
     assert_eq!(
         artwork
@@ -479,7 +494,14 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
             post_options(),
         ] {
             assert!(matches!(
-                app.operations.execute(manager, Some(school), command).await,
+                crate::operations_fixture::Service(
+                    linjian_api::operations::south::adapter::postgres::Repository(
+                        app.pool.clone(),
+                        app.options.files.clone()
+                    )
+                )
+                .execute(manager, Some(school), command)
+                .await,
                 Err(Error::Forbidden)
             ));
         }
@@ -530,53 +552,77 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
     )
     .await
     .unwrap();
-    let (token, student) = app
-        .identity
-        .0
+    let (token, student) = IdentityRepository(app.pool.clone())
         .session(student, SessionKind::Miniapp, None)
         .await
         .unwrap();
-    app.schools.bind(&student, school).await.unwrap();
+    app.school_member_binding
+        .bind(&student, school)
+        .await
+        .unwrap();
     let student = app
-        .identity
+        .request_auth
         .authenticate(&token, SessionKind::Miniapp)
         .await
         .unwrap();
     assert!(matches!(
-        app.operations
-            .execute(&student, Some(school), Command::HomeEntries(Home::Read))
-            .await,
+        crate::operations_fixture::Service(
+            linjian_api::operations::south::adapter::postgres::Repository(
+                app.pool.clone(),
+                app.options.files.clone()
+            )
+        )
+        .execute(&student, Some(school), Command::HomeEntries(Home::Read))
+        .await,
         Err(Error::Forbidden)
     ));
     assert!(
-        app.operations
-            .download(
-                &student,
-                school,
-                MediaRequest::HomeEntry {
-                    id: image_id,
-                    revision: 1
-                }
+        crate::operations_fixture::Service(
+            linjian_api::operations::south::adapter::postgres::Repository(
+                app.pool.clone(),
+                app.options.files.clone()
             )
-            .await
-            .is_ok()
+        )
+        .download(
+            &student,
+            school,
+            MediaRequest::HomeEntry {
+                id: image_id,
+                revision: 1
+            }
+        )
+        .await
+        .is_ok()
     );
     assert!(
-        app.operations
-            .execute(
-                &student,
-                Some(school),
-                Command::HomeEntries(Home::Resolve {
-                    id: entry_id,
-                    revision: 1
-                })
+        crate::operations_fixture::Service(
+            linjian_api::operations::south::adapter::postgres::Repository(
+                app.pool.clone(),
+                app.options.files.clone()
             )
-            .await
-            .is_ok()
+        )
+        .execute(
+            &student,
+            Some(school),
+            Command::HomeEntries(Home::Resolve {
+                id: entry_id,
+                revision: 1
+            })
+        )
+        .await
+        .is_ok()
     );
 
     database::migrate(&pool).await.unwrap();
-    let display = |actor, scope| app.operations.execute(actor, Some(scope), Command::Display);
+    let display = |actor, scope| {
+        crate::operations_fixture::Service(
+            linjian_api::operations::south::adapter::postgres::Repository(
+                app.pool.clone(),
+                app.options.files.clone(),
+            ),
+        )
+        .execute(actor, Some(scope), Command::Display)
+    };
     let root_display = display(&root, school).await.unwrap();
     assert!(
         root_display["home_entries"]["items"][1]["action"]["image_url"]
@@ -616,9 +662,14 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         let keys: Vec<String> = sqlx::query_scalar("SELECT permission_key FROM school_member_permission_overrides WHERE school_id=$1 AND account_id=$2").bind(school).bind(manager.id).fetch_all(&pool).await.unwrap();
         assert_eq!(keys, ["operation.banner.create"]);
         assert!(matches!(
-            app.operations
-                .execute(manager, Some(school), Command::HomeEntries(Home::Read))
-                .await,
+            crate::operations_fixture::Service(
+                linjian_api::operations::south::adapter::postgres::Repository(
+                    app.pool.clone(),
+                    app.options.files.clone()
+                )
+            )
+            .execute(manager, Some(school), Command::HomeEntries(Home::Read))
+            .await,
             Err(Error::Forbidden)
         ));
     }
@@ -691,11 +742,15 @@ async fn home_entries_are_school_scoped_revisioned_and_audited() {
         execute(schools[1], Home::Read).await.unwrap()["config"]["revision"],
         7
     );
-    let display = app
-        .operations
-        .execute(&root, Some(school), Command::Display)
-        .await
-        .unwrap();
+    let display = crate::operations_fixture::Service(
+        linjian_api::operations::south::adapter::postgres::Repository(
+            app.pool.clone(),
+            app.options.files.clone(),
+        ),
+    )
+    .execute(&root, Some(school), Command::Display)
+    .await
+    .unwrap();
     let items = display["home_entries"]["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["id"], image_id.to_string());

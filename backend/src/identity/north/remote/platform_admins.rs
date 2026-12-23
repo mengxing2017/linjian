@@ -19,7 +19,10 @@ async fn create_platform_admin(
     input: Input,
 ) -> Result<impl IntoResponse> {
     let input = input.decode::<NewAccount>("accounts")?;
-    let created = app.identity.create_platform_admin(&actor, input).await?;
+    let created = app
+        .managed_accounts
+        .create_platform_admin(&actor, input)
+        .await?;
     Ok((StatusCode::CREATED, resource("accounts", created)))
 }
 
@@ -28,7 +31,9 @@ async fn delete_platform_admin(
     actor: Actor,
     Path(target): Path<Uuid>,
 ) -> Result<ApiResponse> {
-    app.identity.delete_platform_admin(&actor, target).await?;
+    app.managed_accounts
+        .delete_platform_admin(&actor, target)
+        .await?;
     Ok(completed())
 }
 
@@ -45,7 +50,7 @@ async fn set_platform_admin_status(
     input: Input,
 ) -> Result<ApiResponse> {
     let status = input.decode::<PlatformAdminStatus>("accounts")?;
-    app.identity
+    app.managed_accounts
         .set_platform_admin_active(&actor, target, status.active)
         .await?;
     Ok(completed())

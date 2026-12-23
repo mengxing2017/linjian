@@ -16,6 +16,8 @@ pub trait MiniappLinkProvider: Send + Sync {
     ) -> impl std::future::Future<Output = std::result::Result<Link, Failure>> + Send;
 }
 pub trait PreparationStore {
+    fn cached_link(&self, work: &Preparation) -> impl Future<Output = Result<Option<Link>>> + Send;
+    fn reserve_link(&self, work: &Preparation) -> impl Future<Output = Result<bool>> + Send;
     fn claim(&self) -> impl std::future::Future<Output = Result<Option<Preparation>>> + Send;
     fn finish(
         &self,

@@ -7,7 +7,7 @@ impl FromRequestParts<Application> for Actor {
         let mut actor = crate::http::home_reads::stage(
             parts.uri.path(),
             "authenticate",
-            state.identity.authenticate(token, kind),
+            state.request_auth.authenticate(token, kind),
         )
         .await?;
         let segments: Vec<_> = parts

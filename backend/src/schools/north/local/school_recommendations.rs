@@ -1,4 +1,3 @@
-use super::Service;
 use crate::{
     business::{Actor, Result, require},
     schools::{
@@ -7,7 +6,7 @@ use crate::{
     },
 };
 
-impl<R: super::Store + Store> Service<R> {
+impl<R: Store> Service<R> {
     pub async fn school_recommendations(
         &self,
         actor: &Actor,
@@ -26,5 +25,13 @@ impl<R: super::Store + Store> Service<R> {
         self.0
             .onboarding_school_recommendations(&input.ticket, &query)
             .await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

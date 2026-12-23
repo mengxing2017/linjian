@@ -161,38 +161,6 @@ pub struct ModerationView {
     pub before_seq: Option<i64>,
 }
 
-pub enum Operation {
-    Relationships(Uuid, Query),
-    Relationship(Uuid, Uuid),
-    Create(Uuid),
-    List(Query),
-    Messages(Uuid, Query),
-    Send(Uuid, SendText),
-    Read(Uuid, i64),
-    Preferences(Uuid, bool),
-    Summary,
-    Block(Uuid, Uuid, bool),
-    Report(Report),
-    OfficialList(Query),
-    OfficialStart(OfficialStart),
-    OfficialMessages(Uuid, Query),
-    OfficialSend(Uuid, SendText),
-    OfficialRead(Uuid, i64),
-    GetAgent(Uuid),
-    SetAgent(Uuid, Agent),
-    Reports,
-    Evidence(Uuid),
-    Resolve(Uuid, String),
-    Availability,
-    Settings,
-    ChangeSettings(SettingsChange),
-    Moderators(ModeratorListQuery),
-    Moderator(Uuid),
-    SetModerator(Uuid, ModeratorGrant),
-    ModerationList(Option<Uuid>, ModerationQuery),
-    ModerationView(Option<Uuid>, Uuid, ModerationView),
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -21,6 +21,7 @@ async fn read(
     Ok(resource(
         "content-preferences",
         app.community
+            .content_preferences
             .content_preference(&actor, school, target(&kind)?, id)
             .await?,
     ))
@@ -43,6 +44,7 @@ async fn set(
     Ok(resource(
         "content-preferences",
         app.community
+            .content_preferences
             .set_content_preference(&actor, school, target(&kind)?, id, true)
             .await?,
     ))
@@ -53,6 +55,7 @@ async fn remove(
     Path((school, kind, id)): Path<(Uuid, String, Uuid)>,
 ) -> Result<ApiResponse> {
     app.community
+        .content_preferences
         .set_content_preference(&actor, school, target(&kind)?, id, false)
         .await?;
     Ok(completed())
@@ -67,6 +70,7 @@ async fn list(
     Ok(collection(
         "content-preferences",
         app.community
+            .content_preferences
             .content_preferences(&actor, school, query.target_type, page.clone())
             .await?,
         &page,

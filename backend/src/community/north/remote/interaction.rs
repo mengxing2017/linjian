@@ -8,10 +8,12 @@ pub(super) async fn interaction_state(
     use axum::response::IntoResponse;
     let state = app
         .community
+        .interaction
         .interaction_state(&actor, school, post)
         .await?;
     let preference = app
         .community
+        .content_preferences
         .content_preference(
             &actor,
             school,
@@ -45,6 +47,7 @@ pub(super) async fn reaction(
     method: axum::http::Method,
 ) -> Result<ApiResponse> {
     a.community
+        .interaction
         .react(&actor, s, id, &kind, method == axum::http::Method::PUT)
         .await?;
     Ok(completed())
@@ -56,7 +59,7 @@ pub(super) async fn reactions(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "reactions",
-        a.community.reactions(&actor, s).await?,
+        a.community.interaction.reactions(&actor, s).await?,
     ))
 }
 pub(super) async fn follow(
@@ -66,6 +69,7 @@ pub(super) async fn follow(
     method: axum::http::Method,
 ) -> Result<ApiResponse> {
     a.community
+        .interaction
         .follow(&actor, s, id, method == axum::http::Method::PUT)
         .await?;
     Ok(completed())
@@ -79,6 +83,7 @@ pub(super) async fn follows(
     Ok(resource(
         "accounts",
         a.community
+            .interaction
             .follows(&actor, s, query.search.as_deref())
             .await?,
     ))

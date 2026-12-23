@@ -1,7 +1,7 @@
 //! Server-only HTTP adapter. Persisted bytes, identity and receipt survive every retry.
 use crate::{
     outbox::south::port::{Delivery, DeliveryResult, ReceiptResult, SourceTransport},
-    source_access::{configuration::ConnectionConfig, domain::*, north::local::request},
+    source_access::{configuration::ConnectionConfig, domain::*, south::adapter::http::request},
 };
 use serde::{Deserialize, Serialize};
 

@@ -11,6 +11,7 @@ pub(super) async fn post_summaries(
     tracing::info!("school post summaries read started");
     let result = app
         .community
+        .posts
         .post_summaries(&actor, school, page.clone())
         .await;
     tracing::info!(
@@ -34,7 +35,7 @@ pub(super) async fn posts(
 ) -> Result<ApiResponse> {
     Ok(collection(
         "posts",
-        a.community.posts(&actor, s, p.clone()).await?,
+        a.community.posts.posts(&actor, s, p.clone()).await?,
         &p,
     ))
 }
@@ -45,7 +46,7 @@ pub(super) async fn detail(
 ) -> Result<ApiResponse> {
     Ok(super::content_preferences::reading_resource(
         "posts",
-        a.community.detail(&actor, s, id).await?,
+        a.community.posts.detail(&actor, s, id).await?,
     ))
 }
 pub(super) async fn create(
@@ -55,7 +56,7 @@ pub(super) async fn create(
     input_document: Input,
 ) -> Result<ApiResponse> {
     let v = input_document.decode::<CreatePostInput>("posts")?.into();
-    let result = a.community.create_post(&actor, s, v).await?;
+    let result = a.community.post_commands.create_post(&actor, s, v).await?;
     Ok(resource(
         "posts",
         crate::community::domain::public_post::project(result)?,
@@ -73,7 +74,10 @@ pub(super) async fn update(
     Ok(resource(
         "posts",
         crate::community::domain::public_post::project(
-            a.community.post(&actor, s, Some(id), v).await?,
+            a.community
+                .post_commands
+                .post(&actor, s, Some(id), v)
+                .await?,
         )?,
     ))
 }
@@ -85,6 +89,7 @@ pub(super) async fn delete_post(
 ) -> Result<ApiResponse> {
     application
         .community
+        .post_commands
         .delete_post(&actor, school, post, revision)
         .await?;
     Ok(completed())
@@ -102,6 +107,7 @@ pub(super) async fn set_audience(
         "posts",
         crate::community::domain::public_post::project(
             app.community
+                .post_commands
                 .set_audience(&actor, school, id, input)
                 .await?,
         )?,

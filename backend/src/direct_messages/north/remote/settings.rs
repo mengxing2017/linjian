@@ -1,4 +1,5 @@
 use super::*;
+use crate::direct_messages::domain::{ModeratorAccessCommand, SettingsCommand};
 
 pub(super) fn router() -> Router<Application> {
     Router::new()
@@ -25,13 +26,13 @@ async fn availability(
     actor: Actor,
     HttpQuery(_): HttpQuery<Empty>,
 ) -> Result<Response> {
-    execute(
-        app,
-        actor,
-        Operation::Availability,
+    response(
+        &actor,
+        app.dm_settings
+            .execute(&actor, SettingsCommand::Availability)
+            .await,
         "direct-message-availability",
     )
-    .await
 }
 
 async fn settings(
@@ -41,7 +42,13 @@ async fn settings(
     HttpQuery(_): HttpQuery<Empty>,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(app, actor, Operation::Settings, "direct-message-settings").await
+    response(
+        &actor,
+        app.dm_settings
+            .execute(&actor, SettingsCommand::Settings)
+            .await,
+        "direct-message-settings",
+    )
 }
 
 async fn change_settings(
@@ -52,13 +59,16 @@ async fn change_settings(
     input: Input,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::ChangeSettings(input.decode("direct-message-settings")?),
+    response(
+        &actor,
+        app.dm_settings
+            .execute(
+                &actor,
+                SettingsCommand::ChangeSettings(input.decode("direct-message-settings")?),
+            )
+            .await,
         "direct-message-settings",
     )
-    .await
 }
 
 async fn moderators(
@@ -68,13 +78,13 @@ async fn moderators(
     HttpQuery(query): HttpQuery<ModeratorListQuery>,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::Moderators(query),
+    response(
+        &actor,
+        app.dm_moderator_access
+            .execute(&actor, ModeratorAccessCommand::Moderators(query))
+            .await,
         "direct-message-moderators",
     )
-    .await
 }
 
 async fn moderator(
@@ -85,13 +95,13 @@ async fn moderator(
     HttpQuery(_): HttpQuery<Empty>,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::Moderator(account),
+    response(
+        &actor,
+        app.dm_moderator_access
+            .execute(&actor, ModeratorAccessCommand::Moderator(account))
+            .await,
         "direct-message-moderators",
     )
-    .await
 }
 
 async fn set_moderator(
@@ -103,11 +113,17 @@ async fn set_moderator(
     input: Input,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::SetModerator(account, input.decode("direct-message-moderators")?),
+    response(
+        &actor,
+        app.dm_moderator_access
+            .execute(
+                &actor,
+                ModeratorAccessCommand::SetModerator(
+                    account,
+                    input.decode("direct-message-moderators")?,
+                ),
+            )
+            .await,
         "direct-message-moderators",
     )
-    .await
 }

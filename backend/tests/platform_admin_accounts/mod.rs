@@ -77,17 +77,17 @@ async fn platform_admin_accounts_enforce_authorization_and_serialize_deletion() 
         bootstrap::build_application(pool.clone(), super::admin_login_tests::options(&pool).await);
     let router = linjian_api::http::app_router(app.clone());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "Root", PASSWORD, true)
         .await
         .unwrap();
     let inactive = app
-        .identity
+        .managed_accounts
         .bootstrap("inactive", "Inactive", PASSWORD, true)
         .await
         .unwrap();
     let ordinary = app
-        .identity
+        .managed_accounts
         .bootstrap("ordinary", "Ordinary", PASSWORD, false)
         .await
         .unwrap();
@@ -337,18 +337,20 @@ async fn platform_admin_accounts_enforce_authorization_and_serialize_deletion() 
     }
 
     let root_actor = app
-        .identity
+        .request_auth
         .authenticate(&root_session.0, SessionKind::AdminBrowser)
         .await
         .unwrap();
     let second_actor = app
-        .identity
+        .request_auth
         .authenticate(&second_session.0, SessionKind::AdminBrowser)
         .await
         .unwrap();
     let (root_result, second_result) = tokio::join!(
-        app.identity.delete_platform_admin(&root_actor, second),
-        app.identity.delete_platform_admin(&second_actor, root),
+        app.managed_accounts
+            .delete_platform_admin(&root_actor, second),
+        app.managed_accounts
+            .delete_platform_admin(&second_actor, root),
     );
     let (survivor, removed, survivor_session, removed_session, removed_actor) =
         match (root_result, second_result) {
@@ -375,11 +377,13 @@ async fn platform_admin_accounts_enforce_authorization_and_serialize_deletion() 
         StatusCode::UNAUTHORIZED
     );
     assert!(matches!(
-        app.identity.reset(&removed_actor, survivor, PASSWORD).await,
+        app.managed_accounts
+            .reset(&removed_actor, survivor, PASSWORD)
+            .await,
         Err(Error::Forbidden)
     ));
     assert!(
-        matches!(app.identity.authenticate(&survivor_session.0, SessionKind::AdminBrowser).await, Ok(actor) if actor.platform_admin)
+        matches!(app.request_auth.authenticate(&survivor_session.0, SessionKind::AdminBrowser).await, Ok(actor) if actor.platform_admin)
     );
     assert_eq!(
         delete(removed, &survivor_session).await.status(),

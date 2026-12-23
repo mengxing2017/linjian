@@ -41,8 +41,12 @@ async fn list(
     let (k, t) = kind(&uri)?;
     let page = q.page();
     let v = a
-        .operations
-        .execute(&actor, scope(&p)?, Command::List { kind: k.into(), q })
+        .operation_resources
+        .execute(
+            &actor,
+            scope(&p)?,
+            crate::operations::domain::ResourceCommand::List { kind: k.into(), q },
+        )
         .await?;
     Ok(collection(
         t,
@@ -60,11 +64,11 @@ async fn one(
     let (k, t) = kind(&uri)?;
     Ok(resource(
         t,
-        a.operations
+        a.operation_resources
             .execute(
                 &actor,
                 scope(&p)?,
-                Command::Get {
+                crate::operations::domain::ResourceCommand::Get {
                     kind: k.into(),
                     id: key(&p, "id")?,
                 },
@@ -86,11 +90,11 @@ async fn save(
     }
     Ok(resource(
         t,
-        a.operations
+        a.operation_resources
             .execute(
                 &actor,
                 scope(&p)?,
-                Command::Save {
+                crate::operations::domain::ResourceCommand::Save {
                     kind: k.into(),
                     id: p.get("id").map(|_| key(&p, "id")).transpose()?,
                     input: input.decode(t)?,
@@ -111,11 +115,11 @@ async fn delete(
     if k == "qrcode" {
         return Err(Error::Invalid("请升级后台后在首页运营弹窗中删除".into()));
     }
-    a.operations
+    a.operation_resources
         .execute(
             &actor,
             scope(&p)?,
-            Command::Delete {
+            crate::operations::domain::ResourceCommand::Delete {
                 kind: k.into(),
                 id: key(&p, "id")?,
                 revision: input.decode::<Revision>(t)?.revision,
@@ -130,15 +134,7 @@ async fn resource_media(
     actor: Actor,
     Path((s, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response> {
-    binary(
-        a.operations
-            .download(
-                &actor,
-                s,
-                crate::operations::south::port::MediaRequest::Resource(id),
-            )
-            .await?,
-    )
+    binary(a.operation_resources.image(&actor, s, id).await?)
 }
 
 async fn post_options(
@@ -149,15 +145,8 @@ async fn post_options(
 ) -> Result<ApiResponse> {
     let page = query.page.clone();
     let rows = app
-        .operations
-        .execute(
-            &actor,
-            Some(school),
-            Command::PostOptions {
-                page: query.page,
-                context: query.context,
-            },
-        )
+        .operation_home_entries
+        .post_options(&actor, Some(school), query.page, query.context)
         .await?;
     Ok(collection(
         "operation-post-options",

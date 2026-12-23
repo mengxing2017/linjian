@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
     bootstrap, database, isolated, json, migration, phone_bindings_tests, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Actor, SessionKind},
     community::domain::post_seed::*,
@@ -25,19 +26,14 @@ fn commit_input(batch: &Value, key: Uuid) -> CommitInput {
 async fn seed_creator_can_review_own_images_without_post_read_permission() {
     let (pool, app, root, school) = setup("image_permission").await;
     let user = app
-        .identity
+        .managed_accounts
         .bootstrap("image-operator", "运营", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools
-        .grant(&root, school, user, "operator")
-        .await
-        .unwrap();
+    app.grant(&root, school, user, "operator").await.unwrap();
     sqlx::query("INSERT INTO school_member_permission_overrides(school_id,account_id,permission_key,effect,updated_by) VALUES($1,$2,'content.post.read','deny',$3)")
         .bind(school).bind(user).bind(root.id).execute(&pool).await.unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             user,
             SessionKind::AdminBrowser,
@@ -157,7 +153,7 @@ async fn seed_images_are_protected_and_committed_in_preview_order() {
 async fn ordinary_own_posts_expose_only_server_formatted_publication_time() {
     let (pool, app, actor, school) = setup("publication_time").await;
     let member_id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "publication-member",
             "普通用户",
@@ -166,8 +162,7 @@ async fn ordinary_own_posts_expose_only_server_formatted_publication_time() {
         )
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, member_id, "member")
+    app.grant(&actor, school, member_id, "member")
         .await
         .unwrap();
     sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'普通用户') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
@@ -176,9 +171,7 @@ async fn ordinary_own_posts_expose_only_server_formatted_publication_time() {
         .await
         .unwrap();
     phone_bindings_tests::verify_fixture_phone(&pool, member_id).await;
-    let (token, _) = app
-        .identity
-        .0
+    let (token, _) = IdentityRepository(app.pool.clone())
         .session(member_id, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -264,13 +257,11 @@ pub(super) async fn setup(
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let id = app
-        .identity
+        .managed_accounts
         .bootstrap("seed-root", "平台管理", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(id, SessionKind::AdminBrowser, Some("http://localhost:5173"))
         .await
         .unwrap();
@@ -417,15 +408,13 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
         linjian_api::community::south::adapter::postgres::post_seed::avatar_png(29).unwrap()
     );
     assert!(
-        app.identity
-            .0
+        IdentityRepository(app.pool.clone())
             .session(author, SessionKind::Miniapp, None)
             .await
             .is_err()
     );
     assert!(
-        app.identity
-            .0
+        IdentityRepository(app.pool.clone())
             .session(author, SessionKind::AdminBrowser, None)
             .await
             .is_err()
@@ -476,7 +465,10 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
                 .unwrap();
         assert_eq!(count, expected, "{table}");
     }
-    let view = app.community.0.detail(&actor, school, post).await.unwrap();
+    let view = linjian_api::community::south::adapter::postgres::Repository::new(app.pool.clone())
+        .detail(&actor, school, post)
+        .await
+        .unwrap();
     assert!(
         view["published_at_text"]
             .as_str()
@@ -488,17 +480,20 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
     assert!(view.get("is_initial_content").is_none());
     let managed = app
         .community
+        .post_management
         .management_list(&actor, school, Default::default())
         .await
         .unwrap();
     assert_eq!(managed.items[0].post.title, "校园生活");
     let order=serde_json::from_value(json!({"order_revision":managed.order_revision,"is_top":false,"page":1,"page_size":30,"original":managed.items.iter().map(|item|json!({"id":item.post.id,"revision":item.post.revision})).collect::<Vec<_>>(),"ordered_ids":managed.items.iter().rev().map(|item|item.post.id).collect::<Vec<_>>()})).unwrap();
     app.community
+        .post_management
         .management_reorder(&actor, school, order)
         .await
         .unwrap();
     let reordered = app
         .community
+        .post_management
         .management_list(&actor, school, Default::default())
         .await
         .unwrap();
@@ -519,6 +514,7 @@ async fn seed_batches_are_atomic_scoped_idempotent_and_revocable() {
     }
     let recommendation = app
         .community
+        .post_recommendation
         .recommendation_preview(&actor, school, post)
         .await
         .unwrap();
@@ -667,9 +663,7 @@ async fn seed_auto_review_revalidates_policy_content_and_permissions() {
         .await
         .unwrap();
     assert_eq!(result["post_count"], 2);
-    let feed = app
-        .community
-        .0
+    let feed = linjian_api::community::south::adapter::postgres::Repository::new(app.pool.clone())
         .posts(&actor, school, linjian_api::business::Page::default())
         .await
         .unwrap();
@@ -786,17 +780,12 @@ async fn seed_auto_review_revalidates_policy_content_and_permissions() {
             .is_err()
     );
     let user = app
-        .identity
+        .managed_accounts
         .bootstrap("seed-operator", "运营", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, user, "operator")
-        .await
-        .unwrap();
-    let (_, operator) = app
-        .identity
-        .0
+    app.grant(&actor, school, user, "operator").await.unwrap();
+    let (_, operator) = IdentityRepository(app.pool.clone())
         .session(
             user,
             SessionKind::AdminBrowser,
@@ -879,9 +868,7 @@ async fn seed_failure_rolls_back_business_data_and_http_requires_csrf() {
         .commit(&actor, school, batch, commit_input(&preview, key))
         .await
         .unwrap();
-    let (token, http_actor) = app
-        .identity
-        .0
+    let (token, http_actor) = IdentityRepository(app.pool.clone())
         .session(
             actor.id,
             SessionKind::AdminBrowser,
@@ -924,17 +911,12 @@ async fn seed_failure_rolls_back_business_data_and_http_requires_csrf() {
         assert_eq!(response.status(), expected);
     }
     let admin = app
-        .identity
+        .managed_accounts
         .bootstrap("seed-admin", "学校管理", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, admin, "admin")
-        .await
-        .unwrap();
-    let (_, school_actor) = app
-        .identity
-        .0
+    app.grant(&actor, school, admin, "admin").await.unwrap();
+    let (_, school_actor) = IdentityRepository(app.pool.clone())
         .session(
             admin,
             SessionKind::AdminBrowser,

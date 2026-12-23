@@ -1,6 +1,7 @@
 use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated, json,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind},
     schools::domain::permissions::{
@@ -36,18 +37,16 @@ async fn permission_upgrades_preserve_hot_ranking_and_retire_member_overrides() 
     drop(connection);
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "平台", "test-password-at-least-12", true)
         .await
         .unwrap();
     let manager = app
-        .identity
+        .managed_accounts
         .bootstrap("manager", "学校管理员", "test-password-at-least-12", false)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -94,9 +93,7 @@ async fn permission_upgrades_preserve_hot_ranking_and_retire_member_overrides() 
         .unwrap();
     sqlx::query("INSERT INTO school_member_permission_overrides(school_id,account_id,permission_key,effect,updated_by) VALUES ($1,$2,'school.member.read','allow',$3)")
         .bind(school).bind(manager).bind(root).execute(&pool).await.unwrap();
-    let (_, old_actor) = app
-        .identity
-        .0
+    let (_, old_actor) = IdentityRepository(app.pool.clone())
         .session(
             manager,
             SessionKind::AdminBrowser,
@@ -105,7 +102,7 @@ async fn permission_upgrades_preserve_hot_ranking_and_retire_member_overrides() 
         .await
         .unwrap();
     assert!(matches!(
-        app.schools
+        app.school_permissions
             .management_members(&old_actor, school, &MemberQuery::default(), false)
             .await,
         Err(Error::Forbidden)
@@ -137,9 +134,7 @@ async fn permission_upgrades_preserve_hot_ranking_and_retire_member_overrides() 
         after,
         serde_json::to_value(linjian_api::schools::domain::permissions::catalog()).unwrap()
     );
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             manager,
             SessionKind::AdminBrowser,
@@ -150,7 +145,7 @@ async fn permission_upgrades_preserve_hot_ranking_and_retire_member_overrides() 
     assert!(!actor.has_permission(school, "operation.hot-ranking.read"));
     assert!(!actor.has_permission(school, "operation.hot-ranking.manage"));
     let snapshot = app
-        .schools
+        .school_permissions
         .member_permissions(&actor, school, manager)
         .await
         .unwrap();
@@ -223,7 +218,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root_id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "permissions-root",
             "平台管理",
@@ -232,9 +227,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         )
         .await
         .unwrap();
-    let (root_token, root) = app
-        .identity
-        .0
+    let (root_token, root) = IdentityRepository(app.pool.clone())
         .session(
             root_id,
             SessionKind::AdminBrowser,
@@ -273,7 +266,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .parse()
         .unwrap();
     let target_id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "permissions-operator",
             "运营",
@@ -283,7 +276,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .await
         .unwrap();
     let manager_id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "permissions-admin",
             "学校管理",
@@ -293,7 +286,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .await
         .unwrap();
     let unknown_id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "permissions-unassigned",
             "其他后台账号",
@@ -302,7 +295,11 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         )
         .await
         .unwrap();
-    let catalog = app.schools.permission_catalog(&root, school).await.unwrap();
+    let catalog = app
+        .school_permissions
+        .permission_catalog(&root, school)
+        .await
+        .unwrap();
     let sql_catalog: Value = sqlx::query_scalar("SELECT forum_permission_catalog()")
         .fetch_one(&pool)
         .await
@@ -320,7 +317,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         ..Default::default()
     };
     let candidates = app
-        .schools
+        .school_permissions
         .management_members(&root, school, &candidate_query, true)
         .await
         .unwrap();
@@ -335,7 +332,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         effect: Effect::Deny,
     };
     let first = app
-        .schools
+        .school_permissions
         .save_authorization(
             &root,
             school,
@@ -357,9 +354,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
             .unwrap()
             .contains(&json!("content.post.review"))
     );
-    let (operator_token, operator) = app
-        .identity
-        .0
+    let (operator_token, operator) = IdentityRepository(app.pool.clone())
         .session(
             target_id,
             SessionKind::AdminBrowser,
@@ -371,13 +366,13 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     assert!(!operator.has_permission(other, "post.recommend"));
     assert!(!operator.has_permission(school, "content.post.review"));
     assert!(
-        app.schools
+        app.school_permissions
             .management_members(&operator, school, &MemberQuery::default(), true)
             .await
             .is_err()
     );
     assert!(
-        app.schools
+        app.school_permissions
             .save_authorization(
                 &operator,
                 school,
@@ -394,7 +389,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     .await
     .unwrap();
     assert!(matches!(
-        app.schools
+        app.school_permissions
             .save_authorization(
                 &root,
                 school,
@@ -405,7 +400,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         Err(Error::Conflict)
     ));
     assert!(
-        app.schools
+        app.school_permissions
             .save_authorization(
                 &root,
                 school,
@@ -418,7 +413,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     let mut invalid = configuration("operator", "1", vec![]);
     invalid.catalog_version = "obsolete".into();
     assert!(matches!(
-        app.schools
+        app.school_permissions
             .save_authorization(&root, school, target_id, invalid)
             .await,
         Err(Error::Conflict)
@@ -430,7 +425,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     .await
     .unwrap();
     assert_eq!(before, after);
-    app.schools
+    app.school_permissions
         .save_authorization(
             &root,
             school,
@@ -439,9 +434,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         )
         .await
         .unwrap();
-    let (manager_token, manager) = app
-        .identity
-        .0
+    let (manager_token, manager) = IdentityRepository(app.pool.clone())
         .session(
             manager_id,
             SessionKind::AdminBrowser,
@@ -450,7 +443,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .await
         .unwrap();
     assert!(
-        app.schools
+        app.school_permissions
             .member_permissions(&manager, school, unknown_id)
             .await
             .is_err()
@@ -475,7 +468,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .unwrap();
     assert_eq!(audit_after, audit_before);
     assert_eq!(
-        app.schools
+        app.school_permissions
             .member_permissions(&root, school, target_id)
             .await
             .unwrap()["revision"],
@@ -483,7 +476,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     );
 
     let recommended = app
-        .schools
+        .school_permissions
         .set_recommendation_permission(
             &root,
             school,
@@ -505,7 +498,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
             .contains(&json!({"permission_key":"content.post.review","effect":"deny"}))
     );
     assert!(
-        app.schools
+        app.school_permissions
             .set_recommendation_permission(
                 &manager,
                 school,
@@ -522,9 +515,9 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     );
     let request = || configuration("operator", "2", vec![]);
     let (one, two) = tokio::join!(
-        app.schools
+        app.school_permissions
             .save_authorization(&root, school, target_id, request()),
-        app.schools
+        app.school_permissions
             .save_authorization(&root, school, target_id, request())
     );
     assert!(matches!(
@@ -532,7 +525,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         (Ok(_), Err(Error::Conflict)) | (Err(Error::Conflict), Ok(_))
     ));
     let removed = app
-        .schools
+        .school_permissions
         .authorization_action(
             &root,
             school,
@@ -550,9 +543,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     assert_eq!(removed["revision"], "4");
     assert_eq!(removed["overrides"], json!([]));
     assert_eq!(removed["effective_permissions"], json!([]));
-    let refreshed = app
-        .identity
-        .0
+    let refreshed = IdentityRepository(app.pool.clone())
         .authenticate(&operator_token, SessionKind::AdminBrowser)
         .await
         .unwrap();
@@ -570,7 +561,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
     );
     transaction.rollback().await.unwrap();
     let restored = app
-        .schools
+        .school_permissions
         .save_authorization(
             &root,
             school,
@@ -605,7 +596,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
             })
             .collect()
     };
-    app.schools
+    app.school_permissions
         .save_authorization(
             &root,
             school,
@@ -618,9 +609,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         )
         .await
         .unwrap();
-    let policy_actor = app
-        .identity
-        .0
+    let policy_actor = IdentityRepository(app.pool.clone())
         .authenticate(&operator_token, SessionKind::AdminBrowser)
         .await
         .unwrap();
@@ -652,7 +641,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
             .revision,
         2
     );
-    app.schools
+    app.school_permissions
         .save_authorization(
             &root,
             school,
@@ -665,9 +654,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         )
         .await
         .unwrap();
-    let creator = app
-        .identity
-        .0
+    let creator = IdentityRepository(app.pool.clone())
         .authenticate(&operator_token, SessionKind::AdminBrowser)
         .await
         .unwrap();
@@ -722,10 +709,8 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
             .await
             .is_err()
     );
-    use linjian_api::operations::{
-        north::local::Service as Operations,
-        south::{adapter::postgres::Repository as OperationStore, port::Command},
-    };
+    use crate::operations_fixture::{Command, Service as Operations};
+    use linjian_api::operations::south::adapter::postgres::Repository as OperationStore;
     let operations = Operations(OperationStore(pool.clone(), Default::default()));
     let operation_input = |revision| {
         serde_json::from_value(json!({"revision":revision,"title":"授权创建的广告","content":"","image_ref":asset["image_ref"],"action":{"kind":"none"},"active":true,"sort_order":0,"starts_at":null,"ends_at":null,"popup_strategy":"daily","popup_interval_days":1})).unwrap()
@@ -938,7 +923,7 @@ async fn permissions_are_versioned_scoped_atomic_and_live() {
         .await
         .unwrap();
     assert!(
-        app.schools
+        app.school_permissions
             .save_authorization(
                 &root,
                 school,

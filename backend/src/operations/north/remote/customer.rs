@@ -15,8 +15,12 @@ pub(super) fn router() -> Router<Application> {
 async fn customer(State(a): State<Application>, actor: Actor) -> Result<ApiResponse> {
     Ok(resource(
         "customer-config",
-        a.operations
-            .execute(&actor, None, Command::Customer)
+        a.operation_customer_contact
+            .execute(
+                &actor,
+                None,
+                crate::operations::domain::CustomerCommand::Read,
+            )
             .await?,
     ))
 }
@@ -28,11 +32,11 @@ async fn save_customer(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "customer-config",
-        a.operations
+        a.operation_customer_contact
             .execute(
                 &actor,
                 None,
-                Command::SaveCustomer(input.decode("customer-config")?),
+                crate::operations::domain::CustomerCommand::Save(input.decode("customer-config")?),
             )
             .await?,
     ))
@@ -43,13 +47,5 @@ async fn customer_media(
     actor: Actor,
     Path((s, k)): Path<(Uuid, String)>,
 ) -> Result<Response> {
-    binary(
-        a.operations
-            .download(
-                &actor,
-                s,
-                crate::operations::south::port::MediaRequest::Customer(k),
-            )
-            .await?,
-    )
+    binary(a.operation_customer_contact.image(&actor, s, k).await?)
 }

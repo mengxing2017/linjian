@@ -9,7 +9,7 @@ pub(super) fn router() -> Router<Application> {
 }
 
 async fn list(State(a): State<Application>, actor: Actor) -> Result<ApiResponse> {
-    Ok(resource("accounts", a.identity.list(&actor).await?))
+    Ok(resource("accounts", a.managed_accounts.list(&actor).await?))
 }
 
 async fn create(
@@ -18,7 +18,10 @@ async fn create(
     input_document: Input,
 ) -> Result<ApiResponse> {
     let v = input_document.decode::<NewAccount>("accounts")?;
-    Ok(resource("accounts", a.identity.create(&actor, v).await?))
+    Ok(resource(
+        "accounts",
+        a.managed_accounts.create(&actor, v).await?,
+    ))
 }
 
 async fn update(
@@ -28,7 +31,7 @@ async fn update(
     input_document: Input,
 ) -> Result<ApiResponse> {
     let v = input_document.decode::<AccountUpdate>("accounts")?;
-    a.identity.update(&actor, id, v).await?;
+    a.managed_accounts.update(&actor, id, v).await?;
     Ok(completed())
 }
 
@@ -39,7 +42,7 @@ async fn reset(
     input_document: Input,
 ) -> Result<ApiResponse> {
     let v = input_document.decode::<ResetPassword>("accounts")?;
-    a.identity.reset(&actor, id, &v.password).await?;
+    a.managed_accounts.reset(&actor, id, &v.password).await?;
     Ok(completed())
 }
 
@@ -52,7 +55,7 @@ async fn profile(
     Ok(singleton(
         "accounts",
         actor.id,
-        a.identity
+        a.managed_accounts
             .profile(&actor, v["display_name"].as_str().unwrap_or(""))
             .await?,
     ))

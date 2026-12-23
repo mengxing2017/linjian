@@ -1,6 +1,8 @@
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 mod community_avatars;
 mod content_preferences;
 mod direct_messages;
+mod operations_fixture;
 mod pool_governance;
 mod post_audience;
 mod post_read_cache;
@@ -70,6 +72,7 @@ async fn assert_summary_equivalent(
 ) {
     let expected: Vec<Value> = app
         .community
+        .posts
         .posts(actor, school, page.clone())
         .await
         .unwrap()
@@ -78,6 +81,7 @@ async fn assert_summary_equivalent(
         .collect();
     let actual = app
         .community
+        .posts
         .post_summaries(actor, school, page)
         .await
         .unwrap();
@@ -246,7 +250,7 @@ async fn approve_post(pool: &PgPool, actor: &linjian_api::business::Actor, post:
         .fetch_one(pool)
         .await
         .unwrap();
-    bootstrap::build_application(pool.clone(), bootstrap::Options::local()).community.moderate(actor, row["school_id"].as_str().unwrap().parse().unwrap(), post,
+    bootstrap::build_application(pool.clone(), bootstrap::Options::local()).community.reviews.moderate(actor, row["school_id"].as_str().unwrap().parse().unwrap(), post,
         serde_json::from_value(json!({"decision":"approved","reason":"测试审核","revision":row["revision"],"review_digest":linjian_api::community::domain::review::digest(&row).unwrap()})).unwrap(), false).await.unwrap()
 }
 
@@ -264,13 +268,11 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "后台显示名", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (token, actor) = app
-        .identity
-        .0
+    let (token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -310,7 +312,7 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
         .unwrap();
     let content = format!("{}\n<script>正文末尾 😀</script>", "全文".repeat(9980));
     let post = app
-        .community
+        .community.post_commands
         .post(
             &actor,
             school,
@@ -324,7 +326,12 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
         .unwrap();
     let id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
     let before: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT browse FROM posts WHERE id=$1),(SELECT count(*) FROM forum_outbox),(SELECT count(*) FROM forum_publication_snapshots)").bind(id).fetch_one(&pool).await.unwrap();
-    let review = app.community.review(&actor, school, id).await.unwrap();
+    let review = app
+        .community
+        .reviews
+        .review(&actor, school, id)
+        .await
+        .unwrap();
     assert_eq!(review.content, content);
     assert_eq!(review.school_name, "全文审核校");
     assert_eq!(review.author_nickname, "后台显示名");
@@ -336,6 +343,7 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
         .unwrap();
     assert_eq!(
         app.community
+            .reviews
             .review(&actor, school, id)
             .await
             .unwrap()
@@ -349,19 +357,33 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
     );
     let mut bearer = actor.clone();
     bearer.session_kind = linjian_api::business::SessionKind::Miniapp;
-    assert!(app.community.review(&bearer, school, id).await.is_err());
+    assert!(
+        app.community
+            .reviews
+            .review(&bearer, school, id)
+            .await
+            .is_err()
+    );
     let mut member = actor.clone();
     member.platform_admin = false;
     member.grants.clear();
     assert!(
         app.community
+            .reviews
             .reviews(&member, school, Page::default())
             .await
             .is_err()
     );
-    assert!(app.community.review(&actor, other, id).await.is_err());
+    assert!(
+        app.community
+            .reviews
+            .review(&actor, other, id)
+            .await
+            .is_err()
+    );
     let rows = app
         .community
+        .reviews
         .reviews(
             &actor,
             school,
@@ -404,15 +426,17 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
         .unwrap();
         assert!(
             app.community
+                .reviews
                 .moderate(&actor, school, id, decision, false)
                 .await
                 .is_err()
         );
     }
-    let edited=app.community.post(&actor,school,Some(id),serde_json::from_value(json!({"title":"完整审核标题","content":"变更后的全文","image_asset_ids":[],"tags":[],"revision":review.revision})).unwrap()).await.unwrap();
+    let edited=app.community.post_commands.post(&actor,school,Some(id),serde_json::from_value(json!({"title":"完整审核标题","content":"变更后的全文","image_asset_ids":[],"tags":[],"revision":review.revision})).unwrap()).await.unwrap();
     let decision=serde_json::from_value(json!({"revision":edited["revision"],"decision":"approved","review_digest":review.review_digest})).unwrap();
     assert!(
         app.community
+            .reviews
             .moderate(&actor, school, id, decision, false)
             .await
             .is_err(),
@@ -422,11 +446,13 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
     assert_eq!(csrf_response.status(), StatusCode::FORBIDDEN);
     let decision=serde_json::from_value(json!({"revision":edited["revision"],"decision":"approved","reason":"全文核验通过","review_digest":digest(&edited).unwrap()})).unwrap();
     app.community
+        .reviews
         .moderate(&actor, school, id, decision, false)
         .await
         .unwrap();
     assert_eq!(
         app.community
+            .reviews
             .review(&actor, school, id)
             .await
             .unwrap()
@@ -450,7 +476,10 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
         doc["data"].as_array().unwrap().is_empty(),
         "HTTP review list defaults to pending"
     );
-    let current = app.schools.0.school_detail(&actor, school).await.unwrap();
+    let current = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+        .school_detail(&actor, school)
+        .await
+        .unwrap();
     app.schools
         .update(
             &actor,
@@ -460,7 +489,11 @@ async fn full_text_review_read_only_scope_and_version_fencing() {
         .await
         .unwrap();
     assert!(
-        app.community.review(&actor, school, id).await.is_err(),
+        app.community
+            .reviews
+            .review(&actor, school, id)
+            .await
+            .is_err(),
         "even platform administrators cannot review a hidden community"
     );
     let response = router
@@ -496,13 +529,11 @@ async fn forum_migration_auth_and_outbox() {
     database::migrate(&target).await.unwrap();
     let app = bootstrap::build_application(source.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -541,28 +572,24 @@ async fn forum_migration_auth_and_outbox() {
         .parse::<Uuid>()
         .unwrap();
     let user = app
-        .identity
+        .managed_accounts
         .bootstrap("member", "成员", "test-member-password", false)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, user, "member")
-        .await
-        .unwrap();
+    app.grant(&actor, school, user, "member").await.unwrap();
     sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'测试小程序成员') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(user)
         .execute(&source)
         .await
         .unwrap();
-    let (_, member) = app
-        .identity
-        .0
+    let (_, member) = IdentityRepository(app.pool.clone())
         .session(user, linjian_api::business::SessionKind::Miniapp, None)
         .await
         .unwrap();
-    assert!(app.schools.members(&member, school).await.is_err());
+    assert!(app.members(&member, school).await.is_err());
     assert!(
         app.community
+            .posts
             .posts(&member, other, Default::default())
             .await
             .is_err()
@@ -627,12 +654,12 @@ async fn forum_migration_auth_and_outbox() {
         .execute(&source)
         .await
         .unwrap();
-    linjian_api::outbox::north::local::Worker::from_env(source.clone())
-        .unwrap()
-        .unwrap()
-        .run_once()
-        .await
-        .unwrap();
+    linjian_api::outbox::north::local::delivery_worker::Worker::new(
+        linjian_api::outbox::south::adapter::postgres::Repository(source.clone()),
+    )
+    .run_with(&linjian_api::outbox::south::adapter::delivery::HttpTransport)
+    .await
+    .unwrap();
     assert_eq!(
         count().await.unwrap(),
         1,
@@ -685,7 +712,7 @@ async fn forum_migration_auth_and_outbox() {
         bootstrap::build_application(target.clone(), admin_login_tests::options(&target).await);
     let captcha_id = admin_login_tests::captcha(&target, "http://localhost:5173").await;
     let (_, new_actor) = target_app
-        .identity
+        .browser_sessions
         .login(
             linjian_api::identity::north::local::Login {
                 username: "root".into(),
@@ -785,7 +812,7 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
     use linjian_api::{
         content_publication::{
             domain::{Failure, Link, Preparation},
-            north::local::Worker as PreparationWorker,
+            north::local::worker::Worker as PreparationWorker,
             south::port::MiniappLinkProvider,
         },
         outbox::south::{
@@ -809,13 +836,11 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -874,6 +899,7 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
         |text: &str| serde_json::from_value(json!({"title":"标题","content":text})).unwrap();
     let row = app
         .community
+        .post_commands
         .post(
             &actor,
             school,
@@ -884,7 +910,9 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
         .unwrap();
     let post: Uuid = row["id"].as_str().unwrap().parse().unwrap();
     approve_post(&pool, &actor, post).await;
-    let preparation = PreparationWorker::new(pool.clone()).unwrap();
+    let preparation = PreparationWorker::new(
+        linjian_api::content_publication::south::adapter::postgres::Repository(pool.clone()),
+    );
     assert!(preparation.run_with(&NoLink).await.unwrap());
     let store = DeliveryStore(pool.clone());
     let first = store.claim().await.unwrap().unwrap();
@@ -946,6 +974,7 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
     // A response lost after submission is retried with identical identity even after school shutdown.
     let row = app
         .community
+        .post_commands
         .post(&actor, school, None, create("结果未知的消息"))
         .await
         .unwrap();
@@ -965,6 +994,7 @@ async fn complete_source_messages_acceptance_leases_cancellation_and_school_scop
     // A never-delivered pending event is cancelled on route change, without replaying accepted posts.
     let row = app
         .community
+        .post_commands
         .post(&actor, school, None, create("取消这一条"))
         .await
         .unwrap();
@@ -1033,13 +1063,11 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -1068,13 +1096,8 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         .await
         .unwrap();
     phone_bindings_tests::verify_fixture_phone(&pool, root).await;
-    app.schools
-        .grant(&actor, school, root, "member")
-        .await
-        .unwrap();
-    let (_, mini) = app
-        .identity
-        .0
+    app.grant(&actor, school, root, "member").await.unwrap();
+    let (_, mini) = IdentityRepository(app.pool.clone())
         .session(root, linjian_api::business::SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -1123,6 +1146,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     );
     let pending = app
         .community
+        .post_commands
         .post(&mini, school, None, create())
         .await
         .unwrap();
@@ -1133,11 +1157,18 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     );
     assert_eq!(pending["created_via"], "miniapp");
     let store = Repository(pool.clone());
-    assert!(app.community.review(&mini, school, post).await.is_err());
+    assert!(
+        app.community
+            .reviews
+            .review(&mini, school, post)
+            .await
+            .is_err()
+    );
     let stale =
         json!({"decision":"approved","reason":"人工审核","revision":1,"review_digest":"stale"});
     assert!(
         app.community
+            .reviews
             .moderate(
                 &actor,
                 school,
@@ -1160,12 +1191,14 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     };
     assert!(
         app.community
+            .reviews
             .moderate(&mini, school, post, decision(&pending), false)
             .await
             .is_err()
     );
     let mut approved = app
         .community
+        .reviews
         .moderate(&actor, school, post, decision(&pending), false)
         .await
         .unwrap();
@@ -1188,6 +1221,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     assert_eq!(detail["publication"]["link_type"], "short_link");
     assert!(detail["publication"]["link"].is_null());
     app.community
+        .reviews
         .moderate(&actor, school, post, decision(&approved), false)
         .await
         .unwrap();
@@ -1305,8 +1339,13 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    app.community.detail(&mini, school, post).await.unwrap();
     app.community
+        .posts
+        .detail(&mini, school, post)
+        .await
+        .unwrap();
+    app.community
+        .interaction
         .react(&mini, school, post, "like", true)
         .await
         .unwrap();
@@ -1320,6 +1359,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     );
     let pinned = app
         .community
+        .post_management
         .management_pin(
             &actor,
             school,
@@ -1332,11 +1372,16 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         .await
         .unwrap();
     assert_eq!(
-        app.community.detail(&mini, school, post).await.unwrap()["is_top"],
+        app.community
+            .posts
+            .detail(&mini, school, post)
+            .await
+            .unwrap()["is_top"],
         true
     );
     let summaries = app
         .community
+        .posts
         .post_summaries(&mini, school, Default::default())
         .await
         .unwrap();
@@ -1344,6 +1389,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     assert_eq!(summaries[0]["is_top"], true);
     let unpinned = app
         .community
+        .post_management
         .management_pin(
             &actor,
             school,
@@ -1356,7 +1402,11 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         .await
         .unwrap();
     assert_eq!(
-        app.community.detail(&mini, school, post).await.unwrap()["is_top"],
+        app.community
+            .posts
+            .detail(&mini, school, post)
+            .await
+            .unwrap()["is_top"],
         false
     );
     assert_eq!(unpinned.post.audit_status, "approved");
@@ -1382,6 +1432,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     approved["revision"] = json!(unpinned.post.revision);
     let edited = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -1406,6 +1457,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     );
     let approved2 = app
         .community
+        .reviews
         .moderate(&actor, school, post, decision(&edited), false)
         .await
         .unwrap();
@@ -1417,7 +1469,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
     .await
     .unwrap();
     let late = store.claim().await.unwrap().unwrap();
-    app.community.post(&mini,school,Some(post),serde_json::from_value(json!({"title":"再次修改","content":"编辑发生在链接生成期间","revision":approved2["revision"]})).unwrap()).await.unwrap();
+    app.community.post_commands.post(&mini,school,Some(post),serde_json::from_value(json!({"title":"再次修改","content":"编辑发生在链接生成期间","revision":approved2["revision"]})).unwrap()).await.unwrap();
     store.finish(&late, Ok(link.clone())).await.unwrap();
     let obsolete: Value = sqlx::query_scalar("SELECT to_jsonb(o) FROM forum_outbox o WHERE id=$1")
         .bind(late.id)
@@ -1433,6 +1485,7 @@ async fn reviewed_miniapp_publication_freezing_and_fencing() {
         .await
         .unwrap();
     app.community
+        .reviews
         .moderate(&actor, school, post, decision(&row), false)
         .await
         .unwrap();
@@ -1494,13 +1547,11 @@ async fn timed_miniapp_bans_expire_and_revoke_their_registration_restriction() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -1510,9 +1561,7 @@ async fn timed_miniapp_bans_expire_and_revoke_their_registration_restriction() {
         .unwrap();
     let repo = Repository(pool.clone());
     let id = register(&repo, "timed-app", "timed-openid").await.unwrap();
-    let (old_token, _) = app
-        .identity
-        .0
+    let (old_token, _) = IdentityRepository(app.pool.clone())
         .session(id, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -1533,7 +1582,7 @@ async fn timed_miniapp_bans_expire_and_revoke_their_registration_restriction() {
     let expiry = banned.ban_expires_at.unwrap();
     assert_eq!(banned.status, "banned");
     assert!(
-        matches!(app.identity.0.session(id, SessionKind::Miniapp, None).await, Err(Error::MiniappBannedUntil(value)) if value == expiry)
+        matches!(IdentityRepository(app.pool.clone()).session(id, SessionKind::Miniapp, None).await, Err(Error::MiniappBannedUntil(value)) if value == expiry)
     );
     let mut connection = pool.acquire().await.unwrap();
     assert!(matches!(
@@ -1620,14 +1669,13 @@ async fn timed_miniapp_bans_expire_and_revoke_their_registration_restriction() {
             .any(|user| user.id == id && user.ban_expires_at.is_none())
     );
     assert!(
-        app.identity
+        app.request_auth
             .authenticate(&old_token, SessionKind::Miniapp)
             .await
             .is_err()
     );
     assert!(
-        app.identity
-            .0
+        IdentityRepository(app.pool.clone())
             .session(id, SessionKind::Miniapp, None)
             .await
             .is_ok()
@@ -1665,13 +1713,11 @@ async fn miniapp_users_registration_school_scope_and_ban() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -1715,28 +1761,26 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         "backend accounts are not miniapp users"
     );
     assert_eq!(
-        app.identity.list(&actor).await.unwrap().len(),
+        app.managed_accounts.list(&actor).await.unwrap().len(),
         1,
         "pure miniapp users are not backend login accounts"
     );
     assert!(
-        app.identity
+        app.managed_accounts
             .reset(&actor, id, "test-reset-password-long")
             .await
             .is_err(),
         "cannot provision a backend password for a pure miniapp user"
     );
-    let (token, mini) = app
-        .identity
-        .0
+    let (token, mini) = IdentityRepository(app.pool.clone())
         .session(id, linjian_api::business::SessionKind::Miniapp, None)
         .await
         .unwrap();
     assert!(!mini.platform_admin);
     assert!(mini.platform().is_err());
-    app.schools.bind(&mini, school).await.unwrap();
+    app.school_member_binding.bind(&mini, school).await.unwrap();
     let mini = app
-        .identity
+        .request_auth
         .authenticate(&token, linjian_api::business::SessionKind::Miniapp)
         .await
         .unwrap();
@@ -1833,9 +1877,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         )
         .await
         .unwrap();
-    let (_, outsider) = app
-        .identity
-        .0
+    let (_, outsider) = IdentityRepository(app.pool.clone())
         .session(different, linjian_api::business::SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -1879,7 +1921,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
     let count = repo.own(id).await.unwrap();
     assert_eq!(count.post_count, 3);
     let manager_id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "school-admin",
             "学校管理员",
@@ -1888,13 +1930,10 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         )
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, manager_id, "admin")
+    app.grant(&actor, school, manager_id, "admin")
         .await
         .unwrap();
-    let (_, manager) = app
-        .identity
-        .0
+    let (_, manager) = IdentityRepository(app.pool.clone())
         .session(
             manager_id,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -1918,6 +1957,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
     let visible:Uuid=sqlx::query_scalar("SELECT id FROM posts WHERE author_id=$1 AND audit_status='approved' AND visibility='visible' LIMIT 1").bind(id).fetch_one(&pool).await.unwrap();
     let comment = app
         .community
+        .comments
         .comment(
             &mini,
             school,
@@ -1927,6 +1967,7 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         .await
         .unwrap();
     app.community
+        .comments
         .delete_comment(
             &mini,
             school,
@@ -1936,14 +1977,17 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         .await
         .unwrap();
     app.community
+        .interaction
         .follow(&mini, school, manager_id, true)
         .await
         .unwrap();
     app.community
+        .interaction
         .follow(&mini, school, manager_id, false)
         .await
         .unwrap();
     app.community
+        .cases
         .case(
             &mini,
             school,
@@ -1973,14 +2017,13 @@ async fn miniapp_users_registration_school_scope_and_ban() {
     .await
     .unwrap();
     assert!(
-        app.identity
+        app.request_auth
             .authenticate(&token, linjian_api::business::SessionKind::Miniapp)
             .await
             .is_err()
     );
     assert!(matches!(
-        app.identity
-            .0
+        IdentityRepository(app.pool.clone())
             .session(id, linjian_api::business::SessionKind::Miniapp, None)
             .await,
         Err(linjian_api::business::Error::MiniappBanned)
@@ -2000,7 +2043,10 @@ async fn miniapp_users_registration_school_scope_and_ban() {
     );
     assert!(
         matches!(
-            app.community.follow(&mini, school, manager_id, true).await,
+            app.community
+                .interaction
+                .follow(&mini, school, manager_id, true)
+                .await,
             Err(linjian_api::business::Error::MiniappBanned)
         ),
         "a previously authenticated actor cannot write after a ban"
@@ -2075,19 +2121,17 @@ async fn miniapp_users_registration_school_scope_and_ban() {
     .await
     .unwrap();
     assert!(
-        app.identity
+        app.request_auth
             .authenticate(&token, linjian_api::business::SessionKind::Miniapp)
             .await
             .is_err()
     );
-    let (fresh, _) = app
-        .identity
-        .0
+    let (fresh, _) = IdentityRepository(app.pool.clone())
         .session(id, linjian_api::business::SessionKind::Miniapp, None)
         .await
         .unwrap();
     assert!(
-        app.identity
+        app.request_auth
             .authenticate(&fresh, linjian_api::business::SessionKind::Miniapp)
             .await
             .is_ok()
@@ -2098,21 +2142,14 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         .execute(&pool)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, other, root, "admin")
-        .await
-        .unwrap();
-    let (root_token, root_mini) = app
-        .identity
-        .0
+    app.grant(&actor, other, root, "admin").await.unwrap();
+    let (root_token, root_mini) = IdentityRepository(app.pool.clone())
         .session(root, linjian_api::business::SessionKind::Miniapp, None)
         .await
         .unwrap();
     assert!(!root_mini.can(other, "admin"));
-    assert!(app.identity.list(&root_mini).await.is_err());
-    let (browser_token, root_browser) = app
-        .identity
-        .0
+    assert!(app.managed_accounts.list(&root_mini).await.is_err());
+    let (browser_token, root_browser) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -2121,10 +2158,8 @@ async fn miniapp_users_registration_school_scope_and_ban() {
         .await
         .unwrap();
     let race = repo.own(root).await.unwrap();
-    let issue = app
-        .identity
-        .0
-        .session(root, linjian_api::business::SessionKind::Miniapp, None);
+    let identity = IdentityRepository(app.pool.clone());
+    let issue = identity.session(root, linjian_api::business::SessionKind::Miniapp, None);
     let ban = repo.status(
         &actor,
         None,
@@ -2143,20 +2178,20 @@ async fn miniapp_users_registration_school_scope_and_ban() {
     result.unwrap();
     if let Ok((raced, _)) = issued {
         assert!(
-            app.identity
+            app.request_auth
                 .authenticate(&raced, linjian_api::business::SessionKind::Miniapp)
                 .await
                 .is_err()
         )
     }
     assert!(
-        app.identity
+        app.request_auth
             .authenticate(&root_token, linjian_api::business::SessionKind::Miniapp)
             .await
             .is_err()
     );
     assert!(
-        app.identity
+        app.request_auth
             .authenticate(
                 &browser_token,
                 linjian_api::business::SessionKind::AdminBrowser
@@ -2201,13 +2236,11 @@ async fn school_profiles_visibility_artwork_and_transactions() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (token, actor) = app
-        .identity
-        .0
+    let (token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -2240,17 +2273,12 @@ async fn school_profiles_visibility_artwork_and_transactions() {
         assert!(repo.save_school(&actor, None, invalid).await.is_err());
     }
     let manager_id = app
-        .identity
+        .managed_accounts
         .bootstrap("manager", "校管", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, id, manager_id, "admin")
-        .await
-        .unwrap();
-    let (_, manager) = app
-        .identity
-        .0
+    app.grant(&actor, id, manager_id, "admin").await.unwrap();
+    let (_, manager) = IdentityRepository(app.pool.clone())
         .session(
             manager_id,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -2259,17 +2287,14 @@ async fn school_profiles_visibility_artwork_and_transactions() {
         .await
         .unwrap();
     let operator_id = app
-        .identity
+        .managed_accounts
         .bootstrap("operator", "操作员", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, id, operator_id, "operator")
+    app.grant(&actor, id, operator_id, "operator")
         .await
         .unwrap();
-    let (_, operator) = app
-        .identity
-        .0
+    let (_, operator) = IdentityRepository(app.pool.clone())
         .session(
             operator_id,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -2303,9 +2328,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
     )
     .await
     .unwrap();
-    let (mini_token, mini) = app
-        .identity
-        .0
+    let (mini_token, mini) = IdentityRepository(app.pool.clone())
         .session(mini_id, linjian_api::business::SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -2374,9 +2397,9 @@ async fn school_profiles_visibility_artwork_and_transactions() {
             .await
             .is_ok()
     );
-    app.schools.bind(&mini, id).await.unwrap();
+    app.school_member_binding.bind(&mini, id).await.unwrap();
     let mini = app
-        .identity
+        .request_auth
         .authenticate(&mini_token, linjian_api::business::SessionKind::Miniapp)
         .await
         .unwrap();
@@ -2442,7 +2465,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
         Some(id),
         json!({"status":"hidden","revision":school.revision}),
     );
-    let edit = app.community.post(
+    let edit = app.community.post_commands.post(
         &actor,
         id,
         Some(post),
@@ -2460,7 +2483,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
     assert_eq!(hidden.status, "hidden");
     let _ = edit;
     assert!(
-        app.identity
+        app.request_auth
             .authenticate(&mini_token, linjian_api::business::SessionKind::Miniapp)
             .await
             .is_ok(),
@@ -2468,12 +2491,14 @@ async fn school_profiles_visibility_artwork_and_transactions() {
     );
     assert!(
         app.community
+            .posts
             .posts(&mini, id, Page::default())
             .await
             .is_err()
     );
     assert!(
         app.community
+            .posts
             .posts(&actor, id, Page::default())
             .await
             .is_err()
@@ -2492,7 +2517,7 @@ async fn school_profiles_visibility_artwork_and_transactions() {
         .unwrap()
         .is_empty()
     );
-    assert!(app.schools.bind(&mini, id).await.is_err());
+    assert!(app.school_member_binding.bind(&mini, id).await.is_err());
     assert!(repo.school_detail(&manager, id).await.is_err());
     assert!(repo.school_detail(&actor, id).await.is_ok());
     assert_eq!(
@@ -2579,13 +2604,11 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -2629,28 +2652,20 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .await
         .unwrap();
     phone_bindings_tests::verify_fixture_phone(&pool, root).await;
-    app.schools
-        .grant(&actor, school, root, "member")
-        .await
-        .unwrap();
-    let (_, mini) = app
-        .identity
-        .0
+    app.grant(&actor, school, root, "member").await.unwrap();
+    let (_, mini) = IdentityRepository(app.pool.clone())
         .session(root, linjian_api::business::SessionKind::Miniapp, None)
         .await
         .unwrap();
     let operator_id = app
-        .identity
+        .managed_accounts
         .bootstrap("operator", "运营", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, operator_id, "operator")
+    app.grant(&actor, school, operator_id, "operator")
         .await
         .unwrap();
-    let (_, operator) = app
-        .identity
-        .0
+    let (_, operator) = IdentityRepository(app.pool.clone())
         .session(
             operator_id,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -2659,17 +2674,14 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .await
         .unwrap();
     let viewer_id = app
-        .identity
+        .managed_accounts
         .bootstrap("viewer", "普通成员", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, viewer_id, "member")
+    app.grant(&actor, school, viewer_id, "member")
         .await
         .unwrap();
-    let (_, viewer) = app
-        .identity
-        .0
+    let (_, viewer) = IdentityRepository(app.pool.clone())
         .session(
             viewer_id,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -2677,7 +2689,10 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         )
         .await
         .unwrap();
-    let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
+    let profile = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+        .school_detail(&actor, school)
+        .await
+        .unwrap();
     for forbidden in [&operator, &viewer, &mini] {
         assert!(
             app.schools
@@ -2696,6 +2711,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     };
     let pending = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -2705,11 +2721,15 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .await
         .unwrap();
     assert_eq!(pending["audit_status"], "pending");
-    let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
+    let profile = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+        .school_detail(&actor, school)
+        .await
+        .unwrap();
     app.schools.update(&actor,school,json!({"revision":profile.revision,"config":{"post_audit_mode":"auto","comment_audit_mode":"manual"}})).await.unwrap();
     let id: Uuid = pending["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(
         app.community
+            .reviews
             .review(&actor, school, id)
             .await
             .unwrap()
@@ -2718,6 +2738,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     let approved = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -2744,20 +2765,39 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
             .unwrap();
     assert_eq!(evidence["decision_source"], "automatic");
     assert!(evidence["moderator_id"].is_null());
-    let review = app.community.review(&actor, school, post).await.unwrap();
+    let review = app
+        .community
+        .reviews
+        .review(&actor, school, post)
+        .await
+        .unwrap();
     assert_eq!(json!(review.decision_source), "automatic");
     assert!(review.decided_at.is_some());
     assert!(review.moderator_id.is_none());
-    assert!(app.community.review(&actor, other, post).await.is_err());
-    assert!(app.community.review(&mini, school, post).await.is_err());
     assert!(
         app.community
+            .reviews
+            .review(&actor, other, post)
+            .await
+            .is_err()
+    );
+    assert!(
+        app.community
+            .reviews
+            .review(&mini, school, post)
+            .await
+            .is_err()
+    );
+    assert!(
+        app.community
+            .reviews
             .reviews(&operator, school, Page::default())
             .await
             .is_ok()
     );
     assert!(
         app.community
+            .reviews
             .reviews(&viewer, school, Page::default())
             .await
             .is_err()
@@ -2770,6 +2810,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     .unwrap();
     let unchanged = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -2790,6 +2831,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     let edited = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -2824,6 +2866,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     let rejected = app
         .community
+        .reviews
         .moderate(
             &actor,
             school,
@@ -2838,6 +2881,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap();
     let same = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -2852,6 +2896,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     let restored = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -2861,9 +2906,12 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .await
         .unwrap();
     assert_eq!(restored["audit_status"], "approved");
-    assert!(app.community.moderate(&actor,school,post,serde_json::from_value(json!({"revision":restored["revision"],"decision":"approved","reason":"旧指纹","review_digest":digest(&edited).unwrap()})).unwrap(),false).await.is_err());
+    assert!(app.community.reviews.moderate(&actor,school,post,serde_json::from_value(json!({"revision":restored["revision"],"decision":"approved","reason":"旧指纹","review_digest":digest(&edited).unwrap()})).unwrap(),false).await.is_err());
     // Policy changes never invalidate prior automatic evidence on ordinary reads/interactions.
-    let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
+    let profile = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+        .school_detail(&actor, school)
+        .await
+        .unwrap();
     app.schools
         .update(
             &actor,
@@ -2873,11 +2921,16 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .await
         .unwrap();
     assert_eq!(
-        app.community.detail(&mini, school, post).await.unwrap()["audit_status"],
+        app.community
+            .posts
+            .detail(&mini, school, post)
+            .await
+            .unwrap()["audit_status"],
         "approved"
     );
     let manual_edit = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -2888,13 +2941,19 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap();
     assert_eq!(manual_edit["audit_status"], "pending");
     assert!(manual_edit["approved_snapshot_id"].is_null());
-    let human = app.community.moderate(&actor,school,post,serde_json::from_value(json!({"revision":manual_edit["revision"],"decision":"approved","reason":"核对全文","review_digest":digest(&manual_edit).unwrap()})).unwrap(),false).await.unwrap();
-    let review = app.community.review(&actor, school, post).await.unwrap();
+    let human = app.community.reviews.moderate(&actor,school,post,serde_json::from_value(json!({"revision":manual_edit["revision"],"decision":"approved","reason":"核对全文","review_digest":digest(&manual_edit).unwrap()})).unwrap(),false).await.unwrap();
+    let review = app
+        .community
+        .reviews
+        .review(&actor, school, post)
+        .await
+        .unwrap();
     assert_eq!(json!(review.decision_source), "human");
     assert_eq!(review.moderator_id, Some(root));
     // Manual comments stay private and don't notify another user before approval.
     let c = app
         .community
+        .comments
         .comment(
             &mini,
             school,
@@ -2916,11 +2975,15 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     let public_comments = app
         .community
+        .comments
         .comments(&viewer, school, Some(post), Page::default())
         .await
         .unwrap();
     assert!(!public_comments.iter().any(|v| v["id"] == c["id"]));
-    let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
+    let profile = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+        .school_detail(&actor, school)
+        .await
+        .unwrap();
     app.schools
         .update(
             &actor,
@@ -2935,6 +2998,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap();
     let automatic_comment = app
         .community
+        .comments
         .comment(
             &mini,
             school,
@@ -2953,6 +3017,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     let comments = app
         .community
+        .comments
         .comments(&actor, school, None, Page::default())
         .await
         .unwrap();
@@ -2966,6 +3031,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     };
     assert!(
         app.community
+            .comments
             .comment_visibility(
                 &actor,
                 other,
@@ -2977,6 +3043,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     assert!(
         app.community
+            .comments
             .comment_visibility(
                 &viewer,
                 school,
@@ -2986,11 +3053,17 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
             .await
             .is_err()
     );
-    let count_before = app.community.detail(&viewer, school, post).await.unwrap()["comment_count"]
+    let count_before = app
+        .community
+        .posts
+        .detail(&viewer, school, post)
+        .await
+        .unwrap()["comment_count"]
         .as_i64()
         .unwrap();
     let hidden = app
         .community
+        .comments
         .comment_visibility(
             &actor,
             school,
@@ -3002,7 +3075,11 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     assert_eq!(hidden["audit_status"], "approved");
     assert_eq!(hidden["visibility"], "hidden");
     assert_eq!(
-        app.community.detail(&viewer, school, post).await.unwrap()["comment_count"]
+        app.community
+            .posts
+            .detail(&viewer, school, post)
+            .await
+            .unwrap()["comment_count"]
             .as_i64()
             .unwrap(),
         count_before - 1
@@ -3010,6 +3087,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
 
     assert!(
         app.community
+            .comments
             .comment_visibility(
                 &actor,
                 school,
@@ -3021,6 +3099,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     assert!(
         app.community
+            .comments
             .comment_visibility(
                 &mini,
                 school,
@@ -3032,12 +3111,14 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     let public = app
         .community
+        .comments
         .comments(&viewer, school, Some(post), Page::default())
         .await
         .unwrap();
     assert!(!public.iter().any(|v| v["id"] == automatic_comment["id"]));
     let managed = app
         .community
+        .comments
         .comments(
             &actor,
             school,
@@ -3056,6 +3137,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     assert!(
         app.community
+            .comments
             .comment(
                 &mini,
                 school,
@@ -3067,6 +3149,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     let restored = app
         .community
+        .comments
         .comment_visibility(
             &actor,
             school,
@@ -3078,6 +3161,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     assert_eq!(restored["audit_status"], "approved");
     assert!(
         app.community
+            .comments
             .comments(&viewer, school, Some(post), Page::default())
             .await
             .unwrap()
@@ -3119,6 +3203,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     // Hidden status survives approval and cannot be used to change audit policy.
     let hidden_view = app
         .community
+        .post_management
         .management_status(
             &actor,
             school,
@@ -3131,7 +3216,10 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .await
         .unwrap();
     let hidden = serde_json::to_value(hidden_view.post).unwrap();
-    let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
+    let profile = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+        .school_detail(&actor, school)
+        .await
+        .unwrap();
     app.schools
         .update(
             &actor,
@@ -3142,6 +3230,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap();
     let hidden_edit = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -3152,7 +3241,10 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap();
     assert_eq!(hidden_edit["audit_status"], "approved");
     assert_eq!(hidden_edit["visibility"], "hidden");
-    let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
+    let profile = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+        .school_detail(&actor, school)
+        .await
+        .unwrap();
     app.schools
         .update(
             &actor,
@@ -3161,7 +3253,10 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         )
         .await
         .unwrap();
-    let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
+    let profile = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+        .school_detail(&actor, school)
+        .await
+        .unwrap();
     assert!(
         app.schools
             .update(
@@ -3174,6 +3269,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     );
     assert!(
         app.community
+            .post_commands
             .post(&mini, school, None, input("隐藏校", "正文", Value::Null))
             .await
             .is_err()
@@ -3186,7 +3282,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
         .unwrap();
     let mut policy_tx = pool.begin().await.unwrap();
     sqlx::query("UPDATE schools SET config=config||'{\"post_audit_mode\":\"manual\"}'::jsonb,revision=revision+1 WHERE id=$1").bind(school).execute(&mut *policy_tx).await.unwrap();
-    let service = app.community.clone();
+    let service = app.community.post_commands.clone();
     let author = mini.clone();
     let mut waiting = tokio::spawn(async move {
         service
@@ -3209,11 +3305,16 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     // Both clients obey the four independent post/comment mode combinations.
     for post_mode in ["manual", "auto"] {
         for comment_mode in ["manual", "auto"] {
-            let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
+            let profile =
+                linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+                    .school_detail(&actor, school)
+                    .await
+                    .unwrap();
             app.schools.update(&actor,school,json!({"revision":profile.revision,"config":{"post_audit_mode":post_mode,"comment_audit_mode":comment_mode}})).await.unwrap();
             for author in [&actor, &mini] {
                 let mut row = app
                     .community
+                    .post_commands
                     .post(
                         author,
                         school,
@@ -3235,6 +3336,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
                     let decision = serde_json::from_value(json!({"revision":row["revision"],"decision":"approved","reason":"组合核对","review_digest":digest(&row).unwrap()})).unwrap();
                     row = app
                         .community
+                        .reviews
                         .moderate(&actor, school, pid, decision, false)
                         .await
                         .unwrap();
@@ -3242,6 +3344,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
                 assert_eq!(row["audit_status"], "approved");
                 let comment = app
                     .community
+                    .comments
                     .comment(
                         author,
                         school,
@@ -3263,6 +3366,7 @@ async fn moderation_modes_preserve_policy_evidence_and_publication_boundaries() 
     }
     let isolated_post = app
         .community
+        .post_commands
         .post(
             &actor,
             other,
@@ -3297,7 +3401,7 @@ async fn case_management_projection_and_handling() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("case-root", "显示名", "test-password-at-least-12", true)
         .await
         .unwrap();
@@ -3338,9 +3442,7 @@ async fn case_management_projection_and_handling() {
         .unwrap();
     let resolved = Uuid::now_v7();
     sqlx::query("INSERT INTO cases(id,school_id,account_id,kind,content,state,resolution,feedback_type,handled_at,handled_by) VALUES($1,$2,$3,'feedback','已处理反馈','resolved','已完成','other',now(),$3)").bind(resolved).bind(school).bind(root).execute(&pool).await.unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -3357,6 +3459,7 @@ async fn case_management_projection_and_handling() {
     sqlx::query("INSERT INTO posts(created_via,id,school_id,author_id,title,content) VALUES('web',$1,$2,$3,'搜索帖子标题','原始正文')").bind(post).bind(school).bind(root).execute(&pool).await.unwrap();
     let case = app
         .community
+        .cases
         .case(
             &actor,
             school,
@@ -3371,6 +3474,7 @@ async fn case_management_projection_and_handling() {
     let id: Uuid = case["id"].as_str().unwrap().parse().unwrap();
     let rows = app
         .community
+        .cases
         .cases(
             &actor,
             school,
@@ -3389,6 +3493,7 @@ async fn case_management_projection_and_handling() {
     assert!(rows[0]["handled_at"].is_null());
     assert!(
         app.community
+            .cases
             .cases(
                 &actor,
                 school,
@@ -3402,6 +3507,7 @@ async fn case_management_projection_and_handling() {
     );
     assert!(
         app.community
+            .cases
             .cases(&actor, other, Page::default())
             .await
             .unwrap()
@@ -3415,6 +3521,7 @@ async fn case_management_projection_and_handling() {
     }];
     let own = app
         .community
+        .cases
         .cases(&member, school, Page::default())
         .await
         .unwrap();
@@ -3425,12 +3532,13 @@ async fn case_management_projection_and_handling() {
     );
     assert!(
         app.community
+            .cases
             .cases(&member, other, Page::default())
             .await
             .is_err()
     );
     let other_account = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "other-reporter",
             "其他人",
@@ -3442,6 +3550,7 @@ async fn case_management_projection_and_handling() {
     sqlx::query("INSERT INTO cases(id,school_id,account_id,kind,content,feedback_type) VALUES($1,$2,$3,'feedback','其他人的反馈','other')").bind(Uuid::now_v7()).bind(school).bind(other_account).execute(&pool).await.unwrap();
     assert_eq!(
         app.community
+            .cases
             .cases(&member, school, Page::default())
             .await
             .unwrap()
@@ -3452,6 +3561,7 @@ async fn case_management_projection_and_handling() {
     mini.session_kind = linjian_api::business::SessionKind::Miniapp;
     let mini_rows = app
         .community
+        .cases
         .cases(&mini, school, Page::default())
         .await
         .unwrap();
@@ -3464,18 +3574,21 @@ async fn case_management_projection_and_handling() {
     };
     assert!(
         app.community
+            .cases
             .resolve(&mini, school, id, input(1, "resolved", "完成"))
             .await
             .is_err()
     );
     assert!(
         app.community
+            .cases
             .resolve(&member, school, id, input(1, "resolved", "完成"))
             .await
             .is_err()
     );
     assert!(matches!(
         app.community
+            .cases
             .resolve(&actor, other, id, input(1, "resolved", "完成"))
             .await,
         Err(Error::Conflict)
@@ -3492,8 +3605,10 @@ async fn case_management_projection_and_handling() {
         .unwrap();
     let (first, second) = tokio::join!(
         app.community
+            .cases
             .resolve(&actor, school, id, input(1, "resolved", "核实处理")),
         app.community
+            .cases
             .resolve(&actor, school, id, input(1, "dismissed", "核实驳回"))
     );
     assert_ne!(first.is_ok(), second.is_ok());
@@ -3503,6 +3618,7 @@ async fn case_management_projection_and_handling() {
     assert!(handled.handled_at.is_some());
     let repeated = app
         .community
+        .cases
         .resolve(
             &actor,
             school,
@@ -3515,6 +3631,7 @@ async fn case_management_projection_and_handling() {
     assert_eq!(repeated.record.revision, 2);
     assert!(matches!(
         app.community
+            .cases
             .resolve(
                 &actor,
                 school,
@@ -3538,6 +3655,7 @@ async fn case_management_projection_and_handling() {
     sqlx::raw_sql("CREATE FUNCTION reject_case_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='case.resolve' THEN RAISE EXCEPTION 'audit unavailable'; END IF; RETURN NEW; END $$; CREATE TRIGGER reject_case_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_case_audit();").execute(&pool).await.unwrap();
     assert!(
         app.community
+            .cases
             .resolve(&actor, school, id, input(2, "resolved", "修正处理说明"))
             .await
             .is_err()
@@ -3565,6 +3683,7 @@ async fn case_management_projection_and_handling() {
     .unwrap();
     let corrected = app
         .community
+        .cases
         .resolve(&actor, school, id, input(2, "resolved", "修正处理说明"))
         .await
         .unwrap();
@@ -3593,6 +3712,7 @@ async fn case_management_projection_and_handling() {
         .unwrap();
     let found = app
         .community
+        .cases
         .cases(
             &actor,
             school,
@@ -3610,6 +3730,7 @@ async fn case_management_projection_and_handling() {
     let create_report = || async {
         let receipt = app
             .community
+            .cases
             .case(
                 &actor,
                 school,
@@ -3626,6 +3747,7 @@ async fn case_management_projection_and_handling() {
     let other_report = create_report().await;
     let work = app
         .community
+        .cases
         .report_workbench(&actor, school, first_report)
         .await
         .unwrap();
@@ -3633,6 +3755,7 @@ async fn case_management_projection_and_handling() {
     let target_revision = work["target"]["revision"].as_i64().unwrap();
     let report_queue = app
         .community
+        .cases
         .report_queue(
             &actor,
             school,
@@ -3644,6 +3767,7 @@ async fn case_management_projection_and_handling() {
     assert_eq!(report_queue["items"][0]["id"], first_report.to_string());
     assert!(matches!(
         app.community
+            .cases
             .report_workbench(&actor, other, first_report)
             .await,
         Err(Error::NotFound)
@@ -3659,12 +3783,14 @@ async fn case_management_projection_and_handling() {
     sqlx::raw_sql("CREATE FUNCTION refuse_structured_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='case.resolve' THEN RAISE EXCEPTION 'audit unavailable'; END IF; RETURN NEW; END $$; CREATE TRIGGER refuse_structured_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION refuse_structured_audit();").execute(&pool).await.unwrap();
     assert!(
         app.community
+            .cases
             .dispose_report(&actor, school, first_report, command(""))
             .await
             .is_err()
     );
     let unchanged = app
         .community
+        .cases
         .report_workbench(&actor, school, first_report)
         .await
         .unwrap();
@@ -3680,8 +3806,10 @@ async fn case_management_projection_and_handling() {
     sqlx::raw_sql("DROP TRIGGER refuse_structured_audit ON audit_events; DROP FUNCTION refuse_structured_audit();").execute(&pool).await.unwrap();
     let (initial, concurrent) = tokio::join!(
         app.community
+            .cases
             .dispose_report(&actor, school, first_report, command("")),
         app.community
+            .cases
             .dispose_report(&actor, school, first_report, command(""))
     );
     let (initial, initial_replay) = initial.unwrap();
@@ -3691,18 +3819,21 @@ async fn case_management_projection_and_handling() {
     assert_eq!(initial["effect"]["after"], "offline");
     assert!(matches!(
         app.community
+            .cases
             .dispose_report(&actor, school, first_report, command("different"))
             .await,
         Err(Error::Conflict)
     ));
     assert!(matches!(
         app.community
+            .cases
             .dispose_report(&actor, school, other_report, command(""))
             .await,
         Err(Error::Conflict)
     ));
     assert_eq!(
         app.community
+            .cases
             .report_workbench(&actor, school, other_report)
             .await
             .unwrap()["state"],
@@ -3710,6 +3841,7 @@ async fn case_management_projection_and_handling() {
     );
     assert!(matches!(
         app.community
+            .cases
             .resolve(
                 &actor,
                 school,
@@ -3758,6 +3890,7 @@ async fn case_management_projection_and_handling() {
         .unwrap();
     let (hidden, _) = app
         .community
+        .cases
         .dispose_report(
             &actor,
             school,
@@ -3784,6 +3917,7 @@ async fn case_management_projection_and_handling() {
     );
     let (deleted, _) = app
         .community
+        .cases
         .dispose_report(
             &actor,
             school,
@@ -3804,6 +3938,7 @@ async fn case_management_projection_and_handling() {
     );
     let independent = app
         .community
+        .cases
         .report_workbench(&actor, school, pending_comment)
         .await
         .unwrap();
@@ -3811,6 +3946,7 @@ async fn case_management_projection_and_handling() {
     assert_eq!(independent["target"]["status"], "deleted");
     let (dismissed, _) = app
         .community
+        .cases
         .dispose_report(
             &actor,
             school,
@@ -3823,6 +3959,7 @@ async fn case_management_projection_and_handling() {
     assert!(dismissed["effect"].is_null());
     assert!(matches!(
         app.community
+            .cases
             .dispose_report(
                 &actor,
                 school,
@@ -3846,11 +3983,15 @@ async fn case_management_projection_and_handling() {
         .await
         .unwrap();
     assert!(matches!(
-        app.community.cases(&actor, school, Page::default()).await,
+        app.community
+            .cases
+            .cases(&actor, school, Page::default())
+            .await,
         Err(Error::Forbidden)
     ));
     assert!(matches!(
         app.community
+            .cases
             .resolve(&actor, school, id, input(3, "resolved", "再次处理"))
             .await,
         Err(Error::Forbidden)
@@ -3891,13 +4032,11 @@ async fn post_management_order_status_import_and_live_permissions() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理昵称", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (token, actor) = app
-        .identity
-        .0
+    let (token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -3939,6 +4078,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     for i in 0..4 {
         ids.push(
             app.community
+                .post_management
                 .management_write(&actor, school, None, content(&format!("帖子{i}"), None))
                 .await
                 .unwrap()
@@ -3948,6 +4088,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     }
     let list = app
         .community
+        .post_management
         .management_list(
             &actor,
             school,
@@ -3968,12 +4109,14 @@ async fn post_management_order_status_import_and_live_permissions() {
     let before: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT browse FROM posts WHERE id=$1),(SELECT count(*) FROM forum_outbox),(SELECT count(*) FROM forum_publication_snapshots)").bind(ids[3]).fetch_one(&pool).await.unwrap();
     let read = app
         .community
+        .post_management
         .management_detail(&actor, school, ids[3])
         .await
         .unwrap();
     assert_eq!(read.post.audit_status, "pending");
     let noop = app
         .community
+        .post_management
         .management_write(
             &actor,
             school,
@@ -4004,12 +4147,14 @@ async fn post_management_order_status_import_and_live_permissions() {
     };
     let order_revision = app
         .community
+        .post_management
         .management_reorder(&actor, school, reorder)
         .await
         .unwrap();
     assert!(order_revision > list.order_revision);
     let ordered = app
         .community
+        .post_management
         .management_list(
             &actor,
             school,
@@ -4047,6 +4192,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     };
     assert!(matches!(
         app.community
+            .post_management
             .management_reorder(&actor, school, stale)
             .await,
         Err(Error::Conflict)
@@ -4054,6 +4200,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     let post = &ordered.items[0].post;
     let pin = app
         .community
+        .post_management
         .management_pin(
             &actor,
             school,
@@ -4070,6 +4217,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     assert_eq!(pin.post.audit_status, post.audit_status);
     let same_pin = app
         .community
+        .post_management
         .management_pin(
             &actor,
             school,
@@ -4089,6 +4237,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     assert_eq!(untouched, before.1);
     assert!(
         app.community
+            .post_management
             .management_status(
                 &actor,
                 school,
@@ -4104,6 +4253,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     );
     let offline = app
         .community
+        .post_management
         .management_status(
             &actor,
             school,
@@ -4120,6 +4270,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     assert!(offline.post.is_top);
     let filtered = app
         .community
+        .post_management
         .management_list(
             &actor,
             school,
@@ -4136,14 +4287,16 @@ async fn post_management_order_status_import_and_live_permissions() {
     assert_eq!(filtered.items.len(), 1);
     assert!(
         app.community
+            .post_management
             .management_detail(&actor, other, post.id)
             .await
             .is_err()
     );
-    let approved=app.community.moderate(&actor,school,post.id,serde_json::from_value(json!({"revision":offline.post.revision,"decision":"approved","review_digest":offline.post.review_digest})).unwrap(),false).await.unwrap();
+    let approved=app.community.reviews.moderate(&actor,school,post.id,serde_json::from_value(json!({"revision":offline.post.revision,"decision":"approved","review_digest":offline.post.review_digest})).unwrap(),false).await.unwrap();
     assert_eq!(approved["visibility"], "offline");
     let hidden = app
         .community
+        .post_management
         .management_status(
             &actor,
             school,
@@ -4157,17 +4310,20 @@ async fn post_management_order_status_import_and_live_permissions() {
         .unwrap();
     assert!(hidden.post.is_top);
     app.community
+        .post_management
         .management_delete(&actor, school, post.id, hidden.post.revision)
         .await
         .unwrap();
     assert!(
         app.community
+            .post_management
             .management_detail(&actor, school, post.id)
             .await
             .is_err()
     );
     assert!(
         app.community
+            .post_commands
             .delete_post(&actor, school, post.id, hidden.post.revision + 1)
             .await
             .is_err()
@@ -4181,6 +4337,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     // Failed commit must roll back the first row, audit, order version and Outbox.
     let preview = app
         .community
+        .post_import
         .preview_post_import(
             &actor,
             school,
@@ -4207,6 +4364,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     };
     assert!(
         app.community
+            .post_import
             .commit_post_import(&actor, school, preview.id, commit())
             .await
             .is_err()
@@ -4220,6 +4378,7 @@ async fn post_management_order_status_import_and_live_permissions() {
         .unwrap();
     let committed = app
         .community
+        .post_import
         .commit_post_import(&actor, school, preview.id, commit())
         .await
         .unwrap();
@@ -4227,18 +4386,21 @@ async fn post_management_order_status_import_and_live_permissions() {
     assert!(committed.rows.is_empty());
     let retried = app
         .community
+        .post_import
         .commit_post_import(&actor, school, preview.id, commit())
         .await
         .unwrap();
     assert_eq!(committed.result, retried.result);
     assert!(
         app.community
+            .post_import
             .commit_post_import(&actor, other, preview.id, commit())
             .await
             .is_err()
     );
     let errors = app
         .community
+        .post_import
         .preview_post_import(
             &actor,
             school,
@@ -4250,6 +4412,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     assert_eq!(errors.errors[0].row, 2);
     assert!(
         app.community
+            .post_import
             .commit_post_import(
                 &actor,
                 school,
@@ -4265,6 +4428,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     );
     let expiry = app
         .community
+        .post_import
         .preview_post_import(
             &actor,
             school,
@@ -4280,13 +4444,14 @@ async fn post_management_order_status_import_and_live_permissions() {
         .unwrap();
     let expired = app
         .community
+        .post_import
         .post_import_detail(&actor, school, expiry.id)
         .await
         .unwrap();
     assert_eq!(expired.state, "expired");
     assert!(expired.rows.is_empty());
     let operator_id = app
-        .identity
+        .managed_accounts
         .bootstrap("operator", "操作昵称", "test-password-at-least-12", false)
         .await
         .unwrap();
@@ -4298,9 +4463,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     .execute(&pool)
     .await
     .unwrap();
-    let (_, mut operator) = app
-        .identity
-        .0
+    let (_, mut operator) = IdentityRepository(app.pool.clone())
         .session(
             operator_id,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -4314,29 +4477,34 @@ async fn post_management_order_status_import_and_live_permissions() {
     }];
     assert!(
         app.community
+            .post_management
             .management_write(&operator, school, None, content("禁止新增", None))
             .await
             .is_err()
     );
     assert!(
         app.community
+            .post_import
             .preview_post_import(&operator, school, "p.csv".into(), b"a,b".to_vec())
             .await
             .is_err()
     );
     assert!(
         app.community
+            .post_management
             .management_list(&operator, school, Default::default())
             .await
             .is_ok()
     );
     let existing = app
         .community
+        .post_management
         .management_detail(&operator, school, ids[0])
         .await
         .unwrap();
     assert!(
         app.community
+            .post_management
             .management_write(
                 &operator,
                 school,
@@ -4353,12 +4521,14 @@ async fn post_management_order_status_import_and_live_permissions() {
         .unwrap();
     assert!(
         app.community
+            .post_management
             .management_list(&operator, school, Default::default())
             .await
             .is_err()
     );
     assert!(
         app.community
+            .post_management
             .management_detail(&operator, school, ids[0])
             .await
             .is_err()
@@ -4367,6 +4537,7 @@ async fn post_management_order_status_import_and_live_permissions() {
     bearer.session_kind = linjian_api::business::SessionKind::Miniapp;
     assert!(
         app.community
+            .post_management
             .management_list(&bearer, school, Default::default())
             .await
             .is_err()
@@ -4496,9 +4667,7 @@ async fn post_management_concurrent_reorders_preserve_source_intents() {
     .await
     .unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             account,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -4508,6 +4677,7 @@ async fn post_management_concurrent_reorders_preserve_source_intents() {
         .unwrap();
     let list = app
         .community
+        .post_management
         .management_list(
             &actor,
             school,
@@ -4535,8 +4705,12 @@ async fn post_management_concurrent_reorders_preserve_source_intents() {
         ordered_ids: list.items.iter().rev().map(|r| r.post.id).collect(),
     };
     let (one, two) = tokio::join!(
-        app.community.management_reorder(&actor, school, request()),
-        app.community.management_reorder(&actor, school, request())
+        app.community
+            .post_management
+            .management_reorder(&actor, school, request()),
+        app.community
+            .post_management
+            .management_reorder(&actor, school, request())
     );
     assert!(matches!(
         (&one, &two),
@@ -4577,13 +4751,11 @@ async fn home_menu_scope_import_and_revision_fencing() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -4762,13 +4934,11 @@ async fn blocked_words_scope_import_and_order_fencing() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -4916,11 +5086,8 @@ async fn blocked_words_scope_import_and_order_fencing() {
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn operations_scope_metrics_configuration_and_feedback_deletion() {
-    use linjian_api::operations::{
-        domain::Query,
-        north::local::Service,
-        south::{adapter::postgres::Repository, port::Command},
-    };
+    use crate::operations_fixture::{Command, Service};
+    use linjian_api::operations::{domain::Query, south::adapter::postgres::Repository};
     let admin = PgPool::connect(
         &std::env::var("LINJIAN_TEST_DATABASE_URL").expect("isolated test URL required"),
     )
@@ -4931,13 +5098,11 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (token, actor) = app
-        .identity
-        .0
+    let (token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -5187,18 +5352,16 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     );
     // Explicitly authorized school operators manage only their own banners.
     let uid = app
-        .identity
+        .managed_accounts
         .bootstrap("operator", "运营", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools.save_authorization(&actor, s, uid, serde_json::from_value(json!({
+    app.school_permissions.save_authorization(&actor, s, uid, serde_json::from_value(json!({
         "catalog_version":linjian_api::schools::domain::permissions::CATALOG_VERSION,
         "expected_revision":"0","role":"operator","reason":"平台授予本校广告管理",
         "overrides": (["read","create","update","delete"].map(|action| json!({"permission_key":format!("operation.banner.{action}"),"effect":"allow"})))
     })).unwrap()).await.unwrap();
-    let (_, operator) = app
-        .identity
-        .0
+    let (_, operator) = IdentityRepository(app.pool.clone())
         .session(
             uid,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -5351,7 +5514,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         ops.download(
             &actor,
             s,
-            linjian_api::operations::south::port::MediaRequest::Customer("business".into())
+            crate::operations_fixture::MediaRequest::Customer("business".into())
         )
         .await
         .is_ok()
@@ -5378,7 +5541,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
             .download(
                 &member,
                 s,
-                linjian_api::operations::south::port::MediaRequest::Customer(kind.into()),
+                crate::operations_fixture::MediaRequest::Customer(kind.into()),
             )
             .await
             .unwrap();
@@ -5387,7 +5550,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
             ops.download(
                 &member,
                 other,
-                linjian_api::operations::south::port::MediaRequest::Customer(kind.into())
+                crate::operations_fixture::MediaRequest::Customer(kind.into())
             )
             .await
             .is_err()
@@ -5451,7 +5614,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .download(
             &member,
             s,
-            linjian_api::operations::south::port::MediaRequest::Customer("service".into()),
+            crate::operations_fixture::MediaRequest::Customer("service".into()),
         )
         .await
         .unwrap();
@@ -5460,7 +5623,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .download(
             &member,
             s,
-            linjian_api::operations::south::port::MediaRequest::Customer("join".into()),
+            crate::operations_fixture::MediaRequest::Customer("join".into()),
         )
         .await
         .unwrap();
@@ -5483,7 +5646,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         .connect_with((*pool.connect_options()).clone())
         .await
         .unwrap();
-    let single_ops = linjian_api::operations::north::local::Service(
+    let single_ops = crate::operations_fixture::Service(
         linjian_api::operations::south::adapter::postgres::Repository(
             single_pool.clone(),
             ops.0.1.clone(),
@@ -5494,7 +5657,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         single_ops.download(
             &member,
             s,
-            linjian_api::operations::south::port::MediaRequest::Customer("service".into()),
+            crate::operations_fixture::MediaRequest::Customer("service".into()),
         ),
     )
     .await
@@ -5529,7 +5692,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         ops.download(
             &member,
             s,
-            linjian_api::operations::south::port::MediaRequest::Customer("service".into())
+            crate::operations_fixture::MediaRequest::Customer("service".into())
         )
         .await
         .is_ok()
@@ -5538,7 +5701,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         ops.download(
             &member,
             s,
-            linjian_api::operations::south::port::MediaRequest::Customer("join".into())
+            crate::operations_fixture::MediaRequest::Customer("join".into())
         )
         .await
         .is_err()
@@ -5596,7 +5759,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         ops.download(
             &member,
             s,
-            linjian_api::operations::south::port::MediaRequest::Customer("service".into())
+            crate::operations_fixture::MediaRequest::Customer("service".into())
         )
         .await
         .is_err()
@@ -5605,7 +5768,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
         ops.download(
             &member,
             s,
-            linjian_api::operations::south::port::MediaRequest::Customer("unknown".into())
+            crate::operations_fixture::MediaRequest::Customer("unknown".into())
         )
         .await
         .is_err()
@@ -5698,6 +5861,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     );
     assert!(
         app.community
+            .cases
             .cases(&actor, s, Default::default())
             .await
             .unwrap()
@@ -5705,6 +5869,7 @@ async fn operations_scope_metrics_configuration_and_feedback_deletion() {
     );
     assert!(
         app.community
+            .cases
             .resolve(
                 &actor,
                 s,
@@ -5858,7 +6023,7 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
     options.admin_captcha = admin_login_tests::options(&pool).await.admin_captcha;
     let app = bootstrap::build_application(pool.clone(), options);
     let id = app
-        .identity
+        .managed_accounts
         .bootstrap("admin", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
@@ -5902,7 +6067,7 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
         .strip_prefix("linjian_session=")
         .unwrap();
     let actor = app
-        .identity
+        .request_auth
         .authenticate(token, SessionKind::AdminBrowser)
         .await
         .unwrap();
@@ -5911,7 +6076,7 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
         Some("https://admin.example.com")
     );
     assert!(
-        app.identity
+        app.request_auth
             .authenticate(token, SessionKind::Miniapp)
             .await
             .is_err()
@@ -5965,9 +6130,7 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
         assert_eq!(response.status(), expected);
     }
     // A global source-set change cannot move an existing session to another admin entrance.
-    let (other_token, other_origin_actor) = app
-        .identity
-        .0
+    let (other_token, other_origin_actor) = IdentityRepository(app.pool.clone())
         .session(
             id,
             SessionKind::AdminBrowser,
@@ -5995,12 +6158,12 @@ async fn management_sessions_bind_origin_and_remove_enterprise_directory() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    app.identity
+    app.managed_accounts
         .reset(&actor, id, "new-password-at-least-12")
         .await
         .unwrap();
     assert!(
-        app.identity
+        app.request_auth
             .authenticate(token, SessionKind::AdminBrowser)
             .await
             .is_err()

@@ -112,6 +112,9 @@ impl RegistrationStore for Repository {
     }
 }
 impl ProfileStore for Repository {
+    async fn profile(&self, actor: &Actor, input: ProfileInput) -> Result<UserView> {
+        Repository::profile(self, actor, input).await
+    }
     async fn own(&self, id: Uuid) -> Result<UserView> {
         let v = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT to_jsonb(v) FROM ({VIEW} WHERE u.account_id=$1) v"
@@ -532,4 +535,54 @@ pub async fn guard_privacy_write(
         return Err(Error::Unauthorized);
     }
     Ok(())
+}
+
+impl crate::miniapp_users::south::port::ManagementStore for Repository {
+    async fn list(
+        &self,
+        actor: &Actor,
+        school: Option<Uuid>,
+        query: &Query,
+    ) -> Result<Vec<UserView>> {
+        Self::list(self, actor, school, query).await
+    }
+    async fn detail(&self, actor: &Actor, school: Option<Uuid>, account: Uuid) -> Result<UserView> {
+        Self::detail(self, actor, school, account).await
+    }
+    async fn status(
+        &self,
+        actor: &Actor,
+        school: Option<Uuid>,
+        account: Uuid,
+        input: StatusInput,
+    ) -> Result<()> {
+        Self::status(self, actor, school, account, input).await
+    }
+    async fn platform_mobile(
+        &self,
+        actor: &Actor,
+        account: Uuid,
+        input: MobileInput,
+    ) -> Result<()> {
+        self.mobile(actor, account, input, true).await?;
+        Ok(())
+    }
+    async fn school(&self, actor: &Actor, account: Uuid, input: SchoolInput) -> Result<()> {
+        Self::school(self, actor, account, input).await
+    }
+}
+
+impl crate::miniapp_users::south::port::AvatarStore for Repository {
+    type Files = crate::media::south::adapter::filesystem::Files;
+    async fn upload(&self, actor: &Actor, bytes: Vec<u8>, files: Self::Files) -> Result<Uuid> {
+        Self::upload(self, actor, bytes, files).await
+    }
+    async fn avatar(
+        &self,
+        actor: &Actor,
+        asset: Uuid,
+        files: Self::Files,
+    ) -> Result<(String, Vec<u8>)> {
+        Self::avatar(self, actor, asset, files).await
+    }
 }

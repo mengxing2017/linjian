@@ -47,6 +47,7 @@ async fn school_lock_migration_only_changes_lock_modes_and_preserves_publication
     fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.first,
             fixture.school,
@@ -78,6 +79,7 @@ async fn school_lock_migration_only_changes_lock_modes_and_preserves_publication
     fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.second,
             fixture.school,

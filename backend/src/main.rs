@@ -13,7 +13,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         linjian_api::database::migrate(&pool).await?;
         let a = linjian_api::bootstrap::build_application(pool.clone(), Default::default());
         let id = a
-            .identity
+            .managed_accounts
             .bootstrap(&username, &username, password.trim_end(), true)
             .await?;
         println!("Administrator created: {id}");

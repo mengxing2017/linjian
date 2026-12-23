@@ -11,6 +11,7 @@ async fn concurrent_cross_replies_preserve_parent_context_and_notification_dedup
     let first_post = fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.first,
             fixture.school,
@@ -22,6 +23,7 @@ async fn concurrent_cross_replies_preserve_parent_context_and_notification_dedup
     let second_post = fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.second,
             fixture.school,
@@ -35,6 +37,7 @@ async fn concurrent_cross_replies_preserve_parent_context_and_notification_dedup
     let first_root = fixture
         .app
         .community
+        .comments
         .comment(
             &fixture.second,
             fixture.school,
@@ -49,6 +52,7 @@ async fn concurrent_cross_replies_preserve_parent_context_and_notification_dedup
     let second_root = fixture
         .app
         .community
+        .comments
         .comment(
             &fixture.first,
             fixture.school,
@@ -65,7 +69,7 @@ async fn concurrent_cross_replies_preserve_parent_context_and_notification_dedup
     let (first_reply, second_reply) =
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             tokio::join!(
-                fixture.app.community.comment(
+                fixture.app.community.comments.comment(
                     &fixture.first,
                     fixture.school,
                     first_post,
@@ -74,7 +78,7 @@ async fn concurrent_cross_replies_preserve_parent_context_and_notification_dedup
                         parent_id: Some(first_root)
                     }
                 ),
-                fixture.app.community.comment(
+                fixture.app.community.comments.comment(
                     &fixture.second,
                     fixture.school,
                     second_post,

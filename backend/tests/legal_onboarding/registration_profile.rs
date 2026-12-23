@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind},
     miniapp_users::south::{adapter::postgres::Repository, port::ProfileStore},
@@ -27,13 +28,11 @@ impl Fixture {
         database::migrate(&pool).await.unwrap();
         let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
         let root = app
-            .identity
+            .managed_accounts
             .bootstrap("profile-root", "管理员", "test-password-at-least-12", true)
             .await
             .unwrap();
-        let (_, actor) = app
-            .identity
-            .0
+        let (_, actor) = IdentityRepository(app.pool.clone())
             .session(
                 root,
                 SessionKind::AdminBrowser,
@@ -326,7 +325,7 @@ async fn personal_profile_selects_shared_defaults_and_preserves_upload_and_revis
     let token = ready["access_token"].as_str().unwrap();
     let mini = fixture
         .app
-        .identity
+        .request_auth
         .authenticate(token, SessionKind::Miniapp)
         .await
         .unwrap();
@@ -481,10 +480,7 @@ async fn personal_profile_selects_shared_defaults_and_preserves_upload_and_revis
             .fetch_one(&fixture.pool)
             .await
             .unwrap();
-    let (_, admin) = fixture
-        .app
-        .identity
-        .0
+    let (_, admin) = IdentityRepository(fixture.app.pool.clone())
         .session(
             admin_id,
             SessionKind::AdminBrowser,

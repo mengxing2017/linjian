@@ -3,6 +3,7 @@ use crate::{Body, Request, StatusCode, Uuid, Value, json, to_bytes};
 use linjian_api::business::Error;
 use linjian_api::business::SessionKind;
 use linjian_api::community::domain::account_notifications::AccountNotificationQuery;
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use tower::ServiceExt;
 
 async fn insert_school_notice(fixture: &Fixture, owner: Uuid, school: Uuid, kind: &str) -> Uuid {
@@ -46,7 +47,7 @@ async fn delete_hides_only_visible_owned_notifications_and_preserves_history() {
     let other_school = insert_school_notice(&fixture, owner, fixture.schools[1], "like").await;
     let other_owner = insert_school_notice(&fixture, fixture.reviewer.id, school, "like").await;
     let account_result = insert_account_notice(&fixture).await;
-    let community = &fixture.app.community;
+    let community = &fixture.app.community.account_notifications;
     community
         .read_account_notification(&fixture.applicant, read)
         .await
@@ -106,14 +107,20 @@ async fn delete_hides_only_visible_owned_notifications_and_preserves_history() {
     assert_eq!(rows[0]["id"], json!(account_result));
     assert!(rows[0].get("deleted_at").is_none());
     assert!(
-        community
+        fixture
+            .app
+            .community
+            .notifications
             .notifications(&fixture.applicant, school, Default::default())
             .await
             .unwrap()
             .is_empty()
     );
     assert_eq!(
-        community
+        fixture
+            .app
+            .community
+            .notifications
             .notification_summary(&fixture.applicant, school)
             .await
             .unwrap()
@@ -134,7 +141,10 @@ async fn delete_hides_only_visible_owned_notifications_and_preserves_history() {
             .await,
         Err(Error::NotFound)
     ));
-    community
+    fixture
+        .app
+        .community
+        .notifications
         .read(&fixture.applicant, school, unread)
         .await
         .unwrap();
@@ -187,28 +197,30 @@ async fn follow_notifications_resolve_current_school_visible_nicknames() {
     )
     .await
     .unwrap();
-    let (token, follower) = fixture
-        .app
-        .identity
-        .0
+    let (token, follower) = IdentityRepository(fixture.app.pool.clone())
         .session(follower_id, SessionKind::Miniapp, None)
         .await
         .unwrap();
-    fixture.app.schools.bind(&follower, school).await.unwrap();
-    let follower = fixture
+    fixture
         .app
-        .identity
-        .0
+        .school_member_binding
+        .bind(&follower, school)
+        .await
+        .unwrap();
+    let follower = IdentityRepository(fixture.app.pool.clone())
         .authenticate(&token, SessionKind::Miniapp)
         .await
         .unwrap();
-    let community = &fixture.app.community;
+    let community = &fixture.app.community.account_notifications;
     sqlx::query("UPDATE miniapp_users SET nickname='小林' WHERE account_id=$1")
         .bind(follower_id)
         .execute(&fixture.pool)
         .await
         .unwrap();
-    community
+    fixture
+        .app
+        .community
+        .interaction
         .follow(&follower, school, fixture.applicant.id, true)
         .await
         .unwrap();
@@ -324,6 +336,7 @@ async fn bulk_read_enforces_visible_scope_and_jsonapi_contract_across_all_pages(
     fixture
         .app
         .community
+        .account_notifications
         .read_account_notification(&fixture.applicant, previously_read)
         .await
         .unwrap();
@@ -336,6 +349,7 @@ async fn bulk_read_enforces_visible_scope_and_jsonapi_contract_across_all_pages(
         fixture
             .app
             .community
+            .account_notifications
             .read_all_account_notifications(&fixture.reviewer)
             .await,
         Err(Error::Forbidden)
@@ -396,6 +410,7 @@ async fn bulk_read_enforces_visible_scope_and_jsonapi_contract_across_all_pages(
     let summary = fixture
         .app
         .community
+        .account_notifications
         .account_notification_summary(&fixture.applicant)
         .await
         .unwrap();
@@ -446,6 +461,7 @@ async fn bulk_read_keeps_account_results_when_school_access_is_lost() {
         fixture
             .app
             .community
+            .account_notifications
             .read_all_account_notifications(&fixture.applicant)
             .await
             .unwrap();
@@ -457,10 +473,7 @@ async fn bulk_read_keeps_account_results_when_school_access_is_lost() {
         .execute(&fixture.pool)
         .await
         .unwrap();
-    let (_, unbound) = fixture
-        .app
-        .identity
-        .0
+    let (_, unbound) = IdentityRepository(fixture.app.pool.clone())
         .session(
             fixture.applicant.id,
             linjian_api::business::SessionKind::Miniapp,
@@ -472,6 +485,7 @@ async fn bulk_read_keeps_account_results_when_school_access_is_lost() {
     fixture
         .app
         .community
+        .account_notifications
         .read_all_account_notifications(&unbound)
         .await
         .unwrap();
@@ -493,6 +507,7 @@ async fn bulk_read_rolls_back_atomically_on_update_failure() {
         fixture
             .app
             .community
+            .account_notifications
             .read_all_account_notifications(&fixture.applicant)
             .await
             .is_err()
@@ -517,7 +532,7 @@ async fn bulk_read_excludes_notifications_inserted_after_the_update_snapshot() {
         .execute(&mut *blocker)
         .await
         .unwrap();
-    let service = fixture.app.community.clone();
+    let service = fixture.app.community.account_notifications.clone();
     let actor = fixture.applicant.clone();
     let batch = tokio::spawn(async move { service.read_all_account_notifications(&actor).await });
     tokio::time::timeout(std::time::Duration::from_secs(5), async {

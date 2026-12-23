@@ -7,14 +7,14 @@ pub(super) fn router() -> Router<Application> {
 async fn profile(State(a): State<Application>, actor: Actor) -> Result<ApiResponse> {
     Ok(resource(
         "miniapp-profiles",
-        a.miniapp_users.own(&actor).await?,
+        a.miniapp_profiles.own(&actor).await?,
     ))
 }
 
 async fn edit_profile(State(a): State<Application>, actor: Actor, v: Input) -> Result<ApiResponse> {
     Ok(resource(
         "miniapp-profiles",
-        a.miniapp_users
+        a.miniapp_profiles
             .profile(&actor, v.decode("miniapp-profiles")?)
             .await?,
     ))

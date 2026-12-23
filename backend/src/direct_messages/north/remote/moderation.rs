@@ -1,4 +1,5 @@
 use super::*;
+use crate::direct_messages::domain::{ModeratorAccessCommand, ReportsCommand};
 
 pub(super) fn router() -> Router<Application> {
     Router::new()
@@ -33,13 +34,13 @@ async fn platform_moderation_list(
     HttpQuery(query): HttpQuery<ModerationQuery>,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::ModerationList(None, query),
+    response(
+        &actor,
+        app.dm_moderator_access
+            .execute(&actor, ModeratorAccessCommand::ModerationList(None, query))
+            .await,
         "direct-message-moderation-conversations",
     )
-    .await
 }
 
 async fn school_moderation_list(
@@ -50,13 +51,16 @@ async fn school_moderation_list(
     HttpQuery(query): HttpQuery<ModerationQuery>,
 ) -> Result<Response> {
     browser_origin(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::ModerationList(Some(school), query),
+    response(
+        &actor,
+        app.dm_moderator_access
+            .execute(
+                &actor,
+                ModeratorAccessCommand::ModerationList(Some(school), query),
+            )
+            .await,
         "direct-message-moderation-conversations",
     )
-    .await
 }
 
 async fn platform_moderation_view(
@@ -68,13 +72,20 @@ async fn platform_moderation_view(
     input: Input,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::ModerationView(None, id, input.decode("direct-message-moderation-views")?),
+    response(
+        &actor,
+        app.dm_moderator_access
+            .execute(
+                &actor,
+                ModeratorAccessCommand::ModerationView(
+                    None,
+                    id,
+                    input.decode("direct-message-moderation-views")?,
+                ),
+            )
+            .await,
         "direct-message-moderation-views",
     )
-    .await
 }
 
 async fn school_moderation_view(
@@ -86,17 +97,20 @@ async fn school_moderation_view(
     input: Input,
 ) -> Result<Response> {
     browser_origin(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::ModerationView(
-            Some(school),
-            id,
-            input.decode("direct-message-moderation-views")?,
-        ),
+    response(
+        &actor,
+        app.dm_moderator_access
+            .execute(
+                &actor,
+                ModeratorAccessCommand::ModerationView(
+                    Some(school),
+                    id,
+                    input.decode("direct-message-moderation-views")?,
+                ),
+            )
+            .await,
         "direct-message-moderation-views",
     )
-    .await
 }
 
 async fn report(
@@ -105,13 +119,16 @@ async fn report(
     HttpQuery(_): HttpQuery<Empty>,
     input: Input,
 ) -> Result<Response> {
-    execute(
-        app,
-        actor,
-        Operation::Report(input.decode("direct-message-reports")?),
+    response(
+        &actor,
+        app.dm_reports
+            .execute(
+                &actor,
+                ReportsCommand::Report(input.decode("direct-message-reports")?),
+            )
+            .await,
         "direct-message-reports",
     )
-    .await
 }
 
 async fn reports(
@@ -121,7 +138,13 @@ async fn reports(
     HttpQuery(_): HttpQuery<Empty>,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(app, actor, Operation::Reports, "direct-message-reports").await
+    response(
+        &actor,
+        app.dm_reports
+            .execute(&actor, ReportsCommand::Reports)
+            .await,
+        "direct-message-reports",
+    )
 }
 
 async fn evidence(
@@ -132,13 +155,13 @@ async fn evidence(
     HttpQuery(_): HttpQuery<Empty>,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::Evidence(id),
+    response(
+        &actor,
+        app.dm_reports
+            .execute(&actor, ReportsCommand::Evidence(id))
+            .await,
         "direct-message-reports",
     )
-    .await
 }
 
 async fn resolve(
@@ -151,11 +174,11 @@ async fn resolve(
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
     let input: Resolution = input.decode("direct-message-report-resolutions")?;
-    execute(
-        app,
-        actor,
-        Operation::Resolve(id, input.resolution),
+    response(
+        &actor,
+        app.dm_reports
+            .execute(&actor, ReportsCommand::Resolve(id, input.resolution))
+            .await,
         "direct-message-reports",
     )
-    .await
 }

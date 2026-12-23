@@ -2,12 +2,13 @@ use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
     bootstrap, database, isolated, json, migration, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind},
     community::domain::post_recommendation::RecommendPost,
     content_publication::{
         domain::{Failure, Link, Preparation},
-        north::local::Worker as PreparationWorker,
+        north::local::worker::Worker as PreparationWorker,
         south::port::MiniappLinkProvider,
     },
     outbox::south::{
@@ -46,7 +47,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "recommend-root",
             "平台管理",
@@ -55,9 +56,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         )
         .await
         .unwrap();
-    let (root_token, actor) = app
-        .identity
-        .0
+    let (root_token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -96,7 +95,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         .parse()
         .unwrap();
     let operator_id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "recommend-operator",
             "学校运营",
@@ -105,13 +104,10 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         )
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, operator_id, "operator")
+    app.grant(&actor, school, operator_id, "operator")
         .await
         .unwrap();
-    let (_, operator) = app
-        .identity
-        .0
+    let (_, operator) = IdentityRepository(app.pool.clone())
         .session(
             operator_id,
             SessionKind::AdminBrowser,
@@ -143,11 +139,12 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         )
         .await
         .unwrap();
-    let post=app.community.post(&actor,school,None,serde_json::from_value(json!({"title":"优质讨论","content":"人工认定具有再次推荐价值","image_asset_ids":[],"tags":[]})).unwrap()).await.unwrap();
+    let post=app.community.post_commands.post(&actor,school,None,serde_json::from_value(json!({"title":"优质讨论","content":"人工认定具有再次推荐价值","image_asset_ids":[],"tags":[]})).unwrap()).await.unwrap();
     let id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
     approve_post(&pool, &actor, id).await;
     let preview = app
         .community
+        .post_recommendation
         .recommendation_preview(&operator, school, id)
         .await
         .unwrap();
@@ -155,21 +152,24 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     let input:RecommendPost=serde_json::from_value(json!({"revision":preview["revision"],"content_revision":preview["content_revision"],"publication_snapshot_id":preview["publication_snapshot_id"],"reason":"人工再次推荐","idempotency_key":Uuid::new_v4()})).unwrap();
     assert!(matches!(
         app.community
+            .post_recommendation
             .recommend_post(&operator, school, id, input.clone())
             .await,
         Err(Error::Forbidden)
     ));
-    app.schools
-        .recommendation_capability(&actor, school, operator_id, true)
+    app.recommendation_capability(&actor, school, operator_id, true)
         .await
         .unwrap();
     assert!(matches!(
         app.community
+            .post_recommendation
             .recommend_post(&operator, school, id, input.clone())
             .await,
         Err(Error::Policy("recommendation_pending"))
     ));
-    let preparation = PreparationWorker::new(pool.clone()).unwrap();
+    let preparation = PreparationWorker::new(
+        linjian_api::content_publication::south::adapter::postgres::Repository(pool.clone()),
+    );
     assert!(preparation.run_with(&NoLink).await.unwrap());
     let outbox = Outbox(pool.clone());
     let auto = outbox.claim().await.unwrap().unwrap();
@@ -187,6 +187,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         .unwrap();
     assert!(matches!(
         app.community
+            .post_recommendation
             .recommend_post(&operator, school, id, input.clone())
             .await,
         Err(Error::Policy("recommendation_cooldown"))
@@ -204,8 +205,10 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
             .unwrap();
     let (one, two) = tokio::join!(
         app.community
+            .post_recommendation
             .recommend_post(&operator, school, id, input.clone()),
         app.community
+            .post_recommendation
             .recommend_post(&operator, school, id, input.clone())
     );
     let (record, new) = one.unwrap();
@@ -218,6 +221,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     assert_eq!(record["actor_name"], "学校运营");
     assert_eq!(
         app.community
+            .post_recommendation
             .recommendations(&operator, school, id, None, Default::default())
             .await
             .unwrap()
@@ -226,6 +230,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     );
     assert!(
         app.community
+            .post_recommendation
             .recommendation_preview(&operator, other, id)
             .await
             .is_err()
@@ -240,6 +245,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     changed.reason = "换一个原因".into();
     assert!(matches!(
         app.community
+            .post_recommendation
             .recommend_post(&operator, school, id, changed)
             .await,
         Err(Error::Policy("recommendation_idempotency_conflict"))
@@ -248,6 +254,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     different.idempotency_key = Uuid::new_v4();
     assert!(matches!(
         app.community
+            .post_recommendation
             .recommend_post(&operator, school, id, different)
             .await,
         Err(Error::Policy("recommendation_pending"))
@@ -293,10 +300,12 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     // Content changes do not turn an already successful idempotency identity into a new intent.
     let current = app
         .community
+        .post_management
         .management_detail(&actor, school, id)
         .await
         .unwrap();
     app.community
+        .post_management
         .management_status(
             &actor,
             school,
@@ -310,36 +319,35 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         .unwrap();
     assert_eq!(
         app.community
+            .post_recommendation
             .recommend_post(&operator, school, id, input.clone())
             .await
             .unwrap()
             .0["id"],
         record["id"]
     );
-    app.schools
-        .recommendation_capability(&actor, school, operator_id, false)
+    app.recommendation_capability(&actor, school, operator_id, false)
         .await
         .unwrap();
     assert!(matches!(
         app.community
+            .post_recommendation
             .recommend_post(&operator, school, id, input.clone())
             .await,
         Err(Error::Forbidden)
     ));
-    app.schools
-        .recommendation_capability(&actor, school, operator_id, true)
+    app.recommendation_capability(&actor, school, operator_id, true)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, operator_id, "member")
+    app.grant(&actor, school, operator_id, "member")
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, operator_id, "operator")
+    app.grant(&actor, school, operator_id, "operator")
         .await
         .unwrap();
     assert_eq!(
         app.community
+            .post_recommendation
             .recommendation_preview(&operator, school, id)
             .await
             .unwrap()["authorized"],
@@ -348,6 +356,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     // Safe termination is only available for a never-attempted blocked event.
     let another = app
         .community
+        .post_commands
         .post(
             &actor,
             school,
@@ -391,6 +400,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
         .unwrap();
     let p = app
         .community
+        .post_recommendation
         .recommendation_preview(&actor, school, another)
         .await
         .unwrap();
@@ -402,6 +412,7 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     sqlx::raw_sql("CREATE FUNCTION reject_recommendation_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='post.recommend' THEN RAISE EXCEPTION 'injected audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER reject_recommendation_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_recommendation_audit();").execute(&pool).await.unwrap();
     assert!(
         app.community
+            .post_recommendation
             .recommend_post(&actor, school, another, command.clone())
             .await
             .is_err()
@@ -418,8 +429,10 @@ async fn manual_recommendation_uses_single_chain_and_live_capabilities() {
     second.idempotency_key = Uuid::new_v4();
     let (left, right) = tokio::join!(
         app.community
+            .post_recommendation
             .recommend_post(&actor, school, another, command.clone()),
         app.community
+            .post_recommendation
             .recommend_post(&actor, school, another, second.clone())
     );
     let winner = match (left, right) {

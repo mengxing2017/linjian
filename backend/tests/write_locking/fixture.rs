@@ -1,5 +1,6 @@
 use crate::{PgPool, Uuid, bootstrap, database, isolated, json, phone_bindings_tests};
 use linjian_api::business::{Actor, SessionKind};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use serde_json::Value;
 use sqlx::{Postgres, Transaction};
 use std::time::Duration;
@@ -52,8 +53,7 @@ impl Fixture {
             .unwrap();
             phone_bindings_tests::verify_fixture_phone(&pool, account).await;
             actors.push(
-                app.identity
-                    .0
+                IdentityRepository(app.pool.clone())
                     .session(account, SessionKind::Miniapp, None)
                     .await
                     .unwrap()
@@ -77,9 +77,7 @@ impl Fixture {
         let account = Uuid::new_v4();
         sqlx::query("INSERT INTO accounts(id,username,display_name,platform_admin) VALUES($1,'school-lock-admin','学校锁管理员',true)")
             .bind(account).execute(&self.pool).await.unwrap();
-        self.app
-            .identity
-            .0
+        IdentityRepository(self.app.pool.clone())
             .session(
                 account,
                 SessionKind::AdminBrowser,

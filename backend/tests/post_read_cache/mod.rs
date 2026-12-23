@@ -1,4 +1,5 @@
 use super::{PgPool, SchoolFixtures, Uuid, approve_post, bootstrap, database, isolated};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, Page, SessionKind},
     community::south::adapter::postgres::PostReadCacheSettings,
@@ -29,13 +30,11 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
     let first = make_cached();
     let second = make_cached();
     let author = original
-        .identity
+        .managed_accounts
         .bootstrap("owner", "作者", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, owner) = original
-        .identity
-        .0
+    let (_, owner) = IdentityRepository(original.pool.clone())
         .session(
             author,
             SessionKind::AdminBrowser,
@@ -61,7 +60,7 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
     let mut readers = Vec::new();
     for username in ["reader1", "reader2"] {
         let account = original
-            .identity
+            .managed_accounts
             .bootstrap(username, username, "test-password-at-least-12", false)
             .await
             .unwrap();
@@ -80,13 +79,10 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
         .await
         .unwrap();
         original
-            .schools
             .grant(&owner, school, account, "member")
             .await
             .unwrap();
-        let (_, viewer) = original
-            .identity
-            .0
+        let (_, viewer) = IdentityRepository(original.pool.clone())
             .session(account, SessionKind::Miniapp, None)
             .await
             .unwrap();
@@ -102,6 +98,7 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
     };
     let expected = original
         .community
+        .posts
         .post_summaries(&readers[0], school, page.clone())
         .await
         .unwrap();
@@ -110,6 +107,7 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
         assert_eq!(
             instance
                 .community
+                .posts
                 .post_summaries(&readers[0], school, page.clone())
                 .await
                 .unwrap(),
@@ -120,6 +118,7 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
         assert_eq!(
             instance
                 .community
+                .posts
                 .detail(&readers[0], school, post)
                 .await
                 .unwrap()["content"],
@@ -138,6 +137,7 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
     .unwrap();
     let folded = first
         .community
+        .posts
         .post_summaries(&readers[0], school, page.clone())
         .await
         .unwrap();
@@ -145,6 +145,7 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
         folded,
         original
             .community
+            .posts
             .post_summaries(&readers[0], school, page.clone())
             .await
             .unwrap()
@@ -153,6 +154,7 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
     assert_eq!(
         first
             .community
+            .posts
             .detail(&readers[0], school, post)
             .await
             .unwrap()["state"],
@@ -161,6 +163,7 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
     assert_eq!(
         first
             .community
+            .posts
             .post_summaries(&readers[1], school, page.clone())
             .await
             .unwrap(),
@@ -176,13 +179,18 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
         assert!(
             instance
                 .community
+                .posts
                 .post_summaries(&readers[1], school, page.clone())
                 .await
                 .unwrap()
                 .is_empty()
         );
         assert!(matches!(
-            instance.community.detail(&readers[1], school, post).await,
+            instance
+                .community
+                .posts
+                .detail(&readers[1], school, post)
+                .await,
             Err(Error::NotFound)
         ));
     }
@@ -197,6 +205,7 @@ async fn post_read_cache_preserves_viewer_projection_and_invalidates_across_inst
     assert!(matches!(
         first
             .community
+            .posts
             .post_summaries(&readers[1], school, page)
             .await,
         Err(Error::Forbidden)

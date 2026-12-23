@@ -3,6 +3,7 @@ use crate::{
     bootstrap, database, isolated, json, phone_bindings_tests, to_bytes,
 };
 use linjian_api::business::{Error, Page, SessionKind};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
@@ -17,13 +18,11 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -62,7 +61,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         .parse()
         .unwrap();
     let user = app
-        .identity
+        .managed_accounts
         .bootstrap("reader", "成员", "test-password-at-least-12", false)
         .await
         .unwrap();
@@ -71,13 +70,8 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         .execute(&pool)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, user, "member")
-        .await
-        .unwrap();
-    let (token, member) = app
-        .identity
-        .0
+    app.grant(&actor, school, user, "member").await.unwrap();
+    let (token, member) = IdentityRepository(app.pool.clone())
         .session(user, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -91,7 +85,10 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
     }
     // Both production notification writers keep the comment ID; the list resolves its parent.
     for mode in ["auto", "manual"] {
-        let profile = app.schools.0.school_detail(&actor, school).await.unwrap();
+        let profile = linjian_api::schools::south::adapter::postgres::Repository(app.pool.clone())
+            .school_detail(&actor, school)
+            .await
+            .unwrap();
         app.schools
             .update(
                 &actor,
@@ -102,6 +99,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
             .unwrap();
         let comment = app
             .community
+            .comments
             .comment(
                 &member,
                 school,
@@ -114,6 +112,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         if mode == "manual" {
             let pending = app
                 .community
+                .notifications
                 .notifications(&actor, school, Page::default())
                 .await
                 .unwrap();
@@ -122,11 +121,12 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
                     .iter()
                     .any(|row| row["kind"] == "comment" && row["object_id"] == json!(id))
             );
-            app.community.moderate(&actor, school, id,
+            app.community.reviews.moderate(&actor, school, id,
                 serde_json::from_value(json!({"revision":comment["revision"],"decision":"approved","reason":"验证评论通知"})).unwrap(), true).await.unwrap();
         }
         let notices = app
             .community
+            .notifications
             .notifications(&actor, school, Page::default())
             .await
             .unwrap();
@@ -167,6 +167,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         .unwrap();
     let rows = app
         .community
+        .notifications
         .notifications(&member, school, Page::default())
         .await
         .unwrap();
@@ -184,6 +185,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
     assert_eq!(rows.len(), 9);
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&member, school)
             .await
             .unwrap()
@@ -235,10 +237,12 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
     assert_eq!(item["attributes"]["target_post_id"], json!(post));
 
     app.community
+        .notifications
         .read(&member, school, notice_ids[0])
         .await
         .unwrap();
     app.community
+        .notifications
         .read(&member, school, notice_ids[0])
         .await
         .unwrap();
@@ -258,6 +262,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         .unwrap();
     let rows = app
         .community
+        .notifications
         .notifications(&member, school, Page::default())
         .await
         .unwrap();
@@ -274,6 +279,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
     }
     let manager_rows = app
         .community
+        .notifications
         .notifications(&actor, school, Page::default())
         .await
         .unwrap();
@@ -292,6 +298,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
         .unwrap();
     let owner_rows = app
         .community
+        .notifications
         .notifications(&member, school, Page::default())
         .await
         .unwrap();
@@ -308,6 +315,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
     for reader in [&member, &actor] {
         let rows = app
             .community
+            .notifications
             .notifications(reader, school, Page::default())
             .await
             .unwrap();
@@ -315,6 +323,7 @@ async fn notification_targets_resolve_comments_and_enforce_post_read_scope() {
     }
     assert!(matches!(
         app.community
+            .notifications
             .notifications(&member, other, Page::default())
             .await,
         Err(Error::Forbidden)

@@ -22,7 +22,7 @@ async fn school(
 ) -> Result<Response> {
     Ok(resource(
         "school-statistics",
-        a.statistics.report(&actor, Some(s), q).await?,
+        a.statistics_reports.report(&actor, Some(s), q).await?,
     )
     .into_response())
 }
@@ -31,7 +31,7 @@ async fn platform(
     actor: Actor,
     Query(q): Query<crate::statistics::domain::Query>,
 ) -> Result<Response> {
-    let mut report = a.statistics.report(&actor, None, q).await?;
+    let mut report = a.statistics_reports.report(&actor, None, q).await?;
     report.schools.clear();
     report.school_ids.clear();
     report.school_names.clear();
@@ -66,7 +66,7 @@ async fn school_export(
 ) -> Result<Response> {
     actor.permission(s, "statistics.school.export")?;
     export_response(
-        &a.statistics.snapshot(&actor, Some(s), id).await?,
+        &a.statistics_reports.snapshot(&actor, Some(s), id).await?,
         q.kind.as_deref().unwrap_or("periods"),
     )
 }
@@ -77,7 +77,7 @@ async fn platform_export(
     Query(q): Query<ExportQuery>,
 ) -> Result<Response> {
     export_response(
-        &a.statistics.snapshot(&actor, None, id).await?,
+        &a.statistics_reports.snapshot(&actor, None, id).await?,
         q.kind.as_deref().unwrap_or("periods"),
     )
 }
@@ -95,7 +95,7 @@ async fn schools(
     Path(id): Path<Uuid>,
     Query(q): Query<SchoolsQuery>,
 ) -> Result<Response> {
-    let mut r = a.statistics.snapshot(&actor, None, id).await?;
+    let mut r = a.statistics_reports.snapshot(&actor, None, id).await?;
     let p = q.page.unwrap_or(1);
     let size = q.size.unwrap_or(20);
     require(
@@ -156,7 +156,7 @@ async fn activity(
         return Err(Error::Forbidden);
     }
     let v: ActivityInput = input.decode("miniapp-activity-events")?;
-    a.statistics.submit_activity(&actor, &v).await?;
+    a.statistics_activity.submit_activity(&actor, &v).await?;
     Ok((
         StatusCode::ACCEPTED,
         singleton(

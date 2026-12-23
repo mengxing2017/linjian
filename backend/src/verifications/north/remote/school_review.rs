@@ -45,7 +45,10 @@ async fn school_list(
         status: filters.status,
         ..Default::default()
     };
-    let items = app.verifications.school_list(&actor, school, &page).await?;
+    let items = app
+        .verification_applications
+        .school_list(&actor, school, &page)
+        .await?;
     Ok(collection(APPLICATION, items, &page))
 }
 
@@ -56,7 +59,9 @@ async fn school_detail(
 ) -> Result<ApiResponse> {
     Ok(resource(
         APPLICATION,
-        app.verifications.school_detail(&actor, school, id).await?,
+        app.verification_applications
+            .school_detail(&actor, school, id)
+            .await?,
     ))
 }
 
@@ -67,7 +72,7 @@ async fn school_number(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "verification-student-numbers",
-        app.verifications
+        app.verification_applications
             .school_student_number(&actor, school, id)
             .await?,
     ))
@@ -79,7 +84,7 @@ async fn school_preview(
     Path((school, id, material)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<impl IntoResponse> {
     Ok(image(
-        app.verifications
+        app.verification_applications
             .school_preview(&actor, school, id, material)
             .await?,
     ))
@@ -93,7 +98,7 @@ async fn school_decision(
 ) -> Result<ApiResponse> {
     Ok(resource(
         APPLICATION,
-        app.verifications
+        app.verification_applications
             .school_decision(&actor, school, id, input.decode("verification-decisions")?)
             .await?,
     ))

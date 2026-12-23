@@ -17,20 +17,19 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "内容管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (token, actor) = app
-        .identity
-        .0
-        .session(
-            root,
-            SessionKind::AdminBrowser,
-            Some("http://localhost:5173"),
-        )
-        .await
-        .unwrap();
+    let (token, actor) =
+        linjian_api::identity::south::adapter::postgres::Repository(app.pool.clone())
+            .session(
+                root,
+                SessionKind::AdminBrowser,
+                Some("http://localhost:5173"),
+            )
+            .await
+            .unwrap();
     let school: Uuid = app
         .schools
         .create(
@@ -52,6 +51,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     .unwrap();
     let created = app
         .community
+        .post_management
         .management_write(&actor, school, None, input)
         .await
         .unwrap();
@@ -71,6 +71,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     assert_eq!(snapshot["content"], "正文第一行\n👩‍💻第二行");
     let summaries = app
         .community
+        .posts
         .post_summaries(
             &actor,
             school,
@@ -85,7 +86,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     assert!(summaries[0].get("content").is_none());
     assert!(summaries[0].get("images").is_none());
     assert!(snapshot.get("display_label").is_none());
-    let operations = linjian_api::operations::north::local::Service(
+    let operations = crate::operations_fixture::Service(
         linjian_api::operations::south::adapter::postgres::Repository(
             pool.clone(),
             Default::default(),
@@ -95,7 +96,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .execute(
             &actor,
             Some(school),
-            linjian_api::operations::south::port::Command::PostOptions {
+            crate::operations_fixture::Command::PostOptions {
                 context: "operation.banner.create".into(),
                 page: linjian_api::business::Page {
                     search: Some("正文第一行".into()),
@@ -112,6 +113,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status) SELECT gen_random_uuid(),$1,$2,$3,'热榜评论','approved' FROM generate_series(1,3)").bind(school).bind(id).bind(root).execute(&pool).await.unwrap();
     let hot = app
         .community
+        .hot_posts
         .hot_posts(&actor, school, HotPostsQuery::default())
         .await
         .unwrap();
@@ -120,12 +122,11 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     let document = serde_json::to_value(&hot.items[0]).unwrap();
     assert!(document.get("title").is_none());
     assert!(document.get("content").is_none());
-    let comments = app
-        .community
-        .0
-        .comments(&actor, school, Some(id), Default::default())
-        .await
-        .unwrap();
+    let comments =
+        linjian_api::community::south::adapter::postgres::Repository::new(app.pool.clone())
+            .comments(&actor, school, Some(id), Default::default())
+            .await
+            .unwrap();
     assert_eq!(comments[0]["post_display_label"], "正文第一行 👩‍💻第二行");
     assert!(comments[0].get("_post").is_none());
     // Emoji display is a read projection; original Unicode survives PostgreSQL.
@@ -220,6 +221,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
 
     let current = app
         .community
+        .post_management
         .management_detail(&actor, school, id)
         .await
         .unwrap();
@@ -228,7 +230,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    let unchanged = app.community.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":" \n ","content":" 正文第一行\n👩‍💻第二行 ","image_asset_ids":[],"tags":[],"revision":current.post.revision})).unwrap()).await.unwrap();
+    let unchanged = app.community.post_management.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":" \n ","content":" 正文第一行\n👩‍💻第二行 ","image_asset_ids":[],"tags":[],"revision":current.post.revision})).unwrap()).await.unwrap();
     assert_eq!(unchanged.post.revision, current.post.revision);
     let after: i64 = sqlx::query_scalar("SELECT count(*) FROM forum_outbox WHERE post_id=$1")
         .bind(id)
@@ -236,14 +238,15 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .await
         .unwrap();
     assert_eq!(after, intents);
-    let titled = app.community.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":"主动添加标题","content":current.post.content,"image_asset_ids":[],"tags":[],"revision":current.post.revision})).unwrap()).await.unwrap();
+    let titled = app.community.post_management.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":"主动添加标题","content":current.post.content,"image_asset_ids":[],"tags":[],"revision":current.post.revision})).unwrap()).await.unwrap();
     assert_eq!(titled.post.audit_status, "pending");
     assert!(titled.post.content_revision > current.post.content_revision);
-    let cleared = app.community.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":"","content":titled.post.content,"image_asset_ids":[],"tags":[],"revision":titled.post.revision})).unwrap()).await.unwrap();
+    let cleared = app.community.post_management.management_write(&actor, school, Some(id), serde_json::from_value(json!({"title":"","content":titled.post.content,"image_asset_ids":[],"tags":[],"revision":titled.post.revision})).unwrap()).await.unwrap();
     assert_eq!(cleared.post.title, "");
     assert_eq!(cleared.post.display_label, current.post.display_label);
     assert!(
         app.community
+            .post_management
             .management_write(
                 &actor,
                 school,
@@ -258,6 +261,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     );
     assert!(
         app.community
+            .post_management
             .management_write(
                 &actor,
                 school,
@@ -285,6 +289,7 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     assert_eq!(preserved, snapshot);
     let preview = app
         .community
+        .post_import
         .preview_post_import(
             &actor,
             school,
@@ -306,11 +311,12 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
     database::migrate(&pool).await.unwrap();
     let restored = app
         .community
+        .post_import
         .post_import_detail(&actor, school, preview.id)
         .await
         .unwrap();
     assert_eq!(restored.digest, digest);
-    let committed = app.community.commit_post_import(&actor, school, preview.id, serde_json::from_value(json!({"revision":preview.revision,"digest":digest,"idempotency_key":Uuid::new_v4()})).unwrap()).await.unwrap();
+    let committed = app.community.post_import.commit_post_import(&actor, school, preview.id, serde_json::from_value(json!({"revision":preview.revision,"digest":digest,"idempotency_key":Uuid::new_v4()})).unwrap()).await.unwrap();
     assert_eq!(committed.result.len(), 1);
     let title: String = sqlx::query_scalar("SELECT title FROM posts WHERE id=$1")
         .bind(committed.result[0])
@@ -323,12 +329,11 @@ async fn optional_titles_preserve_schema_evidence_and_publication_boundaries() {
         .execute(&pool)
         .await
         .unwrap();
-    let comments = app
-        .community
-        .0
-        .comments(&actor, school, Some(id), Default::default())
-        .await
-        .unwrap();
+    let comments =
+        linjian_api::community::south::adapter::postgres::Repository::new(app.pool.clone())
+            .comments(&actor, school, Some(id), Default::default())
+            .await
+            .unwrap();
     assert!(comments.is_empty());
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM comments WHERE post_id=$1 AND deleted",)

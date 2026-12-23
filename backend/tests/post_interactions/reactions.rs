@@ -3,6 +3,7 @@ use crate::{
     bootstrap, database, isolated, json, phone_bindings_tests, to_bytes,
 };
 use linjian_api::business::{Error, SessionKind};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
@@ -17,13 +18,11 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -62,7 +61,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         .parse()
         .unwrap();
     let user = app
-        .identity
+        .managed_accounts
         .bootstrap("reader", "成员", "test-password-at-least-12", false)
         .await
         .unwrap();
@@ -71,19 +70,15 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         .execute(&pool)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, user, "member")
-        .await
-        .unwrap();
+    app.grant(&actor, school, user, "member").await.unwrap();
     phone_bindings_tests::verify_fixture_phone(&pool, user).await;
-    let (token, member) = app
-        .identity
-        .0
+    let (token, member) = IdentityRepository(app.pool.clone())
         .session(user, SessionKind::Miniapp, None)
         .await
         .unwrap();
     let created = app
         .community
+        .post_commands
         .post(
             &actor,
             school,
@@ -121,6 +116,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     for _ in 0..2 {
         let state = app
             .community
+            .interaction
             .interaction_state(&member, school, post)
             .await
             .unwrap();
@@ -137,18 +133,21 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     assert_eq!(before, after);
     assert!(
         app.community
+            .interaction
             .interaction_state(&member, other, post)
             .await
             .is_err()
     );
     for _ in 0..2 {
         app.community
+            .interaction
             .react(&member, school, post, "like", true)
             .await
             .unwrap();
     }
     let state = app
         .community
+        .interaction
         .interaction_state(&member, school, post)
         .await
         .unwrap();
@@ -156,6 +155,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     assert!(state.liked);
     let summaries = app
         .community
+        .posts
         .post_summaries(&member, school, Default::default())
         .await
         .unwrap();
@@ -167,6 +167,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     assert_eq!(summaries[0]["phone_verification_required"], false);
     let other_viewer = app
         .community
+        .posts
         .post_summaries(&actor, school, Default::default())
         .await
         .unwrap();
@@ -174,6 +175,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     assert_eq!(other_viewer[0]["like_count"], 1);
     assert!(
         app.community
+            .posts
             .post_summaries(&member, other, Default::default())
             .await
             .is_err()
@@ -187,12 +189,14 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     assert_eq!(notifications, 1);
     for _ in 0..2 {
         app.community
+            .interaction
             .react(&member, school, post, "like", false)
             .await
             .unwrap();
     }
     assert_eq!(
         app.community
+            .interaction
             .interaction_state(&member, school, post)
             .await
             .unwrap()
@@ -200,6 +204,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         0
     );
     app.community
+        .interaction
         .react(&member, school, post, "like", true)
         .await
         .unwrap();
@@ -284,18 +289,21 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     .unwrap();
     let state = app
         .community
+        .interaction
         .interaction_state(&member, school, own)
         .await
         .unwrap();
     assert!(!state.can_interact && !state.can_share);
     let summaries = app
         .community
+        .posts
         .post_summaries(&member, school, Default::default())
         .await
         .unwrap();
     assert!(!summaries.iter().any(|item| item["id"] == own.to_string()));
     let summaries = app
         .community
+        .posts
         .post_summaries(
             &member,
             school,
@@ -316,6 +324,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status,visibility) VALUES($1,$2,$3,$4,'隐藏评论','approved','hidden')").bind(hidden_parent).bind(school).bind(post).bind(user).execute(&pool).await.unwrap();
     assert!(matches!(
         app.community
+            .comments
             .comment(
                 &member,
                 school,
@@ -327,6 +336,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         Err(Error::NotFound)
     ));
     app.community
+        .interaction
         .react(&member, school, post, "collect", true)
         .await
         .unwrap();
@@ -343,7 +353,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         .execute(&mut *transaction)
         .await
         .unwrap();
-    let community = app.community.clone();
+    let community = app.community.interaction.clone();
     let concurrent_member = member.clone();
     let pending = tokio::spawn(async move {
         community
@@ -354,12 +364,16 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     transaction.commit().await.unwrap();
     assert!(matches!(pending.await.unwrap(), Err(Error::NotFound)));
     assert!(matches!(
-        app.community.interaction_state(&member, school, post).await,
+        app.community
+            .interaction
+            .interaction_state(&member, school, post)
+            .await,
         Err(Error::NotFound)
     ));
     // Removing one's own relationship is permitted even after content is hidden.
     assert!(
         app.community
+            .interaction
             .react(&member, other, post, "collect", false)
             .await
             .is_err()
@@ -367,6 +381,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     for kind in ["like", "collect"] {
         for _ in 0..2 {
             app.community
+                .interaction
                 .react(&member, school, post, kind, false)
                 .await
                 .unwrap();
@@ -393,6 +408,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
         .unwrap();
     assert!(
         !app.community
+            .interaction
             .interaction_state(&member, school, own)
             .await
             .unwrap()
@@ -400,6 +416,7 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     );
     assert!(matches!(
         app.community
+            .interaction
             .react(&member, school, own, "like", true)
             .await,
         Err(Error::MiniappBanned)
@@ -413,7 +430,10 @@ async fn snapshots_enforce_school_scope_and_are_read_only_with_idempotent_reacti
     .await
     .unwrap();
     assert!(matches!(
-        app.community.interaction_state(&member, school, own).await,
+        app.community
+            .interaction
+            .interaction_state(&member, school, own)
+            .await,
         Err(Error::NotFound)
     ));
     pool.close().await;

@@ -80,14 +80,9 @@ impl Store for Repository {
         files: crate::media::south::adapter::filesystem::Files,
     ) -> Result<(String, Vec<u8>)> {
         if published {
-            use crate::operations::south::port::Store;
             let media =
                 crate::operations::south::adapter::postgres::Repository(self.0.clone(), files)
-                    .download(
-                        a,
-                        s.ok_or(Error::Forbidden)?,
-                        crate::operations::south::port::MediaRequest::Published(id),
-                    )
+                    .published_resource_image(a, s.ok_or(Error::Forbidden)?, id)
                     .await?;
             return Ok((media.mime, media.bytes));
         }

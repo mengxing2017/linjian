@@ -1,4 +1,3 @@
-use super::Service;
 use crate::business::{Actor, Result};
 use crate::community::domain::post_management::*;
 use crate::community::{domain::PostInput, south::port::PostManagementStore};
@@ -92,5 +91,14 @@ impl<R: PostManagementStore> Service<R> {
         a.permission(s, "content.post.pin")?;
         v.validate()?;
         self.0.management_reorder(a, s, v).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

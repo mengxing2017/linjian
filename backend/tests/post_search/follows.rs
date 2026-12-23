@@ -3,6 +3,7 @@ use crate::{
     database, isolated, to_bytes,
 };
 use linjian_api::business::{Error, SessionKind};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
@@ -17,13 +18,11 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -62,7 +61,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
         .parse()
         .unwrap();
     let reader = app
-        .identity
+        .managed_accounts
         .bootstrap("reader", "读者", "test-password-at-least-12", false)
         .await
         .unwrap();
@@ -71,18 +70,13 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
         .execute(&pool)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, reader, "member")
-        .await
-        .unwrap();
-    let (token, member) = app
-        .identity
-        .0
+    app.grant(&actor, school, reader, "member").await.unwrap();
+    let (token, member) = IdentityRepository(app.pool.clone())
         .session(reader, SessionKind::Miniapp, None)
         .await
         .unwrap();
     let target = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "target",
             "Fallback ABC%_.*😀",
@@ -92,7 +86,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
         .await
         .unwrap();
     let hidden = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "unfollowed",
             "Fallback ABC%_.*😀",
@@ -123,6 +117,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
     for query in ["abc", "%", "_", ".*", "😀", "  Fallback  "] {
         let rows = app
             .community
+            .interaction
             .follows(&member, school, Some(query))
             .await
             .unwrap();
@@ -131,6 +126,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
     }
     assert_eq!(
         app.community
+            .interaction
             .follows(&member, school, Some("全量作者"))
             .await
             .unwrap()
@@ -139,6 +135,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
     );
     assert_eq!(
         app.community
+            .interaction
             .follows(&member, school, None)
             .await
             .unwrap()
@@ -147,6 +144,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
     );
     assert_eq!(
         app.community
+            .interaction
             .follows(&member, school, Some(" "))
             .await
             .unwrap()
@@ -155,14 +153,22 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
     );
     assert!(
         app.community
+            .interaction
             .follows(&member, school, Some("不存在"))
             .await
             .unwrap()
             .is_empty()
     );
-    assert!(app.community.follows(&member, other, None).await.is_err());
     assert!(
         app.community
+            .interaction
+            .follows(&member, other, None)
+            .await
+            .is_err()
+    );
+    assert!(
+        app.community
+            .interaction
             .follows(&member, school, Some(&"字".repeat(101)))
             .await
             .is_err()
@@ -174,6 +180,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
         .unwrap();
     assert!(
         app.community
+            .interaction
             .follows(&member, school, Some("Fallback"))
             .await
             .unwrap()
@@ -181,6 +188,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
     );
     assert_eq!(
         app.community
+            .interaction
             .follows(&member, school, Some("昵称"))
             .await
             .unwrap()
@@ -209,6 +217,7 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
         .unwrap();
     assert!(
         app.community
+            .interaction
             .follows(&member, school, Some("昵称"))
             .await
             .unwrap()
@@ -220,7 +229,10 @@ async fn follows_search_covers_all_people_literals_and_school_account_boundaries
         .await
         .unwrap();
     assert!(matches!(
-        app.community.follows(&member, school, None).await,
+        app.community
+            .interaction
+            .follows(&member, school, None)
+            .await,
         Err(Error::SchoolUnavailable)
     ));
     pool.close().await;

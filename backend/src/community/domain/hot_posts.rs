@@ -180,7 +180,7 @@ pub struct RecommendationInput {
     pub revision: Option<i64>,
 }
 
-#[derive(Clone, Debug, sqlx::FromRow, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Recommendation {
     pub id: Uuid,
     pub school_id: Uuid,

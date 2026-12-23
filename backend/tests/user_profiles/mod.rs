@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
     bootstrap, database, isolated, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, Page, SessionKind},
     community::domain::{
@@ -23,13 +24,11 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("manager", "校管", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, manager) = app
-        .identity
-        .0
+    let (_, manager) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -54,18 +53,14 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     let mut members = Vec::new();
     for name in ["author", "viewer", "third"] {
         let user = app
-            .identity
+            .managed_accounts
             .bootstrap(name, name, "test-password-at-least-12", false)
             .await
             .unwrap();
         sqlx::query("WITH u AS (INSERT INTO miniapp_users(account_id,nickname,default_avatar_key) VALUES($1,$2,'student-v1-07') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM u").bind(user).bind(name).execute(&pool).await.unwrap();
-        app.schools
-            .grant(&manager, school, user, "member")
-            .await
-            .unwrap();
+        app.grant(&manager, school, user, "member").await.unwrap();
         members.push(
-            app.identity
-                .0
+            IdentityRepository(app.pool.clone())
                 .session(user, SessionKind::Miniapp, None)
                 .await
                 .unwrap(),
@@ -118,16 +113,19 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
         sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content,audit_status) VALUES($1,$2,$3,$4,'我发布的评论',$5)").bind(id).bind(school).bind(post).bind(author.id).bind(status).execute(&pool).await.unwrap();
     }
     app.community
+        .interaction
         .follow(viewer, school, author.id, true)
         .await
         .unwrap();
     app.community
+        .interaction
         .follow(author, school, third.id, true)
         .await
         .unwrap();
     let before: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM forum_outbox),(SELECT count(*) FROM notifications),(SELECT sum(browse)::bigint FROM posts)").fetch_one(&pool).await.unwrap();
     let own = app
         .community
+        .user_profiles
         .user_profile(author, school, author.id)
         .await
         .unwrap();
@@ -135,6 +133,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     assert_eq!(own.preference_revision, Some(0));
     let public = app
         .community
+        .user_profiles
         .user_profile(viewer, school, author.id)
         .await
         .unwrap();
@@ -153,6 +152,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     );
     assert!(matches!(
         app.community
+            .user_profiles
             .user_profile_list(
                 viewer,
                 school,
@@ -165,6 +165,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     ));
     let public_posts = app
         .community
+        .user_profiles
         .user_profile_list(
             viewer,
             school,
@@ -178,6 +179,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     assert!(public_posts[0].get("content").is_none());
     let comments = app
         .community
+        .user_profiles
         .user_profile_list(
             viewer,
             school,
@@ -192,6 +194,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     assert!(comments[0].get("revision").is_none());
     let own_comments = app
         .community
+        .user_profiles
         .user_profile_list(
             author,
             school,
@@ -206,11 +209,14 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
             .iter()
             .any(|row| row["audit_status"] == "pending")
     );
-    assert!(own_comments.iter().all(|row| row["revision"]
-        .as_i64()
-        .is_some_and(|revision| revision > 0)));
+    assert!(own_comments.iter().all(|row| {
+        row["revision"]
+            .as_i64()
+            .is_some_and(|revision| revision > 0)
+    }));
     assert_eq!(
         app.community
+            .user_profiles
             .user_profile_list(
                 author,
                 school,
@@ -225,6 +231,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     );
     assert_eq!(
         app.community
+            .user_profiles
             .user_profile_list(
                 viewer,
                 school,
@@ -294,6 +301,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     assert_eq!(before, after);
     let changed = app
         .community
+        .user_profiles
         .set_profile_preferences(
             author,
             school,
@@ -307,6 +315,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     assert_eq!(changed.preference_revision, Some(1));
     assert!(
         app.community
+            .user_profiles
             .set_profile_preferences(
                 author,
                 school,
@@ -320,6 +329,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     );
     assert_eq!(
         app.community
+            .user_profiles
             .user_profile_list(
                 viewer,
                 school,
@@ -333,11 +343,13 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
         1
     );
     app.community
+        .content_preferences
         .set_content_preference(viewer, school, ContentTarget::Comment, comment, true)
         .await
         .unwrap();
     let folded_comments = app
         .community
+        .user_profiles
         .user_profile_list(
             viewer,
             school,
@@ -351,11 +363,13 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     assert!(folded_comments[0].get("content").is_none());
     assert!(folded_comments[0].get("post").is_none());
     app.community
+        .content_preferences
         .set_content_preference(viewer, school, ContentTarget::Post, posts[0], true)
         .await
         .unwrap();
     assert_eq!(
         app.community
+            .user_profiles
             .user_profile(viewer, school, author.id)
             .await
             .unwrap()
@@ -365,6 +379,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     );
     assert_eq!(
         app.community
+            .user_profiles
             .user_profile(viewer, school, author.id)
             .await
             .unwrap()
@@ -374,6 +389,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     );
     let folded_posts = app
         .community
+        .user_profiles
         .user_profile_list(
             viewer,
             school,
@@ -387,6 +403,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     assert!(folded_posts[0].get("excerpt").is_none());
     assert!(
         app.community
+            .user_profiles
             .user_profile(viewer, schools[1], author.id)
             .await
             .is_err()
@@ -397,6 +414,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
         .await
         .unwrap();
     app.community
+        .user_profiles
         .set_profile_preferences(
             author,
             school,
@@ -417,6 +435,7 @@ async fn profiles_scope_counts_lists_privacy_avatars_and_read_side_effects() {
     .unwrap();
     assert!(
         app.community
+            .user_profiles
             .user_profile(viewer, school, author.id)
             .await
             .is_err()

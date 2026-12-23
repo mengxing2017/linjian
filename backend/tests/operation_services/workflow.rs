@@ -1,15 +1,13 @@
 use crate::SchoolFixtures;
+use crate::operations_fixture::{Command, Service};
 use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, migration, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Actor, Error, SessionKind},
-    operations::{
-        domain::services::*,
-        north::local::Service,
-        south::{adapter::postgres::Repository, port::Command},
-    },
+    operations::{domain::services::*, south::adapter::postgres::Repository},
 };
 pub(super) fn save(entity: &str, input: Value, id: Option<Uuid>) -> Command {
     Command::Services(ServiceCommand::Save {
@@ -20,12 +18,11 @@ pub(super) fn save(entity: &str, input: Value, id: Option<Uuid>) -> Command {
 }
 pub(super) async fn actor(app: &bootstrap::Application, name: &str) -> Actor {
     let account = app
-        .identity
+        .managed_accounts
         .bootstrap(name, name, "test-password-at-least-12", true)
         .await
         .unwrap();
-    app.identity
-        .0
+    IdentityRepository(app.pool.clone())
         .session(
             account,
             SessionKind::AdminBrowser,
@@ -353,17 +350,12 @@ async fn platform_manages_service_status_versions_and_metrics() {
         .unwrap();
     let id: Uuid = shortcut["id"].as_str().unwrap().parse().unwrap();
     let manager_id = app
-        .identity
+        .managed_accounts
         .bootstrap("manager", "学校管理员", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools
-        .grant(&root, school, manager_id, "admin")
-        .await
-        .unwrap();
-    let (manager_token, manager) = app
-        .identity
-        .0
+    app.grant(&root, school, manager_id, "admin").await.unwrap();
+    let (manager_token, manager) = IdentityRepository(app.pool.clone())
         .session(
             manager_id,
             SessionKind::AdminBrowser,
@@ -639,7 +631,7 @@ async fn platform_manages_service_status_versions_and_metrics() {
         ops.download(
             &root,
             school,
-            linjian_api::operations::south::port::MediaRequest::Service {
+            crate::operations_fixture::MediaRequest::Service {
                 asset: asset["image_ref"]["id"].as_str().unwrap().parse().unwrap(),
                 version: None,
                 id,
@@ -710,9 +702,7 @@ async fn platform_manages_service_status_versions_and_metrics() {
             .unwrap(),
         outbox_before_service_operations
     );
-    let (token, browser) = app
-        .identity
-        .0
+    let (token, browser) = IdentityRepository(app.pool.clone())
         .session(
             root.id,
             SessionKind::AdminBrowser,
@@ -1155,7 +1145,7 @@ async fn shortcut_status_and_reports_are_scoped() {
         ops.download(
             &root,
             school,
-            linjian_api::operations::south::port::MediaRequest::Service {
+            crate::operations_fixture::MediaRequest::Service {
                 asset: platform_asset["image_ref"]["id"]
                     .as_str()
                     .unwrap()

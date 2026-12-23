@@ -1,6 +1,7 @@
 use crate::{
     PgPool, SchoolFixtures, Uuid, bootstrap, database, isolated, json, phone_bindings_tests,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind},
     community::domain::PostInput,
@@ -28,13 +29,11 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "标签管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -72,19 +71,14 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         .unwrap()
         .parse()
         .unwrap();
-    app.schools
-        .grant(&actor, school, root, "member")
-        .await
-        .unwrap();
+    app.grant(&actor, school, root, "member").await.unwrap();
     sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'标签测试成员') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile ON CONFLICT DO NOTHING")
         .bind(root)
         .execute(&pool)
         .await
         .unwrap();
     phone_bindings_tests::verify_fixture_phone(&pool, root).await;
-    let (_, mini) = app
-        .identity
-        .0
+    let (_, mini) = IdentityRepository(app.pool.clone())
         .session(root, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -130,6 +124,7 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
     let second_id: Uuid = second["id"].as_str().unwrap().parse().unwrap();
     let multiple = app
         .community
+        .post_commands
         .post(
             &mini,
             school,
@@ -141,11 +136,13 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
     assert_eq!(multiple["tags"], json!(["生活", "校园"]));
 
     app.community
+        .post_commands
         .post(&mini, school, None, input(&[], &[], None))
         .await
         .unwrap();
     let created = app
         .community
+        .post_commands
         .post(&mini, school, None, input(&["校园"], &[tag_id], None))
         .await
         .unwrap();
@@ -162,7 +159,10 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         input(&["校园"], &[tag_id, Uuid::new_v4()], None),
     ] {
         assert!(matches!(
-            app.community.post(&mini, school, None, invalid).await,
+            app.community
+                .post_commands
+                .post(&mini, school, None, invalid)
+                .await,
             Err(Error::Invalid(_))
         ));
     }
@@ -178,12 +178,14 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         .unwrap();
     assert!(matches!(
         app.community
+            .post_commands
             .post(&mini, school, None, input(&["校园"], &[tag_id], None))
             .await,
         Err(Error::Invalid(_))
     ));
     let retained = app
         .community
+        .post_commands
         .post(&mini, school, Some(id), input(&["校园"], &[], Some(1)))
         .await
         .unwrap();
@@ -191,18 +193,21 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
     assert_eq!(retained["revision"], 1);
     assert!(matches!(
         app.community
+            .post_commands
             .post(&mini, school, Some(id), input(&["伪造历史"], &[], Some(1)))
             .await,
         Err(Error::Invalid(_))
     ));
     let removed = app
         .community
+        .post_commands
         .post(&mini, school, Some(id), input(&[], &[], Some(1)))
         .await
         .unwrap();
     let revision = removed["revision"].as_i64().unwrap();
     assert!(matches!(
         app.community
+            .post_commands
             .post(
                 &mini,
                 school,
@@ -214,6 +219,7 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
     ));
     assert!(matches!(
         app.community
+            .post_commands
             .post(&mini, school, Some(id), input(&[], &[], Some(1)))
             .await,
         Err(Error::Conflict)
@@ -227,10 +233,12 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
 
     let legacy = app
         .community
+        .post_management
         .management_write(&actor, school, None, input(&["后台历史"], &[], None))
         .await
         .unwrap();
     app.community
+        .post_commands
         .post(
             &mini,
             school,
@@ -241,6 +249,7 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         .unwrap();
     let admin_created = app
         .community
+        .post_commands
         .post(&actor, school, None, input(&["后台自定义"], &[], None))
         .await
         .unwrap();
@@ -259,6 +268,7 @@ async fn miniapp_tags_require_candidates_and_only_retain_locked_original_names()
         .unwrap();
         assert!(matches!(
             app.community
+                .post_commands
                 .post(&mini, school, None, input(&["校园"], &[tag_id], None))
                 .await,
             Err(Error::Invalid(_))

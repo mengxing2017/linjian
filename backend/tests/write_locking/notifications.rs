@@ -15,6 +15,7 @@ async fn comment_notification_and_recipient_identity_change_have_no_lock_cycle()
     let post = fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.second,
             fixture.school,
@@ -39,6 +40,7 @@ async fn comment_notification_and_recipient_identity_change_have_no_lock_cycle()
     let school = fixture.school;
     let commenting = tokio::spawn(async move {
         app.community
+            .comments
             .comment(
                 &actor,
                 school,

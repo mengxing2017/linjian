@@ -94,15 +94,15 @@ pub(super) async fn remove(
     input: Input,
 ) -> Result<ApiResponse> {
     let entity = entity(&uri)?;
-    app.operations
+    app.operation_services
         .execute(
             &actor,
             scope(&keys)?,
-            Command::Services(ServiceCommand::Delete {
+            ServiceCommand::Delete {
                 entity: entity.into(),
                 id: key(&keys, "id")?,
                 revision: input.decode::<Revision>(entity)?.revision,
-            }),
+            },
         )
         .await?;
     Ok(completed())

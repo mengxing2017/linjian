@@ -1,3 +1,4 @@
+use crate::operations_fixture::{Command, Service};
 use crate::{PgPool, Uuid, Value, bootstrap, database, isolated, json};
 use linjian_api::{
     business::{Actor, Page},
@@ -6,8 +7,7 @@ use linjian_api::{
             Query,
             services::{CatalogQuery, ServiceCommand, ServiceTagInput},
         },
-        north::local::Service,
-        south::{adapter::postgres::Repository, port::Command},
+        south::adapter::postgres::Repository,
     },
 };
 
@@ -181,7 +181,7 @@ impl Fixture {
         }
     }
 
-    fn operations(&self) -> Service<Repository> {
+    fn operations(&self) -> Service {
         Service(Repository(self.pool.clone(), Default::default()))
     }
 
@@ -305,7 +305,7 @@ async fn operation_reads_use_snapshots_without_creating_or_locking_configuration
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
 async fn post_detail_returns_without_waiting_for_the_optional_browse_counter() {
     let fixture = Fixture::new().await;
-    let post = fixture.app.community.post(&fixture.root, fixture.school, None,
+    let post = fixture.app.community.post_commands.post(&fixture.root, fixture.school, None,
         serde_json::from_value(json!({"title":"计数不能阻塞正文","content":"当前正文","tags":[],"image_asset_ids":[]})).unwrap())
         .await.unwrap();
     let id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
@@ -324,6 +324,7 @@ async fn post_detail_returns_without_waiting_for_the_optional_browse_counter() {
         fixture
             .app
             .community
+            .posts
             .detail(&fixture.root, fixture.school, id),
     )
     .await
@@ -335,6 +336,7 @@ async fn post_detail_returns_without_waiting_for_the_optional_browse_counter() {
     let detail = fixture
         .app
         .community
+        .posts
         .detail(&fixture.root, fixture.school, id)
         .await
         .unwrap();
@@ -364,7 +366,7 @@ async fn management_import_seed_and_outbox_reads_do_not_wait_for_writers() {
     let fixture = Fixture::new().await;
     let repository = CommunityRepository::new(fixture.pool.clone());
     let outbox = linjian_api::outbox::south::adapter::postgres::Repository(fixture.pool.clone());
-    let post = fixture.app.community.post(&fixture.root, fixture.school, None,
+    let post = fixture.app.community.post_commands.post(&fixture.root, fixture.school, None,
         serde_json::from_value(json!({"title":"管理读取快照","content":"不能等待写锁","tags":[],"image_asset_ids":[]})).unwrap())
         .await.unwrap();
     let post: Uuid = post["id"].as_str().unwrap().parse().unwrap();

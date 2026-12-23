@@ -26,6 +26,10 @@ pub trait SourceTransport: Send + Sync {
     ) -> impl std::future::Future<Output = DeliveryResult> + Send;
 }
 pub trait OutboxStore {
+    fn ready_to_send(
+        &self,
+        delivery: &Delivery,
+    ) -> impl std::future::Future<Output = Result<bool>> + Send;
     fn prepare(&self) -> impl std::future::Future<Output = Result<bool>> + Send;
     fn claim(&self) -> impl std::future::Future<Output = Result<Option<Delivery>>> + Send;
     fn finish(
@@ -33,4 +37,33 @@ pub trait OutboxStore {
         delivery: &Delivery,
         result: DeliveryResult,
     ) -> impl std::future::Future<Output = Result<()>> + Send;
+}
+
+pub trait AdminStore {
+    fn terminate(
+        &self,
+        actor: &crate::business::Actor,
+        school: Uuid,
+        id: Uuid,
+        reason: &str,
+    ) -> impl Future<Output = crate::business::Result<()>> + Send;
+    fn list(
+        &self,
+        actor: &crate::business::Actor,
+        school: Uuid,
+        page: crate::business::Page,
+    ) -> impl Future<Output = crate::business::Result<Vec<serde_json::Value>>> + Send;
+    fn detail(
+        &self,
+        actor: &crate::business::Actor,
+        school: Uuid,
+        id: Uuid,
+    ) -> impl Future<Output = crate::business::Result<serde_json::Value>> + Send;
+    fn replay(
+        &self,
+        actor: &crate::business::Actor,
+        school: Uuid,
+        id: Uuid,
+        input: crate::outbox::domain::ReplayInput,
+    ) -> impl Future<Output = crate::business::Result<()>> + Send;
 }

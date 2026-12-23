@@ -1,11 +1,11 @@
 use super::workflow::{actor, save};
+use crate::operations_fixture::{Command, Service};
 use crate::{PgPool, Uuid, Value, bootstrap, database, isolated, json};
 use linjian_api::{
     business::Actor,
     operations::{
         domain::services::{CatalogQuery, ServiceCommand},
-        north::local::Service,
-        south::{adapter::postgres::Repository, port::Command},
+        south::adapter::postgres::Repository,
     },
 };
 

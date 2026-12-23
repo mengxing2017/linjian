@@ -1,5 +1,5 @@
 use super::*;
-use crate::operations::{domain::home_popups::Command as Popup, south::port::MediaRequest};
+use crate::operations::domain::home_popups::Command as Popup;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
@@ -11,8 +11,8 @@ async fn call(
     scope: Option<Uuid>,
     command: Popup,
 ) -> Result<Value> {
-    app.operations
-        .execute(&actor, scope, Command::HomePopups(command))
+    app.operation_home_popups
+        .execute(&actor, scope, command)
         .await
 }
 
@@ -177,15 +177,8 @@ async fn image(
     Params(revision): Params<Revision>,
 ) -> Result<Response> {
     binary(
-        app.operations
-            .download(
-                &actor,
-                school,
-                MediaRequest::HomePopup {
-                    id,
-                    revision: revision.revision,
-                },
-            )
+        app.operation_home_popups
+            .image(&actor, school, id, revision.revision)
             .await?,
     )
 }

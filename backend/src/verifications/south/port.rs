@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::future::Future;
 use uuid::Uuid;
 
-pub trait Store: Clone + Send + Sync {
+pub trait ApplicationStore: Clone + Send + Sync {
     fn policy(&self) -> Value;
     fn upload(
         &self,
@@ -49,11 +49,6 @@ pub trait Store: Clone + Send + Sync {
         school: Uuid,
         id: Uuid,
     ) -> impl Future<Output = Result<Value>> + Send;
-    fn qualifications(
-        &self,
-        actor: &Actor,
-        school: Uuid,
-    ) -> impl Future<Output = Result<Vec<Value>>> + Send;
     fn submit(
         &self,
         actor: &Actor,
@@ -67,13 +62,6 @@ pub trait Store: Clone + Send + Sync {
         input: Decision,
         scope: DecisionScope,
     ) -> impl Future<Output = Result<Value>> + Send;
-    fn remove(
-        &self,
-        actor: &Actor,
-        id: Uuid,
-        school: Option<Uuid>,
-        reason: Option<&str>,
-    ) -> impl Future<Output = Result<()>> + Send;
     fn preview(
         &self,
         id: Uuid,
@@ -81,5 +69,23 @@ pub trait Store: Clone + Send + Sync {
     ) -> impl Future<Output = Result<Vec<u8>>> + Send;
     fn student_number(&self, actor: &Actor, id: Uuid)
     -> impl Future<Output = Result<Value>> + Send;
+}
+
+pub trait QualificationStore: Clone + Send + Sync {
+    fn qualifications(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+    ) -> impl Future<Output = Result<Vec<Value>>> + Send;
+    fn remove(
+        &self,
+        actor: &Actor,
+        id: Uuid,
+        school: Option<Uuid>,
+        reason: Option<&str>,
+    ) -> impl Future<Output = Result<()>> + Send;
+}
+
+pub trait MaintenanceStore: Clone + Send + Sync {
     fn cleanup(&self) -> impl Future<Output = Result<()>> + Send;
 }

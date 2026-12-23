@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, bootstrap,
     database, isolated, json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     audit::south::adapter::postgres::record,
     business::{Page, SessionKind},
@@ -20,13 +21,11 @@ async fn audit_queries_preserve_platform_scope_pagination_and_atomic_writes() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (token, actor) = app
-        .identity
-        .0
+    let (token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -139,14 +138,12 @@ async fn audit_queries_preserve_platform_scope_pagination_and_atomic_writes() {
 
     for role in ["admin", "operator"] {
         let user = app
-            .identity
+            .managed_accounts
             .bootstrap(role, role, "test-password-at-least-12", false)
             .await
             .unwrap();
-        app.schools.grant(&actor, school, user, role).await.unwrap();
-        let (token, _) = app
-            .identity
-            .0
+        app.grant(&actor, school, user, role).await.unwrap();
+        let (token, _) = IdentityRepository(app.pool.clone())
             .session(
                 user,
                 SessionKind::AdminBrowser,

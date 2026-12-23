@@ -94,7 +94,7 @@ async fn cleanup_requests(
 }
 async fn create(State(app): State<Application>, actor: Actor, input: Input) -> Result<Response> {
     let input: BlockInput = input.decode("miniapp-registration-blocks")?;
-    app.identity
+    app.managed_accounts
         .verify_current_password(&actor, &input.admin_password)
         .await?;
     Ok(resource(
@@ -111,7 +111,7 @@ async fn revoke(
 ) -> Result<Response> {
     actor.platform()?;
     let input: RevokeInput = input.decode("miniapp-registration-blocks")?;
-    app.identity
+    app.managed_accounts
         .verify_current_password(&actor, &input.admin_password)
         .await?;
     app.lifecycle.revoke_block(&actor, id, input).await?;

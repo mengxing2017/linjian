@@ -2,11 +2,12 @@ use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
     bootstrap, database, isolated, json, migration, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Actor, Error, SessionKind},
     content_publication::{
         domain::{Failure, Link, Preparation},
-        north::local::Worker,
+        north::local::worker::Worker,
         south::port::{MiniappLinkProvider, PreparationStore},
     },
     message_advertisements::{
@@ -54,13 +55,11 @@ impl Fixture {
         migrator.run(&pool).await.unwrap();
         let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
         let root_id = app
-            .identity
+            .managed_accounts
             .bootstrap("ads-root", "平台管理", "test-password-at-least-12", true)
             .await
             .unwrap();
-        let (root_token, root) = app
-            .identity
-            .0
+        let (root_token, root) = IdentityRepository(app.pool.clone())
             .session(
                 root_id,
                 SessionKind::AdminBrowser,
@@ -91,7 +90,7 @@ impl Fixture {
             .await
             .unwrap());
         let manager_id = app
-            .identity
+            .managed_accounts
             .bootstrap(
                 "ads-manager",
                 "学校管理",
@@ -101,7 +100,7 @@ impl Fixture {
             .await
             .unwrap();
         let operator_id = app
-            .identity
+            .managed_accounts
             .bootstrap(
                 "ads-operator",
                 "学校运营",
@@ -110,17 +109,11 @@ impl Fixture {
             )
             .await
             .unwrap();
-        app.schools
-            .grant(&root, school, manager_id, "admin")
+        app.grant(&root, school, manager_id, "admin").await.unwrap();
+        app.grant(&root, school, operator_id, "operator")
             .await
             .unwrap();
-        app.schools
-            .grant(&root, school, operator_id, "operator")
-            .await
-            .unwrap();
-        let (manager_token, manager) = app
-            .identity
-            .0
+        let (manager_token, manager) = IdentityRepository(app.pool.clone())
             .session(
                 manager_id,
                 SessionKind::AdminBrowser,
@@ -128,9 +121,7 @@ impl Fixture {
             )
             .await
             .unwrap();
-        let (_, operator) = app
-            .identity
-            .0
+        let (_, operator) = IdentityRepository(app.pool.clone())
             .session(
                 operator_id,
                 SessionKind::AdminBrowser,
@@ -248,6 +239,7 @@ impl Fixture {
         let post = self
             .app
             .community
+            .post_management
             .management_write(
                 &self.root,
                 self.school,
@@ -814,7 +806,11 @@ async fn message_advertisements_freeze_serializes_approval_and_deletion() {
         .await
         .unwrap();
     let freeze = {
-        let worker = Worker::new(fixture.pool.clone()).unwrap();
+        let worker = Worker::new(
+            linjian_api::content_publication::south::adapter::postgres::Repository(
+                fixture.pool.clone(),
+            ),
+        );
         tokio::spawn(async move { worker.run_with(&NoLink).await })
     };
     wait_for_freeze_gate(&fixture.pool, key).await;
@@ -849,7 +845,11 @@ async fn message_advertisements_freeze_serializes_approval_and_deletion() {
         .await
         .unwrap();
     let freeze = {
-        let worker = Worker::new(fixture.pool.clone()).unwrap();
+        let worker = Worker::new(
+            linjian_api::content_publication::south::adapter::postgres::Repository(
+                fixture.pool.clone(),
+            ),
+        );
         tokio::spawn(async move { worker.run_with(&NoLink).await })
     };
     wait_for_freeze_gate(&fixture.pool, key).await;
@@ -1060,11 +1060,14 @@ async fn message_advertisements_separator_migration_preserves_legacy_bytes() {
     assert_eq!(before.digest, after.digest);
     let next = fixture.post().await;
     assert!(
-        Worker::new(fixture.pool.clone())
-            .unwrap()
-            .run_with(&NoLink)
-            .await
-            .unwrap()
+        Worker::new(
+            linjian_api::content_publication::south::adapter::postgres::Repository(
+                fixture.pool.clone()
+            )
+        )
+        .run_with(&NoLink)
+        .await
+        .unwrap()
     );
     let (content, version): (String, String) =
         sqlx::query_as("SELECT payload->>'content',message_version FROM forum_outbox WHERE id=$1")
@@ -1116,7 +1119,11 @@ async fn message_advertisements_freeze_atomic_snapshot_and_retry_bytes() {
         .await;
     let approved = fixture.approve(&pending).await;
     let event = fixture.post().await;
-    let worker = Worker::new(fixture.pool.clone()).unwrap();
+    let worker = Worker::new(
+        linjian_api::content_publication::south::adapter::postgres::Repository(
+            fixture.pool.clone(),
+        ),
+    );
     assert!(worker.run_with(&NoLink).await.unwrap());
     let (body, hash): (String, String) =
         sqlx::query_as("SELECT request_body,body_sha256 FROM forum_outbox WHERE id=$1")

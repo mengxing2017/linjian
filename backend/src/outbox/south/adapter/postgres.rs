@@ -159,6 +159,9 @@ impl Repository {
     }
 }
 impl OutboxStore for Repository {
+    async fn ready_to_send(&self, delivery: &Delivery) -> SourceResult<bool> {
+        Self::ready_to_send(self, delivery).await
+    }
     async fn prepare(&self) -> SourceResult<bool> {
         let mut tx = self.0.begin().await?;
         // No post locks: content triggers may already own a post row when requesting the school lock.
@@ -310,5 +313,26 @@ impl Repository {
     pub async fn ready_to_send(&self, delivery: &Delivery) -> SourceResult<bool> {
         Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM forum_outbox o JOIN posts ON posts.id=o.post_id AND posts.school_id=o.school_id WHERE o.id=$1 AND o.lease_token=$2 AND o.lease_until>now() AND o.delivery_state='in_flight' AND forum_publication_is_current(o.id) AND (posts.created_via<>'seed' OR linjian_post_public_at(posts,statement_timestamp())))")
             .bind(delivery.id).bind(delivery.token).fetch_one(&self.0).await?)
+    }
+}
+
+impl crate::outbox::south::port::AdminStore for Repository {
+    async fn terminate(&self, actor: &Actor, school: Uuid, id: Uuid, reason: &str) -> Result<()> {
+        Self::terminate(self, actor, school, id, reason).await
+    }
+    async fn list(&self, actor: &Actor, school: Uuid, page: Page) -> Result<Vec<Value>> {
+        Self::list(self, actor, school, page).await
+    }
+    async fn detail(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Value> {
+        Self::detail(self, actor, school, id).await
+    }
+    async fn replay(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        input: ReplayInput,
+    ) -> Result<()> {
+        Self::replay(self, actor, school, id, input).await
     }
 }

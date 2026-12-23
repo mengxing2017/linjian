@@ -1,28 +1,18 @@
-mod cases;
-mod comments;
-mod hot_posts;
-mod interaction;
-mod notifications;
-mod post_commands;
-mod post_import;
-mod post_management;
-mod post_recommendation;
-pub mod post_seed;
-mod posts;
-mod reviews;
-
-#[derive(Clone)]
-pub struct Service<R>(pub R, crate::statistics::north::local::Activity);
-
-impl<R> Service<R> {
-    pub fn new(store: R, activity: crate::statistics::north::local::Activity) -> Self {
-        Self(store, activity)
-    }
-}
-
 pub mod account_notifications;
-
-mod content_preferences;
-
-mod author_avatars;
-mod user_profiles;
+pub mod author_avatars;
+pub mod cases;
+pub mod comments;
+pub mod content_preferences;
+pub mod hot_posts;
+pub mod interaction;
+pub mod notifications;
+pub mod post_commands;
+pub mod post_import;
+pub mod post_management;
+pub mod post_recommendation;
+pub mod post_seed;
+pub mod posts;
+pub mod reviews;
+mod services;
+pub mod user_profiles;
+pub use services::Services;

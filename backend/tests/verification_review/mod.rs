@@ -1,7 +1,8 @@
-use crate::{
+use super::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::SessionKind,
     schools::domain::permissions::{CATALOG_VERSION, Effect, Override, Save},
@@ -22,13 +23,11 @@ async fn school_verification_review_enforces_kind_scope_and_live_overrides() {
     let password = "test-password-at-least-12";
     let origin = "http://localhost:5173";
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "平台", password, true)
         .await
         .unwrap();
-    let (_, root_actor) = app
-        .identity
-        .0
+    let (_, root_actor) = IdentityRepository(app.pool.clone())
         .session(root, SessionKind::AdminBrowser, Some(origin))
         .await
         .unwrap();
@@ -49,17 +48,17 @@ async fn school_verification_review_enforces_kind_scope_and_live_overrides() {
     let school = create("审核学校").await;
     let other = create("其他学校").await;
     let manager = app
-        .identity
+        .managed_accounts
         .bootstrap("manager", "校管", password, false)
         .await
         .unwrap();
     let operator = app
-        .identity
+        .managed_accounts
         .bootstrap("operator", "运营", password, false)
         .await
         .unwrap();
     let applicant = app
-        .identity
+        .managed_accounts
         .bootstrap("applicant", "申请人", password, false)
         .await
         .unwrap();
@@ -80,15 +79,11 @@ async fn school_verification_review_enforces_kind_scope_and_live_overrides() {
         .execute(&pool)
         .await
         .unwrap();
-    let (token, manager_actor) = app
-        .identity
-        .0
+    let (token, manager_actor) = IdentityRepository(app.pool.clone())
         .session(manager, SessionKind::AdminBrowser, Some(origin))
         .await
         .unwrap();
-    let (operator_token, _) = app
-        .identity
-        .0
+    let (operator_token, _) = IdentityRepository(app.pool.clone())
         .session(operator, SessionKind::AdminBrowser, Some(origin))
         .await
         .unwrap();
@@ -188,7 +183,7 @@ async fn school_verification_review_enforces_kind_scope_and_live_overrides() {
         effect,
     };
     let save = |revision: &str, overrides| {
-        app.schools.save_authorization(
+        app.school_permissions.save_authorization(
             &root_actor,
             school,
             manager,

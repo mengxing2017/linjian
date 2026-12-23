@@ -1,9 +1,10 @@
 use super::Failure;
 use linjian_api::{
+    bootstrap,
     business::Actor,
     source_access::{
         configuration::ConnectionConfig,
-        north::local::{BindingInput, ConnectionInput, Service},
+        north::local::{BindingInput, ConnectionInput},
     },
 };
 use serde_json::{Value, json};
@@ -47,8 +48,8 @@ pub async fn bind(
     if !owned {
         return Err("only a fixture-owned school may be bound".into());
     }
-    let service = Service(pool.clone());
-    service
+    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
+    app.source_connections
         .save(&actor, ConnectionInput {})
         .await
         .map_err(|error| std::io::Error::other(error.0))?;
@@ -57,7 +58,8 @@ pub async fn bind(
             .bind(school)
             .fetch_optional(pool)
             .await?;
-    let binding = service
+    let binding = app
+        .source_school_bindings
         .bind(
             &actor,
             school,

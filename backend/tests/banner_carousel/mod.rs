@@ -1,11 +1,9 @@
+use crate::operations_fixture::{Command, Service};
 use crate::{PgPool, Uuid, Value, bootstrap, database, isolated, json};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind},
-    operations::{
-        domain::ResourceInput,
-        north::local::Service,
-        south::{adapter::postgres::Repository, port::Command},
-    },
+    operations::{domain::ResourceInput, south::adapter::postgres::Repository},
     schools::domain::permissions::{CATALOG_VERSION, Effect, Override, Save},
 };
 
@@ -46,13 +44,11 @@ async fn school_banner_capacity_permissions_concurrency_and_display() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root_id = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, root) = app
-        .identity
-        .0
+    let (_, root) = IdentityRepository(app.pool.clone())
         .session(
             root_id,
             SessionKind::AdminBrowser,
@@ -74,11 +70,11 @@ async fn school_banner_capacity_permissions_concurrency_and_display() {
         );
     }
     let operator_id = app
-        .identity
+        .managed_accounts
         .bootstrap("operator", "本校操作员", "test-password-at-least-12", false)
         .await
         .unwrap();
-    app.schools
+    app.school_permissions
         .save_authorization(
             &root,
             schools[0],
@@ -87,9 +83,7 @@ async fn school_banner_capacity_permissions_concurrency_and_display() {
         )
         .await
         .unwrap();
-    let (_, operator) = app
-        .identity
-        .0
+    let (_, operator) = IdentityRepository(app.pool.clone())
         .session(
             operator_id,
             SessionKind::AdminBrowser,
@@ -419,7 +413,7 @@ async fn school_banner_capacity_permissions_concurrency_and_display() {
         Err(Error::Forbidden)
     ));
     let qr_operator_id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "qr-only",
             "群二维码运营",
@@ -434,13 +428,11 @@ async fn school_banner_capacity_permissions_concurrency_and_display() {
             .permission_key
             .replace("operation.banner.", "operation.qrcode.");
     }
-    app.schools
+    app.school_permissions
         .save_authorization(&root, schools[0], qr_operator_id, qr_authorization)
         .await
         .unwrap();
-    let (_, qr_operator) = app
-        .identity
-        .0
+    let (_, qr_operator) = IdentityRepository(app.pool.clone())
         .session(
             qr_operator_id,
             SessionKind::AdminBrowser,
@@ -496,13 +488,11 @@ async fn school_roles_need_platform_banner_authorization_and_revocation_is_immed
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root_id = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "平台管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, root) = app
-        .identity
-        .0
+    let (_, root) = IdentityRepository(app.pool.clone())
         .session(
             root_id,
             SessionKind::AdminBrowser,
@@ -545,17 +535,15 @@ async fn school_roles_need_platform_banner_authorization_and_revocation_is_immed
     let operations = Service(Repository(pool.clone(), Default::default()));
     for role in ["admin", "operator"] {
         let uid = app
-            .identity
+            .managed_accounts
             .bootstrap(role, role, "test-password-at-least-12", false)
             .await
             .unwrap();
-        app.schools
+        app.school_permissions
             .save_authorization(&root, school, uid, authorization(role, "0", false))
             .await
             .unwrap();
-        let (token, actor) = app
-            .identity
-            .0
+        let (token, actor) = IdentityRepository(app.pool.clone())
             .session(
                 uid,
                 SessionKind::AdminBrowser,
@@ -620,18 +608,16 @@ async fn school_roles_need_platform_banner_authorization_and_revocation_is_immed
             Err(Error::Forbidden)
         ));
         assert!(matches!(
-            app.schools
+            app.school_permissions
                 .save_authorization(&actor, school, uid, authorization(role, "1", true))
                 .await,
             Err(Error::Forbidden)
         ));
-        app.schools
+        app.school_permissions
             .save_authorization(&root, school, uid, authorization(role, "1", true))
             .await
             .unwrap();
-        let authorized = app
-            .identity
-            .0
+        let authorized = IdentityRepository(app.pool.clone())
             .authenticate(&token, SessionKind::AdminBrowser)
             .await
             .unwrap();
@@ -692,7 +678,7 @@ async fn school_roles_need_platform_banner_authorization_and_revocation_is_immed
             )
             .await
             .unwrap();
-        app.schools
+        app.school_permissions
             .save_authorization(&root, school, uid, authorization(role, "2", false))
             .await
             .unwrap();
@@ -711,9 +697,7 @@ async fn school_roles_need_platform_banner_authorization_and_revocation_is_immed
                 .await,
             Err(Error::Forbidden)
         ));
-        let revoked = app
-            .identity
-            .0
+        let revoked = IdentityRepository(app.pool.clone())
             .authenticate(&token, SessionKind::AdminBrowser)
             .await
             .unwrap();

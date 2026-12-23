@@ -1,5 +1,8 @@
 //! Reproduce notification-summary plans and latency in a disposable database only.
-use linjian_api::{bootstrap, business::SessionKind, database};
+use linjian_api::{
+    bootstrap, business::SessionKind, database,
+    identity::south::adapter::postgres::Repository as IdentityRepository,
+};
 use postgresql_embedded::{BOOTSTRAP_SUPERUSER, PostgreSQL, SettingsBuilder, V17};
 use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
@@ -27,15 +30,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .await?;
         database::migrate(&pool).await?;
         let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
-        let root = app.identity.bootstrap("probe-root", "测试管理员", "probe-only-password-123", true).await?;
-        let (_, admin) = app.identity.0.session(root, SessionKind::AdminBrowser, Some("http://localhost:5173")).await?;
+        let identity = IdentityRepository(pool.clone());
+        let root = app.managed_accounts.bootstrap("probe-root", "测试管理员", "probe-only-password-123", true).await?;
+        let (_, admin) = identity.session(root, SessionKind::AdminBrowser, Some("http://localhost:5173")).await?;
         let school: Uuid = app.schools.create(&admin, "性能测试校", 23.1, 113.3, ["广东省", "广州市", "天河区"]).await?["id"].as_str().unwrap().parse()?;
         let user = linjian_api::miniapp_users::north::local::register(
             &linjian_api::miniapp_users::south::adapter::postgres::Repository(pool.clone()), "probe-app", "probe-student",
         ).await?;
-        let (_, actor) = app.identity.0.session(user, SessionKind::Miniapp, None).await?;
-        app.schools.bind(&actor, school).await?;
-        let (_, actor) = app.identity.0.session(user, SessionKind::Miniapp, None).await?;
+        let (_, actor) = identity.session(user, SessionKind::Miniapp, None).await?;
+        app.school_member_binding.bind(&actor, school).await?;
+        let (_, actor) = identity.session(user, SessionKind::Miniapp, None).await?;
+        let notifications = &app.community.account_notifications;
         let visibility = format!(
             "n.account_id=$2 AND ((n.scope='account' AND n.kind='school_change_result') OR (n.scope='school' AND ({}) AND EXISTS(SELECT 1 FROM schools s JOIN school_memberships m ON m.school_id=s.id WHERE s.id=$1 AND s.active AND m.account_id=$2 AND m.role<>'revoked')))",
             include_str!("../src/community/south/adapter/postgres/notification_visibility.sql"),
@@ -47,7 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("ORIGINAL_PLAN {}", serde_json::to_string(&plan)?);
         for pass in 0..5 {
             let started = Instant::now();
-            let summary = app.community.account_notification_summary(&actor).await?;
+            let summary = notifications.account_notification_summary(&actor).await?;
             println!("SUMMARY pass={pass} elapsed_ms={:.3} unread={}", started.elapsed().as_secs_f64()*1000.0, summary.unread_count);
         }
         let mut reader = pool.begin().await?;
@@ -55,7 +60,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         sqlx::query("SELECT account_id FROM miniapp_users WHERE account_id=$1 FOR SHARE").bind(user).execute(&mut *reader).await?;
         tokio::join!(async {
             let started = Instant::now();
-            let summary = app.community.account_notification_summary(&actor).await.unwrap();
+            let summary = notifications.account_notification_summary(&actor).await.unwrap();
             println!("CONCURRENT_READER elapsed_ms={:.3} unread={}", started.elapsed().as_secs_f64()*1000.0, summary.unread_count);
         }, async {
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
@@ -70,7 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("LARGE_OPTIMIZED_PLAN {}", serde_json::to_string(&plan)?);
         for pass in 0..5 {
             let started = Instant::now();
-            let summary = app.community.account_notification_summary(&actor).await?;
+            let summary = notifications.account_notification_summary(&actor).await?;
             println!("LARGE_SUMMARY pass={pass} elapsed_ms={:.3} unread={}", started.elapsed().as_secs_f64()*1000.0, summary.unread_count);
         }
         pool.close().await;

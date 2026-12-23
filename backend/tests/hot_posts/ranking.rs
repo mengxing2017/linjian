@@ -3,6 +3,7 @@ use crate::{
     bootstrap, database, isolated, json, phone_bindings_tests, to_bytes,
 };
 use chrono::{DateTime, Duration, Utc};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Actor, Error, SessionKind},
     community::domain::hot_posts::{
@@ -63,13 +64,11 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, root_actor) = app
-        .identity
-        .0
+    let (_, root_actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -108,7 +107,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .parse()
         .unwrap();
     let manager = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "school-hot-admin",
             "本校管理员",
@@ -119,9 +118,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .unwrap();
     sqlx::query("INSERT INTO school_memberships(school_id, account_id, role) VALUES ($1, $2, 'admin'), ($3, $2, 'operator')")
         .bind(school).bind(manager).bind(other).execute(&pool).await.unwrap();
-    let (token, actor) = app
-        .identity
-        .0
+    let (token, actor) = IdentityRepository(app.pool.clone())
         .session(
             manager,
             SessionKind::AdminBrowser,
@@ -136,6 +133,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     }
     assert!(
         app.community
+            .hot_posts
             .manage_hot_ranking(&actor, school, AdminCommand::Settings)
             .await
             .is_ok()
@@ -208,6 +206,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         )
     };
     app.community
+        .hot_posts
         .manage_hot_ranking(&actor, school, preview())
         .await
         .unwrap();
@@ -218,12 +217,14 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
             .bind(school).bind(manager).bind(denied).bind(root).execute(&pool).await.unwrap();
         assert!(matches!(
             app.community
+                .hot_posts
                 .manage_hot_ranking(&actor, school, preview())
                 .await,
             Err(Error::Forbidden)
         ));
         assert!(matches!(
             app.community
+                .hot_posts
                 .manage_hot_ranking(
                     &actor,
                     school,
@@ -237,6 +238,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         ));
         let read = app
             .community
+            .hot_posts
             .manage_hot_ranking(&actor, school, AdminCommand::Settings)
             .await;
         assert_eq!(read.is_ok(), denied.ends_with(".manage"));
@@ -265,6 +267,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     comments(&pool, &actor, school, old, 50).await;
     let month = app
         .community
+        .hot_posts
         .display_hot_posts(&actor, school, PeriodRequest::Default, None)
         .await
         .unwrap();
@@ -275,6 +278,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     assert!(month.items.iter().any(|item| item.id == recent));
     let week = app
         .community
+        .hot_posts
         .hot_posts(&actor, school, HotPostsQuery::default())
         .await
         .unwrap();
@@ -296,6 +300,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     };
     let first = app
         .community
+        .hot_posts
         .manage_hot_ranking(&actor, school, AdminCommand::Save(None, draft(old)))
         .await
         .unwrap();
@@ -308,15 +313,22 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     };
     let records = app
         .community
+        .hot_posts
         .manage_hot_ranking(&actor, school, list_query())
         .await
         .unwrap();
     assert_eq!(records["items"][0]["post_excerpt"], "正文");
     let (second_result, third_result) = tokio::join!(
-        app.community
-            .manage_hot_ranking(&actor, school, AdminCommand::Save(None, draft(second))),
-        app.community
-            .manage_hot_ranking(&actor, school, AdminCommand::Save(None, draft(third)))
+        app.community.hot_posts.manage_hot_ranking(
+            &actor,
+            school,
+            AdminCommand::Save(None, draft(second))
+        ),
+        app.community.hot_posts.manage_hot_ranking(
+            &actor,
+            school,
+            AdminCommand::Save(None, draft(third))
+        )
     );
     assert!(matches!(
         (&second_result, &third_result),
@@ -324,6 +336,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     ));
     let week = app
         .community
+        .hot_posts
         .hot_posts(&actor, school, HotPostsQuery::default())
         .await
         .unwrap();
@@ -336,6 +349,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     let selected_revision = selected["revision"].as_i64().unwrap();
     let edited = app
         .community
+        .hot_posts
         .manage_hot_ranking(
             &actor,
             school,
@@ -353,6 +367,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .unwrap();
     assert!(matches!(
         app.community
+            .hot_posts
             .manage_hot_ranking(
                 &actor,
                 school,
@@ -374,6 +389,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
     );
     let withdrawn = app
         .community
+        .hot_posts
         .manage_hot_ranking(
             &actor,
             school,
@@ -390,6 +406,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .unwrap();
     let records = app
         .community
+        .hot_posts
         .manage_hot_ranking(&actor, school, list_query())
         .await
         .unwrap();
@@ -417,11 +434,13 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .unwrap();
     let week = app
         .community
+        .hot_posts
         .hot_posts(&actor, school, HotPostsQuery::default())
         .await
         .unwrap();
     assert!(week.items.iter().all(|item| item.id != old));
     app.community
+        .hot_posts
         .manage_hot_ranking(
             &actor,
             school,
@@ -435,6 +454,7 @@ async fn hot_ranking_periods_capacity_recent_quota_and_invalidation() {
         .unwrap();
     let legacy = app
         .community
+        .hot_posts
         .hot_posts(&actor, school, HotPostsQuery::default())
         .await
         .unwrap();
@@ -464,13 +484,11 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -509,7 +527,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
         .parse()
         .unwrap();
     let user = app
-        .identity
+        .managed_accounts
         .bootstrap("reader", "成员", "test-password-at-least-12", false)
         .await
         .unwrap();
@@ -518,19 +536,15 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
         .execute(&pool)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, user, "member")
-        .await
-        .unwrap();
+    app.grant(&actor, school, user, "member").await.unwrap();
     phone_bindings_tests::verify_fixture_phone(&pool, user).await;
-    let (token, member) = app
-        .identity
-        .0
+    let (token, member) = IdentityRepository(app.pool.clone())
         .session(user, SessionKind::Miniapp, None)
         .await
         .unwrap();
     assert!(
         app.community
+            .hot_posts
             .hot_posts(&member, school, HotPostsQuery::default())
             .await
             .unwrap()
@@ -539,12 +553,14 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
     );
     assert!(matches!(
         app.community
+            .hot_posts
             .hot_posts(&member, other, HotPostsQuery::default())
             .await,
         Err(Error::Forbidden)
     ));
     assert!(matches!(
         app.community
+            .hot_posts
             .hot_posts(&member, school, HotPostsQuery { limit: 0 })
             .await,
         Err(Error::Invalid(_))
@@ -627,6 +643,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
     assert_eq!(ranking_at(&pool, school, time, 1).await[0].0, aggregate);
     for _ in 0..2 {
         app.community
+            .interaction
             .react(&member, school, low, "like", true)
             .await
             .unwrap();
@@ -634,6 +651,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
     let threshold = ranking_at(&pool, school, time, 20).await;
     assert_eq!(threshold.iter().find(|row| row.0 == low).unwrap().6, 1);
     app.community
+        .interaction
         .react(&member, school, low, "like", false)
         .await
         .unwrap();
@@ -689,6 +707,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
         .unwrap();
     let result = app
         .community
+        .hot_posts
         .hot_posts(&member, school, HotPostsQuery::default())
         .await
         .unwrap();
@@ -790,6 +809,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
     comments(&pool, &actor, school, aggregate, 1).await;
     let cached = app
         .community
+        .hot_posts
         .hot_posts(&member, school, HotPostsQuery { limit: 1 })
         .await
         .unwrap();
@@ -810,6 +830,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
     .unwrap();
     let filtered = app
         .community
+        .hot_posts
         .hot_posts(&member, school, HotPostsQuery { limit: 1 })
         .await
         .unwrap();
@@ -818,6 +839,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
     assert_ne!(filtered.items[0].id, aggregate);
     let unfiltered = app
         .community
+        .hot_posts
         .hot_posts(&actor, school, HotPostsQuery { limit: 1 })
         .await
         .unwrap();
@@ -829,6 +851,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
         .unwrap();
     assert!(
         !app.community
+            .hot_posts
             .hot_posts(&actor, school, HotPostsQuery::default())
             .await
             .unwrap()
@@ -871,6 +894,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
     }
     let seed_ranking = app
         .community
+        .hot_posts
         .hot_posts(&member, school, HotPostsQuery::default())
         .await
         .unwrap();
@@ -883,6 +907,7 @@ async fn hot_posts_ranking_scope_counts_protocol_and_no_side_effects() {
         .unwrap();
     assert!(matches!(
         app.community
+            .hot_posts
             .hot_posts(&actor, school, HotPostsQuery::default())
             .await,
         Err(Error::SchoolUnavailable)

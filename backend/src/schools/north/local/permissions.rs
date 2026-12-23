@@ -1,4 +1,3 @@
-use super::Service;
 use crate::{
     business::{Actor, Result, require},
     schools::{
@@ -11,7 +10,7 @@ use crate::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-impl<R: super::Store + Store> Service<R> {
+impl<R: Store> Service<R> {
     pub async fn permission_catalog(&self, actor: &Actor, school: Uuid) -> Result<Value> {
         self.0.permission_snapshot(actor, school, actor.id).await?;
         Ok(
@@ -103,5 +102,13 @@ impl<R: super::Store + Store> Service<R> {
                 Some(&input.effect),
             )
             .await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

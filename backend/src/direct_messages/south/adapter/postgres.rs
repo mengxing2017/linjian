@@ -1,5 +1,5 @@
 use crate::business::{Actor, Error, Result, require, text};
-use crate::direct_messages::{domain::*, south::port::DirectMessageStore};
+use crate::direct_messages::{domain::*, south::port::*};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -266,7 +266,39 @@ async fn initialize(tx: &mut Tx<'_>, id: Uuid) -> Result<()> {
     Ok(())
 }
 
-impl DirectMessageStore for Repository {
+enum Operation {
+    Relationships(Uuid, Query),
+    Relationship(Uuid, Uuid),
+    Create(Uuid),
+    List(Query),
+    Messages(Uuid, Query),
+    Send(Uuid, SendText),
+    Read(Uuid, i64),
+    Preferences(Uuid, bool),
+    Summary,
+    Block(Uuid, Uuid, bool),
+    Report(Report),
+    OfficialList(Query),
+    OfficialStart(OfficialStart),
+    OfficialMessages(Uuid, Query),
+    OfficialSend(Uuid, SendText),
+    OfficialRead(Uuid, i64),
+    GetAgent(Uuid),
+    SetAgent(Uuid, Agent),
+    Reports,
+    Evidence(Uuid),
+    Resolve(Uuid, String),
+    Availability,
+    Settings,
+    ChangeSettings(SettingsChange),
+    Moderators(ModeratorListQuery),
+    Moderator(Uuid),
+    SetModerator(Uuid, ModeratorGrant),
+    ModerationList(Option<Uuid>, ModerationQuery),
+    ModerationView(Option<Uuid>, Uuid, ModerationView),
+}
+
+impl Repository {
     async fn execute(&self, actor: &Actor, operation: Operation) -> Result<Value> {
         if matches!(
             operation,
@@ -569,6 +601,9 @@ impl DirectMessageStore for Repository {
         tx.commit().await?;
         Ok(result)
     }
+}
+
+impl RetentionStore for Repository {
     async fn cleanup(&self) -> Result<()> {
         let mut tx = self.0.begin().await?;
         sqlx::query("UPDATE dm_messages SET text=NULL WHERE id IN(SELECT m.id FROM dm_messages m JOIN dm_conversations c ON c.id=m.conversation_id JOIN accounts a ON a.id=c.low_account_id LEFT JOIN accounts b ON b.id=c.high_account_id WHERE m.text IS NOT NULL AND (m.created_at<now()-interval '180 days' OR a.lifecycle_state<>'active' OR (b.id IS NOT NULL AND b.lifecycle_state<>'active')) LIMIT 1000 FOR UPDATE OF m SKIP LOCKED)").execute(&mut *tx).await?;
@@ -577,5 +612,98 @@ impl DirectMessageStore for Repository {
         sqlx::query("DELETE FROM audit_events WHERE id IN(SELECT id FROM audit_events WHERE action LIKE 'dm.%' AND created_at<now()-interval '365 days' LIMIT 1000)").execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+impl ConversationsStore for Repository {
+    async fn conversations(&self, actor: &Actor, command: ConversationsCommand) -> Result<Value> {
+        let operation = match command {
+            ConversationsCommand::Create(first) => Operation::Create(first),
+            ConversationsCommand::List(first) => Operation::List(first),
+            ConversationsCommand::Messages(first, second) => Operation::Messages(first, second),
+            ConversationsCommand::Send(first, second) => Operation::Send(first, second),
+            ConversationsCommand::Read(first, second) => Operation::Read(first, second),
+            ConversationsCommand::Preferences(first, second) => {
+                Operation::Preferences(first, second)
+            }
+            ConversationsCommand::Summary => Operation::Summary,
+            ConversationsCommand::OfficialList(first) => Operation::OfficialList(first),
+            ConversationsCommand::OfficialStart(first) => Operation::OfficialStart(first),
+            ConversationsCommand::OfficialMessages(first, second) => {
+                Operation::OfficialMessages(first, second)
+            }
+            ConversationsCommand::OfficialSend(first, second) => {
+                Operation::OfficialSend(first, second)
+            }
+            ConversationsCommand::OfficialRead(first, second) => {
+                Operation::OfficialRead(first, second)
+            }
+            ConversationsCommand::GetAgent(first) => Operation::GetAgent(first),
+            ConversationsCommand::SetAgent(first, second) => Operation::SetAgent(first, second),
+        };
+        self.execute(actor, operation).await
+    }
+}
+
+impl RelationshipsStore for Repository {
+    async fn relationships(&self, actor: &Actor, command: RelationshipsCommand) -> Result<Value> {
+        let operation = match command {
+            RelationshipsCommand::Relationships(first, second) => {
+                Operation::Relationships(first, second)
+            }
+            RelationshipsCommand::Relationship(first, second) => {
+                Operation::Relationship(first, second)
+            }
+            RelationshipsCommand::Block(first, second, third) => {
+                Operation::Block(first, second, third)
+            }
+        };
+        self.execute(actor, operation).await
+    }
+}
+
+impl ReportsStore for Repository {
+    async fn reports(&self, actor: &Actor, command: ReportsCommand) -> Result<Value> {
+        let operation = match command {
+            ReportsCommand::Report(first) => Operation::Report(first),
+            ReportsCommand::Reports => Operation::Reports,
+            ReportsCommand::Evidence(first) => Operation::Evidence(first),
+            ReportsCommand::Resolve(first, second) => Operation::Resolve(first, second),
+        };
+        self.execute(actor, operation).await
+    }
+}
+
+impl SettingsStore for Repository {
+    async fn settings(&self, actor: &Actor, command: SettingsCommand) -> Result<Value> {
+        let operation = match command {
+            SettingsCommand::Availability => Operation::Availability,
+            SettingsCommand::Settings => Operation::Settings,
+            SettingsCommand::ChangeSettings(first) => Operation::ChangeSettings(first),
+        };
+        self.execute(actor, operation).await
+    }
+}
+
+impl ModeratorAccessStore for Repository {
+    async fn moderator_access(
+        &self,
+        actor: &Actor,
+        command: ModeratorAccessCommand,
+    ) -> Result<Value> {
+        let operation = match command {
+            ModeratorAccessCommand::Moderators(first) => Operation::Moderators(first),
+            ModeratorAccessCommand::Moderator(first) => Operation::Moderator(first),
+            ModeratorAccessCommand::SetModerator(first, second) => {
+                Operation::SetModerator(first, second)
+            }
+            ModeratorAccessCommand::ModerationList(first, second) => {
+                Operation::ModerationList(first, second)
+            }
+            ModeratorAccessCommand::ModerationView(first, second, third) => {
+                Operation::ModerationView(first, second, third)
+            }
+        };
+        self.execute(actor, operation).await
     }
 }

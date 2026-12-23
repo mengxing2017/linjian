@@ -3,6 +3,7 @@ use crate::{
     bootstrap, database, isolated, json, to_bytes,
 };
 use linjian_api::business::{Error, Page, SessionKind};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
@@ -17,13 +18,11 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -62,7 +61,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .parse()
         .unwrap();
     let user = app
-        .identity
+        .managed_accounts
         .bootstrap("reader", "成员", "test-password-at-least-12", false)
         .await
         .unwrap();
@@ -71,18 +70,14 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .execute(&pool)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, user, "member")
-        .await
-        .unwrap();
-    let (token, member) = app
-        .identity
-        .0
+    app.grant(&actor, school, user, "member").await.unwrap();
+    let (token, member) = IdentityRepository(app.pool.clone())
         .session(user, SessionKind::Miniapp, None)
         .await
         .unwrap();
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&member, school)
             .await
             .unwrap()
@@ -90,7 +85,10 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         0
     );
     assert!(matches!(
-        app.community.notification_summary(&member, other).await,
+        app.community
+            .notifications
+            .notification_summary(&member, other)
+            .await,
         Err(Error::Forbidden)
     ));
 
@@ -133,6 +131,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     }
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&member, school)
             .await
             .unwrap()
@@ -141,6 +140,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     );
     let first_page = app
         .community
+        .notifications
         .notifications(
             &member,
             school,
@@ -154,15 +154,18 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     assert!(first_page.len() < 25);
     let notification: Uuid = first_page[0]["id"].as_str().unwrap().parse().unwrap();
     app.community
+        .notifications
         .read(&member, school, notification)
         .await
         .unwrap();
     app.community
+        .notifications
         .read(&member, school, notification)
         .await
         .unwrap();
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&member, school)
             .await
             .unwrap()
@@ -183,6 +186,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .unwrap();
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&member, school)
             .await
             .unwrap()
@@ -197,6 +201,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .bind(Uuid::new_v4()).bind(school).bind(user).bind(comment).execute(&pool).await.unwrap();
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&member, school)
             .await
             .unwrap()
@@ -210,6 +215,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .unwrap();
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&member, school)
             .await
             .unwrap()
@@ -218,6 +224,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     );
     let visible = app
         .community
+        .notifications
         .notifications(
             &member,
             school,
@@ -242,6 +249,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .unwrap();
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&member, school)
             .await
             .unwrap()
@@ -293,6 +301,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .unwrap();
     let all = app
         .community
+        .notifications
         .notifications(
             &member,
             school,
@@ -315,6 +324,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         let expected: Vec<_> = all.iter().filter(|row| row["kind"] == kind).collect();
         let filtered = app
             .community
+            .notifications
             .notifications(
                 &member,
                 school,
@@ -387,6 +397,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     }
     assert!(matches!(
         app.community
+            .notifications
             .notifications(
                 &member,
                 other,
@@ -400,6 +411,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     ));
     let unread_before = app
         .community
+        .notifications
         .notification_summary(&member, school)
         .await
         .unwrap()
@@ -413,6 +425,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     .await
     .unwrap();
     app.community
+        .notifications
         .read(&member, school, foreign_id)
         .await
         .unwrap();
@@ -425,6 +438,7 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
     assert!(foreign_read.is_none());
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&member, school)
             .await
             .unwrap()
@@ -444,11 +458,15 @@ async fn summary_matches_visible_unread_notifications_and_enforces_owner_scope()
         .await
         .unwrap();
     assert!(matches!(
-        app.community.notification_summary(&member, school).await,
+        app.community
+            .notifications
+            .notification_summary(&member, school)
+            .await,
         Err(Error::SchoolUnavailable)
     ));
     assert!(matches!(
         app.community
+            .notifications
             .notifications(
                 &member,
                 school,

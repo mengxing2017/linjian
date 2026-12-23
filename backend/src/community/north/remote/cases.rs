@@ -10,7 +10,10 @@ pub(super) async fn report_queue(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "report-queues",
-        app.community.report_queue(&actor, school, query).await?,
+        app.community
+            .cases
+            .report_queue(&actor, school, query)
+            .await?,
     ))
 }
 
@@ -21,7 +24,10 @@ pub(super) async fn report_workbench(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "report-workbench-cases",
-        app.community.report_workbench(&actor, school, id).await?,
+        app.community
+            .cases
+            .report_workbench(&actor, school, id)
+            .await?,
     ))
 }
 
@@ -34,6 +40,7 @@ pub(super) async fn dispose_report(
     use axum::response::IntoResponse;
     let (value, replay) = app
         .community
+        .cases
         .dispose_report(
             &actor,
             school,
@@ -55,7 +62,7 @@ pub(super) async fn case_detail(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "cases",
-        app.community.case_detail(&actor, school, id).await?,
+        app.community.cases.case_detail(&actor, school, id).await?,
     ))
 }
 
@@ -69,6 +76,7 @@ pub(super) async fn report_comment(
     Ok(resource(
         "cases",
         app.community
+            .cases
             .report_comment(&actor, school, id, input)
             .await?,
     ))
@@ -82,7 +90,7 @@ pub(super) async fn cases(
 ) -> Result<ApiResponse> {
     Ok(collection(
         "cases",
-        a.community.cases(&actor, s, page.clone()).await?,
+        a.community.cases.cases(&actor, s, page.clone()).await?,
         &page,
     ))
 }
@@ -93,7 +101,10 @@ pub(super) async fn case(
     input_document: Input,
 ) -> Result<ApiResponse> {
     let v = input_document.decode::<crate::community::domain::case::ReportInput>("cases")?;
-    Ok(resource("cases", a.community.case(&actor, s, v).await?))
+    Ok(resource(
+        "cases",
+        a.community.cases.case(&actor, s, v).await?,
+    ))
 }
 pub(super) async fn resolve(
     State(a): State<Application>,
@@ -104,6 +115,6 @@ pub(super) async fn resolve(
     let v = input_document.decode::<crate::community::domain::case::ResolveCaseInput>("cases")?;
     Ok(resource(
         "cases",
-        a.community.resolve(&actor, s, id, v).await?,
+        a.community.cases.resolve(&actor, s, id, v).await?,
     ))
 }

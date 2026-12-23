@@ -1,4 +1,5 @@
 use super::*;
+use crate::direct_messages::domain::{ConversationsCommand, RelationshipsCommand};
 
 pub(super) fn router() -> Router<Application> {
     Router::new()
@@ -36,13 +37,13 @@ async fn relationships(
     Path(school): Path<Uuid>,
     HttpQuery(query): HttpQuery<Query>,
 ) -> Result<Response> {
-    execute(
-        app,
-        actor,
-        Operation::Relationships(school, query),
+    response(
+        &actor,
+        app.dm_relationships
+            .execute(&actor, RelationshipsCommand::Relationships(school, query))
+            .await,
         "direct-message-relationships",
     )
-    .await
 }
 
 async fn relationship(
@@ -51,13 +52,13 @@ async fn relationship(
     Path((school, target)): Path<(Uuid, Uuid)>,
     HttpQuery(_): HttpQuery<Empty>,
 ) -> Result<Response> {
-    execute(
-        app,
-        actor,
-        Operation::Relationship(school, target),
+    response(
+        &actor,
+        app.dm_relationships
+            .execute(&actor, RelationshipsCommand::Relationship(school, target))
+            .await,
         "direct-message-relationships",
     )
-    .await
 }
 
 async fn list(
@@ -65,13 +66,13 @@ async fn list(
     actor: Actor,
     HttpQuery(query): HttpQuery<Query>,
 ) -> Result<Response> {
-    execute(
-        app,
-        actor,
-        Operation::List(query),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(&actor, ConversationsCommand::List(query))
+            .await,
         "direct-message-conversations",
     )
-    .await
 }
 
 async fn create(
@@ -81,13 +82,16 @@ async fn create(
     input: Input,
 ) -> Result<Response> {
     let input: CreatePeer = input.decode("direct-message-conversations")?;
-    execute(
-        app,
-        actor,
-        Operation::Create(input.target_account_id),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(
+                &actor,
+                ConversationsCommand::Create(input.target_account_id),
+            )
+            .await,
         "direct-message-conversations",
     )
-    .await
 }
 
 async fn messages(
@@ -96,13 +100,13 @@ async fn messages(
     Path(id): Path<Uuid>,
     HttpQuery(query): HttpQuery<Query>,
 ) -> Result<Response> {
-    execute(
-        app,
-        actor,
-        Operation::Messages(id, query),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(&actor, ConversationsCommand::Messages(id, query))
+            .await,
         "direct-message-timelines",
     )
-    .await
 }
 
 async fn send(
@@ -112,13 +116,16 @@ async fn send(
     HttpQuery(_): HttpQuery<Empty>,
     input: Input,
 ) -> Result<Response> {
-    execute(
-        app,
-        actor,
-        Operation::Send(id, input.decode("direct-messages")?),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(
+                &actor,
+                ConversationsCommand::Send(id, input.decode("direct-messages")?),
+            )
+            .await,
         "direct-messages",
     )
-    .await
 }
 
 async fn read(
@@ -129,13 +136,13 @@ async fn read(
     input: Input,
 ) -> Result<Response> {
     let input: MarkRead = input.decode("direct-message-read-cursors")?;
-    execute(
-        app,
-        actor,
-        Operation::Read(id, input.through_seq),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(&actor, ConversationsCommand::Read(id, input.through_seq))
+            .await,
         "direct-message-read-cursors",
     )
-    .await
 }
 
 async fn preferences(
@@ -146,13 +153,13 @@ async fn preferences(
     input: Input,
 ) -> Result<Response> {
     let input: Preferences = input.decode("direct-message-preferences")?;
-    execute(
-        app,
-        actor,
-        Operation::Preferences(id, input.muted),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(&actor, ConversationsCommand::Preferences(id, input.muted))
+            .await,
         "direct-message-preferences",
     )
-    .await
 }
 
 async fn summary(
@@ -160,7 +167,13 @@ async fn summary(
     actor: Actor,
     HttpQuery(_): HttpQuery<Empty>,
 ) -> Result<Response> {
-    execute(app, actor, Operation::Summary, "direct-message-summaries").await
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(&actor, ConversationsCommand::Summary)
+            .await,
+        "direct-message-summaries",
+    )
 }
 
 async fn block(
@@ -171,13 +184,13 @@ async fn block(
     body: axum::body::Bytes,
 ) -> Result<Response> {
     crate::business::require(body.is_empty(), "私信屏蔽不接受请求体")?;
-    execute(
-        app,
-        actor,
-        Operation::Block(school, target, true),
+    response(
+        &actor,
+        app.dm_relationships
+            .execute(&actor, RelationshipsCommand::Block(school, target, true))
+            .await,
         "direct-message-relationships",
     )
-    .await
 }
 
 async fn unblock(
@@ -188,11 +201,11 @@ async fn unblock(
     body: axum::body::Bytes,
 ) -> Result<Response> {
     crate::business::require(body.is_empty(), "私信屏蔽不接受请求体")?;
-    execute(
-        app,
-        actor,
-        Operation::Block(school, target, false),
+    response(
+        &actor,
+        app.dm_relationships
+            .execute(&actor, RelationshipsCommand::Block(school, target, false))
+            .await,
         "direct-message-relationships",
     )
-    .await
 }

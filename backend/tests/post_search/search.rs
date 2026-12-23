@@ -3,6 +3,7 @@ use crate::{
     bootstrap, database, isolated, json, to_bytes,
 };
 use linjian_api::business::{Actor, Error, Page, SessionKind};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 
 async fn create_post(
     app: &bootstrap::Application,
@@ -15,6 +16,7 @@ async fn create_post(
 ) -> Uuid {
     let value = app
         .community
+        .post_commands
         .post(
             actor,
             school,
@@ -46,13 +48,11 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -91,7 +91,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .parse()
         .unwrap();
     let reader = app
-        .identity
+        .managed_accounts
         .bootstrap("reader", "读者", "test-password-at-least-12", false)
         .await
         .unwrap();
@@ -100,13 +100,8 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .execute(&pool)
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, reader, "member")
-        .await
-        .unwrap();
-    let (token, member) = app
-        .identity
-        .0
+    app.grant(&actor, school, reader, "member").await.unwrap();
+    let (token, member) = IdentityRepository(app.pool.clone())
         .session(reader, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -218,6 +213,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
 
     let tail = app
         .community
+        .posts
         .post_summaries(
             &member,
             school,
@@ -294,6 +290,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .await;
         let rows = app
             .community
+            .posts
             .posts(
                 &member,
                 school,
@@ -309,6 +306,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
     }
     let matches = app
         .community
+        .posts
         .posts(
             &member,
             school,
@@ -331,6 +329,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
     }));
     let privileged = app
         .community
+        .posts
         .posts(&actor, school, Page::default())
         .await
         .unwrap();
@@ -350,17 +349,22 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
             .any(|item| item["id"] == deleted.to_string())
     );
     assert!(matches!(
-        app.community.posts(&member, other, Page::default()).await,
+        app.community
+            .posts
+            .posts(&member, other, Page::default())
+            .await,
         Err(Error::Forbidden)
     ));
     assert!(matches!(
         app.community
+            .posts
             .post_summaries(&member, other, Page::default())
             .await,
         Err(Error::Forbidden)
     ));
     assert!(matches!(
         app.community
+            .posts
             .post_summaries(
                 &member,
                 school,
@@ -374,6 +378,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
     ));
     assert!(matches!(
         app.community
+            .posts
             .posts(
                 &member,
                 school,
@@ -439,6 +444,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
     mini_admin.session_kind = SessionKind::Miniapp;
     let public = app
         .community
+        .posts
         .posts(&mini_admin, school, Page::default())
         .await
         .unwrap();
@@ -450,6 +456,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
     );
     assert!(matches!(
         app.community
+            .posts
             .detail(&mini_admin, school, own_nonpublic[1])
             .await,
         Err(Error::NotFound)
@@ -488,17 +495,23 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .unwrap();
     assert_eq!(outbox, after_outbox);
     for id in own_nonpublic.iter().take(3) {
-        let detail = app.community.detail(&member, school, *id).await.unwrap();
+        let detail = app
+            .community
+            .posts
+            .detail(&member, school, *id)
+            .await
+            .unwrap();
         assert_eq!(detail["id"], id.to_string());
     }
     for id in [pending, hidden, deleted, own_nonpublic[3]] {
         assert!(matches!(
-            app.community.detail(&member, school, id).await,
+            app.community.posts.detail(&member, school, id).await,
             Err(Error::NotFound)
         ));
     }
     let summaries = app
         .community
+        .posts
         .post_summaries(&member, school, Page::default())
         .await
         .unwrap();
@@ -506,6 +519,7 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .execute(&pool).await.unwrap();
     assert_eq!(
         app.community
+            .posts
             .post_summaries(&member, school, Page::default())
             .await
             .unwrap(),
@@ -517,11 +531,15 @@ async fn post_search_literals_scope_visibility_pagination_and_read_only_boundari
         .await
         .unwrap();
     assert!(matches!(
-        app.community.posts(&member, school, Page::default()).await,
+        app.community
+            .posts
+            .posts(&member, school, Page::default())
+            .await,
         Err(Error::SchoolUnavailable)
     ));
     assert!(matches!(
         app.community
+            .posts
             .post_summaries(&member, school, Page::default())
             .await,
         Err(Error::SchoolUnavailable)

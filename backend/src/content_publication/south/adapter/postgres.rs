@@ -63,6 +63,12 @@ impl Repository {
     }
 }
 impl PreparationStore for Repository {
+    async fn cached_link(&self, work: &Preparation) -> Result<Option<Link>> {
+        Self::cached_link(self, work).await
+    }
+    async fn reserve_link(&self, work: &Preparation) -> Result<bool> {
+        Self::reserve_link(self, work).await
+    }
     async fn claim(&self) -> Result<Option<Preparation>> {
         let enabled = std::env::var("LINJIAN_MINIAPP_SOURCE_ENABLED")
             .unwrap_or_else(|_| "true".into())

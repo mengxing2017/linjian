@@ -1,4 +1,3 @@
-use super::Service;
 use crate::business::Actor;
 use crate::business::Result;
 use crate::business::require;
@@ -65,5 +64,14 @@ impl<R: PostCommands> Service<R> {
         actor.authorize(school, "member")?;
         require(revision > 0, "版本号无效")?;
         self.0.delete_post(actor, school, post, revision).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R, crate::statistics::north::local::Activity);
+
+impl<R> Service<R> {
+    pub fn new(store: R, activity: crate::statistics::north::local::Activity) -> Self {
+        Self(store, activity)
     }
 }

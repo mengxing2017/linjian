@@ -18,6 +18,7 @@ async fn moderation_does_not_upgrade_the_shared_school_guard() {
     let post = fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.first,
             fixture.school,
@@ -33,7 +34,7 @@ async fn moderation_does_not_upgrade_the_shared_school_guard() {
         .unwrap();
     let result = tokio::time::timeout(
         Duration::from_secs(5),
-        fixture.app.community.moderate(
+        fixture.app.community.reviews.moderate(
             &admin,
             fixture.school,
             post_id,
@@ -74,6 +75,7 @@ async fn reorder_waits_before_locking_versions_or_posts_and_rechecks_the_version
         fixture
             .app
             .community
+            .post_commands
             .post(actor, fixture.school, None, post_input(text))
             .await
             .unwrap();
@@ -81,6 +83,7 @@ async fn reorder_waits_before_locking_versions_or_posts_and_rechecks_the_version
     let page = fixture
         .app
         .community
+        .post_management
         .management_list(
             &admin,
             fixture.school,
@@ -115,6 +118,7 @@ async fn reorder_waits_before_locking_versions_or_posts_and_rechecks_the_version
     let school = fixture.school;
     let pending = tokio::spawn(async move {
         app.community
+            .post_management
             .management_reorder(&admin, school, input)
             .await
     });

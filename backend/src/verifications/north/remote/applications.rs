@@ -1,5 +1,7 @@
 use super::*;
-use crate::{business::Revision, http::jsonapi::completed, verifications::north::local::Service};
+use crate::{
+    business::Revision, http::jsonapi::completed, verifications::north::local::applications::owner,
+};
 use axum::{body::Bytes, extract::DefaultBodyLimit};
 use serde_json::json;
 
@@ -32,7 +34,7 @@ pub(super) fn router() -> Router<Application> {
 async fn policy(State(app): State<Application>, actor: Actor) -> Result<ApiResponse> {
     Ok(resource(
         "verification-policies",
-        app.verifications.policy(&actor)?,
+        app.verification_applications.policy(&actor)?,
     ))
 }
 
@@ -49,17 +51,17 @@ async fn upload(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "verification-materials",
-        app.verifications
+        app.verification_applications
             .upload(&actor, &query.purpose, bytes.to_vec())
             .await?,
     ))
 }
 
 async fn submit(State(app): State<Application>, actor: Actor, input: Input) -> Result<ApiResponse> {
-    Service::owner(&actor)?;
+    owner(&actor)?;
     Ok(resource(
         APPLICATION,
-        app.verifications
+        app.verification_applications
             .submit(&actor, input.decode(APPLICATION)?)
             .await?,
     ))
@@ -72,7 +74,7 @@ async fn detail(
 ) -> Result<ApiResponse> {
     Ok(resource(
         APPLICATION,
-        app.verifications.own_detail(&actor, id).await?,
+        app.verification_applications.own_detail(&actor, id).await?,
     ))
 }
 
@@ -85,7 +87,7 @@ async fn withdraw(
     let request: Revision = input.decode("verification-withdrawals")?;
     Ok(resource(
         APPLICATION,
-        app.verifications
+        app.verification_applications
             .withdraw(&actor, id, request.revision)
             .await?,
     ))
@@ -96,7 +98,9 @@ async fn cancel_merchant(
     actor: Actor,
     Path(id): Path<Uuid>,
 ) -> Result<ApiResponse> {
-    app.verifications.cancel_merchant(&actor, id).await?;
+    app.verification_qualifications
+        .cancel_merchant(&actor, id)
+        .await?;
     Ok(completed())
 }
 
@@ -105,7 +109,11 @@ async fn preview(
     actor: Actor,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse> {
-    Ok(image(app.verifications.own_preview(&actor, id).await?))
+    Ok(image(
+        app.verification_applications
+            .own_preview(&actor, id)
+            .await?,
+    ))
 }
 
 async fn own_list(
@@ -113,6 +121,6 @@ async fn own_list(
     actor: Actor,
     Query(page): Query<Page>,
 ) -> Result<ApiResponse> {
-    let (items, qualifications) = app.verifications.own_list(&actor, &page).await?;
+    let (items, qualifications) = app.verification_overview.own_list(&actor, &page).await?;
     Ok(collection(APPLICATION, items, &page).meta(json!({"qualifications":qualifications})))
 }

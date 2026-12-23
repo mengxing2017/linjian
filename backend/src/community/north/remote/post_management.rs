@@ -41,7 +41,11 @@ async fn list(
         ));
     }
     let page = f.pagination();
-    let result = app.community.management_list(&a, s, f).await?;
+    let result = app
+        .community
+        .post_management
+        .management_list(&a, s, f)
+        .await?;
     let values = result
         .items
         .into_iter()
@@ -59,7 +63,10 @@ async fn detail(
 ) -> Result<Response> {
     Ok(private(resource(
         "post-management",
-        app.community.management_detail(&a, s, id).await?,
+        app.community
+            .post_management
+            .management_detail(&a, s, id)
+            .await?,
     )))
 }
 async fn create(
@@ -71,6 +78,7 @@ async fn create(
     Ok(resource(
         "post-management",
         app.community
+            .post_management
             .management_write(
                 &a,
                 s,
@@ -89,6 +97,7 @@ async fn update(
     Ok(resource(
         "post-management",
         app.community
+            .post_management
             .management_write(
                 &a,
                 s,
@@ -109,6 +118,7 @@ async fn pin(
     Ok(resource(
         "post-management",
         app.community
+            .post_management
             .management_pin(&a, s, id, input.decode::<PinPostInput>("post-management")?)
             .await?,
     ))
@@ -122,6 +132,7 @@ async fn status(
     Ok(resource(
         "post-management",
         app.community
+            .post_management
             .management_status(
                 &a,
                 s,
@@ -140,6 +151,7 @@ async fn author_only(
     Ok(private(resource(
         "post-management",
         app.community
+            .post_management
             .management_author_only(
                 &actor,
                 school,
@@ -155,7 +167,10 @@ async fn delete(
     Path((s, id)): Path<(Uuid, Uuid)>,
     ExpectedRevision(revision): ExpectedRevision,
 ) -> Result<Response> {
-    app.community.management_delete(&a, s, id, revision).await?;
+    app.community
+        .post_management
+        .management_delete(&a, s, id, revision)
+        .await?;
     Ok(completed().into_response())
 }
 async fn reorder(
@@ -166,6 +181,7 @@ async fn reorder(
 ) -> Result<ApiResponse> {
     let revision = app
         .community
+        .post_management
         .management_reorder(
             &a,
             s,
@@ -212,6 +228,7 @@ async fn preview(
     Ok(private(resource(
         "post-imports",
         app.community
+            .post_import
             .preview_post_import(&a, s, name, bytes.to_vec())
             .await?,
     )))
@@ -223,7 +240,10 @@ async fn import_detail(
 ) -> Result<Response> {
     Ok(private(resource(
         "post-imports",
-        app.community.post_import_detail(&a, s, id).await?,
+        app.community
+            .post_import
+            .post_import_detail(&a, s, id)
+            .await?,
     )))
 }
 async fn commit(
@@ -235,6 +255,7 @@ async fn commit(
     Ok(private(resource(
         "post-imports",
         app.community
+            .post_import
             .commit_post_import(&a, s, id, input.decode::<CommitPostImport>("post-imports")?)
             .await?,
     )))
@@ -247,7 +268,10 @@ async fn recommendation_preview(
 ) -> Result<Response> {
     Ok(private(resource(
         "post-recommendation-previews",
-        app.community.recommendation_preview(&a, s, id).await?,
+        app.community
+            .post_recommendation
+            .recommendation_preview(&a, s, id)
+            .await?,
     )))
 }
 async fn recommend(
@@ -258,6 +282,7 @@ async fn recommend(
 ) -> Result<Response> {
     let (value, created) = app
         .community
+        .post_recommendation
         .recommend_post(&a, s, id, input.decode("post-recommendations")?)
         .await?;
     let mut response = private(resource("post-recommendations", value));
@@ -274,6 +299,7 @@ async fn recommendations(
 ) -> Result<Response> {
     let rows = app
         .community
+        .post_recommendation
         .recommendations(&a, s, id, None, page.clone())
         .await?;
     Ok(private(collection("post-recommendations", rows, &page)))
@@ -285,6 +311,7 @@ async fn recommendation(
 ) -> Result<Response> {
     let row = app
         .community
+        .post_recommendation
         .recommendations(&a, s, id, Some(event), crate::business::Page::default())
         .await?
         .into_iter()

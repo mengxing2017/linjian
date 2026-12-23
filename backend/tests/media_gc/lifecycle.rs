@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
     bootstrap, database, isolated, json, migration, phone_bindings_tests, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Actor, SessionKind},
     media::{
@@ -24,11 +25,11 @@ async fn delete_feedback(
     revision: i64,
 ) -> linjian_api::business::Result<Value> {
     f.app
-        .operations
+        .operation_feedback
         .execute(
             &f.actor,
             Some(f.school),
-            linjian_api::operations::south::port::Command::FeedbackDelete { id, revision },
+            linjian_api::operations::domain::FeedbackCommand::Delete { id, revision },
         )
         .await
 }
@@ -109,13 +110,11 @@ impl Fixture {
         };
         let app = bootstrap::build_application(pool.clone(), options);
         let account = app
-            .identity
+            .managed_accounts
             .bootstrap("root", "清理测试", "test-password-at-least-12", true)
             .await
             .unwrap();
-        let (token, actor) = app
-            .identity
-            .0
+        let (token, actor) = IdentityRepository(app.pool.clone())
             .session(
                 account,
                 SessionKind::AdminBrowser,
@@ -175,11 +174,12 @@ impl Fixture {
         )
     }
     async fn post(&self, url: &str) -> Value {
-        self.app.community.post(&self.actor,self.school,None,serde_json::from_value(json!({"title":"清理业务测试","content":"图片引用与删除","image_asset_ids":[url.rsplit('/').next().unwrap().parse::<Uuid>().unwrap()],"tags":["校园"]})).unwrap()).await.unwrap()
+        self.app.community.post_commands.post(&self.actor,self.school,None,serde_json::from_value(json!({"title":"清理业务测试","content":"图片引用与删除","image_asset_ids":[url.rsplit('/').next().unwrap().parse::<Uuid>().unwrap()],"tags":["校园"]})).unwrap()).await.unwrap()
     }
     async fn delete(&self, post: &Value) {
         self.app
             .community
+            .post_management
             .management_delete(
                 &self.actor,
                 self.school,
@@ -245,14 +245,10 @@ async fn feedback_http_compresses_before_binding_and_retries_without_a_verified_
     .unwrap();
     fixture
         .app
-        .schools
         .grant(&fixture.actor, fixture.school, account, "member")
         .await
         .unwrap();
-    let (token, _) = fixture
-        .app
-        .identity
-        .0
+    let (token, _) = IdentityRepository(fixture.app.pool.clone())
         .session(account, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -474,14 +470,10 @@ async fn binary_upload_http_supports_both_sessions_and_recovers_interrupted_asse
     .unwrap();
     fixture
         .app
-        .schools
         .grant(&fixture.actor, fixture.school, account, "member")
         .await
         .unwrap();
-    let (mini_token, _) = fixture
-        .app
-        .identity
-        .0
+    let (mini_token, _) = IdentityRepository(fixture.app.pool.clone())
         .session(account, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -753,7 +745,7 @@ async fn ordered_assets_reorder_invalidates_review_and_preserves_snapshot_files(
     let fixture = Fixture::new().await;
     let (first, first_url) = fixture.upload().await;
     let (second, _) = fixture.upload().await;
-    let post = fixture.app.community.post(&fixture.actor, fixture.school, None,
+    let post = fixture.app.community.post_commands.post(&fixture.actor, fixture.school, None,
         serde_json::from_value(json!({"title":"图片顺序","content":"正文","image_asset_ids":[first,second],"tags":[]})).unwrap()).await.unwrap();
     let post_id: Uuid = post["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(post["images"][0], first_url);
@@ -765,7 +757,7 @@ async fn ordered_assets_reorder_invalidates_review_and_preserves_snapshot_files(
         .fetch_one(&fixture.pool)
         .await
         .unwrap();
-    let changed = fixture.app.community.post(&fixture.actor, fixture.school, Some(post_id),
+    let changed = fixture.app.community.post_commands.post(&fixture.actor, fixture.school, Some(post_id),
         serde_json::from_value(json!({"title":"图片顺序","content":"正文","image_asset_ids":[second,first],"tags":[],"revision":revision})).unwrap()).await.unwrap();
     assert_eq!(changed["audit_status"], "pending");
     let after: i64 = sqlx::query_scalar("SELECT content_revision FROM posts WHERE id=$1")
@@ -799,6 +791,7 @@ async fn ordered_assets_reorder_invalidates_review_and_preserves_snapshot_files(
     let target = fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.actor,
             fixture.school,
@@ -824,10 +817,10 @@ async fn ordered_assets_reorder_invalidates_review_and_preserves_snapshot_files(
         .await
         .unwrap();
     assert!(invalid.commit().await.is_err());
-    let unchanged = fixture.app.community.post(&fixture.actor, fixture.school, Some(post_id),
+    let unchanged = fixture.app.community.post_commands.post(&fixture.actor, fixture.school, Some(post_id),
         serde_json::from_value(json!({"title":"图片顺序","content":"正文","image_asset_ids":[second,first],"tags":[],"revision":changed["revision"]})).unwrap()).await.unwrap();
     assert_eq!(unchanged["revision"], changed["revision"]);
-    assert!(fixture.app.community.post(&fixture.actor, fixture.school, Some(post_id),
+    assert!(fixture.app.community.post_commands.post(&fixture.actor, fixture.school, Some(post_id),
         serde_json::from_value(json!({"title":"图片顺序","content":"正文","image_asset_ids":[first,first],"tags":[],"revision":changed["revision"]})).unwrap()).await.is_err());
     fixture.delete(&changed).await;
     assert_eq!(fixture.refs(first).await, 1);
@@ -865,6 +858,7 @@ async fn deletion_sharing_grace_and_no_preview_resurrection() {
     assert!(
         f.app
             .community
+            .post_management
             .management_delete(
                 &f.actor,
                 f.school,
@@ -880,6 +874,7 @@ async fn deletion_sharing_grace_and_no_preview_resurrection() {
     assert!(
         f.app
             .community
+            .post_management
             .management_delete(
                 &f.actor,
                 f.school,
@@ -930,7 +925,7 @@ async fn deletion_sharing_grace_and_no_preview_resurrection() {
     );
     assert!(
         f.app
-            .community
+            .community.post_commands
             .post(
                 &f.actor,
                 f.school,
@@ -971,6 +966,7 @@ async fn deletion_sharing_grace_and_no_preview_resurrection() {
     let hidden = f
         .app
         .community
+        .post_management
         .management_status(
             &f.actor,
             f.school,
@@ -985,6 +981,7 @@ async fn deletion_sharing_grace_and_no_preview_resurrection() {
     assert_eq!(f.refs(status_id).await, 1);
     f.app
         .community
+        .post_management
         .management_delete(&f.actor, f.school, pid, hidden.post.revision)
         .await
         .unwrap();

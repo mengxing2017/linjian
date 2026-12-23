@@ -1,4 +1,3 @@
-use super::Service;
 use crate::business::Actor;
 use crate::business::Result;
 use crate::business::require;
@@ -144,5 +143,14 @@ impl<R: CommentStore> Service<R> {
             .map(|reason| crate::business::text(&reason, 1, 2000))
             .transpose()?;
         self.0.delete_comment(a, s, id, rev, reason).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R, crate::statistics::north::local::Activity);
+
+impl<R> Service<R> {
+    pub fn new(store: R, activity: crate::statistics::north::local::Activity) -> Self {
+        Self(store, activity)
     }
 }

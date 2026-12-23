@@ -2,7 +2,7 @@ use crate::{
     bootstrap::Application,
     business::{Actor, Error, Result, Revision},
     http::jsonapi::{ApiResponse, Input, collection, completed, resource},
-    operations::{domain::*, south::port::Command},
+    operations::domain::*,
 };
 use axum::{
     Router,

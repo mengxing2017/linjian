@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::identity::south::port::captcha::Store;
 mod captcha_tests;
 
@@ -90,7 +91,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
     let app = bootstrap::build_application(pool.clone(), options(&pool).await);
     let password = "test-password-at-least-12";
     let account_id = app
-        .identity
+        .managed_accounts
         .bootstrap("operator", "运营", password, true)
         .await
         .unwrap();
@@ -138,7 +139,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
     );
 
     let inactive = app
-        .identity
+        .managed_accounts
         .bootstrap("inactive-user", "已停用", password, false)
         .await
         .unwrap();
@@ -148,7 +149,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
         .await
         .unwrap();
     let no_password = app
-        .identity
+        .managed_accounts
         .bootstrap("no-password", "无密码", password, false)
         .await
         .unwrap();
@@ -157,9 +158,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
         .execute(&pool)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             account_id,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -188,7 +187,13 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
             "account_unavailable",
         )
         .await;
-        assert!(app.identity.0.account(username).await.unwrap().is_none());
+        assert!(
+            IdentityRepository(app.pool.clone())
+                .account(username)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     for attempt in 0..11 {
@@ -202,7 +207,7 @@ async fn admin_login_distinguishes_accounts_credentials_limits_and_service_error
     }
 
     let broken = app
-        .identity
+        .managed_accounts
         .bootstrap("broken-hash", "异常密码记录", password, false)
         .await
         .unwrap();

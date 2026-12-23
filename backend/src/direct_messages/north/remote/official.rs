@@ -1,4 +1,5 @@
 use super::*;
+use crate::direct_messages::domain::ConversationsCommand;
 
 pub(super) fn router() -> Router<Application> {
     Router::new()
@@ -27,13 +28,13 @@ async fn official_list(
     HttpQuery(query): HttpQuery<Query>,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::OfficialList(query),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(&actor, ConversationsCommand::OfficialList(query))
+            .await,
         "direct-message-conversations",
     )
-    .await
 }
 
 async fn official_start(
@@ -44,13 +45,18 @@ async fn official_start(
     input: Input,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::OfficialStart(input.decode("official-direct-message-contacts")?),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(
+                &actor,
+                ConversationsCommand::OfficialStart(
+                    input.decode("official-direct-message-contacts")?,
+                ),
+            )
+            .await,
         "official-direct-message-contacts",
     )
-    .await
 }
 
 async fn official_messages(
@@ -61,13 +67,13 @@ async fn official_messages(
     HttpQuery(query): HttpQuery<Query>,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::OfficialMessages(id, query),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(&actor, ConversationsCommand::OfficialMessages(id, query))
+            .await,
         "direct-message-timelines",
     )
-    .await
 }
 
 async fn official_send(
@@ -79,13 +85,16 @@ async fn official_send(
     input: Input,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::OfficialSend(id, input.decode("direct-messages")?),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(
+                &actor,
+                ConversationsCommand::OfficialSend(id, input.decode("direct-messages")?),
+            )
+            .await,
         "direct-messages",
     )
-    .await
 }
 
 async fn official_read(
@@ -98,13 +107,16 @@ async fn official_read(
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
     let input: MarkRead = input.decode("direct-message-read-cursors")?;
-    execute(
-        app,
-        actor,
-        Operation::OfficialRead(id, input.through_seq),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(
+                &actor,
+                ConversationsCommand::OfficialRead(id, input.through_seq),
+            )
+            .await,
         "direct-message-read-cursors",
     )
-    .await
 }
 
 async fn agent(
@@ -115,13 +127,13 @@ async fn agent(
     HttpQuery(_): HttpQuery<Empty>,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::GetAgent(id),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(&actor, ConversationsCommand::GetAgent(id))
+            .await,
         "official-direct-message-agents",
     )
-    .await
 }
 
 async fn set_agent(
@@ -133,11 +145,14 @@ async fn set_agent(
     input: Input,
 ) -> Result<Response> {
     browser(&headers, &app, &actor)?;
-    execute(
-        app,
-        actor,
-        Operation::SetAgent(id, input.decode("official-direct-message-agents")?),
+    response(
+        &actor,
+        app.dm_conversations
+            .execute(
+                &actor,
+                ConversationsCommand::SetAgent(id, input.decode("official-direct-message-agents")?),
+            )
+            .await,
         "official-direct-message-agents",
     )
-    .await
 }

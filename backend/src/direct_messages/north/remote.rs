@@ -74,13 +74,8 @@ fn browser_origin(headers: &HeaderMap, app: &Application, actor: &Actor) -> Resu
     Ok(())
 }
 
-async fn execute(
-    app: Application,
-    actor: Actor,
-    operation: Operation,
-    kind: &str,
-) -> Result<Response> {
-    let mut value = app.direct_messages.execute(&actor, operation).await?;
+fn response(actor: &Actor, value: Result<serde_json::Value>, kind: &str) -> Result<Response> {
+    let mut value = value?;
     let response = if value.get("items").is_some() && value.get("conversation").is_none() {
         let items = value.as_object_mut().unwrap().remove("items").unwrap();
         resource(kind, items).meta(value)

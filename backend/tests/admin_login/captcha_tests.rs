@@ -49,7 +49,7 @@ async fn admin_captchas_are_private_single_use_origin_bound_and_rate_limited() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), options(&pool).await);
     let password = "test-password-at-least-12";
-    app.identity
+    app.managed_accounts
         .bootstrap("operator", "运营", password, true)
         .await
         .unwrap();

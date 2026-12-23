@@ -1,4 +1,3 @@
-use super::Service;
 use crate::{
     business::{Actor, Result},
     community::{
@@ -46,5 +45,14 @@ impl<R: AccountNotificationStore> Service<R> {
     }
     pub async fn delete_account_notification(&self, actor: &Actor, id: Uuid) -> Result<()> {
         self.0.delete_account_notification(actor, id).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

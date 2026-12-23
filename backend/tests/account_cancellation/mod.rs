@@ -1,4 +1,5 @@
 use crate::{PgPool, SchoolFixtures, Uuid, Value, bootstrap, database, isolated, json};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind},
     identity::domain::cancellation::{
@@ -51,13 +52,11 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (admin_token, actor) = app
-        .identity
-        .0
+    let (admin_token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -85,19 +84,16 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         .await
         .unwrap();
     let reader = app
-        .identity
+        .managed_accounts
         .bootstrap("summary-reader", "读者", "test-password-at-least-12", false)
         .await
         .unwrap();
     sqlx::query("WITH u AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'读者') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'summary-test',account_id::text,account_id FROM u")
         .bind(reader).execute(&pool).await.unwrap();
-    app.schools
-        .grant(&actor, school_id, reader, "member")
+    app.grant(&actor, school_id, reader, "member")
         .await
         .unwrap();
-    let (reader_token, reader_actor) = app
-        .identity
-        .0
+    let (reader_token, reader_actor) = IdentityRepository(app.pool.clone())
         .session(reader, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -122,7 +118,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         let account: Uuid = ready["user"]["id"].as_str().unwrap().parse().unwrap();
         crate::phone_bindings_tests::verify_fixture_phone(&pool, account).await;
         let member = app
-            .identity
+            .request_auth
             .authenticate(
                 ready["access_token"].as_str().unwrap(),
                 SessionKind::Miniapp,
@@ -134,6 +130,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
         let asset = post_image(&pool, school_id, account).await;
         let post = app
             .community
+            .post_commands
             .post(
                 &member,
                 school.as_str().unwrap().parse().unwrap(),
@@ -164,7 +161,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                 .bind(id).bind(school_id).bind(post_id).bind(author).bind(parent).bind(text).bind(visibility).execute(&pool).await.unwrap();
         }
         if !banned {
-            let own = app.community.post(&reader_actor,school_id,None,serde_json::from_value(json!({"title":"我的公告","content":"我发的帖子","image_asset_ids":[own_image],"tags":[]})).unwrap()).await.unwrap();
+            let own = app.community.post_commands.post(&reader_actor,school_id,None,serde_json::from_value(json!({"title":"我的公告","content":"我发的帖子","image_asset_ids":[own_image],"tags":[]})).unwrap()).await.unwrap();
             let own_id: Uuid = own["id"].as_str().unwrap().parse().unwrap();
             crate::approve_post(&pool, &actor, own_id).await;
             for collected in [post_id, own_id] {
@@ -172,7 +169,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
                     .bind(school_id).bind(collected).bind(reader).execute(&pool).await.unwrap();
             }
         }
-        let pending=app.community.post(&member,school_id,None,serde_json::from_value(json!({"title":"待审核标题","content":"待审核正文","image_asset_ids":[],"tags":[]})).unwrap()).await.unwrap();
+        let pending=app.community.post_commands.post(&member,school_id,None,serde_json::from_value(json!({"title":"待审核标题","content":"待审核正文","image_asset_ids":[],"tags":[]})).unwrap()).await.unwrap();
         let pending_id: Uuid = pending["id"].as_str().unwrap().parse().unwrap();
         if banned {
             let profile = repo.own(account).await.unwrap();
@@ -377,9 +374,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             cancellation.await.unwrap(),
             Err(Error::Unauthorized)
         ));
-        let (token, member) = app
-            .identity
-            .0
+        let (token, member) = IdentityRepository(app.pool.clone())
             .session(account, SessionKind::Miniapp, None)
             .await
             .unwrap();
@@ -468,7 +463,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
         }
         assert!(
-            app.identity
+            app.request_auth
                 .authenticate(
                     ready["access_token"].as_str().unwrap(),
                     SessionKind::Miniapp
@@ -487,7 +482,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             .await
             .is_err()
         );
-        let projected=app.identity.0.privacy_projection(json!({"author_id":account,"author_name":"原昵称","content":"13800138000","image_items":[{"url":"private"}]})).await.unwrap();
+        let projected=IdentityRepository(app.pool.clone()).privacy_projection(json!({"author_id":account,"author_name":"原昵称","content":"13800138000","image_items":[{"url":"private"}]})).await.unwrap();
         assert_eq!(projected["author_id"], Value::Null);
         assert_eq!(projected["author_name"], "账号已注销");
         assert_eq!(projected["content"], "内容隐私处理中");
@@ -568,9 +563,7 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             (post_id, other_school, "内容隐私处理中"),
             (pending_id, school_id, "内容隐私处理中"),
         ] {
-            let projected = app
-                .identity
-                .0
+            let projected = IdentityRepository(app.pool.clone())
                 .privacy_projection(json!({"data": {"type": "hot-posts", "id": id, "attributes": {
                     "school_id": ranked_school, "display_label": title, "content": "非热榜字段", "author_id": account,
                 }}}))
@@ -685,18 +678,18 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             managed_comment["data"]["attributes"]["content"],
             "公开评论正文"
         );
-        let restricted=app.identity.0.privacy_projection(json!({"data":{"type":"post-management","id":pending_id,"attributes":{"school_id":school_id,"author_id":account,"audit_status":"approved","visibility":"visible","content":"待审核正文"}}})).await.unwrap();
+        let restricted=IdentityRepository(app.pool.clone()).privacy_projection(json!({"data":{"type":"post-management","id":pending_id,"attributes":{"school_id":school_id,"author_id":account,"audit_status":"approved","visibility":"visible","content":"待审核正文"}}})).await.unwrap();
         assert_eq!(
             restricted["data"]["attributes"]["content"],
             "内容隐私处理中"
         );
-        let management=app.identity.0.privacy_projection(json!({"data":{"type":"post-management","id":post_id,"attributes":{"school_id":school_id,"author_id":account,"audit_status":"approved","visibility":"visible","content":content,"review_note":"内部审核说明"}}})).await.unwrap();
+        let management=IdentityRepository(app.pool.clone()).privacy_projection(json!({"data":{"type":"post-management","id":post_id,"attributes":{"school_id":school_id,"author_id":account,"audit_status":"approved","visibility":"visible","content":content,"review_note":"内部审核说明"}}})).await.unwrap();
         assert_eq!(management["data"]["attributes"]["content"], content);
         assert_eq!(
             management["data"]["attributes"]["review_note"],
             "内容隐私处理中"
         );
-        let nested=app.identity.0.privacy_projection(json!({"data":{"type":"posts","id":post_id,"attributes":{"author_id":account,"display_label":"旧标题","content":"旧正文","declared_student_name":"旧姓名"}}})).await.unwrap();
+        let nested=IdentityRepository(app.pool.clone()).privacy_projection(json!({"data":{"type":"posts","id":post_id,"attributes":{"author_id":account,"display_label":"旧标题","content":"旧正文","declared_student_name":"旧姓名"}}})).await.unwrap();
         assert_eq!(nested["data"]["attributes"]["content"], "内容隐私处理中");
         assert_eq!(
             nested["data"]["attributes"]["display_label"],
@@ -746,7 +739,12 @@ async fn cancellation_preserves_discussions_and_registration_blocks_survive_iden
             let outbox = linjian_api::outbox::south::adapter::postgres::Repository(pool.clone());
             assert!(outbox.claim().await.unwrap().is_none());
         }
-        assert!(app.identity.0.cleanup_cancelled_account().await.unwrap());
+        assert!(
+            IdentityRepository(app.pool.clone())
+                .cleanup_cancelled_account()
+                .await
+                .unwrap()
+        );
         let receipt = app
             .lifecycle
             .receipt(ReceiptInput {

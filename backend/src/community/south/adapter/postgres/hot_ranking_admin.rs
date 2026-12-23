@@ -10,10 +10,28 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{FromRow, PgConnection, Row, postgres::PgRow};
 use uuid::Uuid;
 
 const PAGE_SIZE: i64 = 20;
+
+impl FromRow<'_, PgRow> for Recommendation {
+    fn from_row(row: &PgRow) -> std::result::Result<Self, sqlx::Error> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            school_id: row.try_get("school_id")?,
+            period: row.try_get("period")?,
+            post_id: row.try_get("post_id")?,
+            starts_at: row.try_get("starts_at")?,
+            ends_at: row.try_get("ends_at")?,
+            priority: row.try_get("priority")?,
+            reason: row.try_get("reason")?,
+            revision: row.try_get("revision")?,
+            terminated_at: row.try_get("terminated_at")?,
+            termination: row.try_get("termination")?,
+        })
+    }
+}
 
 fn document(item: &Recommendation, now: DateTime<Utc>) -> Value {
     let mut value = json!(item);

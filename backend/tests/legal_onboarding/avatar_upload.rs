@@ -74,13 +74,11 @@ async fn avatar_capability(maximum: u32) {
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let router = linjian_api::http::app_router(app.clone());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("avatar-root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = linjian_api::identity::south::adapter::postgres::Repository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,

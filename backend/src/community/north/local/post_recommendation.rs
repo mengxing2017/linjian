@@ -1,4 +1,3 @@
-use super::Service;
 use crate::business::{Actor, Page, Result};
 use crate::community::south::port::PostRecommendationStore;
 use uuid::Uuid;
@@ -34,5 +33,14 @@ impl<R: PostRecommendationStore> Service<R> {
         a.permission(s, "content.post.read")?;
         page.bounds()?;
         self.0.recommendations(a, s, id, record, page).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

@@ -1,6 +1,7 @@
 use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated, json,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Actor, Error, SessionKind},
     miniapp_users::{
@@ -48,13 +49,11 @@ impl Fixture {
         database::migrate(&pool).await.unwrap();
         let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
         let root = app
-            .identity
+            .managed_accounts
             .bootstrap("profile-root", "管理员", "test-password-at-least-12", true)
             .await
             .unwrap();
-        let (token, actor) = app
-            .identity
-            .0
+        let (token, actor) = IdentityRepository(app.pool.clone())
             .session(
                 root,
                 SessionKind::AdminBrowser,
@@ -208,10 +207,7 @@ async fn generated_nicknames_retry_without_enforcing_manual_uniqueness() {
         .await
         .unwrap();
     assert_eq!(first, repeated);
-    let (_, first_actor) = fixture
-        .app
-        .identity
-        .0
+    let (_, first_actor) = IdentityRepository(fixture.app.pool.clone())
         .session(first, SessionKind::Miniapp, None)
         .await
         .unwrap();

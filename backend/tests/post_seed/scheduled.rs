@@ -3,6 +3,7 @@ use crate::{
     Body, Request, SchoolFixtures, ServiceExt, StatusCode, approve_post, phone_bindings_tests,
 };
 use chrono::{Duration, Utc};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, Page, SessionKind},
     community::domain::{
@@ -12,11 +13,11 @@ use linjian_api::{
     },
     content_publication::{
         domain::{Failure, Link, Preparation},
-        north::local::Worker as PreparationWorker,
+        north::local::worker::Worker as PreparationWorker,
         south::port::MiniappLinkProvider,
     },
     outbox::{
-        north::local::Worker as DeliveryWorker,
+        north::local::delivery_worker::Worker as DeliveryWorker,
         south::port::{Delivery, DeliveryResult, ReceiptResult, SourceTransport},
     },
     source_access::{north::local::BindingInput, south::adapter::postgres::Repository},
@@ -121,11 +122,15 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
         )
         .await
         .unwrap();
-    let preparation = PreparationWorker::new(pool.clone()).unwrap();
-    let delivery = DeliveryWorker::from_env(pool.clone()).unwrap().unwrap();
+    let preparation = PreparationWorker::new(
+        linjian_api::content_publication::south::adapter::postgres::Repository(pool.clone()),
+    );
+    let delivery = DeliveryWorker::new(linjian_api::outbox::south::adapter::postgres::Repository(
+        pool.clone(),
+    ));
     let receiver = Receiver::default();
     let member_id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "scheduled-reader",
             "读者",
@@ -134,39 +139,46 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
         )
         .await
         .unwrap();
-    app.schools
-        .grant(&manager, school, member_id, "member")
+    app.grant(&manager, school, member_id, "member")
         .await
         .unwrap();
     sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'读者') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile")
         .bind(member_id).execute(&pool).await.unwrap();
     phone_bindings_tests::verify_fixture_phone(&pool, member_id).await;
-    let (token, reader) = app
-        .identity
-        .0
+    let (token, reader) = IdentityRepository(app.pool.clone())
         .session(member_id, SessionKind::Miniapp, None)
         .await
         .unwrap();
     assert!(
         app.community
+            .posts
             .posts(&reader, school, Page::default())
             .await
             .unwrap()
             .is_empty()
     );
     assert!(matches!(
-        app.community.detail(&reader, school, due).await,
+        app.community.posts.detail(&reader, school, due).await,
         Err(Error::NotFound)
     ));
     approve_post(&pool, &manager, scheduled).await;
     assert!(!preparation.run_with(&NoLink).await.unwrap());
     assert!(!delivery.run_with(&receiver).await.unwrap());
     assert!(matches!(
-        app.community.user_profile(&reader, school, author).await,
+        app.community
+            .user_profiles
+            .user_profile(&reader, school, author)
+            .await,
         Err(Error::NotFound)
     ));
     approve_post(&pool, &manager, due).await;
-    assert!(app.community.detail(&reader, school, due).await.is_ok());
+    assert!(
+        app.community
+            .posts
+            .detail(&reader, school, due)
+            .await
+            .is_ok()
+    );
     assert!(preparation.run_with(&NoLink).await.unwrap());
     assert!(delivery.run_with(&receiver).await.unwrap());
     assert!(!preparation.run_with(&NoLink).await.unwrap());
@@ -190,6 +202,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     assert_eq!(*receiver.0.lock().unwrap(), vec![events[0].0]);
     let profile = app
         .community
+        .user_profiles
         .user_profile(&reader, school, author)
         .await
         .unwrap();
@@ -199,6 +212,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     let avatar_version = profile.avatar_version.as_deref().unwrap();
     let profile_posts = app
         .community
+        .user_profiles
         .user_profile_list(&reader, school, author, ProfileList::Posts, Page::default())
         .await
         .unwrap();
@@ -228,7 +242,10 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert!(matches!(
-        app.community.follow(&reader, school, author, true).await,
+        app.community
+            .interaction
+            .follow(&reader, school, author, true)
+            .await,
         Err(Error::NotFound)
     ));
     let other_school: Uuid = app
@@ -246,36 +263,40 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
         .unwrap()
         .parse()
         .unwrap();
-    app.schools
-        .grant(&manager, other_school, member_id, "member")
+    app.grant(&manager, other_school, member_id, "member")
         .await
         .unwrap();
-    let (_, reader_with_other_membership) = app
-        .identity
-        .0
+    let (_, reader_with_other_membership) = IdentityRepository(app.pool.clone())
         .session(member_id, SessionKind::Miniapp, None)
         .await
         .unwrap();
     assert!(matches!(
         app.community
+            .user_profiles
             .user_profile(&reader_with_other_membership, other_school, author)
             .await,
         Err(Error::NotFound)
     ));
     app.community
+        .content_preferences
         .set_content_preference(&reader, school, ContentTarget::Post, due, true)
         .await
         .unwrap();
     assert!(matches!(
-        app.community.user_profile(&reader, school, author).await,
+        app.community
+            .user_profiles
+            .user_profile(&reader, school, author)
+            .await,
         Err(Error::NotFound)
     ));
     app.community
+        .content_preferences
         .set_content_preference(&reader, school, ContentTarget::Post, due, false)
         .await
         .unwrap();
     let visible = app
         .community
+        .posts
         .posts(&reader, school, Page::default())
         .await
         .unwrap();
@@ -283,6 +304,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     assert_eq!(visible[0]["id"], due.to_string());
     let summaries = app
         .community
+        .posts
         .post_summaries(
             &reader,
             school,
@@ -296,7 +318,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     assert!(summaries.is_empty());
     for (post, expected_visible) in [(scheduled, false), (due, true)] {
         let result = app
-            .statistics
+            .statistics_activity
             .validate_activity(
                 &reader,
                 &linjian_api::statistics::domain::ActivityInput {
@@ -314,11 +336,12 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
         }
     }
     assert!(matches!(
-        app.community.detail(&reader, school, scheduled).await,
+        app.community.posts.detail(&reader, school, scheduled).await,
         Err(Error::NotFound)
     ));
     assert!(matches!(
         app.community
+            .interaction
             .interaction_state(&reader, school, scheduled)
             .await,
         Err(Error::NotFound)
@@ -326,6 +349,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     for kind in ["like", "collect"] {
         assert!(matches!(
             app.community
+                .interaction
                 .react(&reader, school, scheduled, kind, true)
                 .await,
             Err(Error::NotFound)
@@ -333,6 +357,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     }
     assert!(matches!(
         app.community
+            .comments
             .comment(
                 &reader,
                 school,
@@ -344,6 +369,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     ));
     assert!(matches!(
         app.community
+            .cases
             .case(
                 &reader,
                 school,
@@ -357,12 +383,14 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     ));
     let managed = app
         .community
+        .posts
         .detail(&manager, school, scheduled)
         .await
         .unwrap();
     assert_eq!(managed["id"], scheduled.to_string());
     let state = app
         .community
+        .interaction
         .interaction_state(&manager, school, scheduled)
         .await
         .unwrap();
@@ -391,6 +419,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     );
     assert!(
         app.community
+            .posts
             .detail(&reader, Uuid::new_v4(), scheduled)
             .await
             .is_err()
@@ -428,6 +457,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     assert!(!revoked);
     assert!(matches!(
         app.community
+            .user_profiles
             .user_profile_list(&reader, school, author, ProfileList::Posts, Page::default())
             .await,
         Err(Error::NotFound)
@@ -440,6 +470,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     ));
     assert!(
         app.community
+            .posts
             .posts(&reader, school, Page::default())
             .await
             .unwrap()
@@ -474,6 +505,7 @@ async fn future_seed_posts_require_both_arrival_and_approval_across_public_paths
     approve_post(&pool, &manager, reused_post).await;
     let reopened = app
         .community
+        .user_profiles
         .user_profile(&reader, school, author)
         .await
         .unwrap();

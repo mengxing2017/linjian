@@ -3,6 +3,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     bootstrap,
     business::{Error, SessionKind},
@@ -26,13 +27,11 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, manager) = app
-        .identity
-        .0
+    let (_, manager) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -73,20 +72,18 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
     let mut members = Vec::new();
     for username in ["author", "peer"] {
         let account = app
-            .identity
+            .managed_accounts
             .bootstrap(username, username, "test-password-at-least-12", false)
             .await
             .unwrap();
         sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,$2) RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile")
             .bind(account).bind(username).execute(&pool).await.unwrap();
-        app.schools
-            .grant(&manager, school, account, "member")
+        app.grant(&manager, school, account, "member")
             .await
             .unwrap();
         phone_bindings_tests::verify_fixture_phone(&pool, account).await;
         members.push(
-            app.identity
-                .0
+            IdentityRepository(app.pool.clone())
                 .session(account, SessionKind::Miniapp, None)
                 .await
                 .unwrap(),
@@ -96,6 +93,7 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
     let (_, peer) = &members[1];
     let post = app
         .community
+        .post_commands
         .post(
             author,
             school,
@@ -126,24 +124,28 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
         .unwrap();
     assert!(matches!(
         app.community
+            .post_commands
             .delete_post(peer, school, post_id, revision)
             .await,
         Err(Error::Forbidden)
     ));
     assert!(
         app.community
+            .post_commands
             .delete_post(author, other, post_id, revision)
             .await
             .is_err()
     );
     assert!(matches!(
         app.community
+            .post_commands
             .delete_post(author, school, post_id, revision + 1)
             .await,
         Err(Error::Conflict)
     ));
     assert!(matches!(
         app.community
+            .post_commands
             .delete_post(&manager, school, post_id, revision)
             .await,
         Err(Error::Forbidden)
@@ -212,6 +214,7 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
     );
     assert!(
         app.community
+            .comments
             .comments(&manager, school, Some(post_id), Default::default())
             .await
             .unwrap()
@@ -219,6 +222,7 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
     );
     assert!(matches!(
         app.community
+            .comments
             .comment_visibility(
                 &manager,
                 school,
@@ -230,6 +234,7 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
     ));
     assert!(matches!(
         app.community
+            .reviews
             .moderate(
                 &manager,
                 school,
@@ -246,18 +251,23 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
     for kind in ["like", "collect"] {
         for _ in 0..2 {
             app.community
+                .interaction
                 .react(peer, school, post_id, kind, false)
                 .await
                 .unwrap();
         }
         assert!(matches!(
-            app.community.react(peer, school, post_id, kind, true).await,
+            app.community
+                .interaction
+                .react(peer, school, post_id, kind, true)
+                .await,
             Err(Error::NotFound)
         ));
     }
     // The same cascade is shared by the management deletion entry point.
     let managed = app
         .community
+        .post_commands
         .post(
             author,
             school,
@@ -270,6 +280,7 @@ async fn author_deletion_is_versioned_scoped_and_audited() {
     sqlx::query("INSERT INTO comments(id,school_id,post_id,author_id,content) VALUES($1,$2,$3,$4,'后台关联评论')")
         .bind(Uuid::new_v4()).bind(school).bind(managed_id).bind(peer.id).execute(&pool).await.unwrap();
     app.community
+        .post_management
         .management_delete(
             &manager,
             school,

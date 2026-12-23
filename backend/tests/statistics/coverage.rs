@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, bootstrap, database, isolated, json,
     phone_bindings_tests,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::SessionKind, miniapp_users::south::port::RegistrationStore, statistics::domain::Query,
 };
@@ -18,7 +19,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "statistics-root",
             "系统统计管理员",
@@ -27,9 +28,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         )
         .await
         .unwrap();
-    let (root_token, actor) = app
-        .identity
-        .0
+    let (root_token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -42,7 +41,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     for period in ["day", "month", "year"] {
         for (view, metric) in [("content", "posts"), ("registration", "registrations")] {
             let empty = app
-                .statistics
+                .statistics_reports
                 .report(
                     &actor,
                     None,
@@ -99,8 +98,14 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         )
         .unwrap()
     };
-    let p = app.community.post(&actor, s, None, input()).await.unwrap();
+    let p = app
+        .community
+        .post_commands
+        .post(&actor, s, None, input())
+        .await
+        .unwrap();
     app.community
+        .post_commands
         .post(&actor, other, None, input())
         .await
         .unwrap();
@@ -122,7 +127,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .await
         .unwrap();
     let observed = app
-        .statistics
+        .statistics_reports
         .report(&actor, None, Query::default())
         .await
         .unwrap();
@@ -131,7 +136,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     assert!(observed.comparisons.is_empty());
     assert!(observed.buckets.is_empty());
     let observed_content = app
-        .statistics
+        .statistics_reports
         .report(
             &actor,
             None,
@@ -154,7 +159,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     sqlx::query("INSERT INTO statistics_coverage(id,family,start_at,status,reason) VALUES($1,'content',date_trunc('month',now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai','partial','test_failure')")
         .bind(gap).execute(&pool).await.unwrap();
     let incomplete = app
-        .statistics
+        .statistics_reports
         .report(
             &actor,
             None,
@@ -178,7 +183,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .await
         .unwrap();
     let full = app
-        .statistics
+        .statistics_reports
         .report(&actor, None, Query::default())
         .await
         .unwrap();
@@ -190,7 +195,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     assert!(full.schools.is_empty());
     assert_eq!(full.view, "overview");
     let registration = app
-        .statistics
+        .statistics_reports
         .report(
             &actor,
             None,
@@ -208,14 +213,14 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     assert!(!registration.buckets.is_empty());
     assert!(full.summary.active_users.is_none());
     let single = app
-        .statistics
+        .statistics_reports
         .report(&actor, Some(s), Query::default())
         .await
         .unwrap();
     assert_eq!(single.summary.posts, Some(1));
     assert_eq!(single.summary.registrations, Some(0));
     let school_user = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "statistics-school",
             "学校统计管理员",
@@ -230,9 +235,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .execute(&pool)
         .await
         .unwrap();
-    let (school_token, school_actor) = app
-        .identity
-        .0
+    let (school_token, school_actor) = IdentityRepository(app.pool.clone())
         .session(
             school_user,
             SessionKind::AdminBrowser,
@@ -241,19 +244,19 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .await
         .unwrap();
     assert!(
-        app.statistics
+        app.statistics_reports
             .report(&school_actor, None, Query::default())
             .await
             .is_err()
     );
     assert!(
-        app.statistics
+        app.statistics_reports
             .report(&school_actor, Some(other), Query::default())
             .await
             .is_err()
     );
     let own = app
-        .statistics
+        .statistics_reports
         .report(
             &school_actor,
             Some(s),
@@ -265,7 +268,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .await
         .unwrap();
     assert!(
-        app.statistics
+        app.statistics_reports
             .snapshot(&school_actor, Some(s), single.id)
             .await
             .is_err()
@@ -280,9 +283,13 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     let csv = linjian_api::statistics::north::local::csv(&own, "periods").unwrap();
     assert!(csv.starts_with(&[0xef, 0xbb, 0xbf]));
     assert!(!String::from_utf8(csv).unwrap().contains("统计正文"));
-    app.community.post(&actor, s, None, input()).await.unwrap();
+    app.community
+        .post_commands
+        .post(&actor, s, None, input())
+        .await
+        .unwrap();
     assert_eq!(
-        app.statistics
+        app.statistics_reports
             .snapshot(&school_actor, Some(s), own.id)
             .await
             .unwrap()
@@ -328,7 +335,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .await
         .unwrap();
     assert!(
-        app.statistics
+        app.statistics_reports
             .snapshot(&school_actor, Some(s), own.id)
             .await
             .is_err()
@@ -351,7 +358,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .unwrap();
     sqlx::query("INSERT INTO statistics_activity_events(event_id,account_id,school_id,kind,occurred_at) VALUES($1,$2,$3,'feed_open',$4)").bind(Uuid::new_v4()).bind(later_user).bind(s).bind(sealed).execute(&pool).await.unwrap();
     let full = app
-        .statistics
+        .statistics_reports
         .report(
             &actor,
             None,
@@ -445,7 +452,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .await
         .unwrap();
     assert!(
-        app.statistics
+        app.statistics_reports
             .snapshot(&actor, None, full.id)
             .await
             .is_err()
@@ -458,9 +465,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .execute(&pool)
         .await
         .unwrap();
-    let (_, mini_actor) = app
-        .identity
-        .0
+    let (_, mini_actor) = IdentityRepository(app.pool.clone())
         .session(user, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -469,6 +474,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     own_input.tags.clear();
     let own_post = app
         .community
+        .post_commands
         .post(&mini_actor, s, None, own_input)
         .await
         .unwrap();
@@ -479,7 +485,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         school_id: s,
         post_id: Some(own_post_id),
     };
-    app.statistics
+    app.statistics_activity
         .validate_activity(&mini_actor, &v)
         .await
         .unwrap();
@@ -496,7 +502,9 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     let worker_pool = pool.clone();
     let (worker_shutdown, worker_signal) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(async move {
-        worker.run(worker_pool, Default::default(), worker_signal).await;
+        worker
+            .run(worker_pool, Default::default(), worker_signal)
+            .await;
     });
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
@@ -549,13 +557,12 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         .await
         .unwrap()
         .unwrap();
-    let event_time: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
-        "SELECT occurred_at FROM statistics_activity_events WHERE event_id=$1",
-    )
-    .bind(final_event)
-    .fetch_one(&pool)
-    .await
-    .expect("shutdown drained the pending event");
+    let event_time: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT occurred_at FROM statistics_activity_events WHERE event_id=$1")
+            .bind(final_event)
+            .fetch_one(&pool)
+            .await
+            .expect("shutdown drained the pending event");
     let (start, sealed, closed, failed): (
         chrono::DateTime<chrono::Utc>,
         chrono::DateTime<chrono::Utc>,

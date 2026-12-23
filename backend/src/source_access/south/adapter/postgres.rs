@@ -2,13 +2,14 @@ use crate::{
     business::Actor,
     source_access::{
         configuration::ConnectionConfig,
+        domain::school_binding::{BindingInput, SchoolRoute, SchoolRouteSettings},
         domain::*,
-        north::local::{BindingInput, SchoolRoute, SchoolRouteSettings},
     },
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
+#[derive(Clone)]
 pub struct Repository(pub PgPool);
 impl Repository {
     pub async fn publish_environment(&self) -> Result<()> {
@@ -177,5 +178,54 @@ impl Repository {
 impl crate::source_access::south::port::CredentialStore for Repository {
     async fn load_material(&self, id: Uuid) -> Result<String> {
         self.material(id).await
+    }
+}
+
+impl crate::source_access::south::port::ConnectionStore for Repository {
+    async fn configured_connection(&self, config: &ConnectionConfig) -> Result<Option<Value>> {
+        Self::configured_connection(self, config).await
+    }
+    async fn save(
+        &self,
+        actor: &Actor,
+        config: ConnectionConfig,
+        source: Uuid,
+        capability: Value,
+    ) -> Result<Value> {
+        Self::save(self, actor, config, source, capability).await
+    }
+}
+impl crate::source_access::south::port::SchoolBindingStore for Repository {
+    async fn bindings(&self, actor: &Actor, school: Uuid) -> Result<SchoolRouteSettings> {
+        Self::bindings(self, actor, school).await
+    }
+    async fn school_connection(&self, school: Uuid) -> Result<Option<Uuid>> {
+        Self::school_connection(self, school).await
+    }
+    async fn configured_connection(&self, config: &ConnectionConfig) -> Result<Option<Value>> {
+        Self::configured_connection(self, config).await
+    }
+    async fn connection(&self, id: Uuid) -> Result<Value> {
+        Self::connection(self, id).await
+    }
+    async fn bind(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        connection: Uuid,
+        input: BindingInput,
+        expected: i64,
+        connection_revision: i64,
+    ) -> Result<Value> {
+        Self::bind(
+            self,
+            actor,
+            school,
+            connection,
+            input,
+            expected,
+            connection_revision,
+        )
+        .await
     }
 }

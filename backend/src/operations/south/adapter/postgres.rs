@@ -1,7 +1,9 @@
-use crate::operations::domain::{MAX_HOME_BANNERS, ResourceAction};
+use crate::operations::domain::{
+    CustomerCommand, FeedbackCommand, MAX_HOME_BANNERS, Media, ResourceAction, ResourceCommand,
+};
 use crate::{
     business::{Actor, Error, Result, require},
-    operations::south::port::{Command, MediaRequest, Store},
+    operations::south::port::*,
     schools::{domain::ImageRef, south::adapter::postgres::preview},
 };
 use serde_json::{Value, json};
@@ -70,20 +72,6 @@ async fn read_transaction(pool: &PgPool) -> Result<Transaction<'static, Postgres
     Ok(tx)
 }
 
-fn read_command(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::PostOptions { .. }
-            | Command::List { .. }
-            | Command::Get { .. }
-            | Command::Customer
-            | Command::FeedbackList(_)
-            | Command::FeedbackGet(_)
-            | Command::Display
-    ) || matches!(command, Command::HomeEntries(command) if command.is_read())
-        || matches!(command, Command::Services(command) if services::read_command(command))
-        || matches!(command, Command::HomePopups(command) if command.is_read())
-}
 async fn auth(
     tx: &mut Transaction<'_, Postgres>,
     a: &Actor,
@@ -222,7 +210,32 @@ async fn feedback_get(tx: &mut Transaction<'_, Postgres>, s: Uuid, id: Uuid) -> 
     }
     Ok(v)
 }
-impl Store for Repository {
+#[derive(Clone)]
+enum MediaRequest {
+    HomePopup {
+        id: Uuid,
+        revision: i64,
+    },
+    HomeEntry {
+        id: Uuid,
+        revision: i64,
+    },
+    Published(Uuid),
+    Service {
+        id: Uuid,
+        asset: Uuid,
+        version: Option<Uuid>,
+        channel: Option<String>,
+    },
+    Customer(String),
+    Resource(Uuid),
+    Feedback {
+        case: Uuid,
+        media: Uuid,
+    },
+}
+
+impl Repository {
     async fn download(
         &self,
         actor: &Actor,
@@ -248,82 +261,160 @@ impl Store for Repository {
             bytes,
         })
     }
-    async fn execute(&self, a: &Actor, s: Option<Uuid>, c: Command) -> Result<Value> {
-        if let Command::SaveCustomer(input) = &c {
-            let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
-            auth(&mut tx, a, None, "admin").await?;
-            let old = customer(&mut tx).await?;
-            if old["revision"].as_i64() != Some(input.revision) {
-                return Err(Error::Conflict);
+    pub(crate) async fn published_resource_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+    ) -> Result<Media> {
+        self.download(actor, school, MediaRequest::Published(id))
+            .await
+    }
+}
+
+impl HomeEntryStore for Repository {
+    async fn run_home_entries(
+        &self,
+        a: &Actor,
+        s: Option<Uuid>,
+        c: crate::operations::domain::home_entries::Command,
+    ) -> Result<Value> {
+        let mut tx = if c.is_read() {
+            read_transaction(&self.0).await?
+        } else {
+            crate::media::south::adapter::lifecycle::begin(&self.0).await?
+        };
+        let result = home_entries::execute(&mut tx, a, s, c).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn home_entries_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        revision: i64,
+    ) -> Result<Media> {
+        self.download(actor, school, MediaRequest::HomeEntry { id, revision })
+            .await
+    }
+    async fn post_options(
+        &self,
+        a: &Actor,
+        s: Option<Uuid>,
+        page: crate::business::Page,
+        context: String,
+    ) -> Result<Value> {
+        let mut tx = read_transaction(&self.0).await?;
+        let result = {
+            let school = school(s)?;
+            match context.as_str() {
+                crate::schools::domain::permissions::HOME_ENTRY_READ_CONTEXT => {
+                    preview::platform_school_read(&mut tx, a, school).await?;
+                }
+                "operation.banner.create"
+                | "operation.banner.update"
+                | "operation.popup.create"
+                | "operation.popup.update" => {
+                    auth_read(&mut tx, a, s, &context).await?;
+                }
+                _ => return Err(Error::Forbidden),
             }
-            tx.commit().await?;
-            let repository = crate::schools::south::adapter::postgres::Repository(self.0.clone());
-            let assets: std::collections::BTreeMap<_, _> = [
-                ("business_asset_id", input.business_asset_id),
-                ("join_asset_id", input.join_asset_id),
-                ("service_asset_id", input.service_asset_id),
-                ("fallback_asset_id", input.fallback_asset_id),
-            ]
-            .into_iter()
-            .filter_map(|(field, asset)| {
-                asset
-                    .filter(|id| {
-                        input.enabled || old[field].as_str() != Some(id.to_string().as_str())
-                    })
-                    .map(|id| (id, field))
-            })
-            .collect();
-            for (asset, field) in assets {
-                crate::schools::south::port::artwork::Store::prepare_contact_qr(
-                    &repository,
-                    a,
-                    asset,
-                    self.1.clone(),
-                )
-                .await
-                .map_err(|error| match error {
-                    Error::Invalid(message) => Error::Invalid(format!("{field}：{message}")),
-                    error => error,
-                })?;
-            }
-        }
-        let mut tx = if read_command(&c) {
+            let (limit, offset) = page.fetch_bounds()?;
+            let rows: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title,'content',content,'images',linjian_post_image_urls(id)) FROM posts WHERE school_id=$1 AND linjian_post_public(posts) AND (title ILIKE $2 OR content ILIKE $2) ORDER BY created_at DESC,id LIMIT $3 OFFSET $4").bind(school).bind(format!("%{}%",page.search.as_deref().unwrap_or(""))).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
+            let rows: Vec<Value> = rows
+                .into_iter()
+                .map(|row| {
+                    let post = crate::community::domain::post_text::project(row);
+                    json!({"id":post["id"],"display_label":post["display_label"]})
+                })
+                .collect();
+            json!(rows)
+        };
+        tx.commit().await?;
+        Ok(result)
+    }
+}
+
+impl HomePopupStore for Repository {
+    async fn run_home_popups(
+        &self,
+        a: &Actor,
+        s: Option<Uuid>,
+        c: crate::operations::domain::home_popups::Command,
+    ) -> Result<Value> {
+        let mut tx = if c.is_read() {
+            read_transaction(&self.0).await?
+        } else {
+            crate::media::south::adapter::lifecycle::begin(&self.0).await?
+        };
+        let result = home_popups::execute(&mut tx, &self.1, a, s, c).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn home_popups_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        revision: i64,
+    ) -> Result<Media> {
+        self.download(actor, school, MediaRequest::HomePopup { id, revision })
+            .await
+    }
+}
+
+impl ServiceCatalogStore for Repository {
+    async fn run_services(
+        &self,
+        a: &Actor,
+        s: Option<Uuid>,
+        c: crate::operations::domain::services::ServiceCommand,
+    ) -> Result<Value> {
+        let mut tx = if services::read_command(&c) {
+            read_transaction(&self.0).await?
+        } else {
+            crate::media::south::adapter::lifecycle::begin(&self.0).await?
+        };
+        let result = services::execute(&mut tx, a, s, c).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn services_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        asset: Uuid,
+        version: Option<Uuid>,
+        channel: Option<String>,
+    ) -> Result<Media> {
+        self.download(
+            actor,
+            school,
+            MediaRequest::Service {
+                id,
+                asset,
+                version,
+                channel,
+            },
+        )
+        .await
+    }
+}
+
+impl ResourceStore for Repository {
+    async fn run_resources(&self, a: &Actor, s: Option<Uuid>, c: ResourceCommand) -> Result<Value> {
+        let mut tx = if matches!(
+            c,
+            ResourceCommand::List { .. } | ResourceCommand::Get { .. }
+        ) {
             read_transaction(&self.0).await?
         } else {
             crate::media::south::adapter::lifecycle::begin(&self.0).await?
         };
         let result = match c {
-            Command::HomeEntries(command) => home_entries::execute(&mut tx, a, s, command).await?,
-            Command::HomePopups(command) => {
-                home_popups::execute(&mut tx, &self.1, a, s, command).await?
-            }
-            Command::Services(command) => services::execute(&mut tx, a, s, command).await?,
-            Command::PostOptions { page, context } => {
-                let school = school(s)?;
-                match context.as_str() {
-                    crate::schools::domain::permissions::HOME_ENTRY_READ_CONTEXT => {
-                        preview::platform_school_read(&mut tx, a, school).await?;
-                    }
-                    "operation.banner.create"
-                    | "operation.banner.update"
-                    | "operation.popup.create"
-                    | "operation.popup.update" => {
-                        auth_read(&mut tx, a, s, &context).await?;
-                    }
-                    _ => return Err(Error::Forbidden),
-                }
-                let (limit, offset) = page.fetch_bounds()?;
-                let rows: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title,'content',content,'images',linjian_post_image_urls(id)) FROM posts WHERE school_id=$1 AND linjian_post_public(posts) AND (title ILIKE $2 OR content ILIKE $2) ORDER BY created_at DESC,id LIMIT $3 OFFSET $4").bind(school).bind(format!("%{}%",page.search.as_deref().unwrap_or(""))).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
-                let rows: Vec<Value> = rows
-                    .into_iter()
-                    .map(|row| {
-                        let post = crate::community::domain::post_text::project(row);
-                        json!({"id":post["id"],"display_label":post["display_label"]})
-                    })
-                    .collect();
-                json!(rows)
-            }
-            Command::List { kind, q } => {
+            ResourceCommand::List { kind, q } => {
                 auth_read(
                     &mut tx,
                     a,
@@ -352,7 +443,7 @@ impl Store for Repository {
                 }
                 json!(rows)
             }
-            Command::Get { kind, id } => {
+            ResourceCommand::Get { kind, id } => {
                 auth_read(
                     &mut tx,
                     a,
@@ -369,7 +460,7 @@ impl Store for Repository {
                 }
                 row
             }
-            Command::Save { kind, id, input: v } => {
+            ResourceCommand::Save { kind, id, input: v } => {
                 auth(
                     &mut tx,
                     a,
@@ -446,7 +537,7 @@ impl Store for Repository {
                 .await?;
                 current
             }
-            Command::Delete { kind, id, revision } => {
+            ResourceCommand::Delete { kind, id, revision } => {
                 auth(
                     &mut tx,
                     a,
@@ -472,11 +563,72 @@ impl Store for Repository {
                 .await?;
                 Value::Null
             }
-            Command::Customer => {
+        };
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn resources_image(&self, actor: &Actor, school: Uuid, id: Uuid) -> Result<Media> {
+        self.download(actor, school, MediaRequest::Resource(id))
+            .await
+    }
+}
+
+impl CustomerContactStore for Repository {
+    async fn run_customer_contact(
+        &self,
+        a: &Actor,
+        _scope: Option<Uuid>,
+        c: CustomerCommand,
+    ) -> Result<Value> {
+        if let CustomerCommand::Save(input) = &c {
+            let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+            auth(&mut tx, a, None, "admin").await?;
+            let old = customer(&mut tx).await?;
+            if old["revision"].as_i64() != Some(input.revision) {
+                return Err(Error::Conflict);
+            }
+            tx.commit().await?;
+            let repository = crate::schools::south::adapter::postgres::Repository(self.0.clone());
+            let assets: std::collections::BTreeMap<_, _> = [
+                ("business_asset_id", input.business_asset_id),
+                ("join_asset_id", input.join_asset_id),
+                ("service_asset_id", input.service_asset_id),
+                ("fallback_asset_id", input.fallback_asset_id),
+            ]
+            .into_iter()
+            .filter_map(|(field, asset)| {
+                asset
+                    .filter(|id| {
+                        input.enabled || old[field].as_str() != Some(id.to_string().as_str())
+                    })
+                    .map(|id| (id, field))
+            })
+            .collect();
+            for (asset, field) in assets {
+                crate::schools::south::port::artwork::Store::prepare_contact_qr(
+                    &repository,
+                    a,
+                    asset,
+                    self.1.clone(),
+                )
+                .await
+                .map_err(|error| match error {
+                    Error::Invalid(message) => Error::Invalid(format!("{field}：{message}")),
+                    error => error,
+                })?;
+            }
+        }
+        let mut tx = if matches!(c, CustomerCommand::Read) {
+            read_transaction(&self.0).await?
+        } else {
+            crate::media::south::adapter::lifecycle::begin(&self.0).await?
+        };
+        let result = match c {
+            CustomerCommand::Read => {
                 auth_read(&mut tx, a, None, "admin").await?;
                 customer(&mut tx).await?
             }
-            Command::SaveCustomer(v) => {
+            CustomerCommand::Save(v) => {
                 auth(&mut tx, a, None, "admin").await?;
                 sqlx::query("SELECT pg_advisory_xact_lock(78234610244)")
                     .execute(&mut *tx)
@@ -518,7 +670,30 @@ impl Store for Repository {
                 .await?;
                 current
             }
-            Command::FeedbackList(q) => {
+        };
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn customer_contact_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        kind: String,
+    ) -> Result<Media> {
+        self.download(actor, school, MediaRequest::Customer(kind))
+            .await
+    }
+}
+
+impl FeedbackStore for Repository {
+    async fn run_feedback(&self, a: &Actor, s: Option<Uuid>, c: FeedbackCommand) -> Result<Value> {
+        let mut tx = if matches!(c, FeedbackCommand::List(_) | FeedbackCommand::Get(_)) {
+            read_transaction(&self.0).await?
+        } else {
+            crate::media::south::adapter::lifecycle::begin(&self.0).await?
+        };
+        let result = match c {
+            FeedbackCommand::List(q) => {
                 auth_read(&mut tx, a, s, "operation.feedback.read").await?;
                 let s = school(s)?;
                 let (limit, offset) = q.page().fetch_bounds()?;
@@ -529,11 +704,11 @@ impl Store for Repository {
                 }
                 json!(rows)
             }
-            Command::FeedbackGet(id) => {
+            FeedbackCommand::Get(id) => {
                 auth_read(&mut tx, a, s, "operation.feedback.read").await?;
                 feedback_get(&mut tx, school(s)?, id).await?
             }
-            Command::FeedbackDelete { id, revision } => {
+            FeedbackCommand::Delete { id, revision } => {
                 auth(&mut tx, a, s, "operation.feedback.delete").await?;
                 let n=sqlx::query("UPDATE cases SET deleted_at=now(),deleted_by=$4,updated_at=now(),revision=revision+1 WHERE school_id=$1 AND id=$2 AND kind='feedback' AND revision=$3 AND deleted_at IS NULL").bind(school(s)?).bind(id).bind(revision).bind(a.id).execute(&mut *tx).await?.rows_affected();
                 if n != 1 {
@@ -550,7 +725,7 @@ impl Store for Repository {
                 .await?;
                 Value::Null
             }
-            Command::Submit { input: v, ip } => {
+            FeedbackCommand::Submit { input: v, ip } => {
                 auth(&mut tx, a, s, "member").await?;
                 let s = school(s)?;
                 // Per-account transaction lock makes retries deterministic, including mismatching payloads.
@@ -585,45 +760,63 @@ impl Store for Repository {
                     json!({"id":id,"submitted":true})
                 }
             }
-            Command::Display => {
-                auth_read(&mut tx, a, s, "member").await?;
-                let s = school(s)?;
-                let rows = effective_resources_with(&mut *tx, s).await?;
-                let cfg = customer(&mut tx).await?;
-                let enabled = cfg["enabled"] == true;
-                let mut display = json!({"enabled":enabled});
-                if enabled {
-                    display["note"] = cfg["note"].clone();
-                    display["contact_sources"] = json!({});
-                    for (kind, key) in [
-                        ("business", "business_asset_id"),
-                        ("join", "join_asset_id"),
-                        ("service", "service_asset_id"),
-                    ] {
-                        let asset = cfg[key].as_str().or(cfg["fallback_asset_id"].as_str());
-                        display["contact_sources"][kind] = json!(if cfg[key].as_str().is_some() {
-                            "dedicated"
-                        } else if asset.is_some() {
-                            "fallback"
-                        } else {
-                            "unavailable"
-                        });
-                        display[kind] = json!(asset.map(|_| format!(
-                            "/api/v1/schools/{s}/customer-images/{kind}?revision={}",
-                            cfg["revision"]
-                        )));
-                    }
+        };
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn feedback_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        case: Uuid,
+        media: Uuid,
+    ) -> Result<Media> {
+        self.download(actor, school, MediaRequest::Feedback { case, media })
+            .await
+    }
+}
+
+impl DisplayStore for Repository {
+    async fn display(&self, a: &Actor, s: Option<Uuid>) -> Result<Value> {
+        let mut tx = read_transaction(&self.0).await?;
+        let result = {
+            auth_read(&mut tx, a, s, "member").await?;
+            let s = school(s)?;
+            let rows = effective_resources_with(&mut *tx, s).await?;
+            let cfg = customer(&mut tx).await?;
+            let enabled = cfg["enabled"] == true;
+            let mut display = json!({"enabled":enabled});
+            if enabled {
+                display["note"] = cfg["note"].clone();
+                display["contact_sources"] = json!({});
+                for (kind, key) in [
+                    ("business", "business_asset_id"),
+                    ("join", "join_asset_id"),
+                    ("service", "service_asset_id"),
+                ] {
+                    let asset = cfg[key].as_str().or(cfg["fallback_asset_id"].as_str());
+                    display["contact_sources"][kind] = json!(if cfg[key].as_str().is_some() {
+                        "dedicated"
+                    } else if asset.is_some() {
+                        "fallback"
+                    } else {
+                        "unavailable"
+                    });
+                    display[kind] = json!(asset.map(|_| format!(
+                        "/api/v1/schools/{s}/customer-images/{kind}?revision={}",
+                        cfg["revision"]
+                    )));
                 }
-                let home = services::home_catalog(&mut tx, s).await?;
-                let now = chrono::Utc::now();
-                let popups = home_popups::candidates(&mut tx, s, now).await?;
-                let qrcode = home_popups::legacy_projection(&mut tx, s, &popups)
-                    .await?
-                    .or_else(|| rows.iter().find(|row| row["kind"] == "qrcode").cloned());
-                let config = home_entries::config(&mut tx, s).await?;
-                let entries = home_entries::display(&mut tx, s, &config, now, false).await?;
-                json!({"id":"current","server_time":now,"home_entries":entries,"home_popups":popups,"shortcuts":home["shortcuts"],"config_token":home["token"],"qrcode":qrcode,"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
             }
+            let home = services::home_catalog(&mut tx, s).await?;
+            let now = chrono::Utc::now();
+            let popups = home_popups::candidates(&mut tx, s, now).await?;
+            let qrcode = home_popups::legacy_projection(&mut tx, s, &popups)
+                .await?
+                .or_else(|| rows.iter().find(|row| row["kind"] == "qrcode").cloned());
+            let config = home_entries::config(&mut tx, s).await?;
+            let entries = home_entries::display(&mut tx, s, &config, now, false).await?;
+            json!({"id":"current","server_time":now,"home_entries":entries,"home_popups":popups,"shortcuts":home["shortcuts"],"config_token":home["token"],"qrcode":qrcode,"banners":rows.iter().filter(|r|r["kind"]=="banner").collect::<Vec<_>>(),"customer":display})
         };
         tx.commit().await?;
         Ok(result)

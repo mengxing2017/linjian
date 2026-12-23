@@ -6,9 +6,13 @@ use serde_json::Value;
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub struct Service<R: LifecycleStore>(pub R);
+pub struct Service<R: LifecycleStore>(R);
 
 impl<R: LifecycleStore> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
+    }
+
     pub async fn cleanup_requests(
         &self,
         actor: &Actor,

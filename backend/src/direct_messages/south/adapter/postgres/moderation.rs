@@ -1,8 +1,10 @@
-use super::{Repository, Tx, audit, cursor, decode_cursor, lock_accounts, miniapp, platform};
+use super::{
+    Operation, Repository, Tx, audit, cursor, decode_cursor, lock_accounts, miniapp, platform,
+};
 use crate::{
     business::{Actor, Error, Result, require, text},
     direct_messages::domain::{
-        ModerationQuery, ModerationView, ModeratorListQuery, Operation, Query, SettingsChange,
+        ModerationQuery, ModerationView, ModeratorListQuery, Query, SettingsChange,
     },
 };
 use chrono::{DateTime, Utc};

@@ -1,4 +1,5 @@
 use crate::{PgPool, Uuid, bootstrap, database, isolated, json};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 
 fn input(
     revision: i64,
@@ -64,13 +65,11 @@ async fn site_settings_are_public_atomic_and_platform_only() {
     );
 
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("site-root", "站点管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (session_token, actor) = app
-        .identity
-        .0
+    let (session_token, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,
@@ -134,9 +133,7 @@ async fn site_settings_are_public_atomic_and_platform_only() {
     .expect("site GET must not wait for identity writers")
     .unwrap();
     identity_writer.rollback().await.unwrap();
-    let (_, stale_actor) = app
-        .identity
-        .0
+    let (_, stale_actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             linjian_api::business::SessionKind::AdminBrowser,

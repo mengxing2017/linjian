@@ -1,9 +1,8 @@
-use super::Service;
 use crate::{
     business::{Actor, Page, Result, require},
     community::{
         domain::user_profile::{ProfileList, SetProfilePreferences, UserProfile, profile_page},
-        south::port::{UserAvatarStore, UserProfileStore},
+        south::port::UserProfileStore,
     },
 };
 use serde_json::Value;
@@ -48,15 +47,11 @@ impl<R: UserProfileStore> Service<R> {
     }
 }
 
-impl<R: UserAvatarStore> Service<R> {
-    pub async fn user_avatar(
-        &self,
-        actor: &Actor,
-        school: Uuid,
-        user: Uuid,
-        version: &str,
-    ) -> Result<(String, Vec<u8>)> {
-        actor.authorize(school, "member")?;
-        self.0.user_avatar(actor, school, user, version).await
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

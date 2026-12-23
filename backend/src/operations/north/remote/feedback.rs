@@ -24,8 +24,12 @@ async fn feedback_list(
 ) -> Result<ApiResponse> {
     let page = q.page();
     let v = a
-        .operations
-        .execute(&actor, Some(s), Command::FeedbackList(q))
+        .operation_feedback
+        .execute(
+            &actor,
+            Some(s),
+            crate::operations::domain::FeedbackCommand::List(q),
+        )
         .await?;
     Ok(collection(
         "feedback",
@@ -41,8 +45,12 @@ async fn feedback_get(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "feedback",
-        a.operations
-            .execute(&actor, Some(s), Command::FeedbackGet(id))
+        a.operation_feedback
+            .execute(
+                &actor,
+                Some(s),
+                crate::operations::domain::FeedbackCommand::Get(id),
+            )
             .await?,
     ))
 }
@@ -53,11 +61,11 @@ async fn feedback_delete(
     Path((s, id)): Path<(Uuid, Uuid)>,
     input: Input,
 ) -> Result<ApiResponse> {
-    a.operations
+    a.operation_feedback
         .execute(
             &actor,
             Some(s),
-            Command::FeedbackDelete {
+            crate::operations::domain::FeedbackCommand::Delete {
                 id,
                 revision: input.decode::<Revision>("feedback")?.revision,
             },
@@ -87,11 +95,11 @@ async fn submit(
     .map(|ip| ip.to_string());
     Ok(resource(
         "feedback",
-        a.operations
+        a.operation_feedback
             .execute(
                 &actor,
                 Some(s),
-                Command::Submit {
+                crate::operations::domain::FeedbackCommand::Submit {
                     input: input.decode("feedback")?,
                     ip,
                 },
@@ -105,13 +113,5 @@ async fn feedback_media(
     actor: Actor,
     Path((s, id, media)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<Response> {
-    binary(
-        a.operations
-            .download(
-                &actor,
-                s,
-                crate::operations::south::port::MediaRequest::Feedback { case: id, media },
-            )
-            .await?,
-    )
+    binary(a.operation_feedback.image(&actor, s, id, media).await?)
 }

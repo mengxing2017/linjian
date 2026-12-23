@@ -1,4 +1,3 @@
-use super::Service;
 use crate::business::Actor;
 use crate::business::Page;
 use crate::business::Result;
@@ -30,5 +29,14 @@ impl<R: PostQueries> Service<R> {
     pub async fn detail(&self, a: &Actor, s: Uuid, id: Uuid) -> Result<Value> {
         a.authorize(s, "member")?;
         self.0.detail(a, s, id).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

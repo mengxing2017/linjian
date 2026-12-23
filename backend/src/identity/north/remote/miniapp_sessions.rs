@@ -34,7 +34,7 @@ async fn reauthenticate_miniapp(
     miniapp_only(&headers)?;
     let input: crate::identity::domain::miniapp::Reauthenticate = input.decode("sessions")?;
     let value = app
-        .identity
+        .miniapp_sessions
         .reauthenticate_miniapp_with_code(input, &app.integrations)
         .await?;
     Ok((
@@ -51,7 +51,7 @@ async fn refresh_miniapp(
 ) -> Result<Response> {
     miniapp_only(&headers)?;
     let value = app
-        .identity
+        .miniapp_sessions
         .refresh_miniapp(input.decode("sessions")?)
         .await?;
     Ok((
@@ -67,7 +67,7 @@ async fn logout_miniapp(
     input: Input,
 ) -> Result<Response> {
     miniapp_only(&headers)?;
-    app.identity
+    app.miniapp_sessions
         .logout_miniapp(input.decode("sessions")?)
         .await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], completed()).into_response())

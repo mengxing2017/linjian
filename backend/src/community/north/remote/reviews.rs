@@ -10,7 +10,7 @@ pub(super) async fn reviews(
     if p.status.is_none() {
         p.status = Some("pending".into());
     }
-    let rows = a.community.reviews(&actor, s, p.clone()).await?;
+    let rows = a.community.reviews.reviews(&actor, s, p.clone()).await?;
     let rows = rows
         .into_iter()
         .map(serde_json::to_value)
@@ -29,8 +29,11 @@ pub(super) async fn review(
     Path((s, id)): Path<(Uuid, Uuid)>,
 ) -> Result<axum::response::Response> {
     use axum::response::IntoResponse;
-    let mut response =
-        resource("post-reviews", a.community.review(&actor, s, id).await?).into_response();
+    let mut response = resource(
+        "post-reviews",
+        a.community.reviews.review(&actor, s, id).await?,
+    )
+    .into_response();
     response.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
         axum::http::HeaderValue::from_static("private, no-store"),
@@ -47,7 +50,10 @@ pub(super) async fn moderate(
     Ok(resource(
         "posts",
         crate::community::domain::public_post::project(
-            a.community.moderate(&actor, s, id, v, false).await?,
+            a.community
+                .reviews
+                .moderate(&actor, s, id, v, false)
+                .await?,
         )?,
     ))
 }
@@ -60,6 +66,6 @@ pub(super) async fn moderate_comment(
     let v = input_document.decode::<Decision>("comments")?;
     Ok(resource(
         "comments",
-        a.community.moderate(&actor, s, id, v, true).await?,
+        a.community.reviews.moderate(&actor, s, id, v, true).await?,
     ))
 }

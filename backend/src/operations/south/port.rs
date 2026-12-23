@@ -4,81 +4,114 @@ use crate::{
 };
 use serde_json::Value;
 use uuid::Uuid;
-pub enum Command {
-    HomeEntries(home_entries::Command),
-    HomePopups(home_popups::Command),
-    Services(crate::operations::domain::services::ServiceCommand),
-    PostOptions {
+
+pub trait HomeEntryStore: Clone + Send + Sync + 'static {
+    fn run_home_entries(
+        &self,
+        actor: &Actor,
+        scope: Option<Uuid>,
+        command: home_entries::Command,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn home_entries_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        revision: i64,
+    ) -> impl Future<Output = Result<Media>> + Send;
+    fn post_options(
+        &self,
+        actor: &Actor,
+        scope: Option<Uuid>,
         page: crate::business::Page,
         context: String,
-    },
-    List {
-        kind: String,
-        q: Query,
-    },
-    Get {
-        kind: String,
-        id: Uuid,
-    },
-    Save {
-        kind: String,
-        id: Option<Uuid>,
-        input: ResourceInput,
-    },
-    Delete {
-        kind: String,
-        id: Uuid,
-        revision: i64,
-    },
-    Customer,
-    SaveCustomer(CustomerInput),
-    FeedbackList(Query),
-    FeedbackGet(Uuid),
-    FeedbackDelete {
-        id: Uuid,
-        revision: i64,
-    },
-    Submit {
-        input: FeedbackInput,
-        ip: Option<String>,
-    },
-    Display,
+    ) -> impl Future<Output = Result<Value>> + Send;
 }
-#[derive(Clone)]
-pub enum MediaRequest {
-    HomePopup {
+
+pub trait HomePopupStore: Clone + Send + Sync + 'static {
+    fn run_home_popups(
+        &self,
+        actor: &Actor,
+        scope: Option<Uuid>,
+        command: home_popups::Command,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn home_popups_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
         id: Uuid,
         revision: i64,
-    },
-    HomeEntry {
-        id: Uuid,
-        revision: i64,
-    },
-    Published(Uuid),
-    Service {
+    ) -> impl Future<Output = Result<Media>> + Send;
+}
+
+pub trait ServiceCatalogStore: Clone + Send + Sync + 'static {
+    fn run_services(
+        &self,
+        actor: &Actor,
+        scope: Option<Uuid>,
+        command: services::ServiceCommand,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn services_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
         id: Uuid,
         asset: Uuid,
         version: Option<Uuid>,
         channel: Option<String>,
-    },
-    Customer(String),
-    Resource(Uuid),
-    Feedback {
+    ) -> impl Future<Output = Result<Media>> + Send;
+}
+
+pub trait ResourceStore: Clone + Send + Sync + 'static {
+    fn run_resources(
+        &self,
+        actor: &Actor,
+        scope: Option<Uuid>,
+        command: ResourceCommand,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn resources_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+    ) -> impl Future<Output = Result<Media>> + Send;
+}
+
+pub trait CustomerContactStore: Clone + Send + Sync + 'static {
+    fn run_customer_contact(
+        &self,
+        actor: &Actor,
+        scope: Option<Uuid>,
+        command: CustomerCommand,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn customer_contact_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        kind: String,
+    ) -> impl Future<Output = Result<Media>> + Send;
+}
+
+pub trait FeedbackStore: Clone + Send + Sync + 'static {
+    fn run_feedback(
+        &self,
+        actor: &Actor,
+        scope: Option<Uuid>,
+        command: FeedbackCommand,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn feedback_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
         case: Uuid,
         media: Uuid,
-    },
-}
-pub trait Store: Clone + Send + Sync + 'static {
-    fn download(
-        &self,
-        a: &Actor,
-        s: Uuid,
-        request: MediaRequest,
     ) -> impl Future<Output = Result<Media>> + Send;
-    fn execute(
+}
+
+pub trait DisplayStore: Clone + Send + Sync + 'static {
+    fn display(
         &self,
-        a: &Actor,
-        s: Option<Uuid>,
-        c: Command,
+        actor: &Actor,
+        scope: Option<Uuid>,
     ) -> impl Future<Output = Result<Value>> + Send;
 }

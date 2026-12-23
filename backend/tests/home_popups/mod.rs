@@ -1,10 +1,12 @@
+use crate::operations_fixture::Command;
 use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind},
-    operations::{domain::home_popups::Command as Popup, south::port::Command},
+    operations::domain::home_popups::Command as Popup,
 };
 
 #[tokio::test]
@@ -18,14 +20,12 @@ async fn home_popup_artwork_upload_accepts_create_and_update_contexts_after_migr
     database::MIGRATOR.run_to(37, &pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let account = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
     let origin = "http://localhost:5173";
-    let (token, root) = app
-        .identity
-        .0
+    let (token, root) = IdentityRepository(app.pool.clone())
         .session(account, SessionKind::AdminBrowser, Some(origin))
         .await
         .unwrap();
@@ -127,13 +127,11 @@ async fn home_popup_publish_is_scoped_and_keeps_edits_private() {
     assert_eq!(migrated["popup_needs_repair"], true);
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let account = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, root) = app
-        .identity
-        .0
+    let (_, root) = IdentityRepository(app.pool.clone())
         .session(
             account,
             SessionKind::AdminBrowser,
@@ -151,8 +149,13 @@ async fn home_popup_publish_is_scoped_and_keeps_edits_private() {
         schools.push(serde_json::from_value::<Uuid>(school["id"].clone()).unwrap());
     }
     let run = |school, popup| {
-        app.operations
-            .execute(&root, Some(school), Command::HomePopups(popup))
+        crate::operations_fixture::Service(
+            linjian_api::operations::south::adapter::postgres::Repository(
+                app.pool.clone(),
+                app.options.files.clone(),
+            ),
+        )
+        .execute(&root, Some(school), Command::HomePopups(popup))
     };
     let preview = || Popup::Preview(chrono::Utc::now());
     let draft = |revision, title| {
@@ -206,15 +209,16 @@ async fn home_popup_publish_is_scoped_and_keeps_edits_private() {
     )
     .await
     .unwrap();
-    let (token, student) = app
-        .identity
-        .0
+    let (token, student) = IdentityRepository(app.pool.clone())
         .session(student, SessionKind::Miniapp, None)
         .await
         .unwrap();
-    app.schools.bind(&student, school).await.unwrap();
+    app.school_member_binding
+        .bind(&student, school)
+        .await
+        .unwrap();
     let student = app
-        .identity
+        .request_auth
         .authenticate(&token, SessionKind::Miniapp)
         .await
         .unwrap();
@@ -223,10 +227,15 @@ async fn home_popup_publish_is_scoped_and_keeps_edits_private() {
     for accepted in [true, false] {
         let request = Popup::Event(serde_json::from_value(event.clone()).unwrap());
         assert_eq!(
-            app.operations
-                .execute(&student, Some(school), Command::HomePopups(request))
-                .await
-                .unwrap()["accepted"],
+            crate::operations_fixture::Service(
+                linjian_api::operations::south::adapter::postgres::Repository(
+                    app.pool.clone(),
+                    app.options.files.clone()
+                )
+            )
+            .execute(&student, Some(school), Command::HomePopups(request))
+            .await
+            .unwrap()["accepted"],
             accepted
         );
     }

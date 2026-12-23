@@ -1,6 +1,7 @@
 use crate::{
     Body, PgPool, Request, StatusCode, Uuid, Value, bootstrap, database, isolated, json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Actor, Error, SessionKind},
     miniapp_users::{domain::SchoolInput, south::adapter::postgres::Repository as Users},
@@ -8,7 +9,9 @@ use linjian_api::{
         domain::{Decision, Submit, policy::Policy},
         south::adapter::postgres::Settings,
     },
-    verifications::south::port::Store as VerificationStore,
+    verifications::south::port::{
+        ApplicationStore as VerificationStore, MaintenanceStore, QualificationStore,
+    },
 };
 use std::io::Cursor;
 
@@ -48,12 +51,14 @@ async fn notification_reads_use_committed_snapshots_without_waiting_for_banning(
         fixture
             .app
             .community
+            .account_notifications
             .account_notification_summary(&fixture.applicant)
             .await
             .unwrap();
         fixture
             .app
             .community
+            .account_notifications
             .account_notifications(&fixture.applicant, Default::default())
             .await
             .unwrap();
@@ -78,6 +83,7 @@ async fn notification_reads_use_committed_snapshots_without_waiting_for_banning(
         fixture
             .app
             .community
+            .account_notifications
             .account_notification_summary(&fixture.applicant),
     )
     .await
@@ -88,6 +94,7 @@ async fn notification_reads_use_committed_snapshots_without_waiting_for_banning(
         fixture
             .app
             .community
+            .account_notifications
             .account_notification_summary(&fixture.applicant)
             .await,
         Err(Error::MiniappBanned)
@@ -198,6 +205,7 @@ async fn account_summary_matches_legacy_visibility_without_double_counting() {
         let actual = fixture
             .app
             .community
+            .account_notifications
             .account_notification_summary(&fixture.applicant)
             .await
             .unwrap();
@@ -267,13 +275,11 @@ impl Fixture {
         .unwrap();
         let app = bootstrap::build_application(pool.clone(), options);
         let root_id = app
-            .identity
+            .managed_accounts
             .bootstrap("reviewer", "平台审核员", "test-password-at-least-12", true)
             .await
             .unwrap();
-        let (reviewer_token, reviewer) = app
-            .identity
-            .0
+        let (reviewer_token, reviewer) = IdentityRepository(app.pool.clone())
             .session(
                 root_id,
                 SessionKind::AdminBrowser,
@@ -301,16 +307,15 @@ impl Fixture {
         )
         .await
         .unwrap();
-        let (token, applicant) = app
-            .identity
-            .0
+        let (token, applicant) = IdentityRepository(app.pool.clone())
             .session(owner, SessionKind::Miniapp, None)
             .await
             .unwrap();
-        app.schools.bind(&applicant, schools[0]).await.unwrap();
-        let applicant = app
-            .identity
-            .0
+        app.school_member_binding
+            .bind(&applicant, schools[0])
+            .await
+            .unwrap();
+        let applicant = IdentityRepository(app.pool.clone())
             .authenticate(&token, SessionKind::Miniapp)
             .await
             .unwrap();
@@ -393,7 +398,11 @@ async fn verification_timeout_closes_preview_and_purges_from_the_deadline() {
     use tower::ServiceExt;
 
     let fixture = Fixture::new().await;
-    let repository = fixture.app.verifications.store();
+    let repository = linjian_api::verifications::south::adapter::postgres::Repository::new(
+        fixture.pool.clone(),
+        fixture.app.options.files.clone(),
+        fixture.app.options.school_changes.policy.as_ref().clone(),
+    );
     let school = fixture.schools[0];
     let mut image = Cursor::new(Vec::new());
     image::DynamicImage::new_rgb8(4, 4)
@@ -480,7 +489,11 @@ async fn verification_timeout_closes_preview_and_purges_from_the_deadline() {
 async fn verification_merchant_approval_cancellation_and_purge() {
     use linjian_api::verifications::domain::{Business, Decision, DecisionScope, Submission};
     let fixture = Fixture::new().await;
-    let repository = fixture.app.verifications.store();
+    let repository = linjian_api::verifications::south::adapter::postgres::Repository::new(
+        fixture.pool.clone(),
+        fixture.app.options.files.clone(),
+        fixture.app.options.school_changes.policy.as_ref().clone(),
+    );
     let school = fixture.applicant.bound_school_id.unwrap();
     let owner = (fixture.applicant.id, school);
     let mut materials = Vec::new();
@@ -557,6 +570,7 @@ async fn verification_merchant_approval_cancellation_and_purge() {
     let notices = fixture
         .app
         .community
+        .account_notifications
         .account_notifications(
             &fixture.applicant,
             linjian_api::community::domain::account_notifications::AccountNotificationQuery {
@@ -608,7 +622,11 @@ async fn verification_student_number_ownership_and_expired_renewal() {
     use linjian_api::verifications::domain::{Decision, DecisionScope, Submission};
     let fixture = Fixture::new().await;
     let school = fixture.schools[0];
-    let repository = fixture.app.verifications.store();
+    let repository = linjian_api::verifications::south::adapter::postgres::Repository::new(
+        fixture.pool.clone(),
+        fixture.app.options.files.clone(),
+        fixture.app.options.school_changes.policy.as_ref().clone(),
+    );
     let other = linjian_api::miniapp_users::north::local::register(
         &Users(fixture.pool.clone()),
         "test-app",
@@ -616,18 +634,17 @@ async fn verification_student_number_ownership_and_expired_renewal() {
     )
     .await
     .unwrap();
-    let (token, other) = fixture
-        .app
-        .identity
-        .0
+    let (token, other) = IdentityRepository(fixture.app.pool.clone())
         .session(other, SessionKind::Miniapp, None)
         .await
         .unwrap();
-    fixture.app.schools.bind(&other, school).await.unwrap();
-    let other = fixture
+    fixture
         .app
-        .identity
-        .0
+        .school_member_binding
+        .bind(&other, school)
+        .await
+        .unwrap();
+    let other = IdentityRepository(fixture.app.pool.clone())
         .authenticate(&token, SessionKind::Miniapp)
         .await
         .unwrap();
@@ -1208,18 +1225,12 @@ async fn approval_switches_atomically_revokes_sessions_and_keeps_other_grants() 
     }
     assert_eq!(fixture.revision().await, before + 1);
     assert!(
-        fixture
-            .app
-            .identity
-            .0
+        IdentityRepository(fixture.app.pool.clone())
             .authenticate(&fixture.token, SessionKind::Miniapp)
             .await
             .is_err()
     );
-    let (_, renewed) = fixture
-        .app
-        .identity
-        .0
+    let (_, renewed) = IdentityRepository(fixture.app.pool.clone())
         .session(fixture.applicant.id, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -1344,10 +1355,7 @@ async fn failed_approval_rolls_back_result_membership_and_session_revocation() {
         "pending"
     );
     assert!(
-        fixture
-            .app
-            .identity
-            .0
+        IdentityRepository(fixture.app.pool.clone())
             .authenticate(&fixture.token, SessionKind::Miniapp)
             .await
             .is_ok()
@@ -1641,16 +1649,13 @@ async fn self_review_and_cross_account_documents_are_forbidden() {
         .execute(&fixture.pool)
         .await
         .unwrap();
-    let (_, reviewer_student) = fixture
-        .app
-        .identity
-        .0
+    let (_, reviewer_student) = IdentityRepository(fixture.app.pool.clone())
         .session(fixture.reviewer.id, SessionKind::Miniapp, None)
         .await
         .unwrap();
     fixture
         .app
-        .schools
+        .school_member_binding
         .bind(&reviewer_student, fixture.schools[0])
         .await
         .unwrap();
@@ -1885,15 +1890,13 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
         fixture
             .app
             .community
+            .account_notifications
             .account_notification_summary(&fixture.applicant)
             .await
             .is_err()
     );
     // Reauthenticate into the new school; the result belongs to the same account.
-    let (token, actor) = fixture
-        .app
-        .identity
-        .0
+    let (token, actor) = IdentityRepository(fixture.app.pool.clone())
         .session(fixture.applicant.id, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -1904,6 +1907,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
     let results = fixture
         .app
         .community
+        .account_notifications
         .account_notifications(&actor, system.clone())
         .await
         .unwrap();
@@ -1930,6 +1934,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
         fixture
             .app
             .community
+            .account_notifications
             .read_account_notification(&fixture.reviewer, id(notice))
             .await
             .is_err()
@@ -1941,10 +1946,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
     )
     .await
     .unwrap();
-    let (_, other) = fixture
-        .app
-        .identity
-        .0
+    let (_, other) = IdentityRepository(fixture.app.pool.clone())
         .session(other_id, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -1952,6 +1954,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
         fixture
             .app
             .community
+            .account_notifications
             .read_account_notification(&other, id(notice))
             .await
             .is_err()
@@ -1970,6 +1973,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
         fixture
             .app
             .community
+            .account_notifications
             .account_notifications(&actor, Default::default())
             .await
             .unwrap()
@@ -1985,6 +1989,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
         fixture
             .app
             .community
+            .account_notifications
             .account_notifications(&actor, system)
             .await
             .unwrap()
@@ -1994,6 +1999,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
     let summary = fixture
         .app
         .community
+        .account_notifications
         .account_notification_summary(&actor)
         .await
         .unwrap();
@@ -2017,12 +2023,14 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
     fixture
         .app
         .community
+        .account_notifications
         .read_account_notification(&actor, id(notice))
         .await
         .unwrap();
     let first = fixture
         .app
         .community
+        .account_notifications
         .account_notifications(&actor, Default::default())
         .await
         .unwrap()[0]["read_at"]
@@ -2030,6 +2038,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
     fixture
         .app
         .community
+        .account_notifications
         .read_account_notification(&actor, id(notice))
         .await
         .unwrap();
@@ -2037,6 +2046,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
         fixture
             .app
             .community
+            .account_notifications
             .account_notifications(&actor, Default::default())
             .await
             .unwrap()[0]["read_at"],
@@ -2046,6 +2056,7 @@ async fn school_change_results_survive_binding_revocation_and_school_unavailabil
         fixture
             .app
             .community
+            .account_notifications
             .account_notification_summary(&actor)
             .await
             .unwrap()
@@ -2085,10 +2096,7 @@ async fn result_notification_failure_rolls_back_approval_and_binding() {
         .await
         .unwrap();
     assert_eq!(bound, fixture.schools[0]);
-    fixture
-        .app
-        .identity
-        .0
+    IdentityRepository(fixture.app.pool.clone())
         .authenticate(&fixture.token, SessionKind::Miniapp)
         .await
         .unwrap();
@@ -2117,6 +2125,7 @@ async fn timeout_and_rejection_results_are_deduplicated_and_cancellation_is_sile
     let rows = fixture
         .app
         .community
+        .account_notifications
         .account_notifications(&fixture.applicant, Default::default())
         .await
         .unwrap();
@@ -2140,6 +2149,7 @@ async fn timeout_and_rejection_results_are_deduplicated_and_cancellation_is_sile
         fixture
             .app
             .community
+            .account_notifications
             .account_notifications(&fixture.applicant, Default::default())
             .await
             .unwrap()
@@ -2179,6 +2189,7 @@ async fn timeout_and_rejection_results_are_deduplicated_and_cancellation_is_sile
     let rows = fixture
         .app
         .community
+        .account_notifications
         .account_notifications(&fixture.applicant, Default::default())
         .await
         .unwrap();
@@ -2188,6 +2199,7 @@ async fn timeout_and_rejection_results_are_deduplicated_and_cancellation_is_sile
         fixture
             .app
             .community
+            .account_notifications
             .account_notification_summary(&fixture.applicant)
             .await
             .unwrap()

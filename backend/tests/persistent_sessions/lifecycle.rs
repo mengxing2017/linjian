@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, migration,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind, hash},
     identity::domain::miniapp::{Logout, Refresh},
@@ -111,13 +112,11 @@ impl Fixture {
         database::migrate(&pool).await.unwrap();
         let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
         let account = app
-            .identity
+            .managed_accounts
             .bootstrap("session-root", "管理员", "test-password-at-least-12", true)
             .await
             .unwrap();
-        let (_, root) = app
-            .identity
-            .0
+        let (_, root) = IdentityRepository(app.pool.clone())
             .session(
                 account,
                 SessionKind::AdminBrowser,
@@ -165,7 +164,7 @@ impl Fixture {
 
     async fn refresh(&self, value: &Value, key: Uuid) -> linjian_api::business::Result<Value> {
         self.app
-            .identity
+            .miniapp_sessions
             .refresh_miniapp(Refresh {
                 refresh_token: value["refresh_token"].as_str().unwrap().into(),
                 request_key: key,
@@ -272,7 +271,7 @@ async fn empty_home_reads_do_not_wait_for_access_session_row_writes() {
     );
     fixture
         .app
-        .identity
+        .miniapp_sessions
         .logout_miniapp(Logout {
             refresh_token: fixture.ready["refresh_token"].as_str().unwrap().into(),
         })
@@ -281,7 +280,7 @@ async fn empty_home_reads_do_not_wait_for_access_session_row_writes() {
     assert!(
         fixture
             .app
-            .identity
+            .request_auth
             .authenticate(token, SessionKind::Miniapp)
             .await
             .is_err()
@@ -296,7 +295,7 @@ async fn media_reads_do_not_lock_identity_or_schools_and_reject_committed_bans()
     let fixture = Fixture::new().await;
     let actor = fixture
         .app
-        .identity
+        .request_auth
         .authenticate(
             fixture.ready["access_token"].as_str().unwrap(),
             SessionKind::Miniapp,
@@ -365,7 +364,11 @@ async fn media_reads_do_not_lock_identity_or_schools_and_reject_committed_bans()
     .unwrap();
     tokio::time::timeout(
         std::time::Duration::from_secs(2),
-        fixture.app.community.account_notification_summary(&actor),
+        fixture
+            .app
+            .community
+            .account_notifications
+            .account_notification_summary(&actor),
     )
     .await
     .expect("notification GET must not wait for identity writes")
@@ -448,7 +451,7 @@ async fn persistent_sessions_rotate_atomically_recover_and_revoke_every_generati
         .unwrap();
     let actor = fixture
         .app
-        .identity
+        .request_auth
         .authenticate(token, SessionKind::Miniapp)
         .await
         .unwrap();
@@ -459,10 +462,7 @@ async fn persistent_sessions_rotate_atomically_recover_and_revoke_every_generati
         .await
         .unwrap();
     assert!(matches!(
-        fixture
-            .app
-            .identity
-            .0
+        IdentityRepository(fixture.app.pool.clone())
             .authenticate("unknown", SessionKind::AdminBrowser)
             .await,
         Err(Error::Unauthorized)
@@ -482,7 +482,7 @@ async fn persistent_sessions_rotate_atomically_recover_and_revoke_every_generati
     assert!(matches!(
         fixture
             .app
-            .identity
+            .request_auth
             .authenticate(token, SessionKind::Miniapp)
             .await,
         Err(Error::SessionExpired)
@@ -515,7 +515,7 @@ async fn persistent_sessions_rotate_atomically_recover_and_revoke_every_generati
     );
     let refreshed_actor = fixture
         .app
-        .identity
+        .request_auth
         .authenticate(
             first["access_token"].as_str().unwrap(),
             SessionKind::Miniapp,
@@ -544,7 +544,7 @@ async fn persistent_sessions_rotate_atomically_recover_and_revoke_every_generati
     assert!(
         fixture
             .app
-            .identity
+            .request_auth
             .authenticate(
                 first["access_token"].as_str().unwrap(),
                 SessionKind::Miniapp
@@ -571,7 +571,10 @@ async fn persistent_sessions_rotate_atomically_recover_and_revoke_every_generati
     .unwrap();
     assert!(revoked);
     sqlx::query("UPDATE miniapp_session_families SET expires_at=now()-interval '31 days',idle_expires_at=now()-interval '32 days' WHERE id=$1").bind(first["family_id"].as_str().unwrap().parse::<Uuid>().unwrap()).execute(&fixture.pool).await.unwrap();
-    fixture.app.identity.0.cleanup_sessions().await.unwrap();
+    IdentityRepository(fixture.app.pool.clone())
+        .cleanup_sessions()
+        .await
+        .unwrap();
     let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM miniapp_session_families")
         .fetch_one(&fixture.pool)
         .await
@@ -612,7 +615,7 @@ async fn persistent_sessions_enforce_idle_absolute_expiry_logout_bans_and_http_b
     assert_eq!(renewed["family_expires_at"], renewed["access_expires_at"]);
     fixture
         .app
-        .identity
+        .miniapp_sessions
         .logout_miniapp(Logout {
             refresh_token: fixture.ready["refresh_token"].as_str().unwrap().into(),
         })
@@ -630,13 +633,9 @@ async fn persistent_sessions_enforce_idle_absolute_expiry_logout_bans_and_http_b
         .unwrap();
     let mut connection = fixture.pool.acquire().await.unwrap();
     let renewed =
-        linjian_api::identity::south::adapter::postgres::Repository::miniapp_credentials_in(
-            &mut connection,
-            account,
-            "test-session-app",
-        )
-        .await
-        .unwrap();
+        IdentityRepository::miniapp_credentials_in(&mut connection, account, "test-session-app")
+            .await
+            .unwrap();
     drop(connection);
     let revision: i64 =
         sqlx::query_scalar("SELECT revision FROM miniapp_users WHERE account_id=$1")
@@ -776,7 +775,7 @@ async fn persistent_sessions_reauthenticate_only_expired_matching_identity_and_p
     assert!(matches!(
         fixture
             .app
-            .identity
+            .miniapp_sessions
             .reauthenticate_miniapp(command(), "test-session-app", "other-openid")
             .await,
         Err(Error::Policy("miniapp_identity_changed"))
@@ -784,7 +783,7 @@ async fn persistent_sessions_reauthenticate_only_expired_matching_identity_and_p
     assert!(matches!(
         fixture
             .app
-            .identity
+            .miniapp_sessions
             .reauthenticate_miniapp(command(), "test-session-app", "session-openid")
             .await,
         Err(Error::RefreshExpired)
@@ -798,7 +797,7 @@ async fn persistent_sessions_reauthenticate_only_expired_matching_identity_and_p
     .unwrap();
     let renewed = fixture
         .app
-        .identity
+        .miniapp_sessions
         .reauthenticate_miniapp(command(), "test-session-app", "session-openid")
         .await
         .unwrap();
@@ -807,7 +806,7 @@ async fn persistent_sessions_reauthenticate_only_expired_matching_identity_and_p
         renewed,
         fixture
             .app
-            .identity
+            .miniapp_sessions
             .reauthenticate_miniapp(command(), "test-session-app", "session-openid")
             .await
             .unwrap()
@@ -818,7 +817,7 @@ async fn persistent_sessions_reauthenticate_only_expired_matching_identity_and_p
     ));
     fixture
         .app
-        .identity
+        .miniapp_sessions
         .logout_miniapp(Logout {
             refresh_token: fixture.ready["refresh_token"].as_str().unwrap().into(),
         })
@@ -831,7 +830,7 @@ async fn persistent_sessions_reauthenticate_only_expired_matching_identity_and_p
     assert!(matches!(
         fixture
             .app
-            .identity
+            .miniapp_sessions
             .reauthenticate_miniapp(command(), "test-session-app", "session-openid")
             .await,
         Err(Error::SessionRevoked)

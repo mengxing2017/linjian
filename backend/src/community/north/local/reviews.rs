@@ -1,4 +1,3 @@
-use super::Service;
 use crate::business::Actor;
 use crate::business::Decision;
 use crate::business::Page;
@@ -60,5 +59,14 @@ impl<R: ReviewStore> Service<R> {
         )?;
         require(v.reason.len() <= 2000, "原因过长")?;
         self.0.moderate(a, s, id, v, comment).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

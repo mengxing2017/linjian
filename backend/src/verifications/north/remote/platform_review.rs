@@ -33,7 +33,9 @@ async fn detail(
 ) -> Result<ApiResponse> {
     Ok(resource(
         APPLICATION,
-        app.verifications.platform_detail(&actor, id).await?,
+        app.verification_applications
+            .platform_detail(&actor, id)
+            .await?,
     ))
 }
 
@@ -44,7 +46,7 @@ async fn student_number(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "verification-student-numbers",
-        app.verifications
+        app.verification_applications
             .platform_student_number(&actor, id)
             .await?,
     ))
@@ -59,7 +61,7 @@ async fn decide(
     actor.platform()?;
     Ok(resource(
         APPLICATION,
-        app.verifications
+        app.verification_applications
             .platform_decision(&actor, id, input.decode("verification-decisions")?)
             .await?,
     ))
@@ -78,7 +80,7 @@ async fn revoke(
 ) -> Result<ApiResponse> {
     actor.platform()?;
     let request: Revocation = input.decode("verification-revocations")?;
-    app.verifications
+    app.verification_qualifications
         .platform_revoke(&actor, id, &request.reason)
         .await?;
     Ok(completed())
@@ -89,7 +91,11 @@ async fn preview(
     actor: Actor,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse> {
-    Ok(image(app.verifications.platform_preview(&actor, id).await?))
+    Ok(image(
+        app.verification_applications
+            .platform_preview(&actor, id)
+            .await?,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -114,7 +120,7 @@ async fn platform_list(
     };
     Ok(collection(
         APPLICATION,
-        app.verifications
+        app.verification_applications
             .platform_list(&actor, filters.school_id, &page)
             .await?,
         &page,

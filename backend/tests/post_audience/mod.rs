@@ -3,6 +3,7 @@ use crate::{
     PgPool, SchoolFixtures, Uuid, Value, approve_post, bootstrap, database, isolated, json,
     phone_bindings_tests,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Actor, Error, Page, SessionKind},
     community::domain::{
@@ -51,13 +52,11 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         },
     );
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, manager) = app
-        .identity
-        .0
+    let (_, manager) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -98,19 +97,17 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     let mut members: Vec<Actor> = Vec::new();
     for (login, member_school) in [("author", school), ("reader", school), ("outsider", other)] {
         let account = app
-            .identity
+            .managed_accounts
             .bootstrap(login, login, "test-password-at-least-12", false)
             .await
             .unwrap();
         sqlx::query("WITH u AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,$2) RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM u").bind(account).bind(login).execute(&pool).await.unwrap();
-        app.schools
-            .grant(&manager, member_school, account, "member")
+        app.grant(&manager, member_school, account, "member")
             .await
             .unwrap();
         phone_bindings_tests::verify_fixture_phone(&pool, account).await;
         members.push(
-            app.identity
-                .0
+            IdentityRepository(app.pool.clone())
                 .session(account, SessionKind::Miniapp, None)
                 .await
                 .unwrap()
@@ -140,6 +137,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     private_input.image_asset_ids.push(asset);
     let created = app
         .community
+        .post_commands
         .post(author, school, None, private_input)
         .await
         .unwrap();
@@ -166,6 +164,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     ));
     assert!(matches!(
         app.community
+            .cases
             .case(
                 reader,
                 school,
@@ -179,27 +178,23 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     ));
     assert!(app.media.get(&manager, school, asset).await.is_ok());
     sqlx::query("WITH u AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'后台的小程序身份') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM u").bind(root).execute(&pool).await.unwrap();
-    app.schools
-        .grant(&manager, school, root, "member")
-        .await
-        .unwrap();
-    let (_, mini_manager) = app
-        .identity
-        .0
+    app.grant(&manager, school, root, "member").await.unwrap();
+    let (_, mini_manager) = IdentityRepository(app.pool.clone())
         .session(root, SessionKind::Miniapp, None)
         .await
         .unwrap();
     assert!(matches!(
-        app.community.detail(&mini_manager, school, post).await,
+        app.community
+            .posts
+            .detail(&mini_manager, school, post)
+            .await,
         Err(Error::NotFound)
     ));
     assert!(matches!(
         app.media.get(&mini_manager, school, asset).await,
         Err(Error::NotFound)
     ));
-    let (token, _) = app
-        .identity
-        .0
+    let (token, _) = IdentityRepository(app.pool.clone())
         .session(author.id, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -214,13 +209,26 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
 
     let approved = approve_post(&pool, &manager, post).await;
     assert!(matches!(
-        app.community.detail(reader, school, post).await,
+        app.community.posts.detail(reader, school, post).await,
         Err(Error::NotFound)
     ));
-    assert!(app.community.detail(outsider, school, post).await.is_err());
-    assert!(app.community.detail(&manager, school, post).await.is_ok());
     assert!(
         app.community
+            .posts
+            .detail(outsider, school, post)
+            .await
+            .is_err()
+    );
+    assert!(
+        app.community
+            .posts
+            .detail(&manager, school, post)
+            .await
+            .is_ok()
+    );
+    assert!(
+        app.community
+            .posts
             .posts(author, school, Page::default())
             .await
             .unwrap()
@@ -228,6 +236,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     );
     assert!(
         app.community
+            .posts
             .posts(&manager, school, Page::default())
             .await
             .unwrap()
@@ -235,6 +244,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     );
     assert_eq!(
         app.community
+            .posts
             .posts(
                 author,
                 school,
@@ -250,18 +260,21 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     );
     let state = app
         .community
+        .interaction
         .interaction_state(author, school, post)
         .await
         .unwrap();
     assert!(!state.can_interact && !state.can_share);
     assert!(
         app.community
+            .interaction
             .react(author, school, post, "like", true)
             .await
             .is_err()
     );
     assert!(
         app.community
+            .comments
             .comment(
                 author,
                 school,
@@ -287,6 +300,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     legacy_edit.image_asset_ids.push(asset);
     let kept = app
         .community
+        .post_commands
         .post(author, school, Some(post), legacy_edit)
         .await
         .unwrap();
@@ -295,6 +309,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     let rev = approved["revision"].as_i64().unwrap();
     let restored = app
         .community
+        .post_commands
         .set_audience(
             author,
             school,
@@ -304,7 +319,13 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         .await
         .unwrap();
     let rev = restored["revision"].as_i64().unwrap();
-    assert!(app.community.detail(reader, school, post).await.is_ok());
+    assert!(
+        app.community
+            .posts
+            .detail(reader, school, post)
+            .await
+            .is_ok()
+    );
     assert_eq!(restored["content_revision"], approved["content_revision"]);
     assert_eq!(
         restored["display_published_at"],
@@ -320,6 +341,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     );
     assert!(matches!(
         app.community
+            .post_commands
             .set_audience(
                 reader,
                 school,
@@ -331,6 +353,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     ));
     let unchanged = app
         .community
+        .post_commands
         .set_audience(
             author,
             school,
@@ -345,17 +368,20 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     public_edit.image_asset_ids.push(asset);
     let edited = app
         .community
+        .post_commands
         .post(author, school, Some(post), public_edit)
         .await
         .unwrap();
     let _ = edited;
     let approved = approve_post(&pool, &manager, post).await;
     app.community
+        .interaction
         .react(reader, school, post, "collect", true)
         .await
         .unwrap();
     let comment = app
         .community
+        .comments
         .comment(
             reader,
             school,
@@ -376,12 +402,14 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     };
     assert!(matches!(
         app.community
+            .post_management
             .management_author_only(reader, school, post, restriction(rev, true))
             .await,
         Err(Error::Forbidden)
     ));
     let restricted = app
         .community
+        .post_management
         .management_author_only(&manager, school, post, restriction(rev, true))
         .await
         .unwrap();
@@ -393,23 +421,26 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     );
     let repeated = app
         .community
+        .post_management
         .management_author_only(&manager, school, post, restriction(rev, true))
         .await
         .unwrap();
     assert_eq!(repeated.post.revision, restricted.post.revision);
     assert!(matches!(
         app.community
+            .post_management
             .management_author_only(&manager, school, post, restriction(rev, false))
             .await,
         Err(Error::Conflict)
     ));
     for viewer in [reader, &manager] {
         assert!(matches!(
-            app.community.detail(viewer, school, post).await,
+            app.community.posts.detail(viewer, school, post).await,
             Err(Error::PostAdminHidden)
         ));
         assert!(
             app.community
+                .posts
                 .posts(viewer, school, Page::default())
                 .await
                 .unwrap()
@@ -417,12 +448,14 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         );
         assert!(
             app.community
+                .interaction
                 .interaction_state(viewer, school, post)
                 .await
                 .is_err()
         );
         assert!(
             app.community
+                .comments
                 .comment_context(viewer, school, post, comment_id)
                 .await
                 .is_err()
@@ -436,7 +469,12 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
             .is_ok()
     );
     assert!(app.media.review_image(reader, school, asset).await.is_err());
-    let owner_detail = app.community.detail(author, school, post).await.unwrap();
+    let owner_detail = app
+        .community
+        .posts
+        .detail(author, school, post)
+        .await
+        .unwrap();
     assert_eq!(owner_detail["admin_author_only"], true);
     assert_eq!(owner_detail["audience"], "public");
     assert!(app.media.get(author, school, asset).await.is_ok());
@@ -462,6 +500,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     );
     let unrestricted = app
         .community
+        .post_management
         .management_author_only(
             &manager,
             school,
@@ -471,7 +510,13 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         .await
         .unwrap();
     assert!(!unrestricted.admin_author_only);
-    assert!(app.community.detail(reader, school, post).await.is_ok());
+    assert!(
+        app.community
+            .posts
+            .detail(reader, school, post)
+            .await
+            .is_ok()
+    );
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM forum_outbox WHERE post_id=$1 AND delivery_state<>'cancelled'"
@@ -484,13 +529,13 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     );
     let rev = unrestricted.post.revision;
     let (one, two) = tokio::join!(
-        app.community.set_audience(
+        app.community.post_commands.set_audience(
             author,
             school,
             post,
             command(post, rev, PostAudience::AuthorOnly)
         ),
-        app.community.set_audience(
+        app.community.post_commands.set_audience(
             author,
             school,
             post,
@@ -506,6 +551,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     assert_eq!(private["revision"], rev + 1);
     assert!(
         app.community
+            .posts
             .posts(
                 reader,
                 school,
@@ -520,18 +566,21 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     );
     assert!(
         app.community
+            .comments
             .comment_context(reader, school, post, comment_id)
             .await
             .is_err()
     );
     assert!(
         app.community
+            .comments
             .comment_threads(author, school, post, Page::default())
             .await
             .is_ok()
     );
     assert!(
         app.community
+            .interaction
             .react(reader, school, post, "collect", false)
             .await
             .is_ok()
@@ -574,6 +623,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
     tx.commit().await.unwrap();
     let expanded = app
         .community
+        .post_commands
         .set_audience(
             author,
             school,
@@ -584,11 +634,12 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         .unwrap();
     assert_eq!(expanded["visibility"], "hidden");
     assert!(matches!(
-        app.community.detail(reader, school, post).await,
+        app.community.posts.detail(reader, school, post).await,
         Err(Error::NotFound)
     ));
     assert!(matches!(
         app.community
+            .post_commands
             .set_audience(
                 author,
                 school,
@@ -606,6 +657,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         .unwrap();
     let narrowed = app
         .community
+        .post_commands
         .set_audience(
             author,
             school,
@@ -620,6 +672,7 @@ async fn audience_enforces_reads_interactions_versions_governance_and_source_ret
         .unwrap();
     assert!(matches!(
         app.community
+            .post_commands
             .set_audience(
                 author,
                 school,
@@ -647,11 +700,11 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
     use linjian_api::{
         content_publication::{
             domain::{Failure, Link, Preparation},
-            north::local::Worker as PreparationWorker,
+            north::local::worker::Worker as PreparationWorker,
             south::port::{MiniappLinkProvider, PreparationStore},
         },
         outbox::{
-            north::local::Worker,
+            north::local::delivery_worker::Worker,
             south::{
                 adapter::postgres::Repository as DeliveryStore,
                 port::{Delivery, DeliveryResult, OutboxStore, ReceiptResult, SourceTransport},
@@ -696,13 +749,11 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -747,7 +798,9 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
         )
         .await
         .unwrap();
-    let preparation = PreparationWorker::new(pool.clone()).unwrap();
+    let preparation_store =
+        linjian_api::content_publication::south::adapter::postgres::Repository(pool.clone());
+    let preparation = PreparationWorker::new(preparation_store.clone());
     let store = DeliveryStore(pool.clone());
     for stage in [
         "preparing",
@@ -760,6 +813,7 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
     ] {
         let created = app
             .community
+            .post_commands
             .post(
                 &actor,
                 school,
@@ -779,7 +833,7 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
         let mut generation = None;
         let mut delivery = None;
         if stage == "generating" {
-            generation = preparation.store.claim().await.unwrap();
+            generation = preparation_store.claim().await.unwrap();
             assert!(generation.is_some());
         }
         if matches!(
@@ -817,7 +871,7 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
         });
         let task = if stage.starts_with("network") {
             let network = network.clone();
-            let worker = Worker::from_env(pool.clone()).unwrap().unwrap();
+            let worker = Worker::new(DeliveryStore(pool.clone()));
             Some(tokio::spawn(async move {
                 worker.run_with(&*network).await.unwrap()
             }))
@@ -834,7 +888,7 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
         }
         let private = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            app.community.set_audience(
+            app.community.post_commands.set_audience(
                 &actor,
                 school,
                 post,
@@ -860,8 +914,7 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
             );
         }
         if let Some(work) = generation {
-            preparation
-                .store
+            preparation_store
                 .finish(
                     &work,
                     Ok(Link {
@@ -892,6 +945,7 @@ async fn audience_retires_preparations_and_claims_without_waiting_for_in_flight_
             }
         );
         app.community
+            .post_commands
             .set_audience(
                 &actor,
                 school,

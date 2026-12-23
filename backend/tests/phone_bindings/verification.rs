@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, approve_post, bootstrap,
     database, isolated, json,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Actor, Error, SessionKind},
     miniapp_users::{
@@ -65,12 +66,8 @@ async fn member(app: &bootstrap::Application, root: &Actor, school: Uuid) -> (St
     )
     .await
     .unwrap();
-    app.schools
-        .grant(root, school, account, "member")
-        .await
-        .unwrap();
-    app.identity
-        .0
+    app.grant(root, school, account, "member").await.unwrap();
+    IdentityRepository(app.pool.clone())
         .session(account, SessionKind::Miniapp, None)
         .await
         .unwrap()
@@ -89,7 +86,7 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "phone-root",
             "平台管理员",
@@ -98,9 +95,7 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
         )
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -143,19 +138,30 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     );
     sqlx::query("UPDATE miniapp_users SET mobile='13800138000',mobile_source='admin_corrected' WHERE account_id=$1").bind(mini.id).execute(&pool).await.unwrap();
     assert!(matches!(
-        app.community.post(&mini, school, None, post_input()).await,
+        app.community
+            .post_commands
+            .post(&mini, school, None, post_input())
+            .await,
         Err(Error::Phone("phone_verification_required"))
     ));
     let root_post = app
         .community
+        .post_commands
         .post(&actor, school, None, post_input())
         .await
         .unwrap();
     let root_post: Uuid = root_post["id"].as_str().unwrap().parse().unwrap();
     approve_post(&pool, &actor, root_post).await;
-    assert!(app.community.detail(&mini, school, root_post).await.is_ok());
+    assert!(
+        app.community
+            .posts
+            .detail(&mini, school, root_post)
+            .await
+            .is_ok()
+    );
     let summaries = app
         .community
+        .posts
         .post_summaries(&mini, school, Default::default())
         .await
         .unwrap();
@@ -168,6 +174,7 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     assert_eq!(summary["can_share"], true);
     assert!(
         app.community
+            .interaction
             .interaction_state(&mini, school, root_post)
             .await
             .unwrap()
@@ -175,18 +182,21 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     );
     assert!(matches!(
         app.community
+            .interaction
             .react(&mini, school, root_post, "like", true)
             .await,
         Err(Error::Phone("phone_verification_required"))
     ));
     assert!(
         app.community
+            .interaction
             .react(&mini, school, root_post, "like", false)
             .await
             .is_ok()
     );
     assert!(
         app.community
+            .interaction
             .react(&mini, school, root_post, "collect", true)
             .await
             .is_ok()
@@ -234,6 +244,7 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     assert_eq!(bound.revision, 1);
     assert!(
         !app.community
+            .interaction
             .interaction_state(&mini, school, root_post)
             .await
             .unwrap()
@@ -256,11 +267,13 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     ));
     let created = app
         .community
+        .post_commands
         .post(&mini, school, None, post_input())
         .await
         .unwrap();
     let created: Uuid = created["id"].as_str().unwrap().parse().unwrap();
     app.community
+        .interaction
         .react(&mini, school, root_post, "like", true)
         .await
         .unwrap();
@@ -276,6 +289,7 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     assert!(erased);
     assert!(matches!(
         app.community
+            .post_commands
             .post(&mini, school, Some(created), post_input())
             .await,
         Err(Error::Phone("phone_verification_required"))
@@ -307,7 +321,7 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
     .unwrap();
     assert_eq!(pending_status, "uncertain");
     let browser_user = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "school-admin",
             "学校管理员",
@@ -316,13 +330,10 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
         )
         .await
         .unwrap();
-    app.schools
-        .grant(&actor, school, browser_user, "admin")
+    app.grant(&actor, school, browser_user, "admin")
         .await
         .unwrap();
-    let (_, browser) = app
-        .identity
-        .0
+    let (_, browser) = IdentityRepository(app.pool.clone())
         .session(
             browser_user,
             SessionKind::AdminBrowser,
@@ -339,6 +350,7 @@ async fn publication_requires_phone_only_for_miniapp_and_binding_is_versioned_an
             .unwrap(),
     );
     app.community
+        .post_management
         .management_write(&browser, school, Some(created), edit)
         .await
         .unwrap();
@@ -382,16 +394,12 @@ async fn reservations_are_rate_limited_and_revocation_or_logout_fences_late_resu
     .unwrap();
     let mut transaction = pool.begin().await.unwrap();
     let refresh =
-        linjian_api::identity::south::adapter::postgres::Repository::miniapp_credentials_in(
-            &mut transaction,
-            account,
-            "phone-test-app",
-        )
-        .await
-        .unwrap();
+        IdentityRepository::miniapp_credentials_in(&mut transaction, account, "phone-test-app")
+            .await
+            .unwrap();
     transaction.commit().await.unwrap();
     let mini = app
-        .identity
+        .request_auth
         .authenticate(
             refresh["access_token"].as_str().unwrap(),
             SessionKind::Miniapp,
@@ -431,7 +439,7 @@ async fn reservations_are_rate_limited_and_revocation_or_logout_fences_late_resu
         Err(Error::Phone("phone_binding_conflict"))
     ));
     assert_eq!(store.phone_binding(&mini).await.unwrap().status, "revoked");
-    app.identity
+    app.miniapp_sessions
         .logout_miniapp(linjian_api::identity::domain::miniapp::Logout {
             refresh_token: refresh["refresh_token"].as_str().unwrap().into(),
         })

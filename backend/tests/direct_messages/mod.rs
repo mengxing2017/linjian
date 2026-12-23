@@ -1,4 +1,5 @@
 use crate::{PgPool, SchoolFixtures, Uuid, Value, bootstrap, database, isolated};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Error, SessionKind},
     direct_messages::domain::*,
@@ -27,13 +28,11 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("dm-admin", "私信管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (admin_token, manager) = app
-        .identity
-        .0
+    let (admin_token, manager) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -66,7 +65,7 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     let mut members = vec![];
     for name in ["dm-alice", "dm-bob", "dm-third"] {
         let user = app
-            .identity
+            .managed_accounts
             .bootstrap(name, name, "test-password-at-least-12", false)
             .await
             .unwrap();
@@ -79,10 +78,7 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .execute(&pool)
         .await
         .unwrap();
-        app.schools
-            .grant(&manager, school, user, "member")
-            .await
-            .unwrap();
+        app.grant(&manager, school, user, "member").await.unwrap();
         sqlx::query("UPDATE accounts SET bound_school_id=$2 WHERE id=$1")
             .bind(user)
             .bind(school)
@@ -90,8 +86,7 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
             .await
             .unwrap();
         members.push(
-            app.identity
-                .0
+            IdentityRepository(app.pool.clone())
                 .session(user, SessionKind::Miniapp, None)
                 .await
                 .unwrap(),
@@ -100,8 +95,11 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     let (token, alice) = &members[0];
     let (_, bob) = &members[1];
     let (_, third) = &members[2];
-    let service = &app.direct_messages;
-    let unavailable = service.execute(alice, Operation::Create(bob.id)).await;
+
+    let unavailable = app
+        .dm_conversations
+        .execute(alice, ConversationsCommand::Create(bob.id))
+        .await;
     assert!(
         matches!(
             unavailable,
@@ -110,29 +108,33 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         "{unavailable:?}"
     );
     app.community
+        .interaction
         .follow(alice, school, bob.id, true)
         .await
         .unwrap();
     assert!(
-        service
-            .execute(alice, Operation::Create(bob.id))
+        app.dm_conversations
+            .execute(alice, ConversationsCommand::Create(bob.id))
             .await
             .is_err()
     );
     app.community
+        .interaction
         .follow(bob, school, alice.id, true)
         .await
         .unwrap();
-    let relation = service
-        .execute(alice, Operation::Relationship(school, bob.id))
+    let relation = app
+        .dm_relationships
+        .execute(alice, RelationshipsCommand::Relationship(school, bob.id))
         .await
         .unwrap();
     assert_eq!(relation["is_mutual"], true);
     assert_eq!(relation["can_message"], true);
-    let relationships = service
+    let relationships = app
+        .dm_relationships
         .execute(
             alice,
-            Operation::Relationships(
+            RelationshipsCommand::Relationships(
                 school,
                 Query {
                     kind: Some("mutual".into()),
@@ -144,29 +146,38 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .unwrap();
     assert_eq!(relationships["items"].as_array().unwrap().len(), 1);
     let (first, second) = tokio::join!(
-        service.execute(alice, Operation::Create(bob.id)),
-        service.execute(bob, Operation::Create(alice.id))
+        app.dm_conversations
+            .execute(alice, ConversationsCommand::Create(bob.id)),
+        app.dm_conversations
+            .execute(bob, ConversationsCommand::Create(alice.id))
     );
     let conversation = id(&first.unwrap());
     assert_eq!(id(&second.unwrap()), conversation);
     assert!(matches!(
-        service
-            .execute(third, Operation::Messages(conversation, Query::default()))
+        app.dm_conversations
+            .execute(
+                third,
+                ConversationsCommand::Messages(conversation, Query::default())
+            )
             .await,
         Err(Error::NotFound)
     ));
     assert!(
-        service
+        app.dm_conversations
             .execute(
                 &manager,
-                Operation::Messages(conversation, Query::default())
+                ConversationsCommand::Messages(conversation, Query::default())
             )
             .await
             .is_err()
     );
     let outgoing = draft(" 你好\r\n<img src=x>😀 ");
-    let sent = service
-        .execute(alice, Operation::Send(conversation, outgoing.clone()))
+    let sent = app
+        .dm_conversations
+        .execute(
+            alice,
+            ConversationsCommand::Send(conversation, outgoing.clone()),
+        )
         .await
         .unwrap();
     assert_eq!(sent["seq"], 1);
@@ -187,23 +198,23 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         before_seq: None,
     };
     assert!(matches!(
-        service
+        app.dm_moderator_access
             .execute(
                 &manager,
-                Operation::ModerationList(None, moderation_query())
+                ModeratorAccessCommand::ModerationList(None, moderation_query())
             )
             .await,
         Err(Error::Forbidden)
     ));
-    service
+    app.dm_moderator_access
         .execute(
             &manager,
-            Operation::SetModerator(manager.id, ModeratorGrant { can_view: true }),
+            ModeratorAccessCommand::SetModerator(manager.id, ModeratorGrant { can_view: true }),
         )
         .await
         .unwrap();
     let scoped_admin = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "dm-school-admin",
             "学校监管员",
@@ -213,14 +224,11 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     for managed_school in [school, other] {
-        app.schools
-            .grant(&manager, managed_school, scoped_admin, "admin")
+        app.grant(&manager, managed_school, scoped_admin, "admin")
             .await
             .unwrap();
     }
-    let (school_admin_token, school_manager) = app
-        .identity
-        .0
+    let (school_admin_token, school_manager) = IdentityRepository(app.pool.clone())
         .session(
             scoped_admin,
             SessionKind::AdminBrowser,
@@ -229,20 +237,21 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert!(matches!(
-        service
+        app.dm_moderator_access
             .execute(
                 &school_manager,
-                Operation::ModerationList(Some(school), moderation_query())
+                ModeratorAccessCommand::ModerationList(Some(school), moderation_query())
             )
             .await,
         Err(Error::Forbidden)
     ));
     sqlx::query("INSERT INTO school_member_permission_overrides(school_id,account_id,permission_key,effect,updated_by) SELECT managed_school,$2,'content.direct_message.read','allow',$3 FROM unnest($1::uuid[]) AS managed_school")
         .bind(vec![school, other]).bind(scoped_admin).bind(manager.id).execute(&pool).await.unwrap();
-    let listed = service
+    let listed = app
+        .dm_moderator_access
         .execute(
             &school_manager,
-            Operation::ModerationList(Some(school), moderation_query()),
+            ModeratorAccessCommand::ModerationList(Some(school), moderation_query()),
         )
         .await
         .unwrap();
@@ -268,10 +277,11 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         (school, "%", 0),
         (other, "dm-bob", 0),
     ] {
-        let filtered = service
+        let filtered = app
+            .dm_moderator_access
             .execute(
                 &school_manager,
-                Operation::ModerationList(
+                ModeratorAccessCommand::ModerationList(
                     Some(managed_school),
                     ModerationQuery {
                         participant_keyword: Some(keyword.into()),
@@ -284,10 +294,10 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         assert_eq!(filtered["items"].as_array().unwrap().len(), count);
     }
     assert!(matches!(
-        service
+        app.dm_moderator_access
             .execute(
                 &school_manager,
-                Operation::ModerationView(Some(other), conversation, review())
+                ModeratorAccessCommand::ModerationView(Some(other), conversation, review())
             )
             .await,
         Err(Error::NotFound)
@@ -297,9 +307,9 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .execute(&mut *fence)
         .await
         .unwrap();
-    let close = service.execute(
+    let close = app.dm_settings.execute(
         &manager,
-        Operation::ChangeSettings(SettingsChange {
+        SettingsCommand::ChangeSettings(SettingsChange {
             enabled: false,
             revision: 0,
             include_prior_history: None,
@@ -315,33 +325,40 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     let closed = close.await.unwrap();
     assert_eq!(closed["revision"], 1);
     assert_eq!(
-        service
-            .execute(alice, Operation::Availability)
+        app.dm_settings
+            .execute(alice, SettingsCommand::Availability)
             .await
             .unwrap()["enabled"],
         false
     );
     assert!(matches!(
-        service
-            .execute(alice, Operation::Send(conversation, outgoing.clone()))
+        app.dm_conversations
+            .execute(
+                alice,
+                ConversationsCommand::Send(conversation, outgoing.clone())
+            )
             .await,
         Err(Error::DirectMessage("direct_messages_disabled"))
     ));
     assert!(matches!(
-        service
-            .execute(alice, Operation::Messages(conversation, Query::default()))
+        app.dm_conversations
+            .execute(
+                alice,
+                ConversationsCommand::Messages(conversation, Query::default())
+            )
             .await,
         Err(Error::DirectMessage("direct_messages_disabled"))
     ));
     assert_eq!(
-        service
-            .execute(alice, Operation::List(Query::default()))
+        app.dm_conversations
+            .execute(alice, ConversationsCommand::List(Query::default()))
             .await
             .unwrap()["items"],
         serde_json::json!([])
     );
-    let relation = service
-        .execute(alice, Operation::Relationship(school, bob.id))
+    let relation = app
+        .dm_relationships
+        .execute(alice, RelationshipsCommand::Relationship(school, bob.id))
         .await
         .unwrap();
     assert_eq!(relation["can_message"], false);
@@ -350,10 +367,11 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         bob.id
     );
     assert_eq!(relation["avatar_url"], expected_avatar);
-    let following = service
+    let following = app
+        .dm_relationships
         .execute(
             alice,
-            Operation::Relationships(
+            RelationshipsCommand::Relationships(
                 school,
                 Query {
                     kind: Some("following".into()),
@@ -373,22 +391,26 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     assert_eq!(mime, "image/png");
     assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert!(matches!(
-        service.execute(&school_manager, Operation::Settings).await,
+        app.dm_settings
+            .execute(&school_manager, SettingsCommand::Settings)
+            .await,
         Err(Error::Forbidden)
     ));
-    let history = service
+    let history = app
+        .dm_moderator_access
         .execute(
             &school_manager,
-            Operation::ModerationView(Some(school), conversation, review()),
+            ModeratorAccessCommand::ModerationView(Some(school), conversation, review()),
         )
         .await
         .unwrap();
     assert_eq!(history["messages"][0]["text"], sent["text"]);
     assert_eq!(history["participants"], listed["items"][0]["participants"]);
-    let history = service
+    let history = app
+        .dm_moderator_access
         .execute(
             &manager,
-            Operation::ModerationView(None, conversation, review()),
+            ModeratorAccessCommand::ModerationView(None, conversation, review()),
         )
         .await
         .unwrap();
@@ -401,10 +423,11 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     .await
     .unwrap();
     assert_eq!(audited, 2);
-    let older = service
+    let older = app
+        .dm_moderator_access
         .execute(
             &manager,
-            Operation::ModerationView(
+            ModeratorAccessCommand::ModerationView(
                 None,
                 conversation,
                 ModerationView {
@@ -427,10 +450,10 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     .unwrap();
     assert_eq!(pages, 1);
     assert!(matches!(
-        service
+        app.dm_settings
             .execute(
                 &manager,
-                Operation::ChangeSettings(SettingsChange {
+                SettingsCommand::ChangeSettings(SettingsChange {
                     enabled: true,
                     revision: 0,
                     include_prior_history: None
@@ -439,10 +462,10 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
             .await,
         Err(Error::Conflict)
     ));
-    service
+    app.dm_settings
         .execute(
             &manager,
-            Operation::ChangeSettings(SettingsChange {
+            SettingsCommand::ChangeSettings(SettingsChange {
                 enabled: true,
                 revision: 1,
                 include_prior_history: None,
@@ -451,7 +474,10 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert_eq!(
-        service.execute(alice, Operation::Summary).await.unwrap()["unread_count"],
+        app.dm_conversations
+            .execute(alice, ConversationsCommand::Summary)
+            .await
+            .unwrap()["unread_count"],
         0
     );
     sqlx::query("UPDATE miniapp_users SET status='banned' WHERE account_id=$1")
@@ -460,20 +486,29 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert!(
-        service
-            .execute(alice, Operation::Messages(conversation, Query::default()))
+        app.dm_conversations
+            .execute(
+                alice,
+                ConversationsCommand::Messages(conversation, Query::default())
+            )
             .await
             .is_ok()
     );
     assert!(
-        service
-            .execute(alice, Operation::Send(conversation, draft("封禁不可新发")))
+        app.dm_conversations
+            .execute(
+                alice,
+                ConversationsCommand::Send(conversation, draft("封禁不可新发"))
+            )
             .await
             .is_err()
     );
     assert!(
-        service
-            .execute(bob, Operation::Messages(conversation, Query::default()))
+        app.dm_conversations
+            .execute(
+                bob,
+                ConversationsCommand::Messages(conversation, Query::default())
+            )
             .await
             .is_err()
     );
@@ -483,33 +518,55 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert_eq!(
-        service.execute(bob, Operation::Summary).await.unwrap()["unread_count"],
+        app.dm_conversations
+            .execute(bob, ConversationsCommand::Summary)
+            .await
+            .unwrap()["unread_count"],
         1
     );
     app.community
+        .account_notifications
         .read_all_account_notifications(bob)
         .await
         .unwrap();
     assert_eq!(
-        service.execute(bob, Operation::Summary).await.unwrap()["unread_count"],
+        app.dm_conversations
+            .execute(bob, ConversationsCommand::Summary)
+            .await
+            .unwrap()["unread_count"],
         1
     );
-    let before_mute = service.execute(bob, Operation::Summary).await.unwrap();
-    service
-        .execute(bob, Operation::Preferences(conversation, true))
+    let before_mute = app
+        .dm_conversations
+        .execute(bob, ConversationsCommand::Summary)
         .await
         .unwrap();
-    let summary = service.execute(bob, Operation::Summary).await.unwrap();
+    app.dm_conversations
+        .execute(bob, ConversationsCommand::Preferences(conversation, true))
+        .await
+        .unwrap();
+    let summary = app
+        .dm_conversations
+        .execute(bob, ConversationsCommand::Summary)
+        .await
+        .unwrap();
     assert_eq!(summary["unread_count"], 1);
     assert_eq!(summary["reminder_count"], 0);
     assert_eq!(summary["version"].as_str().unwrap().len(), 64);
     assert_ne!(summary["version"], before_mute["version"]);
     assert_eq!(
         summary,
-        service.execute(bob, Operation::Summary).await.unwrap()
+        app.dm_conversations
+            .execute(bob, ConversationsCommand::Summary)
+            .await
+            .unwrap()
     );
-    let replay = service
-        .execute(alice, Operation::Send(conversation, outgoing.clone()))
+    let replay = app
+        .dm_conversations
+        .execute(
+            alice,
+            ConversationsCommand::Send(conversation, outgoing.clone()),
+        )
         .await
         .unwrap();
     assert_eq!(id(&replay), id(&sent));
@@ -517,25 +574,26 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     let mut conflicting = outgoing.clone();
     conflicting.text = "另一段正文".into();
     assert!(matches!(
-        service
-            .execute(alice, Operation::Send(conversation, conflicting))
+        app.dm_conversations
+            .execute(alice, ConversationsCommand::Send(conversation, conflicting))
             .await,
         Err(Error::DirectMessage("idempotency_conflict"))
     ));
     assert!(
-        service
-            .execute(bob, Operation::Read(conversation, 999))
+        app.dm_conversations
+            .execute(bob, ConversationsCommand::Read(conversation, 999))
             .await
             .is_err()
     );
-    service
-        .execute(bob, Operation::Read(conversation, 1))
+    app.dm_conversations
+        .execute(bob, ConversationsCommand::Read(conversation, 1))
         .await
         .unwrap();
-    let report = service
+    let report = app
+        .dm_reports
         .execute(
             bob,
-            Operation::Report(Report {
+            ReportsCommand::Report(Report {
                 message_id: id(&sent),
                 reason: "测试举报".into(),
             }),
@@ -543,10 +601,10 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert!(
-        service
+        app.dm_reports
             .execute(
                 third,
-                Operation::Report(Report {
+                ReportsCommand::Report(Report {
                     message_id: id(&sent),
                     reason: "越权举报".into()
                 })
@@ -554,25 +612,28 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
             .await
             .is_err()
     );
-    service
-        .execute(alice, Operation::Block(school, bob.id, true))
+    app.dm_relationships
+        .execute(alice, RelationshipsCommand::Block(school, bob.id, true))
         .await
         .unwrap();
     assert!(
-        service
-            .execute(bob, Operation::Send(conversation, draft("已屏蔽不可发")))
+        app.dm_conversations
+            .execute(
+                bob,
+                ConversationsCommand::Send(conversation, draft("已屏蔽不可发"))
+            )
             .await
             .is_err()
     );
     assert_eq!(
-        service
-            .execute(alice, Operation::Relationship(school, bob.id))
+        app.dm_relationships
+            .execute(alice, RelationshipsCommand::Relationship(school, bob.id))
             .await
             .unwrap()["is_mutual"],
         true
     );
-    service
-        .execute(alice, Operation::Block(school, bob.id, false))
+    app.dm_relationships
+        .execute(alice, RelationshipsCommand::Block(school, bob.id, false))
         .await
         .unwrap();
     let mut revocation = pool.begin().await.unwrap();
@@ -592,9 +653,9 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .execute(&mut *revocation)
         .await
         .unwrap();
-    let pending = service.execute(
+    let pending = app.dm_conversations.execute(
         bob,
-        Operation::Send(conversation, draft("撤权竞态不可写入")),
+        ConversationsCommand::Send(conversation, draft("撤权竞态不可写入")),
     );
     tokio::pin!(pending);
     assert!(
@@ -608,39 +669,53 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         Err(Error::DirectMessage("mutual_follow_required"))
     ));
     app.community
+        .interaction
         .follow(alice, school, bob.id, false)
         .await
         .unwrap();
     assert!(
-        service
-            .execute(bob, Operation::Send(conversation, draft("已取关不可发")))
+        app.dm_conversations
+            .execute(
+                bob,
+                ConversationsCommand::Send(conversation, draft("已取关不可发"))
+            )
             .await
             .is_err()
     );
     assert_eq!(
-        service
-            .execute(alice, Operation::Send(conversation, outgoing.clone()))
+        app.dm_conversations
+            .execute(
+                alice,
+                ConversationsCommand::Send(conversation, outgoing.clone())
+            )
             .await
             .unwrap()["replayed"],
         true
     );
     app.community
+        .interaction
         .follow(alice, school, bob.id, true)
         .await
         .unwrap();
     let (left, right) = tokio::join!(
-        service.execute(alice, Operation::Send(conversation, draft("并发A"))),
-        service.execute(bob, Operation::Send(conversation, draft("并发B")))
+        app.dm_conversations.execute(
+            alice,
+            ConversationsCommand::Send(conversation, draft("并发A"))
+        ),
+        app.dm_conversations.execute(
+            bob,
+            ConversationsCommand::Send(conversation, draft("并发B"))
+        )
     );
     let left = left.unwrap();
     let right = right.unwrap();
     assert_ne!(left["seq"], right["seq"]);
-    service
-        .execute(bob, Operation::Read(conversation, 3))
+    app.dm_conversations
+        .execute(bob, ConversationsCommand::Read(conversation, 3))
         .await
         .unwrap();
-    service
-        .execute(bob, Operation::Read(conversation, 1))
+    app.dm_conversations
+        .execute(bob, ConversationsCommand::Read(conversation, 1))
         .await
         .unwrap();
     let read: i64 = sqlx::query_scalar(
@@ -653,15 +728,18 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
     .unwrap();
     assert_eq!(read, 3);
     assert!(
-        service
-            .execute(&manager, Operation::OfficialList(Query::default()))
+        app.dm_conversations
+            .execute(
+                &manager,
+                ConversationsCommand::OfficialList(Query::default())
+            )
             .await
             .is_err()
     );
-    service
+    app.dm_conversations
         .execute(
             &manager,
-            Operation::SetAgent(
+            ConversationsCommand::SetAgent(
                 manager.id,
                 Agent {
                     can_contact: true,
@@ -672,27 +750,32 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert!(matches!(
-        service
+        app.dm_conversations
             .execute(
                 &manager,
-                Operation::OfficialMessages(conversation, Query::default())
+                ConversationsCommand::OfficialMessages(conversation, Query::default())
             )
             .await,
         Err(Error::NotFound)
     ));
-    let evidence = service
-        .execute(&manager, Operation::Evidence(id(&report)))
+    let evidence = app
+        .dm_reports
+        .execute(&manager, ReportsCommand::Evidence(id(&report)))
         .await
         .unwrap();
     assert!(evidence["evidence"].as_array().unwrap().len() <= 5);
-    service
-        .execute(&manager, Operation::Resolve(id(&report), "已核对".into()))
-        .await
-        .unwrap();
-    let official = service
+    app.dm_reports
         .execute(
             &manager,
-            Operation::OfficialStart(OfficialStart {
+            ReportsCommand::Resolve(id(&report), "已核对".into()),
+        )
+        .await
+        .unwrap();
+    let official = app
+        .dm_conversations
+        .execute(
+            &manager,
+            ConversationsCommand::OfficialStart(OfficialStart {
                 target_account_id: alice.id,
                 contact_reason: "account".into(),
                 internal_basis: "测试工单001".into(),
@@ -703,10 +786,11 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     let official_id = id(&official);
-    let reviewed = service
+    let reviewed = app
+        .dm_moderator_access
         .execute(
             &manager,
-            Operation::ModerationView(None, official_id, review()),
+            ModeratorAccessCommand::ModerationView(None, official_id, review()),
         )
         .await
         .unwrap();
@@ -716,21 +800,29 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         reviewed["messages"][0]["sender_principal_id"]
     );
     assert!(reviewed["messages"][0].get("operator_account_id").is_none());
-    let timeline = service
-        .execute(alice, Operation::Messages(official_id, Query::default()))
+    let timeline = app
+        .dm_conversations
+        .execute(
+            alice,
+            ConversationsCommand::Messages(official_id, Query::default()),
+        )
         .await
         .unwrap();
     assert_eq!(timeline["conversation"]["nickname"], "邻间管理号");
     assert!(timeline["conversation"].get("internal_basis").is_none());
     assert!(timeline["items"][0].get("operator_account_id").is_none());
-    service
-        .execute(alice, Operation::Send(official_id, draft("回复管理号")))
-        .await
-        .unwrap();
-    let official_report = service
+    app.dm_conversations
         .execute(
             alice,
-            Operation::Report(Report {
+            ConversationsCommand::Send(official_id, draft("回复管理号")),
+        )
+        .await
+        .unwrap();
+    let official_report = app
+        .dm_reports
+        .execute(
+            alice,
+            ReportsCommand::Report(Report {
                 message_id: id(&official["message"]),
                 reason: "官方滥用测试".into(),
             }),
@@ -738,15 +830,15 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert!(
-        service
-            .execute(&manager, Operation::Evidence(id(&official_report)))
+        app.dm_reports
+            .execute(&manager, ReportsCommand::Evidence(id(&official_report)))
             .await
             .is_err()
     );
-    service
+    app.dm_conversations
         .execute(
             &manager,
-            Operation::SetAgent(
+            ConversationsCommand::SetAgent(
                 manager.id,
                 Agent {
                     can_contact: false,
@@ -757,10 +849,10 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert!(
-        service
+        app.dm_conversations
             .execute(
                 &manager,
-                Operation::OfficialMessages(official_id, Query::default())
+                ConversationsCommand::OfficialMessages(official_id, Query::default())
             )
             .await
             .is_err()
@@ -778,19 +870,23 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .await
         .unwrap();
     assert!(matches!(
-        service
-            .execute(alice, Operation::Messages(conversation, Query::default()))
+        app.dm_conversations
+            .execute(
+                alice,
+                ConversationsCommand::Messages(conversation, Query::default())
+            )
             .await,
         Err(Error::NotFound)
     ));
     assert!(
-        service
-            .execute(alice, Operation::Send(conversation, outgoing))
+        app.dm_conversations
+            .execute(alice, ConversationsCommand::Send(conversation, outgoing))
             .await
             .is_err()
     );
-    let renewed = id(&service
-        .execute(alice, Operation::Create(bob.id))
+    let renewed = id(&app
+        .dm_conversations
+        .execute(alice, ConversationsCommand::Create(bob.id))
         .await
         .unwrap());
     assert_ne!(renewed, conversation);
@@ -878,10 +974,10 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
             .unwrap();
         assert_eq!(forbidden.status(), 403);
     }
-    service
+    app.dm_conversations
         .execute(
             &manager,
-            Operation::SetAgent(
+            ConversationsCommand::SetAgent(
                 manager.id,
                 Agent {
                     can_contact: true,
@@ -971,7 +1067,7 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .execute(&pool)
         .await
         .unwrap();
-    service.cleanup().await.unwrap();
+    app.dm_retention.cleanup().await.unwrap();
     let deleted: bool = sqlx::query_scalar("SELECT text IS NULL FROM dm_messages WHERE id=$1")
         .bind(id(&sent))
         .fetch_one(&pool)
@@ -979,8 +1075,9 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .unwrap();
     assert!(deleted);
     let expiring = draft("待清理消息");
-    let expired = service
-        .execute(alice, Operation::Send(renewed, expiring.clone()))
+    let expired = app
+        .dm_conversations
+        .execute(alice, ConversationsCommand::Send(renewed, expiring.clone()))
         .await
         .unwrap();
     sqlx::query("UPDATE dm_messages SET created_at=now()-interval '181 days' WHERE id=$1")
@@ -988,10 +1085,10 @@ async fn direct_messages_permissions_idempotency_epochs_official_and_retention()
         .execute(&pool)
         .await
         .unwrap();
-    service.cleanup().await.unwrap();
+    app.dm_retention.cleanup().await.unwrap();
     assert!(matches!(
-        service
-            .execute(alice, Operation::Send(renewed, expiring))
+        app.dm_conversations
+            .execute(alice, ConversationsCommand::Send(renewed, expiring))
             .await,
         Err(Error::DirectMessage("message_expired"))
     ));

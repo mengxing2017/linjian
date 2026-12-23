@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, ServiceExt, StatusCode, Uuid, Value, bootstrap, database, isolated,
     json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{business::SessionKind, onboarding::domain::Command};
 
 fn command(ticket: &str, acceptances: Value, school: Option<Uuid>, key: Option<Uuid>) -> Command {
@@ -53,7 +54,7 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
         StatusCode::UNAUTHORIZED
     );
     let id = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "legal-root",
             "平台管理员",
@@ -62,9 +63,7 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
         )
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(id, SessionKind::AdminBrowser, Some("http://localhost:5173"))
         .await
         .unwrap();
@@ -99,7 +98,7 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
         .parse()
         .unwrap();
     let ordinary = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "legal-ordinary",
             "普通管理员",
@@ -108,9 +107,7 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
         )
         .await
         .unwrap();
-    let (_, ordinary) = app
-        .identity
-        .0
+    let (_, ordinary) = IdentityRepository(app.pool.clone())
         .session(
             ordinary,
             SessionKind::AdminBrowser,
@@ -320,7 +317,7 @@ async fn legal_documents_and_first_onboarding_are_atomic_public_and_versioned() 
             .any(|window| window == ready["access_token"].as_str().unwrap().as_bytes())
     );
     let auth = app
-        .identity
+        .request_auth
         .authenticate(
             ready["access_token"].as_str().unwrap(),
             SessionKind::Miniapp,

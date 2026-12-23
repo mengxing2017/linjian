@@ -1,4 +1,3 @@
-use super::Service;
 use crate::business::Actor;
 use crate::business::Page;
 use crate::business::Result;
@@ -82,5 +81,14 @@ impl<R: CaseStore> Service<R> {
         a.permission(s, "content.case.resolve")?;
         v.validate()?;
         self.0.resolve(a, s, id, v).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

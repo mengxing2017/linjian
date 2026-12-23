@@ -3,6 +3,7 @@ use crate::{
     bootstrap, database, isolated, json, phone_bindings_tests, to_bytes,
 };
 use linjian_api::business::{Page, SessionKind};
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
@@ -17,13 +18,11 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let owner = app
-        .identity
+        .managed_accounts
         .bootstrap("owner", "帖子作者", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             owner,
             SessionKind::AdminBrowser,
@@ -64,20 +63,15 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     let mut users = Vec::new();
     for login in ["parent", "reply", "viewer"] {
         let user = app
-            .identity
+            .managed_accounts
             .bootstrap(login, login, "test-password-at-least-12", false)
             .await
             .unwrap();
         sqlx::query("WITH profile AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,$2) RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM profile")
             .bind(user).bind(login).execute(&pool).await.unwrap();
-        app.schools
-            .grant(&actor, school, user, "member")
-            .await
-            .unwrap();
+        app.grant(&actor, school, user, "member").await.unwrap();
         phone_bindings_tests::verify_fixture_phone(&pool, user).await;
-        let (token, member) = app
-            .identity
-            .0
+        let (token, member) = IdentityRepository(app.pool.clone())
             .session(user, SessionKind::Miniapp, None)
             .await
             .unwrap();
@@ -85,6 +79,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     }
     let post: Uuid = app
         .community
+        .post_commands
         .post(
             &actor,
             school,
@@ -113,6 +108,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     .unwrap();
     let reply = app
         .community
+        .comments
         .comment(
             &users[1].1,
             school,
@@ -166,6 +162,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     }
     let context = app
         .community
+        .comments
         .comment_context(&users[2].1, school, post, last)
         .await
         .unwrap();
@@ -184,6 +181,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     );
     let threads = app
         .community
+        .comments
         .comment_threads(&users[2].1, school, post, Page::default())
         .await
         .unwrap();
@@ -196,14 +194,17 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
         .bind(rival).bind(school).bind(post).bind(users[2].0).execute(&pool).await.unwrap();
     let (first, repeated) = tokio::join!(
         app.community
+            .comments
             .set_comment_like(&users[2].1, school, rival, true),
         app.community
+            .comments
             .set_comment_like(&users[2].1, school, rival, true)
     );
     assert_eq!(first.unwrap().like_count, 1);
     assert_eq!(repeated.unwrap().like_count, 1);
     let first_page = app
         .community
+        .comments
         .comment_threads(
             &users[2].1,
             school,
@@ -220,6 +221,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     assert_eq!(first_page[1]["root"]["liked"], true);
     let state = app
         .community
+        .comments
         .set_comment_like(&users[2].1, school, rival, false)
         .await
         .unwrap();
@@ -227,6 +229,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     assert_eq!(state.like_count, 0);
     assert!(
         app.community
+            .comments
             .set_comment_like(&actor, other, rival, true)
             .await
             .is_err()
@@ -238,18 +241,21 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
         .unwrap();
     assert!(
         app.community
+            .comments
             .comment_context(&users[2].1, other, post, last)
             .await
             .is_err()
     );
     assert!(
         app.community
+            .comments
             .comment_replies(&users[2].1, other, root, Page::default())
             .await
             .is_err()
     );
     let notices = app
         .community
+        .notifications
         .notifications(&users[0].1, school, Page::default())
         .await
         .unwrap();
@@ -352,6 +358,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     sqlx::query("UPDATE schools SET config=config||'{\"comment_audit_mode\":\"manual\"}'::jsonb WHERE id=$1").bind(school).execute(&pool).await.unwrap();
     let pending = app
         .community
+        .comments
         .comment(
             &users[2].1,
             school,
@@ -373,12 +380,14 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     );
     assert_eq!(
         app.community
+            .comments
             .comment_threads(&users[1].1, school, post, Page::default())
             .await
             .unwrap()[0]["reply_count"],
         36
     );
     app.community
+        .reviews
         .moderate(
             &actor,
             school,
@@ -408,12 +417,14 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
         .unwrap();
     let threads = app
         .community
+        .comments
         .comment_threads(&users[2].1, school, post, Page::default())
         .await
         .unwrap();
     assert!(threads[0]["root"].is_null());
     let replies = app
         .community
+        .comments
         .comment_replies(&users[2].1, school, root, Page::default())
         .await
         .unwrap();
@@ -424,6 +435,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
         .bind(inaccessible_root).bind(school).bind(post).bind(users[1].0).execute(&pool).await.unwrap();
     assert!(
         app.community
+            .comments
             .comment_replies(&users[2].1, school, inaccessible_root, Page::default())
             .await
             .is_err()
@@ -479,18 +491,21 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     let case_id: Uuid = receipts[0]["data"]["id"].as_str().unwrap().parse().unwrap();
     assert!(
         app.community
+            .cases
             .case_detail(&users[1].1, school, case_id)
             .await
             .is_err()
     );
     assert!(
         app.community
+            .cases
             .case_detail(&actor, other, case_id)
             .await
             .is_err()
     );
     let filtered = app
         .community
+        .cases
         .cases(
             &actor,
             school,
@@ -508,12 +523,14 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     assert!(filtered[0].get("comment_evidence").is_none());
     let detailed = app
         .community
+        .cases
         .case_detail(&actor, school, case_id)
         .await
         .unwrap();
     assert_eq!(detailed.comment_evidence.unwrap()["content"], "举报证据");
     let management = app
         .community
+        .comments
         .comments(
             &actor,
             school,
@@ -536,12 +553,14 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     };
     assert!(matches!(
         app.community
+            .cases
             .resolve(&actor, school, case_id, resolve(2, "hide"))
             .await,
         Err(linjian_api::business::Error::Conflict)
     ));
     assert_eq!(
         app.community
+            .cases
             .case_detail(&actor, school, case_id)
             .await
             .unwrap()
@@ -551,6 +570,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
         "open"
     );
     app.community
+        .comments
         .comment_visibility(
             &actor,
             school,
@@ -574,16 +594,19 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     );
     assert!(matches!(
         app.community
+            .comments
             .comment_context(&users[0].1, school, post, report_target)
             .await,
         Err(linjian_api::business::Error::NotFound)
     ));
     app.community
+        .cases
         .resolve(&actor, school, case_id, resolve(2, "delete"))
         .await
         .unwrap();
     let deleted = app
         .community
+        .comments
         .comment_detail(&actor, school, report_target)
         .await
         .unwrap();
@@ -599,6 +622,7 @@ async fn threads_preserve_direct_parents_privacy_late_page_context_and_notificat
     );
     assert_eq!(
         app.community
+            .cases
             .case_detail(&actor, school, case_id)
             .await
             .unwrap()

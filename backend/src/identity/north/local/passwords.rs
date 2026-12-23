@@ -6,13 +6,13 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 #[derive(Clone)]
-pub(super) struct Work<Passwords> {
+pub(crate) struct Work<Passwords> {
     engine: Passwords,
     permits: Arc<Semaphore>,
 }
 
 impl<Passwords: PasswordEngine> Work<Passwords> {
-    pub(super) fn new(engine: Passwords) -> Self {
+    pub(crate) fn new(engine: Passwords) -> Self {
         let concurrency = std::thread::available_parallelism()
             .map(usize::from)
             .unwrap_or(1)

@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
     bootstrap, database, isolated, json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Page, SessionKind},
     community::domain::content_preference::ContentTarget,
@@ -36,13 +37,11 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
         },
     );
     let owner = app
-        .identity
+        .managed_accounts
         .bootstrap("owner", "校管", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, manager) = app
-        .identity
-        .0
+    let (_, manager) = IdentityRepository(app.pool.clone())
         .session(
             owner,
             SessionKind::AdminBrowser,
@@ -83,18 +82,14 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
     let mut members = Vec::new();
     for key in ["author", "reader"] {
         let id = app
-            .identity
+            .managed_accounts
             .bootstrap(key, key, "test-password-at-least-12", false)
             .await
             .unwrap();
         sqlx::query("WITH u AS (INSERT INTO miniapp_users(account_id,nickname,default_avatar_key) VALUES($1,$2,'student-v1-07') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM u").bind(id).bind(key).execute(&pool).await.unwrap();
-        app.schools
-            .grant(&manager, school, id, "member")
-            .await
-            .unwrap();
+        app.grant(&manager, school, id, "member").await.unwrap();
         members.push(
-            app.identity
-                .0
+            IdentityRepository(app.pool.clone())
                 .session(id, SessionKind::Miniapp, None)
                 .await
                 .unwrap(),
@@ -121,6 +116,7 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
         .unwrap();
     let initial = app
         .community
+        .posts
         .posts(reader, school, Page::default())
         .await
         .unwrap();
@@ -196,6 +192,7 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
     }
     let posts = app
         .community
+        .posts
         .posts(reader, school, Page::default())
         .await
         .unwrap();
@@ -203,17 +200,23 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
     assert_eq!(posts[0]["author_avatar_version"], current.to_string());
     assert_eq!(
         app.community
+            .posts
             .post_summaries(reader, school, Page::default())
             .await
             .unwrap()[0]["author_avatar_url"],
         post_url
     );
     assert_eq!(
-        app.community.detail(reader, school, post).await.unwrap()["author_avatar_url"],
+        app.community
+            .posts
+            .detail(reader, school, post)
+            .await
+            .unwrap()["author_avatar_url"],
         post_url
     );
     assert_eq!(
         app.community
+            .comments
             .comment_threads(reader, school, post, Page::default())
             .await
             .unwrap()
@@ -224,6 +227,7 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
     );
     assert_eq!(
         app.community
+            .comments
             .comments(reader, school, Some(post), Page::default())
             .await
             .unwrap()[0]["author_avatar_url"],
@@ -248,6 +252,7 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
             .is_ok()
     );
     app.community
+        .content_preferences
         .set_content_preference(reader, school, ContentTarget::Comment, comment, true)
         .await
         .unwrap();
@@ -264,10 +269,12 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
             .is_ok()
     );
     app.community
+        .content_preferences
         .set_content_preference(reader, school, ContentTarget::Comment, comment, false)
         .await
         .unwrap();
     app.community
+        .content_preferences
         .set_content_preference(reader, school, ContentTarget::Post, post, true)
         .await
         .unwrap();
@@ -283,10 +290,16 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
             .await
             .is_err()
     );
-    let hidden = app.community.detail(reader, school, post).await.unwrap();
+    let hidden = app
+        .community
+        .posts
+        .detail(reader, school, post)
+        .await
+        .unwrap();
     assert!(hidden.get("author_avatar_url").is_none());
     assert!(hidden.get("author_avatar_version").is_none());
     app.community
+        .content_preferences
         .set_content_preference(reader, school, ContentTarget::Post, post, false)
         .await
         .unwrap();
@@ -303,7 +316,12 @@ async fn community_avatars_follow_content_visibility_and_current_profile_without
         .await
         .unwrap();
     assert_eq!(fresh.avatar_asset_id, None);
-    let after = app.community.detail(reader, school, post).await.unwrap();
+    let after = app
+        .community
+        .posts
+        .detail(reader, school, post)
+        .await
+        .unwrap();
     assert_eq!(after["author_avatar_version"], "student-v1-02");
     assert_eq!(
         app.community_avatars

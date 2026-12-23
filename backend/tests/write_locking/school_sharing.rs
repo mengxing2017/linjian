@@ -26,6 +26,7 @@ async fn overlapping_writes(comment: bool) {
     let first_post = fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.first,
             fixture.school,
@@ -37,6 +38,7 @@ async fn overlapping_writes(comment: bool) {
     let second_post = fixture
         .app
         .community
+        .post_commands
         .post(
             &fixture.second,
             fixture.school,
@@ -66,6 +68,7 @@ async fn overlapping_writes(comment: bool) {
     let first = tokio::spawn(async move {
         if comment {
             app.community
+                .comments
                 .comment(
                     &actor,
                     school,
@@ -78,6 +81,7 @@ async fn overlapping_writes(comment: bool) {
                 .await
         } else {
             app.community
+                .post_commands
                 .post(&actor, school, None, post_input("第一条写入"))
                 .await
         }
@@ -92,6 +96,7 @@ async fn overlapping_writes(comment: bool) {
             fixture
                 .app
                 .community
+                .comments
                 .comment(
                     &fixture.second,
                     school,
@@ -106,6 +111,7 @@ async fn overlapping_writes(comment: bool) {
             fixture
                 .app
                 .community
+                .post_commands
                 .post(&fixture.second, school, None, post_input("第二条写入"))
                 .await
         }
@@ -187,6 +193,7 @@ async fn school_disable_waits_for_content_guard_then_rejects_new_writes() {
     let result = fixture
         .app
         .community
+        .post_commands
         .post(&fixture.second, school, None, post_input("停用后不得写入"))
         .await;
     assert!(
@@ -238,6 +245,7 @@ async fn identity_revocations_wait_for_content_then_reject_old_sessions() {
         let denied = fixture
             .app
             .community
+            .post_commands
             .post(
                 &fixture.first,
                 fixture.school,
@@ -252,6 +260,7 @@ async fn identity_revocations_wait_for_content_then_reject_old_sessions() {
         fixture
             .app
             .community
+            .post_commands
             .post(
                 &fixture.second,
                 fixture.school,

@@ -1,4 +1,3 @@
-use super::Service;
 use crate::{
     business::{Actor, Result},
     community::{
@@ -51,5 +50,14 @@ impl<R: HotRankingStore> Service<R> {
             actor.permission(school, "operation.hot-ranking.manage")?;
         }
         self.0.manage_hot_ranking(actor, school, command).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

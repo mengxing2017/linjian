@@ -2,6 +2,7 @@ use crate::{
     Body, PgPool, Request, SchoolFixtures, ServiceExt, StatusCode, Uuid, Value, approve_post,
     bootstrap, database, isolated, json, to_bytes,
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     business::{Page, SessionKind},
     community::domain::{content_preference::ContentTarget, hot_posts::HotPostsQuery},
@@ -32,13 +33,11 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         },
     );
     let owner = app
-        .identity
+        .managed_accounts
         .bootstrap("owner", "作者", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, author) = app
-        .identity
-        .0
+    let (_, author) = IdentityRepository(app.pool.clone())
         .session(
             owner,
             SessionKind::AdminBrowser,
@@ -62,18 +61,13 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .parse()
         .unwrap();
     let reader = app
-        .identity
+        .managed_accounts
         .bootstrap("reader", "读者", "test-password-at-least-12", false)
         .await
         .unwrap();
     sqlx::query("WITH u AS (INSERT INTO miniapp_users(account_id,nickname) VALUES($1,'读者') RETURNING account_id) INSERT INTO miniapp_identities(app_id,openid,account_id) SELECT 'fixture-app',account_id::text,account_id FROM u").bind(reader).execute(&pool).await.unwrap();
-    app.schools
-        .grant(&author, school, reader, "member")
-        .await
-        .unwrap();
-    let (token, viewer) = app
-        .identity
-        .0
+    app.grant(&author, school, reader, "member").await.unwrap();
+    let (token, viewer) = IdentityRepository(app.pool.clone())
         .session(reader, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -95,7 +89,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .await
         .unwrap();
     let asset: Uuid = image["id"].as_str().unwrap().parse().unwrap();
-    app.community.post(&author,school,Some(post),serde_json::from_value(json!({"revision":1,"title":"偏好测试","content":"帖子正文","image_asset_ids":[asset],"tags":[]})).unwrap()).await.unwrap();
+    app.community.post_commands.post(&author,school,Some(post),serde_json::from_value(json!({"revision":1,"title":"偏好测试","content":"帖子正文","image_asset_ids":[asset],"tags":[]})).unwrap()).await.unwrap();
     approve_post(&pool, &author, post).await;
     crate::assert_summary_equivalent(&app, &viewer, school, Page::default()).await;
     assert!(app.media.get(&viewer, school, asset).await.is_ok());
@@ -121,6 +115,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     }
     let unread_before = app
         .community
+        .notifications
         .notification_summary(&viewer, school)
         .await
         .unwrap()
@@ -148,6 +143,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .unwrap();
     assert!(
         app.community
+            .content_preferences
             .set_content_preference(&author, school, ContentTarget::Post, post, true)
             .await
             .is_err()
@@ -155,6 +151,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     for id in [root, reply] {
         for _ in 0..2 {
             app.community
+                .content_preferences
                 .set_content_preference(&viewer, school, ContentTarget::Comment, id, true)
                 .await
                 .unwrap();
@@ -162,11 +159,13 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     }
     let threads = app
         .community
+        .comments
         .comment_threads(&viewer, school, post, Page::default())
         .await
         .unwrap();
     let visible_notices = app
         .community
+        .notifications
         .notifications(&viewer, school, Page::default())
         .await
         .unwrap();
@@ -182,6 +181,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&viewer, school)
             .await
             .unwrap()
@@ -213,6 +213,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     assert!(!threads[0].to_string().contains("敏感"));
     let others = app
         .community
+        .comments
         .comment_threads(&author, school, post, Page::default())
         .await
         .unwrap();
@@ -220,6 +221,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     assert_eq!(others[0]["reply_count"], 2);
     let context = app
         .community
+        .comments
         .comment_context(&viewer, school, post, reply)
         .await
         .unwrap();
@@ -228,6 +230,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     assert!(!context.to_string().contains("敏感"));
     assert_eq!(
         app.community
+            .comments
             .comment_context(&viewer, school, post, leaf)
             .await
             .unwrap()["target_id"],
@@ -235,6 +238,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     let prefs = app
         .community
+        .content_preferences
         .content_preferences(&viewer, school, ContentTarget::Comment, Page::default())
         .await
         .unwrap();
@@ -254,6 +258,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .bind(school).bind(post).bind(reader).bind(pending_root).execute(&pool).await.unwrap();
     let pending_threads = app
         .community
+        .comments
         .comment_threads(&viewer, school, post, Page::default())
         .await
         .unwrap();
@@ -266,6 +271,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     assert_eq!(pending_thread["replies"].as_array().unwrap().len(), 2);
     assert_eq!(
         app.community
+            .comments
             .comment_replies(&viewer, school, pending_root, Page::default())
             .await
             .unwrap()
@@ -275,6 +281,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     let target = *later.last().unwrap();
     assert_eq!(
         app.community
+            .comments
             .comment_context(&viewer, school, post, target)
             .await
             .unwrap()["page"]["number"],
@@ -282,12 +289,14 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     for id in &later[..2] {
         app.community
+            .content_preferences
             .set_content_preference(&viewer, school, ContentTarget::Comment, *id, true)
             .await
             .unwrap();
     }
     let located = app
         .community
+        .comments
         .comment_context(&viewer, school, post, target)
         .await
         .unwrap();
@@ -296,19 +305,18 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     assert_eq!(located["replies"].as_array().unwrap().len(), 3);
     assert!(
         app.community
+            .content_preferences
             .set_content_preference(&viewer, Uuid::new_v4(), ContentTarget::Post, post, true)
             .await
             .is_err()
     );
     // An administrator's private reading preference must not hide moderation evidence.
     let manager_id = app
-        .identity
+        .managed_accounts
         .bootstrap("manager", "管理读者", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, manager) = app
-        .identity
-        .0
+    let (_, manager) = IdentityRepository(app.pool.clone())
         .session(
             manager_id,
             SessionKind::AdminBrowser,
@@ -317,15 +325,21 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .await
         .unwrap();
     app.community
+        .content_preferences
         .set_content_preference(&manager, school, ContentTarget::Comment, root, true)
         .await
         .unwrap();
     app.community
+        .content_preferences
         .set_content_preference(&manager, school, ContentTarget::Post, post, true)
         .await
         .unwrap();
     assert_eq!(
-        app.community.detail(&manager, school, post).await.unwrap()["state"],
+        app.community
+            .posts
+            .detail(&manager, school, post)
+            .await
+            .unwrap()["state"],
         "personally_hidden"
     );
     assert!(app.media.get(&manager, school, asset).await.is_ok());
@@ -337,12 +351,14 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     assert!(
         app.community
+            .post_management
             .management_detail(&manager, school, post)
             .await
             .is_ok()
     );
     assert!(
         app.community
+            .comments
             .comments(
                 &manager,
                 school,
@@ -359,6 +375,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     for _ in 0..2 {
         app.community
+            .content_preferences
             .set_content_preference(&viewer, school, ContentTarget::Post, post, true)
             .await
             .unwrap();
@@ -366,6 +383,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     assert!(app.media.get(&viewer, school, asset).await.is_err());
     let visible_notices = app
         .community
+        .notifications
         .notifications(&viewer, school, Page::default())
         .await
         .unwrap();
@@ -380,6 +398,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&viewer, school)
             .await
             .unwrap()
@@ -405,6 +424,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     let folded = app
         .community
+        .posts
         .posts(&viewer, school, Page::default())
         .await
         .unwrap();
@@ -424,6 +444,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     }
     assert!(
         app.community
+            .hot_posts
             .hot_posts(&viewer, school, HotPostsQuery::default())
             .await
             .unwrap()
@@ -432,6 +453,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     assert!(
         app.community
+            .comments
             .comments(&viewer, school, Some(post), Page::default())
             .await
             .unwrap()
@@ -439,13 +461,18 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     );
     assert!(
         app.community
+            .comments
             .comment_threads(&viewer, school, post, Page::default())
             .await
             .unwrap()
             .is_empty()
     );
     assert_eq!(
-        app.community.detail(&viewer, school, post).await.unwrap()["state"],
+        app.community
+            .posts
+            .detail(&viewer, school, post)
+            .await
+            .unwrap()["state"],
         "personally_hidden"
     );
     let pending = Uuid::new_v4();
@@ -556,16 +583,22 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
     assert_eq!(response.status(), StatusCode::OK);
     for _ in 0..2 {
         app.community
+            .content_preferences
             .set_content_preference(&viewer, school, ContentTarget::Post, post, false)
             .await
             .unwrap();
     }
     assert_eq!(
-        app.community.detail(&viewer, school, post).await.unwrap()["content"],
+        app.community
+            .posts
+            .detail(&viewer, school, post)
+            .await
+            .unwrap()["content"],
         "帖子正文"
     );
     assert_eq!(
         app.community
+            .notifications
             .notification_summary(&viewer, school)
             .await
             .unwrap()
@@ -589,6 +622,7 @@ async fn preferences_are_private_idempotent_and_cover_threads_quotes_detail_hot_
         .await
         .unwrap();
     app.community
+        .content_preferences
         .set_content_preference(&viewer, school, ContentTarget::Comment, reply, false)
         .await
         .unwrap();

@@ -8,6 +8,7 @@ pub(super) async fn comment_like(
 ) -> Result<ApiResponse> {
     let state = app
         .community
+        .comments
         .set_comment_like(&actor, school, comment, method == axum::http::Method::PUT)
         .await?;
     Ok(resource("comment-like-states", state))
@@ -22,7 +23,10 @@ pub(super) async fn comment_visibility(
     let v = input_document.decode::<crate::community::domain::SetCommentVisibility>("comments")?;
     Ok(resource(
         "comments",
-        a.community.comment_visibility(&actor, s, id, v).await?,
+        a.community
+            .comments
+            .comment_visibility(&actor, s, id, v)
+            .await?,
     ))
 }
 pub(super) async fn comments(
@@ -33,7 +37,10 @@ pub(super) async fn comments(
 ) -> Result<ApiResponse> {
     Ok(collection(
         "comments",
-        a.community.comments(&actor, s, Some(id), p.clone()).await?,
+        a.community
+            .comments
+            .comments(&actor, s, Some(id), p.clone())
+            .await?,
         &p,
     ))
 }
@@ -45,7 +52,10 @@ pub(super) async fn all_comments(
 ) -> Result<ApiResponse> {
     Ok(collection(
         "comments",
-        a.community.comments(&actor, s, None, p.clone()).await?,
+        a.community
+            .comments
+            .comments(&actor, s, None, p.clone())
+            .await?,
         &p,
     ))
 }
@@ -56,7 +66,11 @@ pub(super) async fn comment(
     input_document: Input,
 ) -> Result<ApiResponse> {
     let v = input_document.decode::<CommentInput>("comments")?;
-    let result = a.community.create_comment(&actor, s, id, v).await?;
+    let result = a
+        .community
+        .comments
+        .create_comment(&actor, s, id, v)
+        .await?;
     Ok(resource("comments", result))
 }
 pub(super) async fn delete_comment(
@@ -67,6 +81,7 @@ pub(super) async fn delete_comment(
 ) -> Result<ApiResponse> {
     let v = input_document.decode::<crate::community::domain::DeleteComment>("comments")?;
     a.community
+        .comments
         .delete_comment_with_reason(&actor, s, id, v.revision, v.reason)
         .await?;
     Ok(completed())
@@ -79,7 +94,10 @@ pub(super) async fn comment_detail(
 ) -> Result<ApiResponse> {
     Ok(resource(
         "comments",
-        app.community.comment_detail(&actor, school, id).await?,
+        app.community
+            .comments
+            .comment_detail(&actor, school, id)
+            .await?,
     ))
 }
 
@@ -92,6 +110,7 @@ pub(super) async fn comment_threads(
     Ok(collection(
         "comment-threads",
         app.community
+            .comments
             .comment_threads(&actor, school, post, page.clone())
             .await?,
         &page,
@@ -106,6 +125,7 @@ pub(super) async fn comment_replies(
     Ok(collection(
         "comments",
         app.community
+            .comments
             .comment_replies(&actor, school, root, page.clone())
             .await?,
         &page,
@@ -119,6 +139,7 @@ pub(super) async fn comment_context(
     Ok(super::content_preferences::reading_resource(
         "comment-contexts",
         app.community
+            .comments
             .comment_context(&actor, school, post, target)
             .await?,
     ))

@@ -1,4 +1,6 @@
 //! Published source-v2 wire and byte rules. No HTTP or database dependencies.
+pub mod school_binding;
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

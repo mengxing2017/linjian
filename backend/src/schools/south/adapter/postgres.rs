@@ -58,13 +58,47 @@ impl Repository {
     }
 }
 
-impl crate::schools::south::port::Store for Repository {
+impl crate::schools::south::port::ProfileStore for Repository {
+    type Files = crate::media::south::adapter::filesystem::Files;
     async fn require_active(&self, school: Uuid) -> Result<()> {
         Repository::require_active(self, school).await
     }
     async fn list(&self, a: &Actor) -> Result<Vec<Value>> {
         Repository::list(self, a).await
     }
+    async fn search_schools(
+        &self,
+        actor: &Actor,
+        query: &crate::schools::domain::profile::SchoolQuery,
+        platform: bool,
+    ) -> Result<Vec<Value>> {
+        Self::search_schools(self, actor, query, platform).await
+    }
+    async fn school_detail(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+    ) -> Result<crate::schools::domain::profile::SchoolView> {
+        Self::school_detail(self, actor, school).await
+    }
+    async fn branding(
+        &self,
+        school: Uuid,
+        slot: &str,
+        files: Self::Files,
+    ) -> Result<(String, Vec<u8>)> {
+        Self::branding(self, school, slot, files).await
+    }
+    async fn save_school(
+        &self,
+        actor: &Actor,
+        school: Option<Uuid>,
+        input: Value,
+    ) -> Result<crate::schools::domain::profile::SchoolView> {
+        Self::save_school(self, actor, school, input).await
+    }
+}
+impl crate::schools::south::port::MemberBindingStore for Repository {
     async fn bind(&self, a: &Actor, school: Uuid) -> Result<()> {
         Repository::bind(self, a, school).await
     }

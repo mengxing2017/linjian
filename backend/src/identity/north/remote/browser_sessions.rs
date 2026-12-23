@@ -44,7 +44,7 @@ async fn issue_captcha(
     struct Empty {}
     input.decode::<Empty>("admin-login-captchas")?;
     let value = app
-        .identity
+        .browser_sessions
         .issue_captcha(&origin, &client_address(connect, &headers))
         .await?;
     let id = value["id"].as_str().ok_or(Error::Unavailable)?.to_owned();
@@ -80,7 +80,7 @@ async fn login(
     let input = input_document.decode::<Login>("sessions")?;
     let origin = check_origin(&headers, &a)?;
     let (t, user) = a
-        .identity
+        .browser_sessions
         .login(input, &origin, &client_address(connect, &headers))
         .await?;
     let c = cookie(&t, !a.options.insecure_local_auth, 28800);
@@ -109,7 +109,7 @@ async fn logout(State(a): State<Application>, actor: Actor) -> Result<Response> 
     if !actor.is_admin_browser() {
         return Err(Error::Forbidden);
     }
-    a.identity.logout(&actor).await?;
+    a.browser_sessions.logout(&actor).await?;
     Ok((
         [(
             header::SET_COOKIE,

@@ -1,10 +1,6 @@
 use linjian_api::{
     business::{Actor, Result},
-    schools::{
-        domain::permissions::{CATALOG_VERSION, MemberQuery, Recommendation},
-        north::local::Service,
-        south::adapter::postgres::Repository,
-    },
+    schools::domain::permissions::{CATALOG_VERSION, MemberQuery, Recommendation},
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -20,10 +16,10 @@ pub(crate) trait SchoolFixtures {
     ) -> Result<()>;
     async fn members(&self, actor: &Actor, school: Uuid) -> Result<Vec<Value>>;
 }
-impl SchoolFixtures for Service<Repository> {
+impl SchoolFixtures for linjian_api::bootstrap::Application {
     async fn grant(&self, actor: &Actor, school: Uuid, target: Uuid, role: &str) -> Result<()> {
         actor.platform()?;
-        let mut transaction = self.0.0.begin().await?;
+        let mut transaction = self.pool.begin().await?;
         sqlx::query("INSERT INTO school_memberships(school_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT(school_id,account_id) DO UPDATE SET role=EXCLUDED.role").bind(school).bind(target).bind(role).execute(&mut *transaction).await?;
         sqlx::query(
             "DELETE FROM school_member_permission_overrides WHERE school_id=$1 AND account_id=$2",
@@ -43,23 +39,28 @@ impl SchoolFixtures for Service<Repository> {
         target: Uuid,
         enabled: bool,
     ) -> Result<()> {
-        let snapshot = self.member_permissions(actor, school, target).await?;
-        self.set_recommendation_permission(
-            actor,
-            school,
-            target,
-            Recommendation {
-                catalog_version: CATALOG_VERSION.into(),
-                expected_revision: snapshot["revision"].as_str().unwrap().into(),
-                effect: if enabled { "allow" } else { "inherit" }.into(),
-                reason: "测试配置推荐权限".into(),
-            },
-        )
-        .await?;
+        let snapshot = self
+            .school_permissions
+            .member_permissions(actor, school, target)
+            .await?;
+        self.school_permissions
+            .set_recommendation_permission(
+                actor,
+                school,
+                target,
+                Recommendation {
+                    catalog_version: CATALOG_VERSION.into(),
+                    expected_revision: snapshot["revision"].as_str().unwrap().into(),
+                    effect: if enabled { "allow" } else { "inherit" }.into(),
+                    reason: "测试配置推荐权限".into(),
+                },
+            )
+            .await?;
         Ok(())
     }
     async fn members(&self, actor: &Actor, school: Uuid) -> Result<Vec<Value>> {
-        self.management_members(actor, school, &MemberQuery::default(), false)
+        self.school_permissions
+            .management_members(actor, school, &MemberQuery::default(), false)
             .await
     }
 }

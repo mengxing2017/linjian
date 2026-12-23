@@ -1,4 +1,3 @@
-use super::Service;
 use crate::business::Actor;
 use crate::business::Result;
 use crate::business::require;
@@ -34,5 +33,14 @@ impl<R: InteractionStore> Service<R> {
         a.authorize(s, "member")?;
         let search = crate::community::domain::post_search::normalize(search)?;
         self.0.follows(a, s, search.as_deref()).await
+    }
+}
+
+#[derive(Clone)]
+pub struct Service<R>(R);
+
+impl<R> Service<R> {
+    pub fn new(store: R) -> Self {
+        Self(store)
     }
 }

@@ -57,15 +57,15 @@ pub(super) async fn export(
     Path((school, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response> {
     let result = app
-        .operations
+        .operation_services
         .execute(
             &actor,
             Some(school),
-            Command::Services(ServiceCommand::ReadReport {
+            ServiceCommand::ReadReport {
                 id,
                 export: true,
                 page: Page::default(),
-            }),
+            },
         )
         .await?;
     crate::resources::reports()
@@ -187,15 +187,15 @@ pub(super) async fn platform_export(
     Path(id): Path<Uuid>,
 ) -> Result<Response> {
     let result = app
-        .operations
+        .operation_services
         .execute(
             &actor,
             None,
-            Command::Services(ServiceCommand::ReadReport {
+            ServiceCommand::ReadReport {
                 id,
                 export: true,
                 page: Page::default(),
-            }),
+            },
         )
         .await?;
     crate::resources::reports()

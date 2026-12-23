@@ -129,9 +129,13 @@ async fn serve_inner(
         if !application.options.insecure_local_auth {
             return Err("development bootstrap requires LINJIAN_INSECURE_LOCAL_AUTH=true".into());
         }
-        if application.identity.0.account("admin").await?.is_none() {
+        if crate::identity::south::adapter::postgres::Repository(application.pool.clone())
+            .account("admin")
+            .await?
+            .is_none()
+        {
             application
-                .identity
+                .managed_accounts
                 .bootstrap("admin", "本地管理员", password, true)
                 .await?;
         }
@@ -159,9 +163,10 @@ async fn serve_inner(
         crate::community::south::adapter::postgres::Repository::new(application.pool.clone());
     let media_cleanup = application.media.0.clone();
     let onboarding_cleanup = application.onboarding.clone();
-    let direct_message_cleanup = application.direct_messages.clone();
-    let session_cleanup = application.identity.0.clone();
-    let lifecycle_cleanup = application.identity.0.clone();
+    let direct_message_cleanup = application.dm_retention.clone();
+    let session_cleanup =
+        crate::identity::south::adapter::postgres::Repository(application.pool.clone());
+    let lifecycle_cleanup = session_cleanup.clone();
     let lifecycle_task = tokio::spawn(async move {
         loop {
             for _ in 0..10 {
@@ -227,7 +232,7 @@ async fn serve_inner(
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     });
-    let verification_cleanup = application.verifications.clone();
+    let verification_cleanup = application.verification_maintenance.clone();
     let verification_task = tokio::spawn(async move {
         loop {
             if crate::resources::background_job(
@@ -305,8 +310,12 @@ async fn serve_inner(
     });
     let mut publication_tasks = Vec::new();
     for _ in 0..concurrency {
-        let publication =
-            crate::content_publication::north::local::Worker::new(application.pool.clone())?;
+        crate::content_publication::domain::Policy::from_env()?;
+        let publication = crate::content_publication::north::local::worker::Worker::new(
+            crate::content_publication::south::adapter::postgres::Repository(
+                application.pool.clone(),
+            ),
+        );
         let provider = crate::integrations::south::adapter::miniapp_http::Client::from_env(
             application.pool.clone(),
         )?;
@@ -330,28 +339,28 @@ async fn serve_inner(
             }
         }));
     }
-    let outbox_worker = crate::outbox::north::local::Worker::from_env(application.pool.clone())?;
+    let outbox_worker = crate::outbox::north::local::delivery_worker::Worker::new(
+        crate::outbox::south::adapter::postgres::Repository(application.pool.clone()),
+    );
     let outbox_task = tokio::spawn(async move {
         loop {
-            if let Some(worker) = &outbox_worker {
-                for _ in 0..20 {
-                    match crate::resources::background_job(
-                        crate::resources::BackgroundJob::Outbox,
-                        async {
-                            worker
-                                .run_once()
-                                .await
-                                .map_err(|_| crate::business::Error::Unavailable)
-                        },
-                    )
-                    .await
-                    {
-                        Ok(true) => {}
-                        Ok(false) => break,
-                        Err(_) => {
-                            tracing::warn!("forum outbox will retry; inspect persisted state");
-                            break;
-                        }
+            for _ in 0..20 {
+                match crate::resources::background_job(
+                    crate::resources::BackgroundJob::Outbox,
+                    async {
+                        outbox_worker
+                            .run_with(&crate::outbox::south::adapter::delivery::HttpTransport)
+                            .await
+                            .map_err(|_| crate::business::Error::Unavailable)
+                    },
+                )
+                .await
+                {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(_) => {
+                        tracing::warn!("forum outbox will retry; inspect persisted state");
+                        break;
                     }
                 }
             }

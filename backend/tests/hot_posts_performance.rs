@@ -2,6 +2,7 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
+use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
     bootstrap,
     business::SessionKind,
@@ -41,13 +42,11 @@ async fn hot_posts_capacity_and_query_plan() {
     database::migrate(&pool).await.unwrap();
     let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
     let root = app
-        .identity
+        .managed_accounts
         .bootstrap("root", "性能测试管理员", "test-password-at-least-12", true)
         .await
         .unwrap();
-    let (_, actor) = app
-        .identity
-        .0
+    let (_, actor) = IdentityRepository(app.pool.clone())
         .session(
             root,
             SessionKind::AdminBrowser,
@@ -116,9 +115,7 @@ async fn hot_posts_capacity_and_query_plan() {
     let cipher = PhoneCipher::new(&"12".repeat(32), "test-v1".into()).unwrap();
     sqlx::query("INSERT INTO miniapp_phone_bindings(account_id,status,phone_ciphertext,key_version,country_code,phone_last4,app_id,verified_at,notice_version,revision) VALUES($1,'verified',$2,'test-v1','86','8000','capacity-app',now(),'linjian-phone-v1',1)")
         .bind(reader).bind(cipher.encrypt(reader, "13800138000").unwrap()).execute(&pool).await.unwrap();
-    let (token, _) = app
-        .identity
-        .0
+    let (token, _) = IdentityRepository(app.pool.clone())
         .session(reader, SessionKind::Miniapp, None)
         .await
         .unwrap();
@@ -150,6 +147,7 @@ async fn hot_posts_capacity_and_query_plan() {
     let first = std::time::Instant::now();
     let initial = app
         .community
+        .hot_posts
         .hot_posts(&actor, school, HotPostsQuery::default())
         .await
         .unwrap();
@@ -161,6 +159,7 @@ async fn hot_posts_capacity_and_query_plan() {
     assert_eq!(initial.items[0].comment_count, 10010);
     assert!(
         app.community
+            .hot_posts
             .hot_posts(&actor, empty, HotPostsQuery::default())
             .await
             .unwrap()
@@ -190,6 +189,7 @@ async fn hot_posts_capacity_and_query_plan() {
         .unwrap();
     println!("{}", plan.join("\n"));
     app.community
+        .hot_posts
         .manage_hot_ranking(
             &actor,
             school,

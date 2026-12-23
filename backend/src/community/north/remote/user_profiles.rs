@@ -13,7 +13,11 @@ async fn profile(
     actor: Actor,
     Path((school, user)): Path<(Uuid, Uuid)>,
 ) -> Result<ApiResponse> {
-    let profile = app.community.user_profile(&actor, school, user).await?;
+    let profile = app
+        .community
+        .user_profiles
+        .user_profile(&actor, school, user)
+        .await?;
     let calculated_at = profile.calculated_at;
     let meta = serde_json::json!({"calculated_at":calculated_at,"verification_badges":profile.verification_badges});
     Ok(resource("community-user-profiles", profile).meta(meta))
@@ -35,6 +39,7 @@ async fn list(
     page.page_size = Some(page.page_size.unwrap_or(20));
     let rows = app
         .community
+        .user_profiles
         .user_profile_list(&actor, school, user, kind, page.clone())
         .await?;
     Ok(collection(resource_kind, rows, &page))
@@ -49,6 +54,7 @@ async fn preferences(
     Ok(resource(
         "community-user-profiles",
         app.community
+            .user_profiles
             .set_profile_preferences(&actor, school, input)
             .await?,
     ))

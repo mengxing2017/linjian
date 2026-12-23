@@ -1,6 +1,9 @@
 use crate::{
     business::{Actor, Error, Result, require},
-    statistics::{domain::*, south::port::StatisticsStore},
+    statistics::{
+        domain::*,
+        south::port::{ActivityStore, ReportStore},
+    },
 };
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
@@ -48,10 +51,13 @@ mod validate_activity;
 use coverage::coverage;
 use metrics::aggregate;
 
-impl StatisticsStore for Repository {
+impl ActivityStore for Repository {
     async fn validate_activity(&self, actor: &Actor, input: &ActivityInput) -> Result<()> {
         Repository::validate_activity(self, actor, input).await
     }
+}
+
+impl ReportStore for Repository {
     async fn report(&self, actor: &Actor, school: Option<Uuid>, query: Query) -> Result<Report> {
         Repository::report(self, actor, school, query).await
     }

@@ -94,7 +94,7 @@ async fn platform_service_migration_preserves_current_approved_versions_and_reti
         .parse::<Uuid>()
         .unwrap();
     let manager = app
-        .identity
+        .managed_accounts
         .bootstrap(
             "upgrade-manager",
             "学校管理员",
@@ -103,10 +103,7 @@ async fn platform_service_migration_preserves_current_approved_versions_and_reti
         )
         .await
         .unwrap();
-    app.schools
-        .grant(&root, school, manager, "admin")
-        .await
-        .unwrap();
+    app.grant(&root, school, manager, "admin").await.unwrap();
     sqlx::query("INSERT INTO school_member_permission_overrides(school_id,account_id,permission_key,effect,updated_by) VALUES($1,$2,'operation.shortcut.update','allow',$3)")
         .bind(school).bind(manager).bind(root.id).execute(&pool).await.unwrap();
     let mut version_ids = Vec::new();
