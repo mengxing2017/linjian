@@ -12,18 +12,6 @@ async fn service_cutover_preserves_statistics_and_archives_external_config_atomi
     let schema = format!("service_cutover_{}", Uuid::new_v4().simple());
     let pool = isolated(&admin, &schema).await;
     database::MIGRATOR.run_to(22, &pool).await.unwrap();
-    let app = bootstrap::build_application(pool.clone(), bootstrap::Options::local());
-    let root = actor(&app, "cutover-root").await;
-    app.schools
-        .create(
-            &root,
-            "迁移测试学校",
-            23.1,
-            113.3,
-            ["广东省", "广州市", "天河区"],
-        )
-        .await
-        .unwrap();
     sqlx::raw_sql(include_str!("service_cutover_fixture.sql"))
         .execute(&pool)
         .await

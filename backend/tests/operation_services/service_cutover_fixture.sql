@@ -1,3 +1,7 @@
+INSERT INTO accounts (id, username, display_name, platform_admin)
+VALUES ('10000000-0000-0000-0000-000000000007', 'cutover-root', '迁移管理员', true);
+INSERT INTO schools (id, name, latitude, longitude, province, city, area)
+VALUES ('10000000-0000-0000-0000-000000000008', '迁移测试学校', 23.1, 113.3, '广东省', '广州市', '天河区');
 INSERT INTO operation_partners VALUES ('10000000-0000-0000-0000-000000000001', 'partner', 'contact', true, 1);
 INSERT INTO operation_cooperations (id, partner_id, name, model, disclosure, channel_code, active)
 VALUES ('10000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 'project', 'sponsor', 'disclosure', 'channel', true);
