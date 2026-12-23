@@ -45,6 +45,6 @@
 
 所有统计配置使用 `LINJIAN_STATISTICS_*`，默认读并发 2、超时 15000 毫秒、有界队列 4096、每批 256、快照 600 秒，活跃事实保留至少 25 个月。统计采集和查询失败不阻断论坛业务。
 
-内容和注册无需覆盖确认配置。`ACTIVITY_COMPLETE_FROM` 使用 RFC3339 时间，在核实小程序已接入活跃采集后设置；未设置时，访问活跃不宣称完整覆盖。覆盖确认会持久化；改动配置不会自动删除此前的确认记录，错误确认需由运维修正记录并清理旧快照。
+内容和注册无需覆盖确认配置。新库若能确认启动采集前从未有真实小程序用户或访问记录，默认从 1970 年 1 月 1 日（UTC）计算空白期并按零计入，查询仍受活跃数据保留期限制；采集启动后以实际入库水位和故障记录为准。`LINJIAN_STATISTICS_ACTIVITY_COMPLETE_FROM` 是可选的人工确认配置（RFC3339 时间），用于已有用户且无法确认此前覆盖的场景。覆盖确认会持久化；改动配置不会自动删除此前的确认记录，错误确认需由运维修正记录并清理旧快照。
 
 开发数据库验证可运行 `devbox run -- cargo run --locked --manifest-path backend/Cargo.toml --example test_database`，它会新建临时 PostgreSQL，显式设置 `LINJIAN_TEST_DATABASE_URL` 执行既有 `make test-integration`，退出后停止并清理临时库。
