@@ -24,6 +24,14 @@ it('retains the accepted school receipt and retries refreshing without a second 
  expect(saved).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 4 }))
 })
 function mount(platform:boolean,existing?:School){render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><SchoolForm school={existing} platform={platform} onSaved={async()=>{}}/></QueryClientProvider>)}
+it.each([true, false])('shows miniapp image dimensions when editing a school (platform=%s)', platform => {
+ mount(platform, school)
+ for (const [label, dimensions] of [['图标', '288 × 288 px（1:1）'], ['头部背景图', '2048 × 768 px（8:3）']]) {
+  const field = screen.getByRole('combobox', { name: label }).closest('.school-profile-media') as HTMLElement
+  expect(within(field).getByText(`小程序推荐尺寸：${dimensions}。`, { exact: false })).toBeTruthy()
+  expect(within(field).getByText(/最大 5 MiB/)).toBeTruthy()
+ }
+})
 async function selectRegion() {
  const region = screen.getByLabelText('省份 / 城市 / 区域')
  fireEvent.mouseDown(region)
