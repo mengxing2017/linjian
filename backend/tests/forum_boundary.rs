@@ -75,6 +75,41 @@ async fn miniapp_reauthentication_validates_requests_without_a_feature_switch() 
         serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
     assert_eq!(body["errors"][0]["code"], "validation");
 }
+
+#[tokio::test]
+async fn miniapp_avatar_routes_keep_public_and_private_cache_policies() {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgresql://unused:unused@127.0.0.1:1/unused")
+        .unwrap();
+    let app = bootstrap::build_application(pool, bootstrap::Options::local());
+    let router = linjian_api::miniapp_users::north::remote::router().with_state(app);
+    let key = linjian_api::media::default_avatars::key(0).unwrap();
+    for (path, cache, status) in [
+        (
+            format!("/api/v1/miniapp/default-avatar-assets/{key}"),
+            "public, max-age=31536000, immutable",
+            StatusCode::OK,
+        ),
+        (
+            "/api/v1/miniapp/default-avatars".into(),
+            "private, no-store",
+            StatusCode::OK,
+        ),
+        (
+            format!("/api/v1/miniapp/avatar-assets/{}", uuid::Uuid::nil()),
+            "private, no-store",
+            StatusCode::UNAUTHORIZED,
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(response.headers()["cache-control"], cache);
+    }
+}
 #[tokio::test]
 async fn legal_and_onboarding_jsonapi_match_shared_fixtures() {
     use axum::response::IntoResponse;
