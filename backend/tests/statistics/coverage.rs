@@ -4,7 +4,9 @@ use crate::{
 };
 use linjian_api::identity::south::adapter::postgres::Repository as IdentityRepository;
 use linjian_api::{
-    business::SessionKind, miniapp_users::south::port::RegistrationStore, statistics::domain::Query,
+    business::SessionKind,
+    miniapp_users::south::port::RegistrationStore,
+    statistics::domain::{ActivityStatus, Query},
 };
 #[tokio::test]
 #[ignore = "requires an explicit isolated LINJIAN_TEST_DATABASE_URL"]
@@ -36,6 +38,53 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
         )
         .await
         .unwrap();
+    let activity_query = || Query {
+        view: Some("activity".into()),
+        period: Some("month".into()),
+        ..Default::default()
+    };
+    let empty = app
+        .statistics_reports
+        .report(&actor, None, activity_query())
+        .await
+        .unwrap();
+    assert_eq!(empty.summary.active_users, Some(0));
+    assert_eq!(empty.summary.registered_participants, Some(0));
+    assert_eq!(
+        empty.coverage.activity_status,
+        Some(ActivityStatus::Complete)
+    );
+    assert!(empty.coverage.reasons.is_empty());
+
+    let run_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO statistics_activity_runs(id,started_at,sealed_at,heartbeat_at) VALUES($1,now(),now(),now())")
+        .bind(run_id).execute(&pool).await.unwrap();
+    let collecting = app
+        .statistics_reports
+        .report(&actor, None, activity_query())
+        .await
+        .unwrap();
+    assert_eq!(collecting.summary.active_users, Some(0));
+    assert!(collecting.coverage.activity_until.is_some());
+
+    sqlx::query("UPDATE statistics_activity_runs SET failed=true WHERE id=$1")
+        .bind(run_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failed = app
+        .statistics_reports
+        .report(&actor, None, activity_query())
+        .await
+        .unwrap();
+    assert_eq!(failed.summary.active_users, None);
+    assert_eq!(failed.coverage.activity_status, Some(ActivityStatus::Gap));
+    sqlx::query("DELETE FROM statistics_activity_runs WHERE id=$1")
+        .bind(run_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
     // A freshly migrated empty database has complete zero counts, including
     // the part of each calendar period before installation and its comparison.
     for period in ["day", "month", "year"] {
@@ -212,6 +261,27 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     assert!(registration.summary.posts.is_none());
     assert!(!registration.buckets.is_empty());
     assert!(full.summary.active_users.is_none());
+    assert_eq!(
+        full.coverage.activity_status,
+        Some(ActivityStatus::Unverified)
+    );
+    sqlx::query("INSERT INTO statistics_activity_runs(id,started_at,sealed_at,heartbeat_at) VALUES($1,now(),now(),now())")
+        .bind(run_id).execute(&pool).await.unwrap();
+    let unverified = app
+        .statistics_reports
+        .report(&actor, None, activity_query())
+        .await
+        .unwrap();
+    assert_eq!(unverified.summary.active_users, None);
+    assert_eq!(
+        unverified.coverage.activity_status,
+        Some(ActivityStatus::Unverified)
+    );
+    sqlx::query("DELETE FROM statistics_activity_runs WHERE id=$1")
+        .bind(run_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     let single = app
         .statistics_reports
         .report(&actor, Some(s), Query::default())
@@ -372,10 +442,7 @@ async fn statistics_scope_registration_snapshot_and_activity_are_isolated() {
     assert_eq!(full.summary.active_users, Some(1));
     assert_eq!(full.summary.registered_participants, Some(1));
     assert_eq!(full.coverage.activity_until, Some(sealed));
-    assert_eq!(
-        full.coverage.activity_status,
-        Some(linjian_api::statistics::domain::ActivityStatus::Delayed)
-    );
+    assert_eq!(full.coverage.activity_status, Some(ActivityStatus::Delayed));
     assert!(sealed < full.window.actual_end_at);
     assert_eq!(
         full.schools
