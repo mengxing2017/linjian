@@ -302,3 +302,23 @@ impl Repository {
         Ok(())
     }
 }
+
+impl crate::identity::south::port::MiniappSessionStore for Repository {
+    async fn reauthenticate_miniapp(
+        &self,
+        input: &crate::identity::domain::miniapp::Reauthenticate,
+        app: &str,
+        openid: &str,
+    ) -> Result<Value> {
+        Repository::reauthenticate_miniapp(self, input, app, openid).await
+    }
+    async fn refresh_miniapp(
+        &self,
+        input: &crate::identity::domain::miniapp::Refresh,
+    ) -> Result<Value> {
+        Repository::refresh_miniapp(self, input).await
+    }
+    async fn logout_miniapp(&self, refresh: &str) -> Result<()> {
+        Repository::logout_miniapp(self, refresh).await
+    }
+}

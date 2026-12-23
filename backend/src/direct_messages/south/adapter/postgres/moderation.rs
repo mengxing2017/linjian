@@ -1,64 +1,7 @@
-use super::{
-    Operation, Repository, Tx, audit, cursor, decode_cursor, lock_accounts, miniapp, platform,
-};
-use crate::{
-    business::{Actor, Error, Result, require, text},
-    direct_messages::domain::{
-        ModerationQuery, ModerationView, ModeratorListQuery, Query, SettingsChange,
-    },
-};
+use super::*;
 use chrono::{DateTime, Utc};
-use serde_json::{Value, json};
-use uuid::Uuid;
 
-const SETTINGS_ID: Uuid = Uuid::from_u128(0x00000000000040008000000000000002);
 const SCHOOL_PERMISSION: &str = "content.direct_message.read";
-
-pub(super) async fn enabled(tx: &mut Tx<'_>, lock: bool) -> Result<bool> {
-    let query = if lock {
-        "SELECT enabled FROM dm_settings WHERE singleton FOR SHARE"
-    } else {
-        "SELECT enabled FROM dm_settings WHERE singleton"
-    };
-    Ok(sqlx::query_scalar(query).fetch_one(&mut **tx).await?)
-}
-
-async fn settings(tx: &mut Tx<'_>) -> Result<Value> {
-    Ok(sqlx::query_scalar("SELECT jsonb_build_object('enabled',enabled,'revision',revision,'changed_at',changed_at,'include_prior_history',include_prior_history) FROM dm_settings WHERE singleton")
-        .fetch_one(&mut **tx).await?)
-}
-
-async fn change_settings(tx: &mut Tx<'_>, actor: &Actor, change: SettingsChange) -> Result<Value> {
-    require(change.revision >= 0, "设置版本无效")?;
-    sqlx::query("SELECT singleton FROM dm_settings WHERE singleton FOR UPDATE")
-        .execute(&mut **tx)
-        .await?;
-    let previous = settings(tx).await?;
-    let include_history = change
-        .include_prior_history
-        .unwrap_or(previous["include_prior_history"] == true);
-    if previous["enabled"] == change.enabled && previous["include_prior_history"] == include_history
-    {
-        return Ok(previous);
-    }
-    if (change.enabled || change.include_prior_history.is_some())
-        && previous["revision"] != change.revision
-    {
-        return Err(Error::Conflict);
-    }
-    sqlx::query("UPDATE dm_settings SET enabled=$1,include_prior_history=$2,revision=revision+1,changed_at=CASE WHEN enabled<>$1 THEN clock_timestamp() ELSE changed_at END,changed_by=CASE WHEN enabled<>$1 THEN $3 ELSE changed_by END WHERE singleton")
-        .bind(change.enabled).bind(include_history).bind(actor.id).execute(&mut **tx).await?;
-    let current = settings(tx).await?;
-    audit(
-        tx,
-        actor,
-        "dm.settings.update",
-        SETTINGS_ID,
-        json!({"before":previous,"after":current}),
-    )
-    .await?;
-    Ok(current)
-}
 
 async fn authorize(tx: &mut Tx<'_>, actor: &Actor, school: Option<Uuid>) -> Result<()> {
     if let Some(school) = school {
@@ -308,69 +251,58 @@ async fn view(
     )
 }
 
-pub(super) async fn execute(
-    repo: &Repository,
-    actor: &Actor,
-    operation: Operation,
-) -> Result<Value> {
-    let mut tx = repo.0.begin().await?;
-    let result = match operation {
-        Operation::Availability => {
-            miniapp(&mut tx, actor).await?;
-            sqlx::query_scalar("SELECT jsonb_build_object('enabled',enabled,'revision',revision) FROM dm_settings WHERE singleton").fetch_one(&mut *tx).await?
-        }
-        Operation::Settings => {
-            platform(&mut tx, actor, None).await?;
-            settings(&mut tx).await?
-        }
-        Operation::ChangeSettings(change) => {
-            platform(&mut tx, actor, None).await?;
-            change_settings(&mut tx, actor, change).await?
-        }
-        Operation::Moderators(filter) => {
-            platform(&mut tx, actor, None).await?;
-            moderators(&mut tx, actor, filter).await?
-        }
-        Operation::Moderator(account) => {
-            platform(&mut tx, actor, None).await?;
-            json!({"id":account,"can_view":is_moderator(&mut tx, account).await?})
-        }
-        Operation::SetModerator(account, grant) => {
-            lock_accounts(&mut tx, vec![actor.id, account]).await?;
-            platform(&mut tx, actor, None).await?;
-            let was = is_moderator(&mut tx, account).await?;
-            if was != grant.can_view {
-                if grant.can_view {
-                    let changed = sqlx::query("INSERT INTO dm_moderators(account_id) SELECT id FROM accounts WHERE id=$1 AND active AND lifecycle_state='active' AND platform_admin")
-                        .bind(account).execute(&mut *tx).await?;
-                    require(changed.rows_affected() == 1, "目标不是有效的平台管理员")?;
-                } else {
-                    sqlx::query("DELETE FROM dm_moderators WHERE account_id=$1")
-                        .bind(account)
-                        .execute(&mut *tx)
-                        .await?;
-                }
-                audit(
-                    &mut tx,
-                    actor,
-                    "dm.moderation.grant",
-                    account,
-                    json!({"before":was,"after":grant.can_view}),
-                )
-                .await?;
+impl ModeratorAccessStore for Repository {
+    async fn moderator_access(
+        &self,
+        actor: &Actor,
+        command: ModeratorAccessCommand,
+    ) -> Result<Value> {
+        let mut tx = self.0.begin().await?;
+        let result = match command {
+            ModeratorAccessCommand::Moderators(filter) => {
+                platform(&mut tx, actor, None).await?;
+                moderators(&mut tx, actor, filter).await?
             }
-            json!({"id":account,"can_view":grant.can_view})
-        }
-        Operation::ModerationList(scope, filter) => {
-            authorize(&mut tx, actor, scope).await?;
-            list(&mut tx, actor, scope, filter).await?
-        }
-        Operation::ModerationView(scope, id, input) => {
-            authorize(&mut tx, actor, scope).await?;
-            view(&mut tx, actor, scope, id, input).await?
-        }
-        _ => unreachable!("unsupported moderation operation"),
-    };
-    tx.commit().await?;
-    Ok(result)
+            ModeratorAccessCommand::Moderator(account) => {
+                platform(&mut tx, actor, None).await?;
+                json!({"id":account,"can_view":is_moderator(&mut tx, account).await?})
+            }
+            ModeratorAccessCommand::SetModerator(account, grant) => {
+                lock_accounts(&mut tx, vec![actor.id, account]).await?;
+                platform(&mut tx, actor, None).await?;
+                let was = is_moderator(&mut tx, account).await?;
+                if was != grant.can_view {
+                    if grant.can_view {
+                        let changed = sqlx::query("INSERT INTO dm_moderators(account_id) SELECT id FROM accounts WHERE id=$1 AND active AND lifecycle_state='active' AND platform_admin")
+                        .bind(account).execute(&mut *tx).await?;
+                        require(changed.rows_affected() == 1, "目标不是有效的平台管理员")?;
+                    } else {
+                        sqlx::query("DELETE FROM dm_moderators WHERE account_id=$1")
+                            .bind(account)
+                            .execute(&mut *tx)
+                            .await?;
+                    }
+                    audit(
+                        &mut tx,
+                        actor,
+                        "dm.moderation.grant",
+                        account,
+                        json!({"before":was,"after":grant.can_view}),
+                    )
+                    .await?;
+                }
+                json!({"id":account,"can_view":grant.can_view})
+            }
+            ModeratorAccessCommand::ModerationList(scope, filter) => {
+                authorize(&mut tx, actor, scope).await?;
+                list(&mut tx, actor, scope, filter).await?
+            }
+            ModeratorAccessCommand::ModerationView(scope, id, input) => {
+                authorize(&mut tx, actor, scope).await?;
+                view(&mut tx, actor, scope, id, input).await?
+            }
+        };
+        tx.commit().await?;
+        Ok(result)
+    }
 }

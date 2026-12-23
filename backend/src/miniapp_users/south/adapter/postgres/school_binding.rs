@@ -1,4 +1,8 @@
-use crate::business::{Actor, Error, Result};
+use super::{Repository, audit, lock_user};
+use crate::{
+    business::{Actor, Error, Result},
+    miniapp_users::domain::{SchoolInput, reason},
+};
 use serde_json::json;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -113,4 +117,35 @@ pub async fn change(
     )
     .await?;
     Ok(())
+}
+
+impl Repository {
+    pub async fn school(&self, a: &Actor, id: Uuid, v: SchoolInput) -> Result<()> {
+        a.platform()?;
+        let reason = reason(&v.reason)?;
+        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        lock_accounts(&mut tx, a, id).await?;
+        platform_session(&mut tx, a).await?;
+        let (old, _, revision) = lock_user(&mut tx, id).await?;
+        if revision != v.revision {
+            return Err(Error::Conflict);
+        }
+        validate_target(&mut tx, id, old, v.school_id).await?;
+        if old == Some(v.school_id) {
+            tx.commit().await?;
+            return Ok(());
+        }
+        change(&mut tx, a, id, old, v.school_id).await?;
+        audit(
+            &mut tx,
+            a,
+            old,
+            id,
+            "miniapp_user.school",
+            json!({"from":old,"to":v.school_id,"reason":reason}),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
 }

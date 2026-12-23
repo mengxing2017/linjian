@@ -5,7 +5,10 @@ use crate::{
         domain::registration::{
             self, NICKNAME_ATTEMPTS, RegistrationSettings, RegistrationSettingsInput,
         },
-        south::port::{NicknameRandom, RegistrationSettingsStore},
+        south::{
+            adapter::registration_random::RegistrationRandom,
+            port::{NicknameRandom, RegistrationSettingsStore, RegistrationStore},
+        },
     },
 };
 use serde_json::json;
@@ -173,5 +176,12 @@ impl RegistrationSettingsStore for Repository {
         let result = serde_json::from_value(value).map_err(|_| Error::Unavailable)?;
         tx.commit().await?;
         Ok(result)
+    }
+}
+
+impl RegistrationStore for Repository {
+    async fn register(&self, app: &str, openid: &str) -> Result<Uuid> {
+        self.register_with_random(app, openid, RegistrationRandom::new)
+            .await
     }
 }

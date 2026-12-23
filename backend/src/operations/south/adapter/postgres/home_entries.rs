@@ -18,6 +18,70 @@ fn inherit_tones(input: &mut Config, before: &Config) {
     }
 }
 
+impl HomeEntryStore for Repository {
+    async fn run_home_entries(
+        &self,
+        a: &Actor,
+        s: Option<Uuid>,
+        c: crate::operations::domain::home_entries::Command,
+    ) -> Result<Value> {
+        let mut tx = if c.is_read() {
+            read_transaction(&self.0).await?
+        } else {
+            crate::media::south::adapter::lifecycle::begin(&self.0).await?
+        };
+        let result = execute(&mut tx, a, s, c).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn home_entries_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        revision: i64,
+    ) -> Result<Media> {
+        self.download(actor, school, MediaRequest::HomeEntry { id, revision })
+            .await
+    }
+    async fn post_options(
+        &self,
+        a: &Actor,
+        s: Option<Uuid>,
+        page: crate::business::Page,
+        context: String,
+    ) -> Result<Value> {
+        let mut tx = read_transaction(&self.0).await?;
+        let result = {
+            let school = school(s)?;
+            match context.as_str() {
+                crate::schools::domain::permissions::HOME_ENTRY_READ_CONTEXT => {
+                    preview::platform_school_read(&mut tx, a, school).await?;
+                }
+                "operation.banner.create"
+                | "operation.banner.update"
+                | "operation.popup.create"
+                | "operation.popup.update" => {
+                    auth_read(&mut tx, a, s, &context).await?;
+                }
+                _ => return Err(Error::Forbidden),
+            }
+            let (limit, offset) = page.fetch_bounds()?;
+            let rows: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'title',title,'content',content,'images',linjian_post_image_urls(id)) FROM posts WHERE school_id=$1 AND linjian_post_public(posts) AND (title ILIKE $2 OR content ILIKE $2) ORDER BY created_at DESC,id LIMIT $3 OFFSET $4").bind(school).bind(format!("%{}%",page.search.as_deref().unwrap_or(""))).bind(limit).bind(offset).fetch_all(&mut *tx).await?;
+            let rows: Vec<Value> = rows
+                .into_iter()
+                .map(|row| {
+                    let post = crate::community::domain::post_text::project(row);
+                    json!({"id":post["id"],"display_label":post["display_label"]})
+                })
+                .collect();
+            json!(rows)
+        };
+        tx.commit().await?;
+        Ok(result)
+    }
+}
+
 pub(super) async fn config(tx: &mut Transaction<'_, Postgres>, school: Uuid) -> Result<Config> {
     let Some((revision, autoplay, interval_seconds, rows)) = sqlx::query_as::<_,(i64,bool,i16,sqlx::types::Json<Vec<Value>>)>("SELECT c.revision,c.autoplay,c.interval_seconds,COALESCE((SELECT jsonb_agg(i.item ORDER BY i.sort_order) FROM operation_home_entry_items i WHERE i.school_id=c.school_id),'[]'::jsonb) FROM operation_home_entry_configs c WHERE c.school_id=$1")
         .bind(school).fetch_optional(&mut **tx).await? else { return Ok(Config::default()); };

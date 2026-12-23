@@ -114,3 +114,92 @@ impl Repository {
         Ok(metadata)
     }
 }
+
+pub(super) async fn check_image(
+    tx: &mut Transaction<'_, Postgres>,
+    s: Option<Uuid>,
+    id: Uuid,
+) -> Result<()> {
+    sqlx::query("SELECT id FROM operational_media WHERE id=$1 AND school_id IS NOT DISTINCT FROM $2 FOR SHARE").bind(id).bind(s).fetch_optional(&mut **tx).await?.ok_or(Error::Forbidden)?;
+    Ok(())
+}
+pub(super) async fn check_qr(
+    tx: &mut Transaction<'_, Postgres>,
+    files: &crate::media::south::adapter::filesystem::Files,
+    scope: Option<Uuid>,
+    asset: Uuid,
+) -> Result<()> {
+    let row = sqlx::query("SELECT f.sha256,f.size_bytes,f.store_id FROM file_assets f JOIN operational_media m ON m.id=f.id WHERE f.id=$1 AND f.state='ready' AND f.purpose='operation_artwork' AND f.school_id IS NOT DISTINCT FROM $2 AND m.school_id IS NOT DISTINCT FROM $2 FOR SHARE OF f,m")
+        .bind(asset).bind(scope).fetch_optional(&mut **tx).await?.ok_or(Error::Forbidden)?;
+    let size: i64 = row.get("size_bytes");
+    require(
+        size > 0 && size <= crate::media::domain::qr::MAX_BYTES as i64,
+        "二维码图片不能超过 512 KiB",
+    )?;
+    let bytes = files
+        .read(row.get("store_id"), asset, size, row.get("sha256"))
+        .await?;
+    files.validate_qr(bytes).await
+}
+
+#[derive(Clone)]
+pub(super) enum MediaRequest {
+    HomePopup {
+        id: Uuid,
+        revision: i64,
+    },
+    HomeEntry {
+        id: Uuid,
+        revision: i64,
+    },
+    Published(Uuid),
+    Service {
+        id: Uuid,
+        asset: Uuid,
+        version: Option<Uuid>,
+        channel: Option<String>,
+    },
+    Customer(String),
+    Resource(Uuid),
+    Feedback {
+        case: Uuid,
+        media: Uuid,
+    },
+}
+
+impl Repository {
+    pub(super) async fn download(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        request: MediaRequest,
+    ) -> Result<crate::operations::domain::Media> {
+        let started = std::time::Instant::now();
+        let metadata = self.download_metadata(actor, school, &request).await?;
+        let bytes = self
+            .1
+            .read(metadata.1, metadata.0, metadata.2, metadata.3.clone())
+            .await?;
+        if self.download_metadata(actor, school, &request).await? != metadata {
+            return Err(Error::NotFound);
+        }
+        tracing::debug!(
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            size_bytes = bytes.len(),
+            "operations media download"
+        );
+        Ok(crate::operations::domain::Media {
+            mime: metadata.4,
+            bytes,
+        })
+    }
+    pub(crate) async fn published_resource_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+    ) -> Result<Media> {
+        self.download(actor, school, MediaRequest::Published(id))
+            .await
+    }
+}

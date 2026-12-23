@@ -202,3 +202,111 @@ impl Repository {
         Ok(())
     }
 }
+
+impl Repository {
+    pub async fn create(
+        &self,
+        username: &str,
+        name: &str,
+        password: &str,
+        admin: bool,
+    ) -> Result<Uuid> {
+        let id = Uuid::now_v7();
+        sqlx::query("INSERT INTO accounts(id,username,display_name,password_hash,platform_admin) VALUES($1,$2,$3,$4,$5)").bind(id).bind(username).bind(name).bind(password).bind(admin).execute(&self.0).await?;
+        Ok(id)
+    }
+    pub async fn update(&self, actor: &Actor, id: Uuid, name: &str, active: bool) -> Result<()> {
+        let mut tx = self.managed_account_transaction(actor).await?;
+        let n = sqlx::query(
+            "UPDATE accounts SET display_name=$2,active=$3 WHERE id=$1 AND NOT platform_admin AND (password_hash IS NOT NULL)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(active)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if n == 0 {
+            return Err(Error::Forbidden);
+        }
+        Self::revoke_account_in(&mut tx, id, "account_updated").await?;
+        sqlx::query("DELETE FROM sessions WHERE account_id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO audit_events(id,actor_id,action,object_id) VALUES($1,$2,'account.update',$3)").bind(Uuid::now_v7()).bind(actor.id).bind(id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn reset_password(&self, actor: &Actor, id: Uuid, password: &str) -> Result<()> {
+        let mut tx = self.managed_account_transaction(actor).await?;
+        let changed=sqlx::query("UPDATE accounts SET password_hash=$2 WHERE id=$1 AND (password_hash IS NOT NULL OR platform_admin)")
+            .bind(id)
+            .bind(password)
+            .execute(&mut *tx)
+            .await?.rows_affected();
+        if changed == 0 {
+            return Err(Error::NotFound);
+        }
+        Self::revoke_account_in(&mut tx, id, "password_reset").await?;
+        sqlx::query("DELETE FROM sessions WHERE account_id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn profile(&self, id: Uuid, name: &str) -> Result<Value> {
+        sqlx::query("UPDATE accounts SET display_name=$2 WHERE id=$1")
+            .bind(id)
+            .bind(name)
+            .execute(&self.0)
+            .await?;
+        Ok(json!({"display_name":name}))
+    }
+}
+
+impl crate::identity::south::port::ManagedAccountStore for Repository {
+    async fn create(
+        &self,
+        username: &str,
+        name: &str,
+        password: &str,
+        admin: bool,
+    ) -> Result<Uuid> {
+        Repository::create(self, username, name, password, admin).await
+    }
+    async fn create_managed(
+        &self,
+        actor: &Actor,
+        username: &str,
+        name: &str,
+        password: &str,
+        platform_admin: bool,
+    ) -> Result<Value> {
+        Repository::create_managed(self, actor, username, name, password, platform_admin).await
+    }
+    async fn delete_platform_admin(&self, actor: &Actor, id: Uuid) -> Result<()> {
+        Repository::delete_platform_admin(self, actor, id).await
+    }
+    async fn set_platform_admin_active(
+        &self,
+        actor: &Actor,
+        target: Uuid,
+        active: bool,
+    ) -> Result<()> {
+        Repository::set_platform_admin_active(self, actor, target, active).await
+    }
+    async fn list(&self, actor: Uuid) -> Result<Vec<Value>> {
+        Repository::list(self, actor).await
+    }
+    async fn update(&self, actor: &Actor, id: Uuid, name: &str, active: bool) -> Result<()> {
+        Repository::update(self, actor, id, name, active).await
+    }
+    async fn reset_password(&self, actor: &Actor, id: Uuid, password: &str) -> Result<()> {
+        Repository::reset_password(self, actor, id, password).await
+    }
+    async fn profile(&self, id: Uuid, name: &str) -> Result<Value> {
+        Repository::profile(self, id, name).await
+    }
+}

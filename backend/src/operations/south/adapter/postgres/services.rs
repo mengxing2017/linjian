@@ -20,6 +20,45 @@ struct CommandContext<'scope, 'connection> {
     actor: &'scope Actor,
     scope: Option<Uuid>,
 }
+
+impl ServiceCatalogStore for Repository {
+    async fn run_services(
+        &self,
+        a: &Actor,
+        s: Option<Uuid>,
+        c: crate::operations::domain::services::ServiceCommand,
+    ) -> Result<Value> {
+        let mut tx = if read_command(&c) {
+            read_transaction(&self.0).await?
+        } else {
+            crate::media::south::adapter::lifecycle::begin(&self.0).await?
+        };
+        let result = execute(&mut tx, a, s, c).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn services_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        asset: Uuid,
+        version: Option<Uuid>,
+        channel: Option<String>,
+    ) -> Result<Media> {
+        self.download(
+            actor,
+            school,
+            MediaRequest::Service {
+                id,
+                asset,
+                version,
+                channel,
+            },
+        )
+        .await
+    }
+}
 pub(super) fn read_command(command: &ServiceCommand) -> bool {
     matches!(
         command,

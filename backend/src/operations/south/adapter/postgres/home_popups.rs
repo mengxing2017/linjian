@@ -25,6 +25,34 @@ fn view() -> String {
     )
 }
 
+impl HomePopupStore for Repository {
+    async fn run_home_popups(
+        &self,
+        a: &Actor,
+        s: Option<Uuid>,
+        c: crate::operations::domain::home_popups::Command,
+    ) -> Result<Value> {
+        let mut tx = if c.is_read() {
+            read_transaction(&self.0).await?
+        } else {
+            crate::media::south::adapter::lifecycle::begin(&self.0).await?
+        };
+        let result = execute(&mut tx, &self.1, a, s, c).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn home_popups_image(
+        &self,
+        actor: &Actor,
+        school: Uuid,
+        id: Uuid,
+        revision: i64,
+    ) -> Result<Media> {
+        self.download(actor, school, MediaRequest::HomePopup { id, revision })
+            .await
+    }
+}
+
 async fn access(
     tx: &mut Transaction<'_, Postgres>,
     actor: &Actor,

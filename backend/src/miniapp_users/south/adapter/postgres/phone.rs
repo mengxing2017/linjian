@@ -1,9 +1,13 @@
 use super::{Repository, audit, guard_session, lock_user};
 use crate::{
-    business::{Actor, Error, Result, hash},
+    business::{Actor, Error, Result, hash, require},
     miniapp_users::{
-        domain::phone::{BindPhoneInput, PhoneBinding, VerifiedPhone},
-        south::port::{PhoneBindingStore, PhoneReservation},
+        domain::{
+            MobileInput, UserView, masked, mobile,
+            phone::{BindPhoneInput, PhoneBinding, VerifiedPhone},
+            reason,
+        },
+        south::port::{PhoneBindingStore, PhoneReservation, ProfileStore},
     },
 };
 use serde_json::json;
@@ -174,4 +178,72 @@ pub async fn require_verified(tx: &mut Transaction<'_, Postgres>, actor: &Actor)
     let verified: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM miniapp_phone_bindings WHERE account_id=$1 AND status='verified')")
         .bind(actor.id).fetch_one(&mut **tx).await?;
     crate::miniapp_users::domain::phone::require_phone(actor, verified)
+}
+
+impl Repository {
+    pub async fn mobile(
+        &self,
+        a: &Actor,
+        id: Uuid,
+        v: MobileInput,
+        admin: bool,
+    ) -> Result<UserView> {
+        if admin {
+            a.platform()?;
+        } else {
+            require(!a.is_admin_browser() && a.id == id, "请使用本人小程序身份")?;
+            require(v.reason.is_none(), "登记不接受管理字段")?;
+        }
+        let value = mobile(&v.mobile)?;
+        let reason = if admin {
+            Some(reason(v.reason.as_deref().unwrap_or(""))?)
+        } else {
+            None
+        };
+        let mut tx = crate::media::south::adapter::lifecycle::begin(&self.0).await?;
+        let (school, status, revision) = lock_user(&mut tx, id).await?;
+        if !admin && status != "normal" {
+            return Err(Error::MiniappBanned);
+        }
+        if !admin {
+            guard_session(&mut tx, a).await?;
+        }
+        let old: Option<String> =
+            sqlx::query_scalar("SELECT mobile FROM miniapp_users WHERE account_id=$1")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if old.as_deref() == Some(value.as_str())
+            && (revision == v.revision || (!admin && revision == v.revision + 1))
+        {
+            tx.commit().await?;
+            return self.own(id).await;
+        }
+        if revision != v.revision || (!admin && old.is_some()) {
+            return Err(Error::Conflict);
+        }
+        sqlx::query("UPDATE miniapp_users SET mobile=$2,mobile_source=$3,mobile_updated_at=now(),revision=revision+1,updated_at=now() WHERE account_id=$1").bind(id).bind(&value).bind(if admin{"admin_corrected"}else{"user_declared"}).execute(&mut *tx).await?;
+        audit(
+            &mut tx,
+            a,
+            school,
+            id,
+            "miniapp_user.mobile",
+            json!({"from":masked(old.as_deref()),"to":masked(Some(&value)),"reason":reason}),
+        )
+        .await?;
+        tx.commit().await?;
+        self.own(id).await
+    }
+
+    pub async fn cleanup(&self) -> Result<()> {
+        sqlx::query(
+            "DELETE FROM miniapp_phone_binding_requests WHERE created_at<now()-interval '24 hours'",
+        )
+        .execute(&self.0)
+        .await?;
+        sqlx::query("DELETE FROM audit_events WHERE action IN ('miniapp_user.phone_verified','miniapp_user.phone_revoked') AND created_at<now()-interval '180 days'")
+            .execute(&self.0).await?;
+        Ok(())
+    }
 }
