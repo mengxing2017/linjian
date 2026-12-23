@@ -43,6 +43,6 @@
 
 首次资料设置与系统头像通过后续 forward-only migration 增量发布，不能修改已执行的基线。先部署迁移、默认资源及新后端，再发布小程序和需要更新头像地址允许规则的 Web。旧客户端首次注册缺少昵称时需升级，已完成用户正常登录不受必填资料影响；不回填或覆盖旧用户资料。
 
-法律文件纳入 `backend/migrations/0001_identity_schools_settings.sql`，入驻记录纳入 `0004_miniapp.sql`，默认文件目录纳入 `0010_initial_data.sql`，仅从空库初始化。不提供旧 `/api/v1/auth/miniapp` 别名，不回填确认、不设 legacy 豁免；重复执行已完成的基线不会删除会话或入驻上下文。没有本链路完成标记的账号下次登录均按首次入驻处理。API、Web、contract 和小程序须同步发布，旧版小程序须升级，不可通过回滚旧登录通道绕过确认。
+法律文件纳入 `backend/migrations/0002_schools_site_legal.sql`，入驻记录纳入 `0004_miniapp_lifecycle.sql`，默认文件目录纳入 `0014_initial_data.sql`，仅从空库初始化。不提供旧 `/api/v1/auth/miniapp` 别名，不回填确认、不设 legacy 豁免；重复执行已完成的基线不会删除会话或入驻上下文。没有本链路完成标记的账号下次登录均按首次入驻处理。API、Web、contract 和小程序须同步发布，旧版小程序须升级，不可通过回滚旧登录通道绕过确认。
 
 自动测试涵盖公开读取、权限、正文校验、版本冲突、勾选与绑定、无配置、取消、默认头像稳定性、首次资料原子保存、头像归属与限定上传、幂等恢复和业务页守卫。数据库测试只使用明确提供的 `LINJIAN_TEST_DATABASE_URL`；`backend/examples/test_database.rs` 可启动独立临时 PostgreSQL 运行完整集成测试，不连接生产库。微信真实 code、开发者工具页面跳转与真机复选框/阅读返回交互仍需上线前人工验收。正文、确认和备份的运营留存期限尚需确定，当前不自动删除历史确认依据。

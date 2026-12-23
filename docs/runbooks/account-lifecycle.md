@@ -10,7 +10,7 @@
 
 ## 配置与部署
 
-账号生命周期及注销任务纳入 `0001_identity_schools_settings.sql`，身份禁令纳入 `0004_miniapp.sql`，校验函数与触发器纳入 `0009_functions_triggers.sql`；按 `backend/migrations/README.md` 从空库初始化。先部署后端和数据库，再发布 Web、小程序；已有会话不能绕过服务端生命周期检查。小程序的客服按钮需开通微信客服能力，不能把按钮存在当作已完成人工受理系统。
+账号生命周期及注销任务纳入 `0001_identity.sql`，身份禁令纳入 `0004_miniapp_lifecycle.sql`，校验函数与触发器纳入 `0011_identity_school_media_rules.sql`；按 `backend/migrations/README.md` 从空库初始化。先部署后端和数据库，再发布 Web、小程序；已有会话不能绕过服务端生命周期检查。小程序的客服按钮需开通微信客服能力，不能把按钮存在当作已完成人工受理系统。
 
 `LINJIAN_IDENTITY_FINGERPRINT_KEYS` 仅由后端读取，只接受一个独立的 64 位十六进制随机密钥，使用 `openssl rand -hex 32` 生成；不接受 JSON 对象或多个密钥。指纹存储版本固定为 `v1`。通过密钥管理设施注入，不使用手机号密钥、来源密钥或前端变量。Compose 已透传此变量。在 `.env` 或容器管理面板中配置如下（替换占位内容，不要原样使用）：
 

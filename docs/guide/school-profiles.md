@@ -37,7 +37,7 @@
 
 ## 迁移与接口
 
-学校资料纳入空库基线 `backend/migrations/0001_identity_schools_settings.sql`，已部署基线后的结构变更追加 forward-only migration。API 启动沿用现有迁移机制；部署应同步更新 API、Web 和小程序。
+学校资料纳入空库基线 `backend/migrations/0002_schools_site_legal.sql`，已部署基线后的结构变更追加 forward-only migration。API 启动沿用现有迁移机制；部署应同步更新 API、Web 和小程序。
 
 学校经纬度在空库基线中直接设置为 NOT NULL，同时保留范围校验；不再创建历史空坐标兼容约束，不跳过迁移版本。所有学校（含隐藏学校）新增及更新均须具备完整坐标。统一通过标准 `database::migrate` 执行分类基线；若存在多校区，先确定代表点，首期不建多校区模型。
 

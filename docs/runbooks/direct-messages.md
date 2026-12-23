@@ -2,9 +2,9 @@
 
 ## 部署
 
-执行本项目 `backend/migrations/0017_direct_messages.sql` 对应的 forward-only 迁移；不修改基线，不接入其他项目数据库或发送系统。官方身份固定 UUID `00000000-0000-4000-8000-000000000001`，没有账号密码或小程序登录身份。管理号接待、举报审核均默认未授权，由现有平台管理员在 Web“管理号私信”显式配置。
+私信结构纳入 `backend/migrations/0006_direct_messages.sql`，规则位于 `0012_community_messaging_rules.sql`；不接入其他项目数据库或发送系统。官方身份固定 UUID `00000000-0000-4000-8000-000000000001`，没有账号密码或小程序登录身份。管理号接待、举报审核均默认未授权，由现有平台管理员在 Web“管理号私信”显式配置。
 
-私信监管上线应用 `backend/migrations/0044_direct_message_moderation.sql`。全站私信初始化为开启，平台和学校查阅授权默认关闭，上线前正文默认不纳入监管查阅。所有私信服务实例部署至支持开关的版本后，再开放 Web 设置。关闭后需要回退至早于此迁移的应用版本时，先在入口层阻断受控私信接口，再执行回退。
+私信监管直接纳入空库基线。全站私信初始化为开启，平台和学校查阅授权默认关闭，上线前正文默认不纳入监管查阅。所有私信服务实例部署至支持开关的版本后，再开放 Web 设置。关闭后需要回退至早于此迁移的应用版本时，先在入口层阻断受控私信接口，再执行回退。
 
 契约见 `api-contract/direct-messages.openapi.yaml`，TypeScript 公开入口为 `@linjian/api-contract/direct-messages`。后台 GET 也校验登录来源：有 Origin 时必须匹配；浏览器同源 GET 不自动携带 Origin 时，仅接受 `Sec-Fetch-Site: same-origin`、匹配的 Referer 来源及当前 CSRF 三项同时成立。写操作沿用 Cookie、Origin、CSRF，不要使用小程序 bearer 冒充后台身份。
 

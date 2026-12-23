@@ -98,7 +98,7 @@
 
 ## 发布与故障恢复
 
-1. 首次在空库执行 `backend/migrations/` 分类基线；换校表与审核规则纳入 `0004_miniapp.sql`，无需旧申请回填。基线部署后的变更追加 forward-only migration。
+1. 首次在空库执行 `backend/migrations/` 分类基线；换校表与审核规则纳入 `0004_miniapp_lifecycle.sql`，无需旧申请回填。基线部署后的变更追加 forward-only migration。
    已有策略文件移除旧 `review_due_seconds`，改为 `review_working_days`（省略即 3），按需要提供日历数组，并更新告知版本/正文与审核口径。不要把 3 个工作日换算为固定 72 小时。
 2. 完成规则确认与私有存储、备份、清理演练后，部署后端，再发布两个独立前端。
 3. 换校随服务启动常开，没有额外启用步骤；平台持续安排审核人员，超期系统自动驳回。
