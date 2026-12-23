@@ -30,29 +30,10 @@ pub fn prepare(
     max_height: u32,
     max_pixels: u64,
 ) -> Result<ProcessedImage> {
-    prepare_with_encoder(bytes, max_width, max_height, max_pixels, false)
-}
-
-pub(crate) fn prepare_legacy(
-    bytes: &[u8],
-    max_width: u32,
-    max_height: u32,
-    max_pixels: u64,
-) -> Result<ProcessedImage> {
-    prepare_with_encoder(bytes, max_width, max_height, max_pixels, true)
-}
-
-fn prepare_with_encoder(
-    bytes: &[u8],
-    max_width: u32,
-    max_height: u32,
-    max_pixels: u64,
-    legacy: bool,
-) -> Result<ProcessedImage> {
     let (_, original) = super::validated_image(bytes, max_width, max_height, max_pixels, true)?;
     // One encode per size. Avoid spending CPU on three qualities at every size.
     for (edge, quality) in [(1600, 72), (1280, 62), (1024, 55)] {
-        let resized = resize(&original, edge, legacy)?;
+        let resized = resize(&original, edge)?;
         let opaque = if !resized.color().has_alpha() {
             resized.into_rgb8()
         } else {
@@ -65,26 +46,19 @@ fn prepare_with_encoder(
                 }))
             })
         };
-        let mut output = Vec::new();
-        if legacy {
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, quality)
-                .encode_image(&opaque)
-                .map_err(|_| Error::Unavailable)?;
-        } else {
-            output = turbojpeg::compress(
-                turbojpeg::Image {
-                    pixels: opaque.as_raw().as_slice(),
-                    width: opaque.width() as usize,
-                    pitch: opaque.width() as usize * 3,
-                    height: opaque.height() as usize,
-                    format: turbojpeg::PixelFormat::RGB,
-                },
-                quality.into(),
-                turbojpeg::Subsamp::None,
-            )
-            .map_err(|_| Error::Unavailable)?
-            .to_vec();
-        }
+        let output = turbojpeg::compress(
+            turbojpeg::Image {
+                pixels: opaque.as_raw().as_slice(),
+                width: opaque.width() as usize,
+                pitch: opaque.width() as usize * 3,
+                height: opaque.height() as usize,
+                format: turbojpeg::PixelFormat::RGB,
+            },
+            quality.into(),
+            turbojpeg::Subsamp::None,
+        )
+        .map_err(|_| Error::Unavailable)?
+        .to_vec();
         if output.len() <= MAX_STORED_BYTES {
             validate_output(&output)?;
             return Ok(ProcessedImage {
@@ -100,12 +74,9 @@ fn prepare_with_encoder(
     ))
 }
 
-fn resize(original: &image::DynamicImage, edge: u32, legacy: bool) -> Result<image::DynamicImage> {
+fn resize(original: &image::DynamicImage, edge: u32) -> Result<image::DynamicImage> {
     if original.width().max(original.height()) <= edge {
         return Ok(original.clone());
-    }
-    if legacy {
-        return Ok(original.thumbnail(edge, edge));
     }
     let ratio = f64::from(edge) / f64::from(original.width().max(original.height()));
     let width = (f64::from(original.width()) * ratio).round().max(1.0) as u32;
@@ -186,13 +157,10 @@ mod tests {
             image::DynamicImage::new_rgba8(2401, 3),
             image::DynamicImage::ImageRgba16(image::ImageBuffer::new(3, 2401)),
         ] {
-            let output = resize(&original, 1600, false).unwrap();
-            let legacy = resize(&original, 1600, true).unwrap();
+            let output = resize(&original, 1600).unwrap();
             assert_eq!(output.color(), original.color());
-            assert_eq!(
-                (output.width(), output.height()),
-                (legacy.width(), legacy.height())
-            );
+            assert_eq!(output.width().max(output.height()), 1600);
+            assert_eq!(output.width().min(output.height()), 2);
             assert!(output.to_rgba16().pixels().all(|pixel| pixel.0 == [0; 4]));
         }
     }

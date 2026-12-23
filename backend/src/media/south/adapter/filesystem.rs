@@ -284,7 +284,7 @@ impl Files {
             let started = std::time::Instant::now();
             let input_bytes = bytes.len();
             crate::business::require(bytes.len() <= limits.max_image_bytes, "图片超过大小限制")?;
-            let mut output = crate::media::domain::static_image::prepare(
+            let output = crate::media::domain::static_image::prepare(
                 &bytes,
                 limits.max_width,
                 limits.max_height,
@@ -293,15 +293,7 @@ impl Files {
             if let Some(expected) = expected_hash
                 && digest(&output.bytes) != expected
             {
-                output = crate::media::domain::static_image::prepare_legacy(
-                    &bytes,
-                    limits.max_width,
-                    limits.max_height,
-                    limits.max_pixels,
-                )?;
-                if digest(&output.bytes) != expected {
-                    return Err(Error::Conflict);
-                }
+                return Err(Error::Conflict);
             }
             tracing::info!(
                 input_bytes,
@@ -502,37 +494,6 @@ mod tests {
                 .is_ok()
         );
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-    #[tokio::test]
-    async fn image_preparation_preserves_pending_legacy_hashes() {
-        let (files, root) = fixture();
-        let mut buffer = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::new_rgba8(8, 6)
-            .write_to(&mut buffer, image::ImageFormat::Png)
-            .unwrap();
-        let input = Arc::new(buffer.into_inner());
-        let legacy =
-            crate::media::domain::static_image::prepare_legacy(&input, 8192, 8192, 24_000_000)
-                .unwrap();
-        let current = files
-            .prepare_image_matching(input.clone(), "post_image", None)
-            .await
-            .unwrap();
-        assert_ne!(current.3, legacy.bytes);
-        for expected in [&legacy.bytes, &current.3] {
-            let prepared = files
-                .prepare_image_matching(input.clone(), "post_image", Some(digest(expected)))
-                .await
-                .unwrap();
-            assert_eq!(&prepared.3, expected);
-        }
-        assert!(matches!(
-            files
-                .prepare_image_matching(input, "post_image", Some(digest(b"wrong")))
-                .await,
-            Err(Error::Conflict)
-        ));
         std::fs::remove_dir_all(root).unwrap();
     }
     #[tokio::test]
