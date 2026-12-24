@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
+import { useAvatarDisplay } from '../src/shared/use-avatar-display'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 it('keeps the follow list avatar and profile link usable when private messages are disabled', async () => {
@@ -12,7 +13,8 @@ it('keeps the follow list avatar and profile link usable when private messages a
   const context = { schoolContext: { id: school }, scopeKey: () => school, onScopeChange: () => () => {} }
   const avatar = component(new URL('../src/features/community/CommunityUserAvatar.vue', import.meta.url), {
     '../../shared/AvatarImage.vue': { default: component(new URL('../src/shared/AvatarImage.vue', import.meta.url)) },
-    './user-avatar-files': { userAvatarFile, releaseUserAvatars: vi.fn() },
+    '../../shared/use-avatar-display': { useAvatarDisplay },
+    './user-avatar-files': { userAvatarFile, releaseUserAvatars: vi.fn(), invalidateUserAvatar: vi.fn(), retainUserAvatar: vi.fn() },
     '../school-context/context': context,
   })
   const enabled = ref(true)
@@ -31,6 +33,8 @@ it('keeps the follow list avatar and profile link usable when private messages a
     '../../../../app/credentials': { credentials: { revision: 1 } },
     '../../../../shared/use-page': {},
     '../../../../features/community/CommunityUserAvatar.vue': { default: avatar },
+    '../shared/SelectionTabs.vue': { default: component(new URL('../src/pages/user/features/shared/SelectionTabs.vue', import.meta.url)) },
+    '../../../../shared/SearchControls.vue': { default: component(new URL('../src/shared/SearchControls.vue', import.meta.url)) },
     '../../../../shared/PageStatus.vue': { default: component(new URL('../src/shared/PageStatus.vue', import.meta.url)) },
   })
   const page = mount(screen)

@@ -10,12 +10,12 @@ it('rejects external banner actions even if a malformed response reaches the cli
   }
   expect(navigateTo).not.toHaveBeenCalled();expect(setClipboardData).not.toHaveBeenCalled();expect(navigateToMiniProgram).not.toHaveBeenCalled()
 })
-it('keeps the existing internal banner navigation available', async () => {
+it('opens a school post and rejects the removed feed action', async () => {
   const switchTab=vi.fn().mockResolvedValue({}),navigateTo=vi.fn().mockResolvedValue({})
   vi.stubGlobal('uni',{switchTab,navigateTo})
-  await executeBannerAction({kind:'internal_page',page:'feed'}, school)
+  await expect(executeBannerAction({kind:'internal_page',page:'feed'}, school)).rejects.toThrow('站内目标不可用')
   await executeBannerAction({kind:'internal_page',page:'post',object_id:'50000000-0000-0000-0000-000000000001'}, school)
   await expect(executeBannerAction({kind:'internal_page',page:'post',object_id:'50000000-0000-0000-0000-000000000001'}, '')).rejects.toThrow('帖子目标无效')
-  expect(switchTab).toHaveBeenCalledWith({url:'/pages/tabs/home'})
+  expect(switchTab).not.toHaveBeenCalled()
   expect(navigateTo).toHaveBeenCalledExactlyOnceWith({url:`/pages/index/detail?school=${school}&id=50000000-0000-0000-0000-000000000001`})
 })

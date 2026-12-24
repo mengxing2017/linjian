@@ -167,7 +167,7 @@ it('reserves one of four shortcut slots for all services and records impressions
     id: `item-${index}`,
     title: `服务${index}`,
     subtitle: '详细说明',
-    icon: 'business',
+    icon_visual: { version: 2, asset_key: 'shop', tone: 'rose' },
     action: { kind: 'internal_page' },
     ends_at: null,
   }))

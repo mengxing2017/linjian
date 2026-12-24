@@ -19,6 +19,7 @@ it('cancels initialization and badge work on hide, including a late session rest
   vi.stubGlobal('getCurrentPages', () => [{ route: 'pages/tabs/home' }])
   const installTabbar = vi.fn()
   const directSummary = { resume: vi.fn(), pause: vi.fn() }, directPoll = { start: vi.fn(), stop: vi.fn() }
+  const directMessageAvailability = { start: vi.fn(), stop: vi.fn() }
   const application = component(new URL('../src/App.vue', import.meta.url), {
     '@dcloudio/uni-app': { onLaunch: (fn: () => void) => { launch = fn }, onShow: (fn: () => void) => { show = fn }, onHide: (fn: () => void) => { hide = fn } },
     './features/site/state': { siteState: { restore: vi.fn(), settings: ref() }, showSiteSettings: vi.fn(), hideSiteSettings: vi.fn() },
@@ -29,6 +30,7 @@ it('cancels initialization and badge work on hide, including a late session rest
     './app/telemetry': { telemetryQueue: { snapshot: vi.fn() } },
     './features/community/notification-state': { notificationSummary: summary },
     './features/direct-messages/summary': { directMessageSummary: directSummary, directMessageSummaryPoll: directPoll },
+    './features/direct-messages/availability': { directMessageAvailability },
     './features/identity/session': { restoreSession: () => restore },
     './shared/performance': { performanceSnapshot: vi.fn() },
     './features/media/files': { imageCacheSnapshot: vi.fn() },
@@ -37,8 +39,10 @@ it('cancels initialization and badge work on hide, including a late session rest
   const mounted = mount({ ...application, render: () => null })
   try {
     launch(); show()
+    expect(directMessageAvailability.start).toHaveBeenCalledOnce()
     expect(vi.getTimerCount()).toBe(1)
     hide()
+    expect(directMessageAvailability.stop).toHaveBeenCalledOnce()
     expect(homeForeground.backgroundCount).toBe(1)
     expect(vi.getTimerCount()).toBe(0)
     finishRestore()
