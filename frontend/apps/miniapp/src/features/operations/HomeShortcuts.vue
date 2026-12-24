@@ -118,7 +118,7 @@ defineExpose({ show, hide, pause, refresh: show })
     <view class="services-grid" aria-label="校园服务"><button v-for="item in items" :id="`service-${item.id}`" :key="item.id" class="service-card lj-button--plain" :aria-label="item.title + (item.action.kind === 'external' ? '，第三方小程序' : '')" @tap="open(item)">
       <ServiceIcon :visual="item.icon_visual" :label="item.title" />
       <text class="service-title">{{ item.title }}{{ item.action.kind === 'external' ? ' ↗' : '' }}</text>
-    </button><button class="service-card lj-button--plain" @tap="more"><ServiceIcon name="service" label="更多服务" /><text class="service-title">更多服务</text></button></view>
+    </button><button class="service-card lj-button--plain" @tap="more"><ServiceIcon :visual="{ version: 2, asset_key: 'grid', tone: 'cyan' }" label="更多服务" /><text class="service-title">更多服务</text></button></view>
   </view><ServiceNavigationPanel :navigation="navigation" /></view>
 </template>
 <style scoped>
