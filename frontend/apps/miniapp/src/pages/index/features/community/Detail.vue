@@ -355,14 +355,14 @@ defineExpose({
         </view>
         <button class="lj-button--multiline lj-button--plain" v-if="more" :disabled="busy || loadingMore" @tap="detail.next()">{{ page % 3 === 0 ? '下一组评论' : '更多评论' }}</button>
       </view>
-      <view v-if="!editorOpen && !keyboardHeight" class="post-actions">
-        <button class="write-comment action-button lj-button--plain" :class="{ 'write-comment--disabled': busy || !canInteract }" :disabled="busy || !canInteract" aria-label="写评论" @tap="focusComment()"><AppIcon name="posts" :size="34" /><text class="write-comment-label">写下你的评论…</text></button>
-        <PostActions mode="detail" :like-count="post.like_count" :comment-count="post.comment_count" :liked="!!interaction?.liked" :busy="operation === 'reaction'" :can-like="!busy && canInteract" :can-share="canShare" @like="detail.react('like')" @comment="scrollComments()" />
-      </view>
       <CommentComposer ref="composer" :key="key()" v-model="content" :open="editorOpen" :school="props.school" :replying="!!parent" :disabled="busy || !canInteract" :submit-disabled="commentUnconfirmed || !!(parent && !replyValid)" :submitting="operation === 'comment'" :placeholder="parent ? `回复 @${parent.authorName}` : '友善交流，留下你的评论'" :message="!!error || commentUnconfirmed" :unconfirmed="commentUnconfirmed" @keyboard-height="keyboardHeight = $event" @submit="submitComment" @close="closeEditor">
         <template #context><view v-if="parent" class="editor-quote"><text>回复 @{{ parent.authorName }} · </text><EmojiText :text="parent.excerpt" :segments="parent.excerptSegments" /></view><button class="mini-button lj-button--plain" size="mini" :disabled="busy" @tap="detail.cancelReply()">取消回复</button></template>
         <template #message><text v-if="error && !commentUnconfirmed" class="error" role="alert">{{ error }}</text><view v-if="commentUnconfirmed" class="composer-unconfirmed"><text class="error" role="alert">{{ error || '发送结果待核对，暂不能重发。' }}</text><text class="muted">刷新后的空列表也可能是待审核，不能证明发送失败。</text><button class="mini-button lj-button--plain" size="mini" :disabled="busy" @tap="detail.resume()">刷新评论核对结果</button></view></template>
       </CommentComposer>
+      <view v-if="!editorOpen && !keyboardHeight" class="post-actions">
+        <button class="write-comment action-button lj-button--plain" :class="{ 'write-comment--disabled': busy || !canInteract }" :disabled="busy || !canInteract" aria-label="写评论" @tap="focusComment()"><AppIcon name="posts" :size="34" /><text class="write-comment-label">写下你的评论…</text></button>
+        <PostActions mode="detail" :like-count="post.like_count" :comment-count="post.comment_count" :liked="!!interaction?.liked" :busy="operation === 'reaction'" :can-like="!busy && canInteract" :can-share="canShare" @like="detail.react('like')" @comment="scrollComments()" />
+      </view>
     </template>
   </view>
 </template>
@@ -374,8 +374,8 @@ defineExpose({
 .post-author-heading { display: flex; align-items: center; gap: 8rpx; min-width: 0; }
 .post-author-name, .post-date { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-author-name { font-weight: 600; text-align: left; }
-.detail-page { padding-bottom: 0; }
-.post-actions { position: sticky; bottom: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: #fff; border-top: 1px solid #e7edeb; box-shadow: 0 -5px 18px rgba(40, 63, 50, .06); }
+.page.detail-page { display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; padding-bottom: 0; }
+.post-actions { position: sticky; bottom: 0; z-index: 20; margin-top: auto; flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: #fff; border-top: 1px solid #e7edeb; box-shadow: 0 -5px 18px rgba(40, 63, 50, .06); }
 .post-actions .action-button { display: flex; align-items: center; justify-content: center; gap: 4rpx; min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; background: transparent; font-size: 14px; line-height: 20px; border: 0; }
 .post-actions .action-button::after { border: 0; }
 .post-actions .write-comment { min-width: 44px; flex: 1 1 144px; justify-content: flex-start; gap: 8px; padding: 4px 12px; border-radius: 22px; background: #f1f5f3; color: #84918b; text-align: left; }
