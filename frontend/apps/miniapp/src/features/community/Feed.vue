@@ -679,7 +679,7 @@ defineExpose({
 .home-filter-dock .filter-button { min-height: 44px; border: 0; border-radius: 999px; background: transparent; box-shadow: none; color: #40574d; font-size: 13px; }
 .home-filter-dock .filter-button::after { border: 0; }
 .home-filter-dock .filter-button.selected { color: #164c3b; background: #dceee3; font-weight: 750; box-shadow: inset 0 0 0 1px #b9d6c5; }
-.home-back-top { position: fixed; right: 16px; bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 16; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; min-height: 48px; padding: 0; margin: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .65); background: var(--primary); color: #fff; box-shadow: 0 5px 18px rgba(36, 60, 92, .2); }
+.home-back-top { --back-top-size: 48px; position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(12px + var(--linjian-nav-total, 64px)); z-index: 16; display: flex; align-items: center; justify-content: center; width: var(--back-top-size); height: var(--back-top-size); min-width: var(--back-top-size); min-height: var(--back-top-size); padding: 0; margin: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .65); background: var(--primary); color: #fff; box-shadow: 0 5px 18px rgba(36, 60, 92, .2); }
 .home-back-top::after { border: 0; }
 .home-back-top-arrow { position: relative; width: 18px; height: 22px; border-top: 2px solid currentColor; }
 .home-back-top-arrow::before { content: ''; position: absolute; top: 6px; left: 3px; width: 10px; height: 10px; border-top: 2px solid currentColor; border-left: 2px solid currentColor; transform: rotate(45deg); }

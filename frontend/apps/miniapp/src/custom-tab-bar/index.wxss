@@ -1,18 +1,19 @@
 :host { position: relative; z-index: 20; }
-.bottom-navigation { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-start; height: calc(58px + env(safe-area-inset-bottom)); padding: 0 8rpx env(safe-area-inset-bottom); box-sizing: border-box; border-top: 1rpx solid #e5ebf3; background: #fff; box-shadow: 0 -10rpx 30rpx rgba(36,60,92,.08); overflow: visible; }
-.nav-item { flex: 1; min-width: 0; height: 58px; min-height: 44px; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-radius: 0; background: transparent; color: #6b7280; line-height: 1; overflow: visible; }
+.bottom-navigation { --linjian-nav-row-height: 64px; position: fixed; left: 0; right: 0; bottom: 0; box-sizing: border-box; padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); background: #fff; box-shadow: inset 0 1px #e5ebf3, 0 -5px 15px rgba(36,60,92,.08); }
+.nav-row { display: grid; grid-template-columns: repeat(5, minmax(48px, 1fr)); grid-auto-rows: var(--linjian-nav-row-height); max-width: 600px; margin: 0 auto; }
+.nav-item { min-width: 44px; min-height: 44px; max-width: none; width: 100%; height: 100%; box-sizing: border-box; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-radius: 0; background: transparent; color: #6b7280; line-height: 1; overflow: visible; }
+@media (max-width: 239px) {
+  .nav-row { grid-template-columns: repeat(3, minmax(48px, 1fr)); }
+}
 .nav-item::after { border: 0; }
 .nav-item.selected { background: transparent; border: 0; color: var(--primary, #5b8ff9); }
 .nav-item.selected .nav-label { font-weight: 700; }
-.nav-label { font-size: 14px; line-height: 20px; margin-top: 4px; white-space: nowrap; }
-.icon-wrap { position: relative; width: 48rpx; height: 48rpx; display: flex; align-items: center; justify-content: center; }
-.nav-icon-image { width: 48rpx; height: 48rpx; }
-.icon-placeholder { width: 28rpx; height: 28rpx; border: 2rpx solid #9ca3af; border-radius: 6rpx; }
-.publish-item { padding-top: 0; }
-.publish-circle { width: 88rpx; height: 88rpx; min-width: 44px; min-height: 44px; box-sizing: border-box; border: 6rpx solid #fff; border-radius: 50%; transform: translateY(-22rpx); background: linear-gradient(135deg, var(--primary, #5b8ff9), var(--secondary, #48c5bd)); box-shadow: 0 12rpx 28rpx rgba(91,143,249,.3); display: flex; align-items: center; justify-content: center; }
-.publish-icon { width: 44rpx; height: 44rpx; }
+.nav-label { flex: none; font-size: 14px; line-height: 20px; margin-top: 4px; white-space: nowrap; }
+.icon-wrap, .nav-icon-image, .publish-icon { flex: none; width: 24px; height: 24px; }
+.icon-wrap { position: relative; display: flex; align-items: center; justify-content: center; }
+.icon-placeholder { flex: none; box-sizing: border-box; width: 16px; height: 16px; border: 1px solid #9ca3af; border-radius: 3px; }
+.publish-circle { --linjian-publish-diameter: 48px; flex: none; width: var(--linjian-publish-diameter); height: var(--linjian-publish-diameter); min-width: var(--linjian-publish-diameter); min-height: var(--linjian-publish-diameter); box-sizing: border-box; border: 3px solid #fff; border-radius: 50%; background: linear-gradient(135deg, var(--primary, #5b8ff9), var(--secondary, #48c5bd)); box-shadow: 0 4px 12px rgba(91,143,249,.3); display: flex; align-items: center; justify-content: center; }
 .publish-fallback { color: #fff; font-size: 14px; }
-.following-navigation .nav-item.selected .icon-wrap { width: 72rpx; border-radius: 999rpx; }
-.following-navigation .nav-item.selected .icon-wrap::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--primary, #5b8ff9); opacity: .14; }
+.following-navigation .nav-item.selected .icon-wrap::before { content: ''; position: absolute; inset: 0 -6px; border-radius: 999px; background: var(--primary, #5b8ff9); opacity: .14; }
 .following-navigation .nav-item.selected .nav-icon-image { position: relative; }
-.badge { position: absolute; top: -7rpx; right: -28rpx; min-width: 30rpx; height: 30rpx; padding: 0 6rpx; box-sizing: border-box; border-radius: 999rpx; background: #dc2626; color: #fff; font-size: 18rpx; line-height: 30rpx; text-align: center; pointer-events: none; }
+.badge { position: absolute; top: -4px; left: 16px; min-width: 15px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 999px; background: #dc2626; color: #fff; font-size: 10px; line-height: 16px; text-align: center; pointer-events: none; }

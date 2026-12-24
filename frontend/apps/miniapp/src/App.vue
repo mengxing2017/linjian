@@ -81,9 +81,15 @@ page {
   padding-bottom: 60rpx;
 }
 .root-page {
+  --linjian-nav-row-height: 64px;
+  --linjian-nav-height: var(--linjian-nav-row-height);
+  --linjian-nav-total: calc(var(--linjian-nav-height) + env(safe-area-inset-bottom, 0px));
   min-height: 100vh;
   box-sizing: border-box;
-  padding-bottom: calc(138rpx + env(safe-area-inset-bottom));
+  padding-bottom: var(--linjian-nav-total);
+}
+@media (max-width: 239px) {
+  .root-page { --linjian-nav-height: calc(2 * var(--linjian-nav-row-height)); }
 }
 .heading {
   display: block;
