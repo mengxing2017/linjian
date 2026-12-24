@@ -36,3 +36,15 @@ it('lets feedback messages grow in the regular form flow instead of covering att
   expect(dock).not.toMatch(/position:\s*(fixed|absolute)/)
   expect(feedback).not.toContain('96px + env')
 })
+
+it('anchors detail actions at the viewport bottom on short posts while preserving page scroll', () => {
+  const detail = source('pages/index/features/community/Detail.vue')
+  const page = detail.match(/\.page\.detail-page\s*\{([^}]+)\}/)?.[1] ?? ''
+  const actions = detail.match(/\.post-actions\s*\{([^}]+)\}/)?.[1] ?? ''
+  expect(page).toContain('flex-direction: column')
+  expect(page).toContain('min-height: 100vh')
+  expect(page).toContain('box-sizing: border-box')
+  expect(actions).toContain('position: sticky; bottom: 0')
+  expect(actions).toContain('margin-top: auto')
+  expect(actions).toContain('env(safe-area-inset-bottom, 0px)')
+})

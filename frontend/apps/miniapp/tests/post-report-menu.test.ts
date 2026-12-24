@@ -272,12 +272,15 @@ it('consumes the comments intent once without opening the editor or asking for p
 
 it('retains a failed comment draft in the editor and closes it after successful submission', async () => {
   const { mounted, api, button, ensure } = await setup()
-  tap(button('写评论'))
+  const actions = () => findAll(mounted.root, target => target.props.class === 'post-actions')[0]
+  expect(actions()).toBeDefined()
+  tap(findAll(actions(), target => target.props['aria-label'] === '写评论')[0])
   await nextTick(); await nextTick()
   expect(ensure).not.toHaveBeenCalled()
   const container = () => findAll(mounted.root, target => target.type === 'page-container')[0]
   const input = () => findAll(mounted.root, target => target.type === 'textarea')[0]
   expect(container().props.show).toBe(true)
+  expect(actions()).toBeUndefined()
   ;(input().props.onInput as (event: unknown) => void)({ detail: { value: '评论草稿' } })
   await nextTick()
   api.comment.mockRejectedValueOnce(Object.assign(new Error('提交失败'), { status: 400 }))
@@ -289,6 +292,7 @@ it('retains a failed comment draft in the editor and closes it after successful 
   expect(container().props.show).toBe(true)
   tap(button('发送'))
   await vi.waitFor(() => expect(container().props.show).toBe(false))
+  expect(actions()).toBeDefined()
   expect(api.comment).toHaveBeenCalledTimes(2)
   mounted.unmount()
 })
