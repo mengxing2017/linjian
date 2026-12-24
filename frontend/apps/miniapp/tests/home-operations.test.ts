@@ -156,7 +156,7 @@ function imageEvent(image: TestNode, type: 'onLoad' | 'onError') {
 it('uses component-safe class selectors in shortcut component styles', () => {
   const source = readFileSync(new URL('../src/features/operations/HomeEntries.vue', import.meta.url), 'utf8')
   const styles = source.match(/<style scoped>([\s\S]*?)<\/style>/)?.[1] ?? ''
-  expect(styles).toContain('.entry-close{margin:0}')
+  expect(styles).toMatch(/\.entry-close\s*\{[^}]*min-height:\s*44px;[^}]*margin:\s*0/)
   expect(styles).not.toMatch(/(?:^|[,{\s])(?:button|text|view|image|navigator|swiper|swiper-item|scroll-view)(?:$|[\s.#:\[])/m)
 })
 
