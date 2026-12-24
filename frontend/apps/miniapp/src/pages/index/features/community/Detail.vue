@@ -374,12 +374,12 @@ defineExpose({
 .post-author-heading { display: flex; align-items: center; gap: 8rpx; min-width: 0; }
 .post-author-name, .post-date { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-author-name { font-weight: 600; text-align: left; }
-.detail-page { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
-.post-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 6px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #e7edeb; box-shadow: 0 -5px 18px rgba(40, 63, 50, .06); }
+.detail-page { padding-bottom: 0; }
+.post-actions { position: sticky; bottom: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: #fff; border-top: 1px solid #e7edeb; box-shadow: 0 -5px 18px rgba(40, 63, 50, .06); }
 .post-actions .action-button { display: flex; align-items: center; justify-content: center; gap: 4rpx; min-height: 44px; min-width: 44px; padding: 0 8rpx; margin: 0; background: transparent; font-size: 14px; line-height: 20px; border: 0; }
 .post-actions .action-button::after { border: 0; }
-.post-actions .write-comment { min-width: 0; flex: 1; justify-content: flex-start; gap: 8px; padding: 0 12px; border-radius: 22px; background: #f1f5f3; color: #84918b; text-align: left; }
-.post-actions .write-comment .write-comment-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-actions .write-comment { min-width: 44px; flex: 1 1 144px; justify-content: flex-start; gap: 8px; padding: 4px 12px; border-radius: 22px; background: #f1f5f3; color: #84918b; text-align: left; }
+.post-actions .write-comment .write-comment-label { min-width: 0; overflow-wrap: anywhere; }
 .post-actions .write-comment.write-comment--disabled { opacity: .42; }
 .detail-page .mini-button { min-height: var(--linjian-button-height); min-width: 48px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 20px; }
 .detail-page .post-more-button { width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #6b7280; font-size: 40rpx; }

@@ -188,7 +188,7 @@ defineExpose({ show: load, hide })
 </script>
 
 <template>
-  <view class="page feedback-page" :style="{ paddingBottom: keyboardHeight ? `${keyboardHeight + 24}px` : 'calc(96px + env(safe-area-inset-bottom))' }">
+  <view class="page feedback-page" :style="{ paddingBottom: keyboardHeight ? `${keyboardHeight + 24}px` : undefined }">
     <PageStatus :busy="busy" :error="error" @retry="load" />
     <form @submit="submit">
       <view class="card feedback-fields">
@@ -237,11 +237,12 @@ defineExpose({ show: load, hide })
 </template>
 
 <style scoped>
+.feedback-page { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .feedback-fields { display: flex; flex-direction: column; gap: 24rpx; }
 .field-label { display: block; font-weight: 600; margin-bottom: 16rpx; }
 .required { color: #b42318; margin-right: 6rpx; }
-.type-options { display: flex; flex-wrap: nowrap; gap: 6rpx; }
-.type-option { display: flex; flex: 1; min-width: 0; justify-content: center; align-items: center; min-height: 44px; padding: 0 2rpx; border: 1px solid #dbe5f4; border-radius: 12rpx; font-size: 12px; white-space: nowrap; }
+.type-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.type-option { display: flex; flex: 1 1 84px; min-width: 0; justify-content: center; align-items: center; min-height: 44px; padding: 4px; box-sizing: border-box; border: 1px solid #dbe5f4; border-radius: 8px; font-size: 12px; overflow-wrap: anywhere; }
 .type-option.selected { border-color: var(--primary); }
 .type-option .type-option-radio { width: 20px; flex: none; transform: scale(.7); }
 .feedback-editor { box-sizing: border-box; width: 100%; height: 240rpx; min-height: 120px; }
@@ -249,8 +250,8 @@ defineExpose({ show: load, hide })
 .attachment-heading { display: flex; justify-content: space-between; align-items: center; }
 .attachment-heading .field-label { margin: 0; }
 .attachment-optional, .attachment-count { color: #89988e; font-size: 12px; font-weight: 400; }
-.feedback-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: #fff; border-top: 1px solid #dbe5f4; padding: 20rpx 28rpx; padding-bottom: calc(20rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12rpx; }
-.dock-actions, .receipt { display: flex; align-items: center; gap: 16rpx; }
-.submit-feedback { flex: 1; min-height: 44px; }
+.feedback-dock { background: #fff; border-top: 1px solid #dbe5f4; padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
+.dock-actions, .receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.submit-feedback { flex: 1; min-height: 44px; padding-top: 5px; padding-bottom: 5px; }
 .error { display: block; }
 </style>

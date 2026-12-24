@@ -20,7 +20,7 @@ let selected = { start: props.modelValue.length, end: props.modelValue.length }
 const count = computed(() => [...draft.value.trim()].length)
 const over = computed(() => count.value > props.limit)
 const bottom = computed(() => keyboardHeight.value && !open.value ? `${keyboardHeight.value}px` : '0px')
-const canvasPadding = computed(() => `calc(${keyboardHeight.value + 100}px + env(safe-area-inset-bottom))`)
+const canvasPadding = computed(() => `calc(${keyboardHeight.value}px + var(--linjian-composer-reserve) + env(safe-area-inset-bottom, 0px))`)
 const external = computed(() => props.layout === 'external' && props.mode === 'comment')
 const inputStyle = computed(() => external.value
   ? { height: `${Math.min(lines.value * 26 + 28, props.inputMaxHeight ?? 158)}px` }
@@ -165,7 +165,7 @@ onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
 .platform-emoji-editor { min-width: 0; }
 .emoji-input { width: 100%; height: 180rpx; box-sizing: border-box; margin: 12rpx 0; line-height: 1.6; }
 .composer-post .emoji-input { height: 420rpx; }
-.composer-canvas { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100vh; padding: 20px 16px 100px; }
+.composer-canvas { --linjian-composer-reserve: 112px; display: flex; flex-direction: column; box-sizing: border-box; min-height: 100vh; padding: 20px 16px var(--linjian-composer-reserve); }
 .composer-canvas .emoji-input { height: auto; min-height: 224px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 16px; line-height: 1.8; }
 .composer-canvas-space { flex: 1 0 0; }
 .composer-canvas-panel-space { flex: none; }
@@ -178,13 +178,13 @@ onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
 .composer-canvas-count { display: block; text-align: right; padding-bottom: 6px; font-size: 12px; }
 .composer-comment .emoji-input { height: 160rpx; border: 0; border-radius: 24rpx; background: #f5f6f8; padding: 20rpx; }
 .composer-controls { background: #fff; }
-.composer-controls-fixed { position: fixed; left: 0; right: 0; z-index: 50; padding: 0 24rpx; box-shadow: 0 -1px 0 #eef0f3; }
-.emoji-toolbar { display: flex; align-items: center; gap: 12rpx; min-height: 104rpx; font-size: 24rpx; }
+.composer-controls-fixed { position: fixed; left: 0; right: 0; z-index: 50; box-sizing: border-box; max-height: 100vh; overflow-y: auto; padding: 0 12px; box-shadow: 0 -1px 0 #eef0f3; }
+.emoji-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 52px; font-size: 14px; }
 .emoji-toolbar .emoji-toolbar-button { margin: 0; min-width: 48px; min-height: var(--linjian-button-height); display: flex; align-items: center; justify-content: center; }
 .emoji-toolbar .composer-submit { margin-left: auto; padding: 0 32rpx; border-radius: 40rpx; }
 .composer-count { margin-left: auto; }
-.emoji-panel, .composer-canvas-panel-space { height: 440rpx; max-height: calc(100vh - 340rpx); }
-.emoji-grid { display: grid; grid-template-columns: repeat(6, minmax(44px, 1fr)); gap: 4rpx; }
+.emoji-panel, .composer-canvas-panel-space { height: 220px; max-height: 38vh; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 4px; }
 .emoji-grid .emoji-cell { min-height: 44px; min-width: 0; border: 0; padding: 0; margin: 0; width: 100%; font-size: 20px; background: #f8fafc; overflow-wrap: anywhere; line-height: 1.3; }
 .emoji-grid .emoji-cell::after { border: 0; }
 .composer-external .emoji-input { margin: 0 0 4px; padding: 14px; border: 1px solid #d8e5db; border-radius: 12px; background: #f6f9f5; font-size: 16px; line-height: 26px; color: #182a29; }
@@ -192,4 +192,7 @@ onUnmounted(() => { close(); uni.offKeyboardHeightChange?.(keyboardChanged) })
 .composer-external .emoji-toolbar .emoji-toolbar-button { min-height: 44px; min-width: 44px; font-size: 14px; }
 .composer-external .composer-submit { min-width: 74px; padding: 0 18px; }
 .composer-external .composer-count { font-size: 12px; }
+@media (max-width: 300px) {
+  .composer-canvas { --linjian-composer-reserve: 168px; }
+}
 </style>

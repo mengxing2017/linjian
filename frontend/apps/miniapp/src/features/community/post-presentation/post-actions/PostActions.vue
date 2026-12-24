@@ -29,9 +29,9 @@ const count = (value: number) => value > 0 ? ` ${formatPostCount(value)}` : ''
 </template>
 <style scoped>
 .feed-counts { display: flex; flex-wrap: wrap; gap: 4rpx; margin-top: 12rpx; border-top: 1px solid #ecebf0; color: #616776; }
-.detail-counts { display: flex; flex: none; align-items: center; gap: 2px; color: #697a73; }
-.detail-counts .detail-count { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; margin: 0; border: 0; background: transparent; color: inherit; font-size: 10px; line-height: 12px; font-variant-numeric: tabular-nums; }
-.detail-counts .detail-count-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-counts { display: flex; flex: none; flex-wrap: wrap; max-width: 100%; align-items: center; gap: 2px; color: #697a73; }
+.detail-counts .detail-count { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 44px; min-height: 44px; padding: 2px 4px; margin: 0; border: 0; background: transparent; color: inherit; font-size: 10px; line-height: 12px; font-variant-numeric: tabular-nums; }
+.detail-counts .detail-count-label { max-width: 100%; overflow-wrap: anywhere; }
 .detail-counts .detail-count.liked { color: var(--primary); }
 .detail-counts .detail-count.is-disabled { opacity: .42; }
 .detail-counts .detail-count::after { border: 0; }

@@ -14,6 +14,7 @@ function valid(value: string) { try { normalizeMessageText(value); return true }
 const canSend = computed(() => !props.disabled && !props.sending && !props.pending && valid(props.modelValue))
 const inputHeight = computed(() => expanded.value ? Math.max(48, Math.min(102, props.height * .24)) : 44)
 const emojiHeight = computed(() => Math.max(0, Math.min(220, props.height - inputHeight.value - 156)))
+const cramped = computed(() => expanded.value && props.height < 148)
 
 function collapse() {
   revision++; expanded.value = false; focused.value = false; emoji.value = false; capturing = false; hint.value = ''
@@ -85,8 +86,8 @@ defineExpose({ dismiss })
   <form class="dm-form" @submit="submit">
     <view class="dm-composer" :class="{ 'dm-composer-expanded': expanded }">
     <view v-if="expanded" class="composer-handle" />
-    <view v-if="expanded" class="composer-heading"><text>写私信</text><button class="composer-close compose-tool lj-button--plain" @tap="collapse">收起</button></view>
-    <view class="compose-fields" :class="{ 'compose-fields-expanded': expanded }">
+    <view v-if="expanded" class="composer-heading"><text>{{ cramped ? '空间不足' : '写私信' }}</text><button class="composer-close compose-tool lj-button--plain" @tap="collapse">{{ cramped ? '收起键盘' : '收起' }}</button></view>
+    <view v-show="!cramped" class="compose-fields" :class="{ 'compose-fields-expanded': expanded }">
       <view class="compose-input-shell" :class="{ 'compose-input-shell-expanded': expanded }">
         <textarea name="content" class="compose-input" aria-label="私信正文" placeholder="输入私信" placeholder-class="compose-placeholder" :value="modelValue" :disabled="disabled" :focus="focused" :selection-start="selectionStart" :selection-end="selectionEnd" :style="{ height: `${inputHeight}px` }" :adjust-position="false" :hold-keyboard="true" :show-confirm-bar="false" :maxlength="-1" @focus="focus" @blur="blur" @input="input" @keyboardheightchange="keyboardChanged" />
       </view>
@@ -97,7 +98,8 @@ defineExpose({ dismiss })
       </view>
     </view>
     <text v-if="hint || count > 1000" class="compose-caption over">{{ hint || '最多 1000 字，请删减后发送' }}</text>
-    <scroll-view v-if="emoji" scroll-y class="emoji-panel" :style="{ height: `${emojiHeight}px` }">
+    <text v-if="emoji && emojiHeight < 44 && !cramped" class="compose-caption">空间不足，请扩大窗口后选择表情</text>
+    <scroll-view v-if="emoji && emojiHeight >= 44" scroll-y class="emoji-panel" :style="{ height: `${emojiHeight}px` }">
       <view class="emoji-grid"><button class="emoji-item" v-for="item in platformEmoji" :key="item.id" :aria-label="item.label" @tap="insert(item.unicode)"><EmojiText :text="item.unicode" /></button></view>
       <text class="compose-caption">Twemoji · CC BY 4.0 / Emojibase · MIT</text>
     </scroll-view>
@@ -129,6 +131,6 @@ defineExpose({ dismiss })
 .compose-caption { color: #52665e; font-size: 11px; padding-top: 4px; }
 .over { color: #9d332c; }
 .emoji-panel { margin-top: 6px; background: #edf4ef; border-radius: 10px; }
-.emoji-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 5px; }
-.emoji-grid .emoji-item { min-height: 42px; padding: 0; margin: 0; font-size: 20px; background: #fff; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 4px; padding: 5px; }
+.emoji-grid .emoji-item { min-width: 0; min-height: 44px; padding: 0; margin: 0; font-size: 20px; background: #fff; }
 </style>
