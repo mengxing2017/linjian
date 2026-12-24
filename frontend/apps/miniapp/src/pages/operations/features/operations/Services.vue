@@ -137,6 +137,9 @@ defineExpose({ show, hide, refresh: () => load(), loadMore: () => more.value ? l
 .service-tile:nth-child(4n + 2) { border-color: #e5eddf; background: #f0f6ec; }
 .service-tile:nth-child(4n + 3) { border-color: #eee5f6; background: #f5effa; }
 .service-tile:nth-child(4n + 4) { border-color: #f4e9db; background: #fdf3e8; }
-.service-name { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-name { width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .service-status { padding: 48rpx 20rpx; text-align: center; color: #52657d; }
+@media (max-width: 359px) {
+  .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 </style>

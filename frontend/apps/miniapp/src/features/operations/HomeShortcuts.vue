@@ -122,8 +122,11 @@ defineExpose({ show, hide, pause, refresh: show })
   </view><ServiceNavigationPanel :navigation="navigation" /></view>
 </template>
 <style scoped>
-.services-grid { display: flex; justify-content: space-evenly; gap: 2px; }
+.services-grid { display: flex; flex-wrap: wrap; justify-content: space-evenly; gap: 2px; }
 .service-card { display: flex; flex: 0 0 calc((100% - 6px) / 4); align-items: center; flex-direction: column; justify-content: center; gap: 2px; min-height: 44px; width: calc((100% - 6px) / 4); min-width: 0; margin: 0; padding: 3px 2px; box-sizing: border-box; line-height: 16px; border: 0; background: transparent; color: #182d27; font-size: 12px; font-weight: 650; }
 .service-card::after { border: 0; }
-.service-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-title { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 359px) {
+  .service-card { flex-basis: calc((100% - 2px) / 2); width: calc((100% - 2px) / 2); }
+}
 </style>

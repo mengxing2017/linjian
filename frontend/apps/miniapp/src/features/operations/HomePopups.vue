@@ -188,8 +188,8 @@ onUnmounted(reset)
         <scroll-view scroll-y class="popup-content">
           <text v-if="visible" class="popup-body">{{ selected.content }}</text>
           <image v-if="source" class="popup-image" :key="loadTurn" :src="source" :data-turn="loadTurn" :aria-label="selected.alt || selected.title" :show-menu-by-longpress="selected.style === 'qrcode'" mode="aspectFit" @load="imageLoaded(imageTurn($event))" @error="failImage(imageTurn($event))" @tap="visible && overlay.previewQr(overlayId)" />
-          <button v-if="visible && selected.action.kind !== 'none'" class="popup-action" :disabled="!selected.action_available" @tap="action">{{ selected.action_available ? selected.action_label || '查看详情' : '详情暂不可用' }}</button>
         </scroll-view>
+        <button v-if="visible && selected.action.kind !== 'none'" class="popup-action" :disabled="!selected.action_available" @tap="action">{{ selected.action_available ? selected.action_label || '查看详情' : '详情暂不可用' }}</button>
       </view>
     </view>
     <ImagePreview v-if="preview && selected && source" :source="source" :title="selected.title" :image-menu="selected.style === 'qrcode'" close-label="返回弹窗" @close="overlay.returnQr(overlayId)" />
@@ -199,11 +199,12 @@ onUnmounted(reset)
 <style scoped>
 .popup-mask { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .5); }
 .popup-preparing { visibility: hidden; pointer-events: none; }
-.popup-dialog { display: flex; flex-direction: column; width: 86%; max-height: 82vh; padding: 24rpx; border-radius: 20rpx; background: white; box-sizing: border-box; }
-.popup-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; font-weight: 600; overflow-wrap: anywhere; }
-.popup-heading .popup-close { flex: none; margin: 0; }
-.popup-content { max-height: 65vh; }
+.popup-dialog { display: flex; flex-direction: column; width: 86%; max-width: 600px; max-height: 82vh; padding: 12px; border-radius: 12px; background: white; box-sizing: border-box; }
+.popup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.popup-heading > text { min-width: 0; }
+.popup-heading .popup-close { flex: none; min-height: 44px; margin: 0; }
+.popup-content { min-height: 0; max-height: 65vh; }
 .popup-body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.popup-image { display: block; width: 100%; height: 440rpx; }
-.popup-action { margin: 8rpx 0; }
+.popup-image { display: block; width: 100%; height: 220px; max-height: 42vh; }
+.popup-action { flex: none; min-height: 44px; margin: 6px 0 0; }
 </style>

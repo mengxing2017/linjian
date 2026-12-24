@@ -488,14 +488,15 @@ defineExpose({ show, refresh, hide })
 .verification-input { width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; border: 1px solid #dce5ef; border-radius: 8px; background: #f8fafc; font-size: 14px; font-weight: 400; }
 .verification-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .verification-slot { display: flex; flex-direction: column; gap: 4px; min-width: 0; text-align: center; }
-.verification-tile { display: flex; flex-direction: column; justify-content: center; align-items: center; width: 100%; height: 132rpx; min-height: 64px; padding: 4px; overflow: hidden; border: 1px dashed #9bb5d7; border-radius: 10px; background: #f4f8fe; color: #20599d; font-size: 12px; line-height: 1.3; }
+.verification-tile { display: flex; flex-direction: column; justify-content: center; align-items: center; width: 100%; min-height: 80px; padding: 4px; border: 1px dashed #9bb5d7; border-radius: 10px; background: #f4f8fe; color: #20599d; font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; }
 .verification-tile.placeholder { opacity: .55; box-sizing: border-box; }
-.verification-tile.filled { padding: 0; border-style: solid; }
+.verification-tile.filled { height: 80px; padding: 0; overflow: hidden; border-style: solid; }
 .verification-tile .verification-tile-image { width: 100%; height: 100%; }
 .verification-plus { font-size: 23px; line-height: 1; }
-.verification-slot-name { font-size: 12px; line-height: 1.4; }
+.verification-slot-name { font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.verification-slot-name .lj-required-label { white-space: normal; }
 .verification-slot-actions, .verification-record-actions { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 2px; }
-.verification-action { min-width: 32px; min-height: 32px; padding: 4px; border: 0; background: transparent; color: #235b9f; font-size: 12px; line-height: 1.5; }
+.verification-action { min-width: 44px; min-height: 44px; padding: 4px; border: 0; background: transparent; color: #235b9f; font-size: 12px; line-height: 1.5; }
 .verification-primary { width: 100%; min-height: 43px; border-radius: 10px; background: #2159ac; color: #fff; font-size: 14px; font-weight: 650; }
 .verification-record { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid #e7edf3; font-size: 14px; }
 .verification-record-actions { justify-content: flex-start; gap: 8px; }
@@ -505,6 +506,9 @@ defineExpose({ show, refresh, hide })
 .verification-status.rejected { background: #f9e7e5; color: #a32820; }
 .verification-mask { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 16px; background: #172637a8; }
 .verification-contact { width: 320px; max-width: 100%; }
+@media (max-width: 319px) {
+  .verification-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .verification-preview-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 16px; }
 .verification-preview-message { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 @media (max-width: 350px) { .verification-screen { padding-inline: 10px; } .verification-fields { grid-template-columns: 1fr; } }

@@ -166,32 +166,47 @@ onUnmounted(() => { if (deadline) globalThis.clearTimeout(deadline); close() })
     <view v-else-if="opened" class="entry-mask" @tap.self="close">
       <view class="entry-dialog" role="dialog" aria-modal="true" :aria-label="opened.title" @tap.stop>
         <view class="entry-header"><text>{{ opened.title }}</text><button class="entry-close" size="mini" @tap="close">关闭</button></view>
-        <template v-if="opened.action.kind === 'image'">
-          <image v-if="path" :src="path" class="entry-art" mode="aspectFit" @tap="enlarged = true" @error="imageFailed" />
-          <text v-else-if="busy">图片加载中…</text><text v-if="opened.action.description">{{ opened.action.description }}</text>
-        </template>
-        <template v-else-if="opened.action.kind === 'mini_program'">
-          <text>即将打开「{{ opened.action.target_title }}」，服务由对方小程序提供。</text>
-          <text v-if="busy && !prepared">正在准备打开…</text>
-          <button size="mini" :disabled="busy || !prepared" @tap="confirmJump">确认打开</button>
-        </template>
-        <text v-if="error">{{ error }}</text>
-        <button v-if="error && canRetry" size="mini" @tap="load">重试</button>
+        <scroll-view scroll-y class="entry-content">
+          <template v-if="opened.action.kind === 'image'">
+            <image v-if="path" :src="path" class="entry-art" mode="aspectFit" @tap="enlarged = true" @error="imageFailed" />
+            <text v-else-if="busy">图片加载中…</text><text v-if="opened.action.description">{{ opened.action.description }}</text>
+          </template>
+          <template v-else-if="opened.action.kind === 'mini_program'">
+            <text>即将打开「{{ opened.action.target_title }}」，服务由对方小程序提供。</text>
+            <text v-if="busy && !prepared">正在准备打开…</text>
+          </template>
+          <text v-if="error">{{ error }}</text>
+        </scroll-view>
+        <view v-if="opened.action.kind === 'mini_program' || (error && canRetry)" class="entry-actions">
+          <button v-if="opened.action.kind === 'mini_program'" class="entry-action" size="mini" :disabled="busy || !prepared" @tap="confirmJump">确认打开</button>
+          <button v-if="error && canRetry" class="entry-action" size="mini" @tap="load">重试</button>
+        </view>
       </view>
     </view>
   </view>
 </template>
 
 <style scoped>
-.entry-swiper { height: 44px; }
-.entry-row { display: flex; justify-content: space-evenly; gap: 4px; height: 100%; }
-.entry-button { position: relative; display: flex; flex: 0 0 calc((100% - 8px) / 3); align-items: center; justify-content: center; gap: 3px; width: calc((100% - 8px) / 3); min-width: 0; height: 44px; min-height: 44px; margin: 0; padding: 2px; box-sizing: border-box; background: #f4f8f5; border: 0; border-radius: 10px; font-size: 12px; font-weight: 650; line-height: 1.2; color: #182d27; }
+.entry-swiper { height: 72px; }
+.entry-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 72px; gap: 4px; }
+.entry-button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 100%; min-width: 0; min-height: 44px; height: 100%; margin: 0; padding: 2px 4px; box-sizing: border-box; background: #f4f8f5; border: 0; border-radius: 10px; font-size: 12px; font-weight: 650; line-height: 16px; color: #182d27; }
 .entry-button::after, .entry-page::after { border: 0; }
-.entry-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-title { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .promotion { position: absolute; right: 3px; top: 2px; padding: 1px 3px; color: #754310; background: #fff0d9; border-radius: 4px; font-size: 9px; }
-.entry-pages { display: flex; justify-content: center; }
-.entry-page { display: flex; justify-content: center; align-items: center; width: 26px; height: 24px; min-height: 24px; margin: 0; padding: 0; border: 0; }
+.entry-pages { display: flex; flex-wrap: wrap; justify-content: center; }
+.entry-page { display: flex; justify-content: center; align-items: center; flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; }
 .entry-page-dot { width: 5px; height: 5px; border-radius: 8px; background: #80988c; }
 .entry-page.current .entry-page-dot { width: 14px; background: #185d48; }
-.entry-mask{position:fixed;inset:0;z-index:117;display:flex;align-items:center;justify-content:center;padding:24rpx;background:#14213977}.entry-dialog{display:grid;gap:14rpx;width:100%;max-width:640rpx;padding:22rpx;border-radius:20rpx;background:white;color:#142139}.entry-header{display:flex;align-items:center;justify-content:space-between;font-weight:700}.entry-close{margin:0}.entry-art{width:100%;height:440rpx}
+.entry-mask { position: fixed; inset: 0; z-index: 117; display: flex; align-items: center; justify-content: center; padding: 12px; background: #14213977; }
+.entry-dialog { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 480px; max-height: 84vh; box-sizing: border-box; padding: 12px; border-radius: 12px; background: white; color: #142139; overflow-wrap: anywhere; }
+.entry-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; }
+.entry-close { flex: none; min-height: 44px; margin: 0; }
+.entry-content { min-height: 0; max-height: 56vh; }
+.entry-actions { display: flex; flex: none; flex-wrap: wrap; gap: 8px; }
+.entry-action { min-height: 44px; }
+.entry-art { display: block; width: 100%; height: 180px; max-height: 42vh; }
+@media (max-width: 275px) {
+  .entry-swiper { height: 148px; }
+  .entry-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 </style>

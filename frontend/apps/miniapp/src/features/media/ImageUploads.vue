@@ -205,7 +205,7 @@ defineExpose({ choose, count, canChoose })
   </template>
 </template>
 <style scoped>
-.feedback-images { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.feedback-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(88px, calc((100% - 16px) / 3))), 1fr)); gap: 8px; }
 .feedback-image { position: relative; min-width: 0; aspect-ratio: 1; overflow: hidden; border-radius: 10px; background: #f2f5f2; }
 .feedback-remove, .feedback-move { position: absolute; z-index: 1; top: 0; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: #1c3028b8; color: #fff; font-size: 18px; line-height: 1; }
 .feedback-remove { right: 0; }
@@ -219,7 +219,7 @@ defineExpose({ choose, count, canChoose })
 .composer-images { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .composer-images:empty { display: none; }
 .composer-image { position: relative; min-width: 0; overflow: hidden; border-radius: 8px; }
-.composer-image-remove { position: absolute; top: 0; right: 0; z-index: 1; display: flex; justify-content: flex-end; align-items: flex-start; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 5px; border: 0; background: transparent; }
+.composer-image-remove { --remove-size: 44px; position: absolute; top: 0; right: 0; z-index: 1; display: flex; justify-content: flex-end; align-items: flex-start; width: var(--remove-size); height: var(--remove-size); min-width: var(--remove-size); min-height: var(--remove-size); margin: 0; padding: 5px; border: 0; background: transparent; }
 .composer-image-remove::after, .composer-image-failed::after { border: 0; }
 .composer-image-remove .composer-image-remove-text { display: flex; justify-content: center; align-items: center; width: 20px; height: 20px; border-radius: 50%; background: #242330b8; color: #fff; font-size: 18px; line-height: 20px; }
 .composer-image-pending, .composer-image-failed { width: 100%; height: 0; padding: 0 0 100%; margin: 0; border: 0; background: #f3f3f7; }
