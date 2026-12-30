@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import SearchControls from '../../../../shared/SearchControls.vue'
-import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { schoolChangesApi, type SchoolChangeDocument, type SchoolChangePolicy, type SchoolChangeRequest } from './api'
+import { computed, getCurrentInstance, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { schoolChangesApi, type SchoolChangeDocument, type SchoolChangePolicy, type SchoolChangeRequest, type SchoolChangeSubmission } from './api'
 import { createSubmissionKeys } from './submission'
+import { keyboardViewport, materialError, validateDraft, type Draft, type Field, type FieldErrors } from './form'
 import { session, restoreSession, login } from '../../../../features/identity/session'
 import { schoolsApi } from '../../../../features/school-context/api'
 import { schoolDirectoryDisplay, type SchoolChoice } from '../school-context/school-directory-display'
 import { displayDenied } from '../../../../shared/display-snapshots'
 import { miniappUserApi } from '../../../../features/miniapp-users/api'
 import { credentials } from '../../../../app/credentials'
-import { confirm, usePage } from '../../../../shared/use-page'
+import { confirm, handlePageError, usePage } from '../../../../shared/use-page'
 import PageStatus from '../../../../shared/PageStatus.vue'
 import { acceptDocumentUpload } from './document-upload'
 import { readLocalFile, writeLocalFile } from '../../../../shared/local-files'
@@ -18,63 +19,141 @@ import { formatBusinessDateTime } from '../shared/business-date'
 const policy = shallowRef<SchoolChangePolicy>()
 const request = shallowRef<SchoolChangeRequest | null>(null)
 const schools = shallowRef<SchoolChoice[]>([])
-const search = ref(''), page = ref(1), more = ref(false), target = ref('')
+const search = ref(''), page = ref(1), more = ref(false), target = shallowRef<SchoolChoice>()
 const currentSchoolName = ref('')
-const studentName = ref(''), studentNumber = ref(''), reason = ref(''), consent = ref(false)
+const studentName = ref(''), studentNumber = ref(''), reason = ref('')
+const consentVersion = ref(''), readVersion = ref('')
 const relationship = ref<'enrolled' | 'new_student' | ''>('')
 const documents = shallowRef<Array<SchoolChangeDocument & { size_bytes: number }>>([])
 const previews = ref<Record<string, string>>({})
-const uploadResult = ref('')
-const submissionResult = ref(''), uncertain = ref(false)
+const uploadResult = ref(''), uploadError = ref(''), replaceDocuments = ref(false)
+const submissionResult = ref(''), actionError = ref(''), fieldErrors = ref<FieldErrors>({})
+const panel = ref<'directory' | 'notice' | ''>('')
+const directoryState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const reading = ref(false), ready = ref(false), sending = ref(false), uploading = ref(false)
+const attempt = shallowRef<{ payload: SchoolChangeSubmission; previous?: string }>()
+const checked = ref(false)
 const temporary = new Set<string>()
 let submissionKey = createSubmissionKeys()
-let visible = true, lifetime = 0
+let visible = true, lifetime = 0, scopeEpoch = 0, readTurn = 0
 let appliedSearch = '', directoryAt = 0
+const unavailableSchools = new Set<string>()
 let previewing = false
+let picker: { live: () => boolean; path?: string } | undefined
 const processed = '申请已处理，请前往消息－系统查看'
+const states = { pending: '审核中', approved: '审核通过', rejected: '未通过', cancelled: '已撤回', invalidated: '已失效' }
+const relations = [{ value: 'enrolled', label: '在读' }, { value: 'new_student', label: '新生' }] as const
+const instance = getCurrentInstance()
+type InputField = 'name' | 'number' | 'reason'
+const active = ref<InputField | ''>(''), focused = ref<InputField | ''>(''), inset = ref(0)
+let normalHeight = 0, keyboardHeight = 0, scrollTurn = 0
+
+function scopeGuard() {
+  const epoch = scopeEpoch, revision = credentials.revision, account = session.user?.id, school = session.user?.bound_school_id
+  return () => epoch === scopeEpoch && revision === credentials.revision && account === session.user?.id && school === session.user?.bound_school_id
+}
+function unlink(path: string) {
+  temporary.delete(path)
+  try { uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} }) } catch { return }
+}
 function clearFiles() {
-  for (const path of temporary) uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} })
-  temporary.clear()
+  for (const path of temporary) unlink(path)
   previews.value = {}
 }
-function clear() {
-  submissionResult.value = ''
-  uncertain.value = false
-  uploadResult.value = ''
+function resetDraft() {
   clearFiles()
+  target.value = undefined
+  studentName.value = studentNumber.value = reason.value = relationship.value = ''
+  consentVersion.value = readVersion.value = ''
+  documents.value = []
+  replaceDocuments.value = false
+  fieldErrors.value = {}
+  uploadError.value = ''
+  uploadResult.value = ''
+  submissionKey = createSubmissionKeys()
+}
+function clear() {
+  scopeEpoch++; readTurn++
+  picker = undefined; previewing = false
+  panel.value = ''
+  resetKeyboard()
+  reading.value = ready.value = sending.value = uploading.value = checked.value = false
+  attempt.value = undefined
+  submissionResult.value = actionError.value = ''
+  resetDraft()
   policy.value = undefined
   request.value = null
   schools.value = []
-  appliedSearch = ''; directoryAt = 0; page.value = 1; more.value = false
+  unavailableSchools.clear()
+  appliedSearch = search.value = ''; directoryAt = 0; page.value = 1; more.value = false; directoryState.value = 'idle'
   currentSchoolName.value = ''
-  documents.value = []
-  target.value = studentName.value = studentNumber.value = reason.value = ''
-  consent.value = false
-  relationship.value = ''
-  submissionKey = createSubmissionKeys()
 }
 const { busy, error, run } = usePage(clear)
-watch([target, studentName, studentNumber, reason, relationship, consent, documents], () => { submissionResult.value = '' }, { flush: 'sync' })
-const canApply = computed(() => !!session.user?.bound_school_id && !!policy.value && request.value?.status !== 'pending')
+const canApply = computed(() => !!session.user?.bound_school_id && ready.value && !!policy.value && request.value?.status !== 'pending')
+const locked = computed(() => busy.value || reading.value || sending.value || uploading.value || !!attempt.value)
+const consent = computed(() => !!policy.value && consentVersion.value === policy.value.version)
+const fileLimit = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes % (1024 ** 2) === 0 ? `${bytes / (1024 ** 2)} MB` : `${Math.floor(bytes / 1024)} KB`
+function clearError(field: Field) { delete fieldErrors.value[field]; actionError.value = '' }
+watch(target, () => clearError('target'), { flush: 'sync' })
+watch(relationship, () => clearError('relationship'), { flush: 'sync' })
+watch(studentName, () => clearError('name'), { flush: 'sync' })
+watch(studentNumber, () => clearError('number'), { flush: 'sync' })
+watch(reason, () => clearError('reason'), { flush: 'sync' })
+watch(consentVersion, () => clearError('consent'), { flush: 'sync' })
+function applyPolicy(next: SchoolChangePolicy) {
+  if (policy.value && policy.value.version !== next.version) {
+    consentVersion.value = readVersion.value = ''
+    fieldErrors.value.consent = '处理告知已更新，请重新阅读并确认'
+  }
+  policy.value = next
+}
+function applyCurrent(next: SchoolChangeRequest | null, policyChecked: boolean) {
+  request.value = next
+  ready.value = true
+  const pending = attempt.value
+  if (!pending) return
+  const matches = next && next.id !== pending.previous && next.to_school_id === pending.payload.to_school_id
+    && next.consent_version === pending.payload.consent_version && next.documents.length === pending.payload.document_ids.length
+    && next.documents.every(document => pending.payload.document_ids.includes(document.id))
+  if (next && (next.status === 'pending' || matches)) {
+    settle(next)
+  } else checked.value = policyChecked
+}
 async function load() {
-  visible = true
-  previewing = false
-  await run(async current => {
+  if (sending.value) return
+  const turn = ++readTurn
+  reading.value = true; error.value = ''
+  checked.value = false
+  let live = () => turn === readTurn && visible
+  try {
     await restoreSession()
-    if (!session.user) return
-    const [nextPolicy, nextRequest, profile] = await Promise.all([schoolChangesApi.policy(), schoolChangesApi.current(), miniappUserApi.profile()])
-    if (current()) { policy.value = nextPolicy; request.value = nextRequest; uncertain.value = false; currentSchoolName.value = profile.school_name || '尚未绑定学校' }
-  })
+    if (!live() || !session.user?.bound_school_id) return
+    const scoped = scopeGuard()
+    live = () => turn === readTurn && visible && scoped()
+    const [current, settings] = await Promise.allSettled([schoolChangesApi.current(), schoolChangesApi.policy()])
+    if (!live()) return
+    if (current.status === 'fulfilled') {
+      applyCurrent(current.value, settings.status === 'fulfilled')
+    } else {
+      error.value = handlePageError(current.reason)
+    }
+    if (settings.status === 'fulfilled') applyPolicy(settings.value)
+    else if (!error.value && request.value?.status !== 'pending') error.value = handlePageError(settings.reason)
+    void miniappUserApi.profile().then(profile => {
+      if (live()) currentSchoolName.value = profile.school_name || ''
+    }).catch(() => {})
+  } catch (failure) {
+    if (live()) error.value = handlePageError(failure)
+  } finally { if (turn === readTurn) reading.value = false }
 }
 async function signIn() {
   try { await login(); await load() } catch (failure) { error.value = failure instanceof Error ? failure.message : '登录失败' }
 }
 function findSchools(reset = true, force = false) {
   void run(async current => {
-    const turn = lifetime, revision = credentials.revision, account = session.user?.id ?? '', bound = session.user?.bound_school_id ?? ''
+    const turn = lifetime, scoped = scopeGuard(), account = session.user?.id ?? '', bound = session.user?.bound_school_id ?? ''
     if (!account) return
-    const live = () => current() && visible && turn === lifetime && revision === credentials.revision
-      && account === session.user?.id && bound === (session.user?.bound_school_id ?? '')
+    const live = () => current() && visible && turn === lifetime && scoped() && panel.value === 'directory'
     const query = reset ? search.value.trim() : appliedSearch
     const snapshot = schoolDirectoryDisplay(account, bound, query)
     const stale = Date.now() - directoryAt >= 30 * 60_000 || Date.now() < directoryAt
@@ -82,176 +161,475 @@ function findSchools(reset = true, force = false) {
     const cached = snapshot.read()
     function apply(items: SchoolChoice[], hasMore: boolean, next: number) {
       const previous = next === 1 ? [] : schools.value
-      schools.value = [...new Map([...previous, ...items.filter(school => school.id !== bound)].map(school => [school.id, school])).values()]
+      schools.value = [...new Map([...previous, ...items.filter(school => school.id !== bound && !unavailableSchools.has(school.id))].map(school => [school.id, school])).values()]
       page.value = next; more.value = hasMore
     }
     if (reset) {
       appliedSearch = query; directoryAt = cached?.savedAt ?? 0
       apply(cached?.value.items ?? [], cached?.value.more ?? false, 1)
-      if (!force && cached && Date.now() - cached.savedAt < 30 * 60_000) return
+      if (!force && cached && Date.now() >= cached.savedAt && Date.now() - cached.savedAt < 30 * 60_000) { directoryState.value = 'ready'; return }
     } else if (first && !cached) apply([], false, 1)
     const next = first ? 1 : page.value + 1
+    directoryState.value = 'loading'
     try {
       const result = await schoolsApi.directory({ search: query, page: next })
       if (!live()) return
       const items = result.items.map(({ id, name }) => ({ id, name })), hasMore = !!result.page?.has_more
       if (first) { snapshot.write(items, hasMore); directoryAt = Date.now() }
       apply(items, hasMore, next)
+      directoryState.value = 'ready'
     } catch (cause) {
       if (!live()) return
-      if (displayDenied(cause)) { snapshot.clear(); apply([], false, 1); target.value = '' }
-      if (!cached || displayDenied(cause)) throw cause
+      if (displayDenied(cause)) { snapshot.clear(); apply([], false, 1); handlePageError(cause) }
+      if (live()) directoryState.value = 'error'
     }
   })
 }
 
-function upload() {
-  void run(async current => {
-    uploadResult.value = ''
-    const turn = lifetime
-    if (!policy.value || documents.value.length >= policy.value.max_documents) throw new Error('材料数量已达上限')
-    const chosen = await uni.chooseImage({ count: 1 })
-    const path = chosen.tempFilePaths[0]
-    if (!path) return
-    if (!current() || !visible || turn !== lifetime) { uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} }); return }
+async function upload() {
+  if (locked.value || !policy.value || documents.value.length >= policy.value.max_documents) return
+  uploadError.value = uploadResult.value = ''
+  uploading.value = true
+  const selection = { live: scopeGuard(), path: '' }
+  picker = selection
+  try {
+    const path = (await uni.chooseImage({ count: 1 })).tempFilePaths[0]
+    if (!selection.live() || picker !== selection) { if (path) unlink(path); return }
+    if (!path) { picker = undefined; uploading.value = false; return }
     temporary.add(path)
+    selection.path = path
+    if (visible) await uploadSelected(selection)
+  } catch (failure) {
+    if (!selection.live() || picker !== selection) return
+    picker = undefined; uploading.value = false
+    if (!/cancel/i.test(String((failure as { errMsg?: string })?.errMsg ?? failure))) uploadError.value = '无法打开相册，请重试'
+  }
+}
+async function uploadSelected(selection: NonNullable<typeof picker>) {
+  const path = selection.path
+  if (!path || picker !== selection) return
+  picker = undefined
+  const turn = lifetime
+  const live = () => selection.live() && visible && turn === lifetime
+  let accepted = false
+  try {
     const bytes = await readLocalFile(path)
-    if (!current() || !visible || turn !== lifetime) return
-    if (bytes.byteLength > policy.value.max_file_bytes) throw new Error('材料超过单张大小限制')
+    if (!live() || !policy.value) return
+    const limit = materialError([...documents.value.map(item => item.size_bytes), bytes.byteLength], policy.value)
+    if (limit) throw new Error(limit)
     const result = await schoolChangesApi.upload(bytes)
-    if (current() && visible && turn === lifetime) {
-      const accepted = acceptDocumentUpload(documents.value, result, policy.value.max_total_bytes)
-      documents.value = accepted.documents
-      previews.value = { ...previews.value, [result.id]: path }
-      uploadResult.value = accepted.message
-    }
-  })
+    if (!live() || !policy.value) return
+    if (!result.available) throw new Error('材料暂不可用，请重选')
+    const resultLimit = materialError([...documents.value.map(item => item.size_bytes), result.size_bytes], policy.value)
+    if (resultLimit) throw new Error(resultLimit)
+    const next = acceptDocumentUpload(documents.value, result, policy.value.max_total_bytes)
+    documents.value = next.documents
+    previews.value = { ...previews.value, [result.id]: path }
+    accepted = true
+    if (!replaceDocuments.value) clearError('documents')
+    uploadResult.value = '材料已上传'
+  } catch (failure) {
+    if (live()) uploadError.value = handlePageError(failure)
+  } finally {
+    if (!accepted && temporary.has(path)) unlink(path)
+    if (live()) uploading.value = false
+  }
+}
+function removeDocument(id: string) {
+  if (locked.value) return
+  const path = previews.value[id]
+  if (path) unlink(path)
+  delete previews.value[id]
+  documents.value = documents.value.filter(item => item.id !== id)
+  if (!documents.value.length) replaceDocuments.value = false
+  if (!replaceDocuments.value) clearError('documents')
+  uploadError.value = uploadResult.value = ''
+}
+function settle(next: SchoolChangeRequest) {
+  request.value = next
+  attempt.value = undefined; checked.value = false
+  actionError.value = ''
+  resetDraft()
+  submissionResult.value = next.status === 'pending' ? '请在此查看进度，审核结果将通过系统消息通知' : processed
 }
 function submit() {
-  void run(async current => {
-    if (uncertain.value) throw new Error('提交结果待确认，请先刷新申请状态')
-    submissionResult.value = ''
-    const turn = lifetime
-    if (!canApply.value || !policy.value || !consent.value) throw new Error('请阅读并确认处理告知')
-    if (!target.value || !studentName.value.trim() || !reason.value.trim() || !documents.value.length) throw new Error('请填写目标学校、姓名、原因并上传证明')
-    if (policy.value.student_number_required && !studentNumber.value.trim()) throw new Error('请填写学生编号')
-    const studentRelationship = relationship.value
-    if (!studentRelationship) throw new Error('请选择目标学校学生关系，仅受理在读或新生')
-    const payload = { to_school_id: target.value, student_relationship: studentRelationship, declared_student_name: studentName.value.trim(), declared_student_number: studentNumber.value.trim() || null,
-      reason: reason.value.trim(), document_ids: documents.value.map(document => document.id).sort(), consent_version: policy.value.version! }
-    let result: SchoolChangeRequest
-    try { result = await schoolChangesApi.submit({ ...payload, submission_key: submissionKey(payload) }) }
-    catch (failure) {
-      if (!current() || !visible || turn !== lifetime) return
-      const status = failure && typeof failure === 'object' && 'status' in failure ? Number(failure.status) : 0
-      if (failure && typeof failure === 'object' && 'code' in failure && failure.code === 'school_change_target_unavailable') {
-        const unavailable = target.value
-        target.value = ''; schools.value = schools.value.filter(item => item.id !== unavailable)
+  if (locked.value || !canApply.value || !policy.value) return
+  submissionResult.value = actionError.value = ''
+  const draft: Draft = { to_school_id: target.value?.id ?? '', student_relationship: relationship.value, declared_student_name: studentName.value.trim(),
+    declared_student_number: studentNumber.value.trim() || null, reason: reason.value.trim(), document_ids: documents.value.map(document => document.id).sort(), consent_version: consentVersion.value }
+  const errors = validateDraft(draft, documents.value.map(document => document.size_bytes), policy.value)
+  if (replaceDocuments.value) errors.documents = '部分材料已不可用，请移除原材料后重新上传'
+  fieldErrors.value = errors
+  const first = (Object.keys(errors) as Field[])[0]
+  if (first) { void nextTick(() => scrollToError(first)); return }
+  if (!draft.student_relationship) return
+  const payload = { ...draft, student_relationship: draft.student_relationship }
+  attempt.value = { payload: { ...payload, submission_key: submissionKey(payload) }, previous: request.value?.id }
+  void send()
+}
+async function send(retry = false) {
+  const started = attempt.value
+  if (!started || sending.value || reading.value || !visible) return
+  const live = scopeGuard(), turn = lifetime
+  sending.value = true; checked.value = false; actionError.value = ''
+  let reconcile = false
+  try {
+    const next = await schoolChangesApi.submit(started.payload)
+    if (!live()) return
+    if (!visible || turn !== lifetime) reconcile = true
+    else settle(next)
+  } catch (failure) {
+    if (!live()) return
+    const detail = failure as { status?: number; code?: string } | null
+    const status = Number(detail?.status ?? 0), code = detail?.code
+    if (!visible || turn !== lifetime || !status || (status >= 200 && status < 300) || status >= 500 || code === 'invalid_document' || code === 'school_change_pending') {
+      reconcile = true
+    } else if (retry) {
+      actionError.value = status === 429 ? '操作过于频繁，请稍后再核对' : '重试未能确认原申请结果，请核对申请状态'
+      reconcile = status === 400 || status === 422
+    } else {
+      attempt.value = undefined
+      if (code === 'school_change_target_unavailable') {
+        target.value = undefined
+        unavailableSchools.add(started.payload.to_school_id)
+        schools.value = schools.value.filter(item => item.id !== started.payload.to_school_id)
         schoolDirectoryDisplay(session.user?.id ?? '', session.user?.bound_school_id ?? '', appliedSearch).clear()
-        throw new Error('目标学校暂不可用，请重新选择')
+        directoryAt = 0
+        fieldErrors.value.target = '目标学校暂不可用，请重新选择'
+        void nextTick(() => scrollToError('target'))
+      } else if (code === 'school_change_document_unavailable') {
+        replaceDocuments.value = true
+        fieldErrors.value.documents = '部分材料已不可用，请移除原材料后重新上传'
+        void nextTick(() => scrollToError('documents'))
+      } else {
+        actionError.value = status === 429 ? '操作过于频繁，请稍后再试' : handlePageError(failure)
+        if (status === 400 || status === 422) reconcile = true
       }
-      if (!status || status >= 500) {
-        uncertain.value = true
-        throw new Error('提交结果待确认，请刷新申请状态，不要重复提交')
-      }
-      throw failure
     }
-    if (current() && visible && turn === lifetime) {
-      request.value = result; documents.value = []; uploadResult.value = ''; studentName.value = studentNumber.value = reason.value = relationship.value = ''; consent.value = false; clearFiles()
-      submissionResult.value = result.status === 'pending' ? '申请已提交，审核结果将在消息－系统中通知' : processed
-      uni.showToast({ title: submissionResult.value, icon: 'none' })
+  } finally {
+    if (live()) {
+      sending.value = false
+      if (visible && reconcile) await load()
     }
-  })
+  }
+}
+function retrySubmission() {
+  if (checked.value && attempt.value?.payload.consent_version === policy.value?.version) void send(true)
 }
 function cancel() {
   void run(async current => {
-    const turn = lifetime
-    if (!request.value || !(await confirm('确认撤回待审申请？'))) return
-    if (!current() || !visible || turn !== lifetime) return
-    const result = await schoolChangesApi.cancel(request.value)
-    if (current() && visible && turn === lifetime) {
-      request.value = result
-      submissionResult.value = result.status === 'cancelled' ? '申请已撤回' : processed
-      uni.showToast({ title: submissionResult.value, icon: 'none' })
+    const turn = lifetime, live = scopeGuard(), pending = request.value
+    if (pending?.status !== 'pending' || !(await confirm('确认撤回待审申请？'))) return
+    if (!current() || !live() || !visible || turn !== lifetime) return
+    try {
+      const result = await schoolChangesApi.cancel(pending)
+      if (current() && live() && visible && turn === lifetime) {
+        request.value = result
+        submissionResult.value = result.status === 'cancelled' ? '申请已撤回' : processed
+      }
+    } catch (failure) {
+      if (current() && live() && visible) actionError.value = handlePageError(failure)
+      if (current() && live() && visible) await load()
+    } finally {
+      if (current() && live() && visible && turn !== lifetime) await load()
     }
   })
 }
-function preview(id: string) {
+function preview(document: SchoolChangeDocument) {
+  if (!document.available) return
   void run(async current => {
-    const turn = lifetime
-    const revision = credentials.revision
-    const bytes = await schoolChangesApi.document(id)
-    if (!current() || !visible || turn !== lifetime || revision !== credentials.revision) return
-    const path = `${(uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH}/linjian-school-document-${id}-${Date.now()}.png`
-    await writeLocalFile(path, bytes)
-    temporary.add(path)
-    if (!current() || !visible || turn !== lifetime) { clearFiles(); return }
-    previewing = true
-    try { await uni.previewImage({ urls: [path] }) }
-    catch (failure) { previewing = false; if (!visible) clearFiles(); throw failure }
+    const turn = lifetime, scoped = scopeGuard()
+    const live = () => current() && visible && turn === lifetime && scoped()
+    const local = previews.value[document.id]
+    uploadError.value = actionError.value = ''
+    let path = local
+    try {
+      if (local && await openImage(local, live)) return
+      if (!live()) return
+      const bytes = await schoolChangesApi.document(document.id)
+      if (!live()) return
+      const extension = document.mime === 'image/jpeg' ? 'jpg' : document.mime === 'image/webp' ? 'webp' : 'png'
+      path = `${(uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH}/linjian-school-document-${document.id}-${Date.now()}.${extension}`
+      await writeLocalFile(path, bytes)
+      if (!live()) { unlink(path); return }
+      temporary.add(path)
+      if (request.value?.status !== 'pending') {
+        if (local) unlink(local)
+        previews.value = { ...previews.value, [document.id]: path }
+      }
+      if (!(await openImage(path, live)) && live()) throw new Error('预览失败，请重试')
+    } catch (failure) {
+      if (path && path !== local && !previews.value[document.id]) unlink(path)
+      if (!live()) return
+      const message = handlePageError(failure)
+      if (request.value?.status === 'pending') actionError.value = message
+      else uploadError.value = message
+    }
   })
 }
-async function previewUpload(id: string) {
-  const path = previews.value[id]
-  if (!path || !visible) return
+async function openImage(path: string, live: () => boolean) {
+  if (!live()) return false
   previewing = true
-  try { await uni.previewImage({ urls: [path], current: path }) }
-  catch { previewing = false; if (!visible) clearFiles(); uni.showToast({ title: '材料预览失败，请重试', icon: 'none' }) }
+  try { await uni.previewImage({ urls: [path], current: path }); return true }
+  catch { if (live()) previewing = false; return false }
 }
-function hide() { visible = false; lifetime++; uploadResult.value = ''; submissionResult.value = ''; if (!previewing) clearFiles() }
-onUnmounted(() => { previewing = false; hide() })
-defineExpose({ show: load, refresh: async () => { await load(); if (canApply.value) findSchools(true, true) }, hide })
+function openDirectory() {
+  panel.value = 'directory'
+  if (directoryState.value === 'loading') directoryState.value = 'idle'
+}
+function openNotice() {
+  panel.value = 'notice'
+  readVersion.value = policy.value?.version ?? ''
+}
+function toggleConsent() {
+  if (locked.value || !policy.value) return
+  if (consent.value) consentVersion.value = ''
+  else if (readVersion.value === policy.value.version) consentVersion.value = policy.value.version
+  else { fieldErrors.value.consent = '请先查看处理告知，再勾选确认'; openNotice() }
+}
+function measureHeight() {
+  try { return (typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()).windowHeight }
+  catch { return 0 }
+}
+function resetKeyboard() {
+  scrollTurn++; active.value = focused.value = ''; inset.value = keyboardHeight = 0
+  normalHeight = 0
+}
+function focusInput(field: InputField) {
+  active.value = field
+  if (!keyboardHeight && !normalHeight) normalHeight = measureHeight()
+  if (keyboardHeight) positionInput()
+}
+function updateInput(field: InputField, event: unknown) {
+  if (locked.value) return
+  const value = (event as { detail: { value: string } }).detail.value
+  if (field === 'name') studentName.value = value
+  else if (field === 'number') studentNumber.value = value
+  else reason.value = value
+}
+function blurInput(field: InputField) {
+  if (focused.value === field) focused.value = ''
+  if (active.value === field) { active.value = ''; scrollTurn++ }
+}
+function keyboardChange(event: { detail: { height: number } }) {
+  if (!visible) return
+  keyboardHeight = Math.max(0, Number(event.detail.height) || 0)
+  if (keyboardHeight) positionInput()
+  else { inset.value = 0; scrollTurn++ }
+}
+function positionInput() {
+  if (!active.value) return
+  const field = active.value, turn = ++scrollTurn, current = measureHeight()
+  const { bottom, inset: overlap } = keyboardViewport(normalHeight || current, current, keyboardHeight)
+  if (bottom <= 0) return
+  inset.value = overlap
+  void nextTick(() => {
+    if (!visible || turn !== scrollTurn || typeof uni.createSelectorQuery !== 'function') return
+    const query = uni.createSelectorQuery().in(instance?.proxy)
+    query.select(`#school-change-${field}-input`).boundingClientRect()
+    query.selectViewport().scrollOffset(() => {})
+    query.exec(results => {
+      if (!visible || turn !== scrollTurn || field !== active.value || !keyboardHeight) return
+      const [rect, viewport] = results as [{ top: number; bottom: number } | null, { scrollTop: number } | null]
+      if (!rect || !viewport) return
+      const distance = rect.bottom > bottom - 12 ? rect.bottom - bottom + 12 : rect.top < 8 ? rect.top - 8 : 0
+      if (distance) void uni.pageScrollTo({ scrollTop: Math.max(0, viewport.scrollTop + distance), duration: 120 })
+    })
+  })
+}
+function scrollToError(field: Field) {
+  if (!visible || typeof uni.createSelectorQuery !== 'function') return
+  const live = scopeGuard(), turn = lifetime
+  const query = uni.createSelectorQuery().in(instance?.proxy)
+  query.select(`#school-change-${field}`).boundingClientRect()
+  query.selectViewport().scrollOffset(() => {})
+  query.exec(results => {
+    const [rect, viewport] = results as [{ top: number } | null, { scrollTop: number } | null]
+    if (rect && viewport && live() && turn === lifetime && visible) void uni.pageScrollTo({ scrollTop: Math.max(0, rect.top + viewport.scrollTop - 16), duration: 180 })
+  })
+}
+async function show() {
+  visible = true
+  if (picker && !picker.live()) {
+    if (picker.path) unlink(picker.path)
+    picker = undefined; uploading.value = false
+  }
+  const native = previewing || !!picker
+  previewing = false
+  normalHeight = measureHeight()
+  if (picker?.path) void uploadSelected(picker)
+  if (!native || !ready.value) await load()
+}
+function hide() {
+  visible = false; lifetime++; readTurn++; reading.value = false; checked.value = false
+  resetKeyboard()
+  if (!picker && !previewing) {
+    if (uploading.value) uploadError.value = '上传已中断，请重新选择材料'
+    uploading.value = false
+    clearFiles()
+  }
+}
+onUnmounted(() => { visible = false; clear() })
+defineExpose({ show, refresh: async () => { await load(); if (panel.value === 'directory') findSchools(true, true) }, hide })
 </script>
 <template>
-  <view class="page">
-    <text class="muted">只变更学校归属，不搬迁历史内容；核验的是您与目标学校的学生关系。</text>
+  <view class="page change-page" :style="inset ? { paddingBottom: `${inset + 16}px` } : undefined">
     <button v-if="!session.user" :disabled="busy" @tap="signIn">微信登录并申请</button>
-    <PageStatus :busy="busy" :error="error" @retry="load" />
-    <view v-if="submissionResult" class="card lj-control-stack" role="status"><text>{{ submissionResult }}</text></view>
-    <button v-if="uncertain" :disabled="busy" @tap="load">刷新申请状态</button>
-    <view v-if="request?.status === 'pending'" class="card lj-control-stack">
-      <text class="heading">审核中</text>
+    <PageStatus v-if="!ready || !attempt" :busy="reading && !ready" :error="error" @retry="load" />
+    <view v-if="request" class="card change-card">
+      <text class="change-heading">{{ states[request.status] }}</text>
       <text>{{ request.from_school_name }} → {{ request.to_school_name }}</text>
-      <text class="muted">提交（北京时间）：{{ formatBusinessDateTime(request.submitted_at) }}</text>
-      <text>审核截止（北京时间）：{{ formatBusinessDateTime(request.review_due_at) }}；逾期未完成审核将自动驳回。</text>
-      <text>声明学生关系：{{ request.student_relationship === 'enrolled' ? '在读' : request.student_relationship === 'new_student' ? '新生' : '旧申请未声明' }}</text>
-      <button class="lj-button--multiline" v-for="document in request.documents" :key="document.id" :disabled="busy || !document.available" @tap="preview(document.id)">
-        {{ document.available ? '查看本人证明材料' : '材料已不可用' }}
-      </button>
-      <button v-if="request.status === 'pending'" :disabled="busy" @tap="cancel">撤回申请</button>
+      <text v-if="submissionResult || request.status !== 'pending'" class="change-hint" role="status">{{ submissionResult || processed }}</text>
+      <template v-if="request.status === 'pending'">
+        <text class="change-hint">提交：{{ formatBusinessDateTime(request.submitted_at) }}</text>
+        <text class="change-hint">审核截止：{{ formatBusinessDateTime(request.review_due_at) }}（北京时间）</text>
+        <button v-for="(document, index) in request.documents" :key="document.id" class="change-control" :disabled="locked || !document.available" @tap="preview(document)">
+          {{ document.available ? `预览证明材料 ${index + 1}` : `材料 ${index + 1} 已不可用` }}
+        </button>
+        <text v-if="actionError" class="change-error" role="alert">{{ actionError }}</text>
+        <view class="change-row">
+          <button class="change-control" :disabled="locked" @tap="load">刷新申请进度</button>
+          <button class="change-control" :disabled="locked" @tap="cancel">撤回申请</button>
+        </view>
+      </template>
     </view>
     <text v-if="session.user && !session.user.bound_school_id">尚未绑定学校，请先完成首次入驻。</text>
-    <view v-if="canApply && policy" class="card lj-control-stack">
-      <text>当前归属：{{ currentSchoolName }}</text>
-      <text>仅受理目标学校在读学生、新生；其他学生关系不予受理。审核期限 {{ policy.review_working_days }} 个工作日，提交次日起按北京时间计算，超期自动驳回。</text>
-      <view><text class="lj-required-label">学生关系<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
-      <button class="lj-button--multiline" :disabled="busy" @tap="relationship = 'enrolled'">{{ relationship === 'enrolled' ? '✓ ' : '' }}在读</button>
-      <button class="lj-button--multiline" :disabled="busy" @tap="relationship = 'new_student'">{{ relationship === 'new_student' ? '✓ ' : '' }}新生</button>
-      <view><text class="lj-required-label">目标学校<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
-      <SearchControls v-model="search" placeholder="搜索目标学校" :disabled="busy" search-label="查询正常学校目录" @submit="findSchools()" />
-      <text v-if="!schools.length">请搜索目标学校；若目录中没有该学校，请联系平台。</text>
-      <button class="lj-choice" v-for="school in schools" :key="school.id" :disabled="busy" @tap="target = school.id">{{ target === school.id ? '✓ ' : '' }}{{ school.name }}</button>
-      <button v-if="more" :disabled="busy" @tap="findSchools(false)">加载更多</button>
-      <view><text class="lj-required-label">姓名<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
-      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="studentName" aria-label="姓名" aria-required="true" maxlength="100" placeholder="证明材料中的姓名" /></view>
-      <view><text class="lj-required-label">学生编号<text v-if="policy.student_number_required" class="lj-required-mark" aria-hidden="true">*</text></text></view>
-      <view class="input lj-field"><input class="lj-field__input" placeholder-class="lj-placeholder" v-model="studentNumber" aria-label="学生编号" :aria-required="policy.student_number_required" maxlength="100" :placeholder="policy.student_number_required ? '学生编号（必填）' : '学生编号（按材料需要填写）'" /></view>
-      <view><text class="lj-required-label">申请原因<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
-      <textarea v-model="reason" aria-label="申请原因" aria-required="true" class="input" maxlength="500" placeholder="选错学校、转学、升学等原因；勿填写无关个人信息" />
-      <view><text class="lj-required-label">证明材料<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
-      <text>材料仅用于本次审核，审核通过后自动删除。请提供能证明目标学校在读或新生关系的材料，具体要求见处理告知，可遮盖无关信息。格式 JPEG/PNG/WebP，单张 {{ Math.floor(policy.max_file_bytes / 1024) }} KiB，最多 {{ policy.max_documents }} 张。</text>
-      <view v-for="document in documents" :key="document.id">
-        <image v-if="previews[document.id]" :src="previews[document.id]" mode="aspectFit" style="width: 200rpx; height: 200rpx" aria-label="查看完整证明材料" @tap="previewUpload(document.id)" />
-        <button :disabled="busy" @tap="documents = documents.filter(item => item.id !== document.id); uploadResult = ''">移除此材料</button>
+    <template v-if="canApply && policy">
+      <view class="card change-card change-summary">
+        <text class="change-hint">当前学校</text>
+        <text class="change-heading">{{ currentSchoolName || request?.from_school_name || '已绑定学校' }}</text>
+        <text class="change-hint">换校只变更学校归属，历史内容不迁移。</text>
       </view>
-      <button :disabled="busy || documents.length >= policy.max_documents" @tap="upload">上传证明</button>
-      <text v-if="uploadResult">{{ uploadResult }}</text>
-      <text>{{ policy.notice }}</text>
-      <view><text class="lj-required-label">处理告知确认<text class="lj-required-mark" aria-hidden="true">*</text></text></view>
-      <button class="lj-button--multiline" :disabled="busy" @tap="consent = !consent">{{ consent ? '✓ 已阅读并确认' : '阅读后点击确认处理告知' }}</button>
-      <button class="primary lj-button--block" :disabled="busy || !consent" @tap="submit">提交换校申请</button>
+      <view class="card change-card">
+        <view class="change-section"><text class="change-step">01</text><text class="change-heading">换校信息</text></view>
+        <view id="school-change-target" class="change-field">
+          <text class="lj-required-label">目标学校<text class="lj-required-mark">*</text></text>
+          <button class="change-control change-picker" :class="{ 'change-invalid': fieldErrors.target }" :disabled="locked" @tap="openDirectory">
+            <text>{{ target?.name || '请选择目标学校' }}</text><text aria-hidden="true">›</text>
+          </button>
+          <text v-if="fieldErrors.target" class="change-error">{{ fieldErrors.target }}</text>
+        </view>
+        <view id="school-change-relationship" class="change-field">
+          <text class="lj-required-label">学生关系<text class="lj-required-mark">*</text></text>
+          <view class="change-row" role="radiogroup" aria-label="学生关系">
+            <button v-for="item in relations" :key="item.value" class="change-control" :class="{ 'change-selected': relationship === item.value }" role="radio" :aria-checked="relationship === item.value" :disabled="locked" @tap="relationship = item.value">{{ relationship === item.value ? '✓ ' : '' }}{{ item.label }}</button>
+          </view>
+          <text v-if="fieldErrors.relationship" class="change-error">{{ fieldErrors.relationship }}</text>
+        </view>
+      </view>
+      <view class="card change-card">
+        <view class="change-section"><text class="change-step">02</text><text class="change-heading">申请资料</text></view>
+        <view id="school-change-name" class="change-field">
+          <text class="lj-required-label">姓名<text class="lj-required-mark">*</text></text>
+          <view class="input lj-field change-input" :class="{ 'change-invalid': fieldErrors.name }"><input id="school-change-name-input" :value="studentName" class="lj-field__input" aria-label="姓名" aria-required="true" :disabled="locked" :adjust-position="false" :focus="focused === 'name'" :maxlength="100" confirm-type="next" placeholder="证明材料中的姓名" @input="updateInput('name', $event)" @focus="focusInput('name')" @blur="blurInput('name')" @confirm="focused = 'number'" @keyboardheightchange="keyboardChange" /></view>
+          <text v-if="fieldErrors.name" class="change-error">{{ fieldErrors.name }}</text>
+        </view>
+        <view id="school-change-number" class="change-field">
+          <text class="lj-required-label">学生编号<text v-if="policy.student_number_required" class="lj-required-mark">*</text><text v-else class="change-hint">（选填）</text></text>
+          <view class="input lj-field change-input" :class="{ 'change-invalid': fieldErrors.number }"><input id="school-change-number-input" :value="studentNumber" class="lj-field__input" type="text" aria-label="学生编号" :aria-required="policy.student_number_required" :disabled="locked" :adjust-position="false" :focus="focused === 'number'" :maxlength="100" confirm-type="next" placeholder="请输入学生编号" @input="updateInput('number', $event)" @focus="focusInput('number')" @blur="blurInput('number')" @confirm="focused = 'reason'" @keyboardheightchange="keyboardChange" /></view>
+          <text v-if="fieldErrors.number" class="change-error">{{ fieldErrors.number }}</text>
+        </view>
+        <view id="school-change-reason" class="change-field">
+          <text class="lj-required-label">申请原因<text class="lj-required-mark">*</text></text>
+          <textarea id="school-change-reason-input" :value="reason" class="input change-reason" :class="{ 'change-invalid': fieldErrors.reason }" aria-label="申请原因" aria-required="true" :disabled="locked" :adjust-position="false" :focus="focused === 'reason'" :maxlength="500" :show-confirm-bar="false" placeholder="例如选错学校、转学或升学" @input="updateInput('reason', $event)" @focus="focusInput('reason')" @blur="blurInput('reason')" @keyboardheightchange="keyboardChange" />
+          <text v-if="fieldErrors.reason" class="change-error">{{ fieldErrors.reason }}</text>
+        </view>
+      </view>
+      <view id="school-change-documents" class="card change-card">
+        <view class="change-card-title">
+          <view class="change-section"><text class="change-step">03</text><text class="change-heading">证明材料<text class="lj-required-mark">*</text></text></view>
+          <button class="change-link" :disabled="sending" @tap="openNotice">处理告知 ›</button>
+        </view>
+        <text class="change-hint">请上传目标学校在读或新生的证明，可遮盖无关信息。</text>
+        <text class="change-hint">JPEG / PNG / WebP，单张 ≤ {{ fileLimit(policy.max_file_bytes) }}，合计 ≤ {{ fileLimit(policy.max_total_bytes) }}</text>
+        <view v-for="(document, index) in documents" :key="document.id" class="change-material">
+          <image v-if="previews[document.id]" :src="previews[document.id]" mode="aspectFit" class="change-thumbnail" :aria-label="`预览证明材料 ${index + 1}`" @tap="!locked && preview(document)" />
+          <view class="change-material-info">
+            <text>材料 {{ index + 1 }}</text>
+            <button class="change-link" :disabled="locked" @tap="preview(document)">点击预览</button>
+          </view>
+          <button class="change-link change-remove" :disabled="locked" :aria-label="`移除材料 ${index + 1}`" @tap="removeDocument(document.id)">移除</button>
+        </view>
+        <button class="change-control change-upload" :disabled="locked || documents.length >= policy.max_documents" @tap="upload">{{ uploading ? '正在添加材料…' : '上传证明' }}</button>
+        <text class="change-hint" role="status">已上传 {{ documents.length }} / {{ policy.max_documents }} 张</text>
+        <text v-if="uploadResult" class="change-hint" role="status">{{ uploadResult }}</text>
+        <text v-if="fieldErrors.documents || uploadError" class="change-error" role="alert">{{ fieldErrors.documents || uploadError }}</text>
+        <view id="school-change-consent" class="change-field change-consent">
+          <button class="change-control change-picker" role="checkbox" :aria-checked="consent" :disabled="locked" @tap="toggleConsent">
+            <text class="change-check">{{ consent ? '☑' : '☐' }}</text><text>我已阅读并确认处理告知</text>
+          </button>
+          <text v-if="fieldErrors.consent" class="change-error">{{ fieldErrors.consent }}</text>
+        </view>
+      </view>
+      <view class="change-actions">
+        <text v-if="actionError || Object.keys(fieldErrors).length" class="change-error" role="alert">{{ actionError || '请检查标出的申请信息' }}</text>
+        <template v-if="attempt && !sending">
+          <text class="change-hint" role="status">{{ error || (checked ? (attempt.payload.consent_version === policy.version ? '暂未查到本次申请。可继续核对，或重试同一笔提交。' : '处理告知已更新，原申请仍待核对，暂不能重试。') : '提交结果待确认，请核对申请状态。') }}</text>
+          <button class="primary change-control" :disabled="busy || reading" @tap="load">{{ reading ? '正在核对…' : '核对申请状态' }}</button>
+          <button v-if="checked && attempt.payload.consent_version === policy.version" class="change-control" :disabled="reading" @tap="retrySubmission">重试原申请</button>
+        </template>
+        <button v-else class="primary change-control" :disabled="locked" @tap="submit">{{ sending ? '正在提交…' : '提交换校申请' }}</button>
+        <text class="change-hint">审核期限 {{ policy.review_working_days }} 个工作日，逾期未完成审核将自动驳回。</text>
+      </view>
+    </template>
+    <view v-if="panel" class="change-overlay" @tap="panel = ''">
+      <view class="change-sheet" role="dialog" :aria-label="panel === 'directory' ? '选择目标学校' : '处理告知'" @tap.stop>
+        <view class="change-card-title">
+          <text class="change-heading">{{ panel === 'directory' ? '选择目标学校' : '处理告知' }}</text>
+          <button class="change-link" @tap="panel = ''">关闭</button>
+        </view>
+        <template v-if="panel === 'directory'">
+          <SearchControls v-model="search" placeholder="输入学校名称" :disabled="busy" search-label="搜索" @submit="findSchools()" />
+          <scroll-view scroll-y class="change-sheet-scroll">
+            <text v-if="directoryState !== 'ready' || !schools.length" class="change-directory-state" role="status">{{ directoryState === 'loading' ? '正在搜索…' : directoryState === 'error' ? '搜索失败，请重试' : directoryState === 'idle' ? '输入学校名称后搜索' : '未找到学校，请换个关键词' }}</text>
+            <button v-for="school in schools" :key="school.id" class="change-control change-picker" :class="{ 'change-selected': target?.id === school.id }" :disabled="busy" @tap="target = school; panel = ''">{{ target?.id === school.id ? '✓ ' : '' }}{{ school.name }}</button>
+            <button v-if="more" class="change-control" :disabled="busy" @tap="findSchools(false)">加载更多</button>
+          </scroll-view>
+        </template>
+        <scroll-view v-else scroll-y class="change-sheet-scroll"><text class="change-notice">{{ policy?.notice }}</text></scroll-view>
+      </view>
     </view>
-    <text v-if="request && request.status !== 'pending' && request.status !== 'cancelled'" class="muted">{{ processed }}</text>
-    <button v-if="request?.status === 'pending'" :disabled="busy" @tap="load">刷新申请进度</button>
   </view>
 </template>
+
+<style scoped>
+.change-page { display: flex; flex-direction: column; gap: 20rpx; padding-inline: 24rpx; }
+.change-card, .change-field, .change-actions { display: flex; flex-direction: column; min-width: 0; }
+.change-card { gap: 20rpx; margin: 0; padding: 26rpx; }
+.change-summary { gap: 8rpx; background: #edf7f2; }
+.change-heading { color: #172923; font-size: 30rpx; font-weight: 700; overflow-wrap: anywhere; }
+.change-hint, .change-error { display: block; font-size: 25rpx; line-height: 1.5; }
+.change-hint { color: #52625a; }
+.change-error, .change-remove { color: #a12828; }
+.change-field { gap: 10rpx; }
+.change-section, .change-card-title, .change-row, .change-material { display: flex; align-items: center; gap: 16rpx; }
+.change-card-title { justify-content: space-between; flex-wrap: wrap; }
+.change-step { flex-shrink: 0; padding: 4rpx 10rpx; border-radius: 8rpx; background: #e5f1e8; color: #28654c; font-size: 20rpx; font-weight: 700; }
+.change-row > button { flex: 1; }
+.change-page .change-control, .change-page .change-link { min-height: 44px; margin: 0; white-space: normal; line-height: 1.35; overflow-wrap: anywhere; }
+.change-page .change-control { padding: 12rpx 18rpx; border-radius: 14rpx; }
+.change-page .change-picker { display: flex; justify-content: space-between; align-items: center; gap: 12rpx; width: 100%; text-align: left; }
+.change-page .change-selected { border-color: #538c76; background: #e7f4ed; color: #225641; }
+.change-page .change-invalid { border-color: #a12828; }
+.change-page .primary:not([disabled]) { border-color: #24654b; background: #24654b; }
+.change-page .change-link { flex-shrink: 0; border: 0; box-shadow: none; padding: 0 8rpx; background: transparent; color: #28654c; font-size: 26rpx; }
+.change-page .change-remove { color: #a12828; }
+.change-input { min-height: 44px; }
+.change-input, .change-reason { margin: 0; }
+.change-reason { width: 100%; min-height: 76px; height: 76px; box-sizing: border-box; }
+.change-material { padding: 10rpx 14rpx; border-radius: 14rpx; background: #f3f7f5; }
+.change-thumbnail { flex-shrink: 0; width: 112rpx; height: 112rpx; border-radius: 12rpx; background: #e4ece7; }
+.change-material-info { flex: 1; min-width: 0; }
+.change-page .change-upload { border-style: dashed; }
+.change-consent { border-top: 1px solid #e2ebe5; padding-top: 12rpx; }
+.change-consent .change-picker { justify-content: flex-start; }
+.change-check { color: #28654c; font-size: 34rpx; }
+.change-actions { gap: 12rpx; text-align: center; }
+.change-actions > button, .change-sheet-scroll > button { width: 100%; }
+.change-overlay { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; background: rgba(14, 28, 22, .45); }
+.change-sheet { box-sizing: border-box; width: 100%; padding: 24rpx 28rpx calc(20rpx + env(safe-area-inset-bottom)); border-radius: 30rpx 30rpx 0 0; background: #fff; }
+.change-sheet-scroll { height: 44vh; }
+.change-sheet-scroll .change-control { margin-top: 10rpx; }
+.change-notice { display: block; padding: 12rpx 0; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.change-directory-state { display: block; padding: 20rpx 0; color: #52625a; }
+</style>
