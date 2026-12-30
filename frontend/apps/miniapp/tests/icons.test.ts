@@ -28,9 +28,11 @@ it('gives school groups a dedicated icon without changing the franchise entry', 
   expect(iconPath('school-group')).not.toBe(iconPath('join'))
 })
 
-it('legal types get static icons without creating extra legal entries', () => {
-  expect(documentIcon('privacy_policy')).toBe('privacy')
-  expect(documentIcon('user_agreement')).toBe('application')
+it('gives legal documents distinct assets without reusing account or verification icons', () => {
+  expect(iconPath(documentIcon('user_agreement'))).toBe('/static/icons/agreement-neutral.png')
+  expect(iconPath(documentIcon('privacy_policy'))).toBe('/static/icons/privacy-policy-neutral.png')
+  expect(iconPath('privacy')).toBe('/static/icons/shield-neutral.png')
+  expect(iconPath('application')).toBe('/static/icons/form-neutral.png')
   expect(documentIcon('unknown')).toBe('application')
 })
 

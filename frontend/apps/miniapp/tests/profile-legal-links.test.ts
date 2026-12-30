@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
+import { documentIcon } from '../src/shared/icons'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -25,11 +26,11 @@ function setup() {
   vi.stubGlobal('uni', { navigateTo })
   const blank = defineComponent({ setup: () => () => h('view') })
   const contacts = defineComponent({ setup: () => () => h('view', '平台服务') })
-  const menu = defineComponent({ props: ['title'], emits: ['activate'], setup: (props, { emit }) => () => h('button', { onTap: () => emit('activate') }, props.title) })
+  const menu = defineComponent({ props: ['title', 'icon'], emits: ['activate'], setup: (props, { emit }) => () => h('button', { 'data-icon': props.icon, onTap: () => emit('activate') }, props.title) })
   const links = component(new URL('../src/features/legal-documents/LegalLinks.vue', import.meta.url), {
     '../../shared/MenuItem.vue': { default: menu },
     '../../shared/AppIcon.vue': { default: blank },
-    '../../shared/icons': { documentIcon: () => 'application' },
+    '../../shared/icons': { documentIcon },
     './api': { legalDocuments: { list }, legalTitles: { user_agreement: '用户协议', privacy_policy: '隐私政策' } },
     './directory-cache': { cachedLegalDirectory: () => undefined, readLegalDirectory: list },
   })
@@ -88,9 +89,10 @@ it('shows both configured policies directly on the profile independently of scho
   await nextTick()
   expect(list).toHaveBeenCalledOnce()
   expect(page.show).toHaveBeenCalledOnce()
-  for (const [title, kind] of [['用户协议', 'user_agreement'], ['隐私政策', 'privacy_policy']]) {
+  for (const [title, kind, icon] of [['用户协议', 'user_agreement', 'agreement'], ['隐私政策', 'privacy_policy', 'privacy-policy']]) {
     const entry = findAll(mounted.root, target => target.type === 'button' && text(target) === title)
     expect(entry).toHaveLength(1)
+    expect(entry[0].props['data-icon']).toBe(icon)
     tap(entry[0])
     expect(navigateTo).toHaveBeenLastCalledWith({ url: `/pages/user/policy?kind=${kind}` })
   }
