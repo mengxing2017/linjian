@@ -4,12 +4,13 @@ import { onHide, onShow } from '@dcloudio/uni-app'
 import { imagePath, releaseImages, invalidateImage, retainImage } from './files'
 import { onScopeChange } from '../school-context/context'
 const props = withDefaults(defineProps<{ school: string; source: string; sources?: string[]; gallery?: boolean; thumbnail?: boolean; crop?: boolean; wide?: boolean; variant?: 'detail' | 'feed' }>(), { variant: 'detail' })
+const emit = defineEmits<{ galleryPreview: [source: string, path: string] }>()
 const previewSources = computed(() => props.gallery && !props.thumbnail && props.sources?.includes(props.source) ? props.sources : [props.source])
 const previewLabel = computed(() => previewSources.value.length > 1 ? `查看第 ${previewSources.value.indexOf(props.source) + 1} 张图片，共 ${previewSources.value.length} 张` : '查看图片')
 const local = ref(''),
   error = ref(false),
   attempt = ref(0)
-const downloadVariant = computed(() => props.variant === 'feed' ? 'feed' : undefined)
+const downloadVariant = computed(() => props.variant === 'feed' || (props.gallery && !props.thumbnail) ? 'feed' : undefined)
 let generation = 0
 let retried = false
 const owner = {}
@@ -88,7 +89,7 @@ function schedule() {
   error.value = false
   retried = false
   if (!mounted || !visible) return
-  if (props.variant !== 'feed' || !instance?.proxy || typeof uni.createIntersectionObserver !== 'function') {
+  if (!downloadVariant.value || !instance?.proxy || typeof uni.createIntersectionObserver !== 'function') {
     void load()
     return
   }
@@ -97,47 +98,30 @@ function schedule() {
     component: Parameters<typeof uni.createIntersectionObserver>[0],
     options: { nativeMode: true },
   ) => ReturnType<typeof uni.createIntersectionObserver>
-  observer = createObserver(instance.proxy, { nativeMode: true })
-  observer.relativeToViewport({ top: 300, bottom: 300 }).observe('.private-image-slot', result => {
-    if (turn === generation && result.intersectionRatio > 0) void load()
-  })
+  try {
+    observer = createObserver(instance.proxy, { nativeMode: true })
+    observer.relativeToViewport({ top: 300, bottom: 300 }).observe('.private-image-slot', result => {
+      if (turn === generation && result.intersectionRatio > 0) void load()
+    })
+  } catch { void load() }
 }
 onMounted(() => { mounted = true; schedule() })
 watch([() => props.school, () => props.source, downloadVariant], schedule)
 let opening = false
-let previewVersion = 0
-watch(() => JSON.stringify(previewSources.value), () => { previewVersion++ })
 async function preview() {
   if (!local.value || !visible || opening) return
+  if (props.gallery && !props.thumbnail) { emit('galleryPreview', props.source, local.value); return }
   opening = true
   const turn = generation
-  const version = previewVersion
   const lease = {}
   releasePreview()
   previewOwner = lease
-  const school = props.school, source = props.source, sources = [...previewSources.value]
-  const current = () => turn === generation && version === previewVersion && visible && mounted
+  const current = () => turn === generation && visible && mounted
   try {
-    const original = imagePath(school, source, lease, undefined, 'interaction')
-    let paths: string[], path: string
-    if (sources.length > 1) {
-      try {
-        paths = await Promise.all(sources.map(item => item === source ? original : imagePath(school, item, lease, undefined, 'interaction')))
-        path = paths[sources.indexOf(source)]
-      } catch {
-        if (!current()) return
-        path = await original
-        if (!current()) return
-        paths = [path]
-        uni.showToast({ title: '部分图片暂不可用，已打开当前图片', icon: 'none' })
-      }
-    } else {
-      path = await original
-      paths = [path]
-    }
+    const path = await imagePath(props.school, props.source, lease, undefined, 'interaction')
     if (current()) {
       previewing = true
-      await uni.previewImage({ urls: paths, current: path })
+      await uni.previewImage({ urls: [path], current: path })
     }
   } catch {
     previewing = false

@@ -5,6 +5,7 @@ import CustomerContactSession from '../../../../features/operations/CustomerCont
 import ImagePreview from '../../../../features/operations/ImagePreview.vue'
 import { onScopeChange, scopeKey } from '../../../../features/school-context/context'
 import AppIcon from '../../../../shared/AppIcon.vue'
+import { createCancellation } from '../../../../shared/cancellation'
 import { readLocalFile, writeLocalFile } from '../../../../shared/local-files'
 import { verifications, type Application, type Business, type Kind, type Material, type Qualification } from './api/client'
 
@@ -44,6 +45,7 @@ let lifetime = 0
 let contactTurn = 0
 let visible = false
 let expiryTimer: ReturnType<typeof setTimeout> | undefined
+let previewRequest: ReturnType<typeof createCancellation> | undefined
 let picker: { scope: string; resume?: (visible: boolean) => void } | undefined
 
 const qualification = computed(() => qualifications.value.find(item => item.kind === kind.value))
@@ -232,6 +234,8 @@ function unlink(path: string) {
 }
 
 function closeGallery() {
+  previewRequest?.abort()
+  previewRequest = undefined
   const previous = gallery.value
   gallery.value = undefined
   globalThis.clearTimeout(expiryTimer)
@@ -262,15 +266,17 @@ async function showMaterial(items: Material[], index: number, application?: Appl
   if (!canPreview(application)) { expireGallery(); return }
   const scope = scopeKey()
   const frame: Gallery = { materials: items, index, application, path: '', error: '' }
+  const operation = createCancellation()
+  previewRequest = operation
   gallery.value = frame
   expiryTimer = setTimeout(expireGallery, Math.min(Date.parse(application.deadline) - Date.now(), 2_147_483_647))
-  const current = () => visible && scopeKey() === scope && gallery.value === frame
+  const current = () => visible && !operation.signal.aborted && scopeKey() === scope && gallery.value === frame
   try {
-    const bytes = await verifications.preview(material.id)
+    const bytes = await verifications.preview(material.id, false, operation.signal)
     if (!current()) return
     const { env } = uni as typeof uni & { env: { USER_DATA_PATH: string } }
     const path = `${env.USER_DATA_PATH}/linjian-verification-${Date.now()}-${++fileSequence}.png`
-    await writeLocalFile(path, bytes)
+    await writeLocalFile(path, bytes, operation.signal)
     if (!current()) { unlink(path); return }
     gallery.value = { ...frame, path }
   } catch (failure) {
@@ -282,6 +288,8 @@ async function showMaterial(items: Material[], index: number, application?: Appl
       return
     }
     gallery.value = { ...frame, error: '材料加载失败，请重试' }
+  } finally {
+    if (previewRequest === operation) previewRequest = undefined
   }
 }
 

@@ -1,4 +1,4 @@
-import type { Cancellation, Client } from '../../http/client'
+import type { Cancellation, Client, TransportRequest } from '../../http/client'
 import { schoolPath } from './path'
 import { schoolQuery } from './query'
 import type { School, SchoolDisplay, SchoolFilters, SchoolCreateInput, SchoolUpdateInput, SchoolRecommendation, SchoolRecommendationInput, OnboardingSchoolRecommendationInput } from './types'
@@ -25,13 +25,13 @@ export function createSchoolsClient(
     update: (school: string, body: SchoolUpdateInput) =>
       client.requestResource<School>(schoolPath(school), 'PUT', body),
     bind: (school: string) => client.requestResource<null>(`${schoolPath(school)}/bind`, 'POST'),
-    branding: (school: string, slot: 'logo' | 'header', signal?: Cancellation) =>
+    branding: (school: string, slot: 'logo' | 'header', signal?: Cancellation, priority?: TransportRequest['priority']) =>
       client.requestBinary(
-        `/api/v1/school-directory/${encodeURIComponent(school)}/branding/${slot}`, signal,
+        `/api/v1/school-directory/${encodeURIComponent(school)}/branding/${slot}`, signal, priority,
       ),
-    artwork: (school: string, id: string) =>
+    artwork: (school: string, id: string, signal?: Cancellation) =>
       client.requestBinary(
-        `${schoolPath(school)}/resource-artwork/${encodeURIComponent(id)}?context=school.profile.read`,
+        `${schoolPath(school)}/resource-artwork/${encodeURIComponent(id)}?context=school.profile.read`, signal,
       ),
   }
 }

@@ -27,6 +27,6 @@ export function createSchoolChangesClient(client: Pick<Client, 'requestDocument'
     },
     document: (id: string, request?: string, signal?: Cancellation) => client.requestBinary(request
       ? `${platform}/${part(request)}/documents/${part(id)}`
-      : `/api/v1/miniapp/school-change-documents/${part(id)}`, signal),
+      : `/api/v1/miniapp/school-change-documents/${part(id)}`, signal, 'interaction'),
   }
 }

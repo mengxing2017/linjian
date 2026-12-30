@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SearchControls from '../../../../shared/SearchControls.vue'
+import ImagePreview from '../../../../features/operations/ImagePreview.vue'
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { schoolChangesApi, type SchoolChangeDocument, type SchoolChangePolicy, type SchoolChangeRequest, type SchoolChangeSubmission } from './api'
 import { createSubmissionKeys } from './submission'
@@ -14,6 +15,7 @@ import { confirm, handlePageError, usePage } from '../../../../shared/use-page'
 import PageStatus from '../../../../shared/PageStatus.vue'
 import { acceptDocumentUpload } from './document-upload'
 import { readLocalFile, writeLocalFile } from '../../../../shared/local-files'
+import { createCancellation } from '../../../../shared/cancellation'
 import { formatBusinessDateTime } from '../shared/business-date'
 
 const policy = shallowRef<SchoolChangePolicy>()
@@ -39,6 +41,10 @@ let visible = true, lifetime = 0, scopeEpoch = 0, readTurn = 0
 let appliedSearch = '', directoryAt = 0
 const unavailableSchools = new Set<string>()
 let previewing = false
+const protectedPreview = shallowRef<{ document: SchoolChangeDocument; path: string; error: string }>()
+let previewRead: ReturnType<typeof createCancellation> | undefined
+let previewExpiry: ReturnType<typeof setTimeout> | undefined
+let previewSequence = 0
 let picker: { live: () => boolean; path?: string } | undefined
 const processed = '申请已处理，请前往消息－系统查看'
 const states = { pending: '审核中', approved: '审核通过', rejected: '未通过', cancelled: '已撤回', invalidated: '已失效' }
@@ -74,6 +80,7 @@ function resetDraft() {
 }
 function clear() {
   scopeEpoch++; readTurn++
+  closeProtectedPreview()
   picker = undefined; previewing = false
   panel.value = ''
   resetKeyboard()
@@ -108,6 +115,8 @@ function applyPolicy(next: SchoolChangePolicy) {
   policy.value = next
 }
 function applyCurrent(next: SchoolChangeRequest | null, policyChecked: boolean) {
+  if (protectedPreview.value && (request.value?.id !== next?.id || request.value?.revision !== next?.revision || next?.status !== 'pending'
+    || !next.documents.some(item => item.id === protectedPreview.value?.document.id && item.available))) closeProtectedPreview()
   request.value = next
   ready.value = true
   const pending = attempt.value
@@ -337,6 +346,7 @@ function cancel() {
 }
 function preview(document: SchoolChangeDocument) {
   if (!document.available) return
+  if (request.value?.status === 'pending') { void previewPending(document); return }
   void run(async current => {
     const turn = lifetime, scoped = scopeGuard()
     const live = () => current() && visible && turn === lifetime && scoped()
@@ -349,14 +359,12 @@ function preview(document: SchoolChangeDocument) {
       const bytes = await schoolChangesApi.document(document.id)
       if (!live()) return
       const extension = document.mime === 'image/jpeg' ? 'jpg' : document.mime === 'image/webp' ? 'webp' : 'png'
-      path = `${(uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH}/linjian-school-document-${document.id}-${Date.now()}.${extension}`
+      path = evidencePath(extension)
       await writeLocalFile(path, bytes)
       if (!live()) { unlink(path); return }
       temporary.add(path)
-      if (request.value?.status !== 'pending') {
-        if (local) unlink(local)
-        previews.value = { ...previews.value, [document.id]: path }
-      }
+      if (local) unlink(local)
+      previews.value = { ...previews.value, [document.id]: path }
       if (!(await openImage(path, live)) && live()) throw new Error('预览失败，请重试')
     } catch (failure) {
       if (path && path !== local && !previews.value[document.id]) unlink(path)
@@ -366,6 +374,50 @@ function preview(document: SchoolChangeDocument) {
       else uploadError.value = message
     }
   })
+}
+function evidencePath(extension: string) {
+  return `${(uni as typeof uni & { env: { USER_DATA_PATH: string } }).env.USER_DATA_PATH}/linjian-school-document-${Date.now()}-${++previewSequence}.${extension}`
+}
+function closeProtectedPreview() {
+  globalThis.clearTimeout(previewExpiry)
+  previewRead?.abort()
+  previewRead = undefined
+  const path = protectedPreview.value?.path
+  protectedPreview.value = undefined
+  if (path) unlink(path)
+}
+async function previewPending(document: SchoolChangeDocument) {
+  if (previewRead && protectedPreview.value?.document.id === document.id) return
+  closeProtectedPreview()
+  const deadline = Date.parse(request.value?.review_due_at ?? '')
+  if (Number.isFinite(deadline)) {
+    if (deadline <= Date.now()) { actionError.value = '证明材料已不可查看，请刷新申请进度'; return }
+    previewExpiry = setTimeout(closeProtectedPreview, Math.min(deadline - Date.now(), 2_147_483_647))
+  }
+  const operation = createCancellation(), scoped = scopeGuard(), turn = lifetime
+  const live = () => scoped() && visible && turn === lifetime && !operation.signal.aborted
+  previewRead = operation
+  protectedPreview.value = { document, path: '', error: '' }
+  try {
+    const bytes = await schoolChangesApi.document(document.id, undefined, operation.signal)
+    if (!live()) return
+    const path = evidencePath(document.mime === 'image/jpeg' ? 'jpg' : document.mime === 'image/webp' ? 'webp' : 'png')
+    await writeLocalFile(path, bytes, operation.signal)
+    if (!live()) { unlink(path); return }
+    protectedPreview.value = { document, path, error: '' }
+  } catch (failure) {
+    if (!live()) return
+    const error = handlePageError(failure)
+    if (live()) protectedPreview.value = { document, path: '', error }
+  } finally {
+    if (previewRead === operation) previewRead = undefined
+  }
+}
+function failProtectedImage() {
+  const frame = protectedPreview.value
+  if (!frame?.path) return
+  unlink(frame.path)
+  protectedPreview.value = { ...frame, path: '', error: '证明材料无法显示，请重试' }
 }
 async function openImage(path: string, live: () => boolean) {
   if (!live()) return false
@@ -461,6 +513,7 @@ async function show() {
   if (!native || !ready.value) await load()
 }
 function hide() {
+  closeProtectedPreview()
   visible = false; lifetime++; readTurn++; reading.value = false; checked.value = false
   resetKeyboard()
   if (!picker && !previewing) {
@@ -589,6 +642,12 @@ defineExpose({ show, refresh: async () => { await load(); if (panel.value === 'd
         <scroll-view v-else scroll-y class="change-sheet-scroll"><text class="change-notice">{{ policy?.notice }}</text></scroll-view>
       </view>
     </view>
+    <page-container :show="!!protectedPreview" position="center" :duration="0" custom-style="height: 100%; background: #111827;" @beforeleave="closeProtectedPreview">
+      <ImagePreview v-if="protectedPreview" :source="protectedPreview.path" title="证明材料" @close="closeProtectedPreview" @image-error="failProtectedImage">
+        <text role="status">{{ protectedPreview.error || '正在加载证明材料…' }}</text>
+        <button v-if="protectedPreview.error" @tap="previewPending(protectedPreview.document)">重试预览</button>
+      </ImagePreview>
+    </page-container>
   </view>
 </template>
 

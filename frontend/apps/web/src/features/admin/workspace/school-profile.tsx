@@ -132,25 +132,25 @@ function SchoolArtwork({
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    let live = true,
-      object = ''
+    const controller = new AbortController()
+    let object = ''
     setUrl('')
     setFailed(false)
     if (id || source)
       void (
         id
-          ? workspace.schoolProfiles.artwork(school, id)
-          : workspace.schoolProfiles.branding(school, source!.endsWith('/logo') ? 'logo' : 'header')
+          ? workspace.schoolProfiles.artwork(school, id, controller.signal)
+          : workspace.schoolProfiles.branding(school, source!.endsWith('/logo') ? 'logo' : 'header', controller.signal)
       )
         .then((bytes) => {
-          if (live) {
+          if (!controller.signal.aborted) {
             object = URL.createObjectURL(new Blob([bytes]))
             setUrl(object)
           }
         })
-        .catch(() => { if (live) setFailed(true) })
+        .catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => {
-      live = false
+      controller.abort()
       if (object) URL.revokeObjectURL(object)
     }
   }, [school, id, source, attempt])
