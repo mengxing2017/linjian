@@ -32,7 +32,7 @@ function screen() {
     current: vi.fn(async (): Promise<typeof pending | null> => null),
     upload: vi.fn(async () => ({ id: 'document', mime: 'image/png', available: true, size_bytes: 1 })),
     submit: vi.fn(async (_payload: object) => pending),
-    document: vi.fn(async () => new ArrayBuffer(1)),
+    document: vi.fn<(id: string, request?: string, signal?: { aborted: boolean }) => Promise<ArrayBuffer>>(async () => new ArrayBuffer(1)),
     cancel: vi.fn(async () => ({ ...pending, status: 'cancelled' })),
   }
   const rect = { top: 400, bottom: 475 }, viewport = { scrollTop: 100 }, window = { windowHeight: 650 }
@@ -146,8 +146,29 @@ it('locates missing fields, requires a conditional number and a fresh confirmati
   expect(view.api.submit).toHaveBeenCalledWith({ to_school_id: 'target', student_relationship: 'enrolled', declared_student_name: '小林', declared_student_number: '001A', reason: '转学', document_ids: ['document'], consent_version: 'notice-b', submission_key: expect.any(String) })
   expect(text(view.root)).toContain('审核中')
   tap(view.button('预览证明材料 1')); await flush()
-  expect(view.api.document).toHaveBeenCalledWith('document')
+  expect(view.api.document).toHaveBeenCalledWith('document', undefined, expect.objectContaining({ aborted: false }))
   expect(findAll(view.root, item => item.type === 'button' && text(item) === '移除')).toHaveLength(0)
+})
+
+it('cancels a pending material download when closed and removes the file from a subsequent preview', async () => {
+  const view = screen(), download = deferred<ArrayBuffer>()
+  view.api.current.mockResolvedValue(pending)
+  view.api.document.mockReturnValueOnce(download.promise)
+  await view.exposed.value.show()
+  const trigger = view.button('预览证明材料 1')
+  tap(trigger); tap(trigger); await flush()
+  expect(text(view.root)).toContain('正在加载证明材料')
+  expect(view.api.document).toHaveBeenCalledTimes(1)
+  const signal = view.api.document.mock.calls[0][2]
+  tap(view.button('关闭')); await flush()
+  expect(signal?.aborted).toBe(true)
+  download.resolve(new ArrayBuffer(1)); await flush()
+  expect(findAll(view.root, item => item.type === 'image')).toHaveLength(0)
+  tap(trigger); await flush()
+  const image = findAll(view.root, item => item.type === 'image')[0]
+  expect(image.props.src).toMatch(/^\/private\/linjian-school-document-/)
+  view.exposed.value.hide(); await flush()
+  expect(view.unlink).toHaveBeenCalledWith(expect.objectContaining({ filePath: image.props.src }))
 })
 
 it('checks uncertain results and retries only the original payload and key on an explicit tap', async () => {

@@ -72,40 +72,26 @@ it('keeps detail widthFix by default, uses a bounded feed variant and stops prev
   detail.unmount()
 })
 
-it('opens the full gallery from the tapped image without overlays or prefetching originals', async () => {
+it('hands the tapped thumbnail to the gallery without downloading originals itself', async () => {
   const { image, imagePath, previewImage } = setup()
   imagePath.mockImplementation(async (_school, source, _owner, variant) => `/private/${source}-${variant ?? 'original'}`)
-  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], variant: 'feed', gallery: true })
+  const onGalleryPreview = vi.fn()
+  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], variant: 'feed', gallery: true, onGalleryPreview })
   await settle()
   expect(imagePath).toHaveBeenCalledOnce()
   expect(findAll(mounted.root, target => target.type === 'button')).toHaveLength(0)
   expect(findAll(mounted.root, target => target.type === 'image')[0].props['aria-label']).toBe('查看第 2 张图片，共 2 张')
   tap(findAll(mounted.root, target => target.type === 'image')[0])
   await settle(); await settle()
-  expect(previewImage).toHaveBeenCalledWith({ urls: ['/private/first-original', '/private/second-original'], current: '/private/second-original' })
-  expect(previewImage).toHaveBeenCalledOnce()
-  expect(imagePath).toHaveBeenCalledTimes(3)
-  mounted.unmount()
-})
-
-it('falls back to the current original if another gallery image fails', async () => {
-  const { image, imagePath, previewImage, showToast } = setup()
-  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], gallery: true })
-  await settle()
-  imagePath.mockImplementation(async (_school, source) => {
-    if (source === 'first') throw new Error('unavailable')
-    return '/second-original'
-  })
-  tap(findAll(mounted.root, target => target.type === 'image')[0])
-  await settle(); await settle()
-  expect(previewImage).toHaveBeenCalledExactlyOnceWith({ urls: ['/second-original'], current: '/second-original' })
-  expect(showToast).toHaveBeenCalledWith({ title: '部分图片暂不可用，已打开当前图片', icon: 'none' })
+  expect(onGalleryPreview).toHaveBeenCalledWith('second', '/private/second-feed')
+  expect(previewImage).not.toHaveBeenCalled()
+  expect(imagePath).toHaveBeenCalledOnce()
   mounted.unmount()
 })
 
 it('reports current-original failure without opening an invalid gallery', async () => {
   const { image, imagePath, previewImage, showToast } = setup()
-  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], gallery: true })
+  const mounted = mount(image, { school: 'school', source: 'second' })
   await settle()
   imagePath.mockRejectedValue(new Error('unavailable'))
   tap(findAll(mounted.root, target => target.type === 'image')[0])
@@ -115,20 +101,19 @@ it('reports current-original failure without opening an invalid gallery', async 
   mounted.unmount()
 })
 
-it.each(['hide', 'unmount', 'scope', 'school', 'sources'])('ignores late group previews after %s and prevents duplicate taps', async change => {
+it.each(['hide', 'unmount', 'scope', 'school'])('ignores late native previews after %s and prevents duplicate taps', async change => {
   const { image, imagePath, previewImage, showToast, hide, callbacks } = setup()
-  const mounted = mount(image, { school: 'school', source: 'second', sources: ['first', 'second'], gallery: true })
+  const mounted = mount(image, { school: 'school', source: 'second' })
   await settle()
   let finish!: (path: string) => void
   imagePath.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
   const rendered = findAll(mounted.root, target => target.type === 'image')[0]
   tap(rendered); tap(rendered)
-  expect(imagePath).toHaveBeenCalledTimes(3)
+  expect(imagePath).toHaveBeenCalledTimes(2)
   if (change === 'hide') hide()
   else if (change === 'unmount') mounted.unmount()
   else if (change === 'scope') callbacks.forEach(callback => callback())
   else if (change === 'school') mounted.props.school = 'other-school'
-  else mounted.props.sources = ['second', 'third']
   await nextTick()
   finish('/second-original')
   await settle(); await settle()

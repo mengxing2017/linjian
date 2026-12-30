@@ -111,6 +111,8 @@ const card = component(new URL('../src/features/community/post-presentation/post
   '../../../../shared/AppIcon.vue': { default: icon },
   '../../../media/PostGallery.vue': { default: component(new URL('../src/features/media/PostGallery.vue', import.meta.url), {
     './PrivateImage.vue': { default: image },
+    './files': { imagePath: vi.fn(), releaseImages: vi.fn(), retainImage: vi.fn(), invalidateImage: vi.fn() },
+    '../school-context/context': { scopeKey: () => 'scope', onScopeChange: () => () => {} },
     '@dcloudio/uni-app': { onShow: vi.fn(), onHide: vi.fn() },
   }) },
 })

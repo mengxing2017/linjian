@@ -83,6 +83,22 @@ it('preserves the student draft across the picker, refresh, preview and type cha
   } finally { app.view.unmount() }
 })
 
+it('cancels the active material request when closed and ignores a late response', async () => {
+  const app = setup(pending)
+  let finish!: (bytes: ArrayBuffer) => void
+  app.preview.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  try {
+    await app.view.exposed.value.show()
+    app.click('查看本次材料')
+    await vi.waitFor(() => expect(app.preview).toHaveBeenCalledOnce())
+    app.click('关闭预览')
+    expect(app.preview).toHaveBeenCalledWith('proof-a', false, expect.objectContaining({ aborted: true }))
+    finish(new ArrayBuffer(8))
+    await vi.waitFor(() => expect(app.source()).toBeUndefined())
+    expect(app.write).not.toHaveBeenCalled()
+  } finally { app.view.unmount() }
+})
+
 it('loads submitted materials on demand and cleans each private file as the gallery moves or closes', async () => {
   const app = setup(pending)
   try {
@@ -91,13 +107,13 @@ it('loads submitted materials on demand and cleans each private file as the gall
     app.click('查看本次材料')
     await vi.waitFor(() => expect(app.source()).toMatch(/^\/private\/linjian-verification-/))
     const first = app.source()
-    expect(app.preview).toHaveBeenCalledWith('proof-a')
+    expect(app.preview).toHaveBeenCalledWith('proof-a', false, expect.objectContaining({ aborted: false }))
     app.click('下一张')
     await vi.waitFor(() => {
       expect(app.source()).toMatch(/^\/private\/linjian-verification-/)
       expect(app.source()).not.toBe(first)
     })
-    expect(app.preview).toHaveBeenLastCalledWith('proof-b')
+    expect(app.preview).toHaveBeenLastCalledWith('proof-b', false, expect.objectContaining({ aborted: false }))
     expect(app.unlink).toHaveBeenCalledWith(expect.objectContaining({ filePath: first }))
     const second = app.source()
     app.changeScope()
@@ -108,6 +124,6 @@ it('loads submitted materials on demand and cleans each private file as the gall
     await vi.waitFor(() => expect(app.content()).toContain('材料已不可查看'))
     expect(app.source()).toBeUndefined()
     app.click('查看本次材料')
-    expect(app.preview).toHaveBeenLastCalledWith('proof-b')
+    expect(app.preview).toHaveBeenLastCalledWith('proof-b', false, expect.objectContaining({ aborted: false }))
   } finally { app.view.unmount() }
 })

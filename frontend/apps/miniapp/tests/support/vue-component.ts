@@ -87,7 +87,7 @@ export function component(url: URL, dependencies: Record<string, unknown> = {}) 
     if (name.endsWith('/use-content-clock')) return ContentClock
     if (name.endsWith('/display-snapshots')) return DisplaySnapshots
     if (name === '@linjian/emoji-data') return EmojiData
-    if (name === '../cancellation') return Cancellation
+    if (name === '../cancellation' || name.endsWith('/shared/cancellation')) return Cancellation
     if (name === './emoji-origin') return { emojiOrigin: 'https://api.example.test' }
     if (name === '../../features/emoji/api') return { emojiApi: { preview: async () => { throw new Error('preview not mocked') } } }
     if (name.endsWith('/SearchControls.vue') || name.endsWith('/SelectionTabs.vue') || name.endsWith('/VerificationBadges.vue')) return { default: component(new URL(name, url)), __esModule: true }
@@ -111,6 +111,7 @@ export function component(url: URL, dependencies: Record<string, unknown> = {}) 
         ? { ...matched, __esModule: true }
         : matched
     }
+    if (name.endsWith('/ImagePreview.vue')) return { default: component(new URL(name, url)), __esModule: true }
     throw new Error(`Missing component dependency: ${name}`)
   }
   new Function('require', 'exports', outputText)(require, exports)

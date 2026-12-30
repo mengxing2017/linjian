@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
-import { component, findAll, mount } from './support/vue-component'
+import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
 function setup(feed = true, sources = ['1', '2', '3']) {
@@ -18,13 +18,37 @@ function setup(feed = true, sources = ['1', '2', '3']) {
   })
   vi.stubGlobal('uni', { createIntersectionObserver })
   const created = vi.fn()
+  const imagePath = vi.fn().mockResolvedValue('/original'), releaseImages = vi.fn()
   const gallery = component(new URL('../src/features/media/PostGallery.vue', import.meta.url), {
     '@dcloudio/uni-app': { onHide: (callback: () => void) => hide.push(callback), onShow: (callback: () => void) => show.push(callback) },
-    './PrivateImage.vue': { default: defineComponent({ props: ['wide'], setup: props => { created(); return () => h('view', { class: 'private-image', 'data-wide': props.wide }) } }) },
+    './files': { imagePath, releaseImages, retainImage: () => true, invalidateImage: vi.fn() },
+    '../school-context/context': { scopeKey: () => 'scope', onScopeChange: () => () => {} },
+    './PrivateImage.vue': { default: defineComponent({ props: ['wide', 'source'], emits: ['galleryPreview'], setup(props, { emit }) {
+      created(); return () => h('view', { class: 'private-image', 'data-wide': props.wide, onTap: () => emit('galleryPreview', props.source, `/${props.source}-thumb`) })
+    } }) },
   })
   const mounted = mount(gallery, { school: 'school', sources, feed })
-  return { mounted, observers, created, createIntersectionObserver, hide: () => hide.forEach(callback => callback()), show: () => show.forEach(callback => callback()) }
+  return { mounted, observers, created, createIntersectionObserver, imagePath, releaseImages, hide: () => hide.forEach(callback => callback()), show: () => show.forEach(callback => callback()) }
 }
+it('opens the tapped thumbnail immediately and only requests the next original on navigation', async () => {
+  const state = setup(false)
+  let resolve!: (path: string) => void
+  state.imagePath.mockReturnValueOnce(new Promise<string>(done => { resolve = done }))
+  const root = state.mounted.root
+  tap(findAll(root, node => node.props.class === 'private-image')[1])
+  await nextTick()
+  expect(findAll(root, node => node.type === 'image')[0].props.src).toBe('/2-thumb')
+  expect(state.imagePath).toHaveBeenCalledExactlyOnceWith('school', '2', expect.any(Object), undefined, 'interaction')
+  const lease = state.imagePath.mock.calls[0][2]
+  tap(findAll(root, node => node.type === 'button' && text(node) === '下一张')[0])
+  await nextTick()
+  expect(state.releaseImages).toHaveBeenCalledWith(lease)
+  expect(state.imagePath.mock.calls.map(call => call[1])).toEqual(['2', '3'])
+  resolve('/obsolete')
+  await nextTick()
+  expect(findAll(root, node => node.type === 'image')[0].props.src).toBe('/original')
+  state.mounted.unmount()
+})
 it('uses two wide slots before and after visibility without changing detail galleries', async () => {
   const state = setup(true, ['1', '2'])
   expect(findAll(state.mounted.root, node => String(node.props.class).includes('post-gallery wide'))).toHaveLength(1)
