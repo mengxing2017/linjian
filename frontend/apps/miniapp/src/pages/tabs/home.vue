@@ -15,6 +15,11 @@ import Screen from '../../features/community/Feed.vue'
 const display = computed(() => allowed.value && session.ready
   ? visibleSchoolDisplay(session.user?.id, session.user?.bound_school_id ?? '') ?? (schoolContext.loaded ? schoolContext.school : undefined)
   : undefined)
+const schoolLogo = computed(() => {
+  const school = schoolContext.school
+  if (!allowed.value || !session.ready || !schoolContext.loaded || !school?.logo_url || school.id !== session.user?.bound_school_id) return
+  return { school: school.id, revision: school.revision }
+})
 const layout = ref(homeTopbarLayout())
 const showBackTop = ref(false)
 const returningTop = ref(false)
@@ -86,7 +91,7 @@ onUnmounted(() => { visible = false; visibilityTurn++; if (pendingMeasure !== un
 </script>
 <template>
   <view class="root-page" :style="schoolThemeStyle(display)">
-    <HomeTopbar :school="display" :layout="layout" @search="search" />
+    <HomeTopbar :school="display" :logo="schoolLogo" :layout="layout" @search="search" />
     <view class="home-topbar-spacer" :style="{ height: `${layout.totalHeight}px` }" aria-hidden="true" />
     <TabPending v-if="!allowed" :error="error" @retry="retry" />
     <Screen v-if="allowed" ref="screen" initial="feed" home-page :sticky-top="layout.totalHeight" :show-back-top="showBackTop" :returning-top="returningTop" :feed-scrolled="feedScrolled" @back-top="backTop" />
