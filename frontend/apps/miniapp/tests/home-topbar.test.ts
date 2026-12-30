@@ -2,11 +2,19 @@ import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { homeTopbarLayout } from '../src/shared/home-topbar-layout'
+import * as imageDisplay from '../src/shared/use-avatar-display'
 import { component, findAll, mount, tap, text } from './support/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
 
+const brandingFile = vi.fn(async (school: string, purpose: string, revision: number) => `/linjian-test/${school}-${purpose}-${revision}.img`)
+const brand = component(new URL('../src/features/school-context/BrandImage.vue', import.meta.url), {
+  './branding': { brandingFile, releaseBranding: vi.fn(), retainBranding: () => false, invalidateBranding: vi.fn() },
+  './context': { onScopeChange: () => () => {}, scopeKey: () => 'test-scope' },
+  '../../shared/use-avatar-display': imageDisplay,
+})
 const topbar = component(new URL('../src/features/school-context/HomeTopbar.vue', import.meta.url), {
+  './BrandImage.vue': { default: brand },
   '../../shared/AppIcon.vue': {
     default: defineComponent({ props: ['name', 'size'], setup: props => () => h('view', { class: 'test-icon', name: props.name, size: props.size }) }),
   },
@@ -67,7 +75,9 @@ function pageSetup(unavailable = false, windowHeight?: number) {
   const ready: (() => void)[] = []
   const scroll: ((event: { scrollTop: number }) => void)[] = []
   const allowed = ref(true)
-  const schoolContext = reactive<{ loaded: boolean; school: { name: string; short_name?: string } | undefined }>({ loaded: true, school: { name: '当前学校' } })
+  const schoolContext = reactive<{ loaded: boolean; school?: { name: string; short_name?: string; id?: string; revision?: number; logo_url?: string | null } }>({ loaded: true, school: { name: '当前学校' } })
+  const session = reactive({ ready: true, user: { id: 'account', bound_school_id: 'bound-school' } })
+  const cachedDisplay = ref<{ name: string; logo: boolean; revision: number }>()
   const navigate = vi.fn()
   const info = vi.fn((): { windowWidth: number; statusBarHeight: number; windowHeight?: number } => ({ windowWidth: 390, statusBarHeight: 47, windowHeight }))
   const system = vi.fn(() => ({ windowWidth: 320, statusBarHeight: 20 }))
@@ -81,8 +91,8 @@ function pageSetup(unavailable = false, windowHeight?: number) {
     './TabPending.vue': { default: defineComponent({ setup: () => () => h('view') }) },
     '@dcloudio/uni-app': { onPageScroll: (callback: (event: { scrollTop: number }) => void) => scroll.push(callback), onShow: (callback: () => void) => show.push(callback), onHide: (callback: () => void) => hide.push(callback), onReady: (callback: () => void) => ready.push(callback) },
     '../../features/school-context/theme': { schoolThemeStyle: () => '' },
-    '../../features/school-context/school-display-cache': { visibleSchoolDisplay: () => undefined },
-    '../../features/identity/session': { session: { ready: true } },
+    '../../features/school-context/school-display-cache': { visibleSchoolDisplay: () => cachedDisplay.value },
+    '../../features/identity/session': { session },
     '../../features/school-context/context': { schoolContext },
     '../../features/school-context/HomeTopbar.vue': { default: topbar },
     '../../shared/home-topbar-layout': { homeTopbarLayout },
@@ -91,8 +101,54 @@ function pageSetup(unavailable = false, windowHeight?: number) {
     '../../features/community/Feed.vue': { default: defineComponent({ props: ['stickyTop', 'showBackTop', 'returningTop'], emits: ['backTop'], setup: (props, { emit }) => () => h('view', { class: 'test-feed', 'data-sticky-top': props.stickyTop }, props.showBackTop ? [h('button', { 'aria-label': '回到顶部', disabled: props.returningTop, onTap: () => emit('backTop') })] : []) }) },
   })
   const mounted = mount(page)
-  return { mounted, allowed, schoolContext, navigate, info, system, capsule, onResize, offResize, pageScrollTo, scroll: (scrollTop: number) => scroll.forEach(callback => callback({ scrollTop })), show: () => show.forEach(callback => callback()), hide: () => hide.forEach(callback => callback()), ready: () => ready.forEach(callback => callback()) }
+  return { mounted, allowed, schoolContext, session, cachedDisplay, navigate, info, system, capsule, onResize, offResize, pageScrollTo, scroll: (scrollTop: number) => scroll.forEach(callback => callback({ scrollTop })), show: () => show.forEach(callback => callback()), hide: () => hide.forEach(callback => callback()), ready: () => ready.forEach(callback => callback()) }
 }
+
+it('shows a configured bound-school logo before the title and removes its slot when unconfigured', async () => {
+  brandingFile.mockClear()
+  const { mounted, schoolContext, session, cachedDisplay, allowed } = pageSetup()
+  const logo = () => findAll(mounted.root, node => String(node.props.class).split(' ').includes('home-topbar-logo'))
+  const images = () => findAll(mounted.root, node => node.type === 'image')
+  const school = { id: 'bound-school', name: '当前学校', revision: 3, logo_url: '/configured-logo' }
+  schoolContext.loaded = false
+  cachedDisplay.value = { name: '缓存校名', logo: true, revision: 2 }
+  await nextTick()
+  expect(text(mounted.root)).toContain('缓存校名')
+  expect(logo()).toHaveLength(0)
+  expect(brandingFile).not.toHaveBeenCalled()
+
+  cachedDisplay.value = undefined
+  schoolContext.school = school
+  schoolContext.loaded = true
+  await nextTick()
+  await Promise.resolve()
+  await nextTick()
+  expect(brandingFile).toHaveBeenCalledExactlyOnceWith('bound-school', 'logo', 3, expect.any(Object))
+  const row = findAll(mounted.root, node => node.props.class === 'home-topbar-row')[0]
+  expect(row.children[0]).toBe(logo()[0])
+  expect(row.children[1].props.class).toBe('home-topbar-title')
+  expect(logo()[0].props['aria-hidden']).toBe('true')
+  expect(images().map(node => node.props.src)).toEqual(['/linjian-test/bound-school-logo-3.img'])
+  ;(images()[0].props.onLoad as () => void)()
+  await nextTick()
+  expect(text(mounted.root)).toBe('当前学校')
+
+  schoolContext.school = { ...school, revision: 4, logo_url: null }
+  await nextTick()
+  expect(logo()).toHaveLength(0)
+  expect(images()).toHaveLength(0)
+  expect(text(mounted.root)).toBe('当前学校')
+
+  session.user.bound_school_id = 'another-school'
+  schoolContext.school = school
+  await nextTick()
+  expect(logo()).toHaveLength(0)
+  expect(brandingFile).toHaveBeenCalledOnce()
+  allowed.value = false
+  await nextTick()
+  expect(logo()).toHaveLength(0)
+  mounted.unmount()
+})
 
 it('passes measured navigation height and returns to absolute top without reloading the feed', async () => {
   const state = pageSetup()
