@@ -17,6 +17,8 @@
   "join": ["group-neutral.png", "group-neutral.png"],
   "business": ["shop-neutral.png", "shop-neutral.png"],
   "privacy": ["shield-neutral.png", "shield-neutral.png"],
+  "agreement": ["agreement-neutral.png", "agreement-neutral.png"],
+  "privacy-policy": ["privacy-policy-neutral.png", "privacy-policy-neutral.png"],
   "next": ["right-neutral.png", "right-neutral.png"],
   "search": ["search-neutral.png", "search-neutral.png"],
   "dislike": ["heart-broken-neutral.png", "heart-broken-neutral.png"],

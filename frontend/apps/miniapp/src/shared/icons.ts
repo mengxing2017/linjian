@@ -9,5 +9,7 @@ export function iconPath(name: string, selected = false): string {
 }
 
 export function documentIcon(kind: string): IconName {
-  return kind === 'privacy_policy' ? 'privacy' : 'application'
+  if (kind === 'user_agreement') return 'agreement'
+  if (kind === 'privacy_policy') return 'privacy-policy'
+  return 'application'
 }

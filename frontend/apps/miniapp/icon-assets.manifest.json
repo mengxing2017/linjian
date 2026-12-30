@@ -3,8 +3,8 @@
   "source": "wxrobot/uniapp/static/iconpark",
   "tool": "compress_miniapp_icons v1 / image 0.25.10 (backend/Cargo.lock)",
   "parameters": "PNG Best; smallest of Adaptive/NoFilter/Sub/Up/Avg/Paeth; RGBA8; no resize or quantization",
-  "original_bytes": 356807,
-  "compressed_bytes": 36843,
+  "original_bytes": 430863,
+  "compressed_bytes": 38273,
   "assets": [
     {
       "file": "home-neutral.png",
@@ -494,6 +494,40 @@
         "tool": "Linjian icon rasterizer",
         "source": "Original arrow-out-of-tray outline (24px grid)",
         "color": "#737780",
+        "antialias": "4x4 coverage"
+      }
+    },
+    {
+      "file": "agreement-neutral.png",
+      "source_sha256": "6958f6806eefec1d0cf0fcad7141718faa5d45fbaa5292e57d9fedd52db6b645",
+      "sha256": "ff2022eaf228487346792bec03415b931ad6fa13d9b25b871a435eb34546da9a",
+      "original_bytes": 37028,
+      "compressed_bytes": 740,
+      "width": 96,
+      "height": 96,
+      "rgba_identical": true,
+      "filter": "NoFilter",
+      "derivation": {
+        "tool": "Linjian icon rasterizer",
+        "source": "Original open-book outline",
+        "color": "#9ca3af",
+        "antialias": "4x4 coverage"
+      }
+    },
+    {
+      "file": "privacy-policy-neutral.png",
+      "source_sha256": "86bd00afee778bc48f9d5ac834f0d7f81565b85a7836f45c2b24f4f8c3750ef6",
+      "sha256": "69d0b59c29d0cebc9797b4f66fb10079c1224495f9acafdbd743af2090465712",
+      "original_bytes": 37028,
+      "compressed_bytes": 690,
+      "width": 96,
+      "height": 96,
+      "rgba_identical": true,
+      "filter": "NoFilter",
+      "derivation": {
+        "tool": "Linjian icon rasterizer",
+        "source": "Original padlock outline",
+        "color": "#9ca3af",
         "antialias": "4x4 coverage"
       }
     }

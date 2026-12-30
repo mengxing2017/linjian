@@ -17,7 +17,7 @@ const emit = defineEmits<{ activate: [] }>()
 .menu-item-icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 20rpx; background: #eef3ff; }
 .menu-item-icon :deep(.app-icon) { margin-right: 0; }
 .tone-join, .tone-business { background: #fff3e6; }
-.tone-service, .tone-school, .tone-privacy { background: #eaf7f4; }
+.tone-service, .tone-school, .tone-privacy, .tone-privacy-policy { background: #eaf7f4; }
 .menu-item-title { flex: 1; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .menu-item.centered { justify-content: center; text-align: center; }
 .menu-item-title.menu-item-title-centered { flex: 0 1 auto; text-align: center; }
