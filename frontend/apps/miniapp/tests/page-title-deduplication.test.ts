@@ -106,7 +106,7 @@ it.each([false, true])('uses one custom navigation title and an accessible back 
 })
 
 it.each(['user_agreement', 'privacy_policy', undefined, 'invalid'] as const)('keeps native policy naming and document states for kind=%s', async kind => {
-  vi.stubGlobal('uni', { setNavigationBarTitle: vi.fn(), navigateBack: vi.fn() })
+  vi.stubGlobal('uni', { setNavigationBarTitle: vi.fn() })
   const page = {
     document: ref<{ revision: number; updated_at: string; content: string }>(), error: ref(''), busy: ref(false),
     setKind: vi.fn(), show: vi.fn(), hide: vi.fn(), refresh: vi.fn(), dispose: vi.fn(),
@@ -129,31 +129,42 @@ it.each(['user_agreement', 'privacy_policy', undefined, 'invalid'] as const)('ke
   })
   const mounted = mount(screen)
   const headings = () => findAll(mounted.root, target => target.props.class === 'heading')
+  const buttons = () => findAll(mounted.root, target => target.type === 'button')
   expect(headings()).toHaveLength(0)
   if (kind === 'user_agreement' || kind === 'privacy_policy') {
     expect(uni.setNavigationBarTitle).toHaveBeenCalledExactlyOnceWith({ title: legalTitles[kind] })
     expect(page.setKind).toHaveBeenCalledWith(kind)
+    const published = { revision: 7, updated_at: '2026-12-05T00:00:00Z', content: `${legalTitles[kind]}\n第一条 保留完整正文` }
+    page.document.value = published
+    page.error.value = '内部网络异常'
     page.busy.value = true
     await nextTick()
-    expect(text(mounted.root)).toContain('正在加载…')
+    expect(text(mounted.root)).toContain('正在加载正文')
+    expect(text(mounted.root)).not.toContain(published.content)
+    expect(buttons()).toHaveLength(0)
     page.busy.value = false
-    page.error.value = '网络异常'
     await nextTick()
-    tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '重试')[0])
+    expect(text(mounted.root)).toContain('正文加载失败')
+    expect(text(mounted.root)).not.toContain(page.error.value)
+    expect(text(mounted.root)).not.toContain(published.content)
+    expect(buttons().map(text)).toEqual(['重新加载'])
+    tap(buttons()[0])
     expect(page.refresh).toHaveBeenCalledOnce()
     page.error.value = ''
-    page.document.value = { revision: 7, updated_at: '2026-12-05T00:00:00Z', content: `${legalTitles[kind]}\n第一条 保留完整正文` }
     await nextTick()
-    expect(text(mounted.root)).toContain('版本 7')
-    expect(findAll(mounted.root, target => target.props.class === 'body').map(text)).toEqual([page.document.value.content])
+    expect(text(mounted.root)).toContain('更新于 2026-12-05 08:00:00（北京时间）')
+    expect(text(mounted.root)).not.toContain('版本')
+    const body = findAll(mounted.root, target => target.props.class === 'policy-body')
+    expect(body.map(text)).toEqual([published.content])
+    expect(body[0].props.selectable).toBe('')
+    expect(text(mounted.root)).toContain('正文结束')
     expect(headings()).toHaveLength(0)
   } else {
     expect(uni.setNavigationBarTitle).not.toHaveBeenCalled()
     expect(page.setKind).not.toHaveBeenCalled()
-    expect(text(mounted.root)).toContain('该内容暂未提供')
+    expect(text(mounted.root)).toContain('该内容暂不可用')
   }
-  tap(findAll(mounted.root, target => target.type === 'button' && text(target) === '返回')[0])
-  expect(uni.navigateBack).toHaveBeenCalledOnce()
+  expect(buttons()).toHaveLength(0)
   unload()
   expect(unsubscribe).toHaveBeenCalledOnce()
   expect(page.dispose).toHaveBeenCalledOnce()
