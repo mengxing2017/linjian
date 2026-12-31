@@ -3,6 +3,7 @@ import SearchControls from '../../shared/SearchControls.vue'
 import { recordPerformance } from '../../shared/performance'
 import { createFileCancellation } from '../../shared/file-cache'
 import { mergePageWindow } from '../../shared/page-window'
+import { createNextPageBuffer } from './next-page-buffer'
 import PageWindow from '../../shared/PageWindow.vue'
 import { isListPostReadable } from './post-status'
 import { feedSummary } from './post-feed-card'
@@ -74,6 +75,11 @@ function backTop() {
 const mode = computed(() => props.homePage ? 'feed' : (props.initial ?? 'feed'))
 const discoveryPage = computed(() => mode.value === 'feed')
 const followingPage = computed(() => mode.value === 'following')
+const prefetchPilot = { home: true, following: true }
+const prefetchEnabled = computed(() => !props.searchPage && (props.homePage ? prefetchPilot.home : followingPage.value && prefetchPilot.following))
+const nextPage = createNextPageBuffer<{ response: Awaited<ReturnType<typeof communityApi.postSummaries>>; stateVersion: number }>()
+let lastScrollTop = 0, touchScrollAt = -Infinity, scrolledPage = 0, nearTail = false
+let attemptedPrefetch = ''
 let loadedFollowVersion = 0, loadedRefreshVersion = 0
 let showing: Promise<void> | undefined
 let request: ReturnType<typeof createFileCancellation> | undefined
@@ -135,6 +141,7 @@ const hotPostsEligible = computed(() => !!session.user && !!school.value && isHo
 const hotPostsActive = computed(() => pageVisible.value && hotPostsEligible.value)
 const followingReady = computed(() => followingPage.value && confirmedFeed.value)
 const { busy, error, run, cancel } = usePage(() => {
+  resetPrefetch()
   clearCandidate()
   reconciling.value = false
   renderedQuery.value = ''
@@ -160,6 +167,7 @@ const { busy, error, run, cancel } = usePage(() => {
   silentEntry.value = false
 })
 const popupReady = computed(() => pageVisible.value && loaded.value && !preparing.value && !busy.value && !switching.value && !reconciling.value && !updateNotice.value && !error.value && !preparationError.value && (!discoveryPage.value || (menuConfirmed.value && !menuLoading.value && !menuError.value)))
+const prefetchEligible = computed(() => prefetchEnabled.value && confirmedFeed.value && popupReady.value && more.value && posts.value.length > 0 && !obscured.value && !props.returningTop)
 
 function clearCandidate() {
   refreshTurn++
@@ -168,9 +176,12 @@ function clearCandidate() {
   switching.value = false
 }
 watch([queryKey, () => session.user?.id], () => { clearCandidate(); reconciling.value = false }, { flush: 'sync' })
+watch([queryKey, feedScope], resetPrefetch, { flush: 'sync' })
 const stopInvalidation = onPostInvalidated(({ scope, school, id }) => {
-  if (!defaultHomeFeed.value || scope !== `${scopeKey()}:${session.user?.id ?? ''}` || school !== schoolContext.id) return
-  if (invalidatedPosts(scope, school, [id]).some(item => item.content)) {
+  if (scope !== `${scopeKey()}:${session.user?.id ?? ''}` || school !== schoolContext.id) return
+  const changed = invalidatedPosts(scope, school, [id])[0]
+  if (changed?.content || (followingPage.value && changed?.authorId)) resetPrefetch()
+  if (defaultHomeFeed.value && changed?.content) {
     const index = posts.value.findIndex(post => post.id === id)
     if (index >= 0) changeRow(index, 1)
   }
@@ -356,13 +367,70 @@ function filterForPage(page: number): FeedFilter {
     tag: discoveryPage.value ? selectedTag.value : '',
   }
 }
+function resetPrefetch() {
+  scrolledPage = 0
+  touchScrollAt = -Infinity
+  attemptedPrefetch = ''
+  nextPage.invalidate()
+}
+function prefetchKey(query: FeedFilter) {
+  return JSON.stringify([feedScope(), schoolContext.generation, queryKey(), query, postRefreshVersion(),
+    followingPage.value ? followVersion(`${scopeKey()}:${session.user?.id ?? ''}`, schoolContext.id) : undefined])
+}
+function tryPrefetch() {
+  if (!prefetchEligible.value || !nearTail || scrolledPage !== page.value) return
+  const query = filterForPage(page.value + 1), school = schoolContext.id, key = prefetchKey(query)
+  if (attemptedPrefetch === key) return
+  attemptedPrefetch = key
+  const stateVersion = postStateVersion(), started = Date.now()
+  if (nextPage.start(key, async signal => {
+    try {
+      const response = await communityApi.postSummaries(school, query, signal)
+      if (!signal.aborted) recordPerformance({ stage: 'feed_prefetch', outcome: 'ready', durationMs: Date.now() - started })
+      return { response, stateVersion }
+    } catch (cause) {
+      if (!signal.aborted) recordPerformance({ stage: 'feed_prefetch', outcome: 'error', durationMs: Date.now() - started })
+      throw cause
+    }
+  })) recordPerformance({ stage: 'feed_prefetch', outcome: 'started', durationMs: 0 })
+}
+function touchFeed() {
+  dragging.value = true
+  if (prefetchEnabled.value) touchScrollAt = Date.now()
+}
+function scroll(top: number) {
+  if (!Number.isFinite(top)) return
+  if (top > lastScrollTop && Date.now() - touchScrollAt <= 800 && prefetchEligible.value) {
+    scrolledPage = page.value
+    tryPrefetch()
+  }
+  lastScrollTop = top
+}
+watch([prefetchEligible, page], ([eligible], _, cleanup) => {
+  nearTail = false
+  if (!eligible || !instance?.proxy || typeof uni.createIntersectionObserver !== 'function') return
+  let current = true
+  let observer: ReturnType<typeof uni.createIntersectionObserver> | undefined
+  cleanup(() => { current = false; observer?.disconnect() })
+  try {
+    observer = uni.createIntersectionObserver(instance.proxy, { nativeMode: true } as Parameters<typeof uni.createIntersectionObserver>[1])
+    observer.relativeToViewport({ bottom: 300 }).observe('.feed-prefetch-tail', result => {
+      if (!current) return
+      nearTail = result.intersectionRatio > 0
+      if (nearTail) tryPrefetch()
+    })
+  } catch { current = false; observer?.disconnect(); observer = undefined }
+}, { flush: 'post' })
 function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, schoolReady = false, timeoutMs = 15000, forceSchool = false, silent = false): Promise<void> {
   if (switching.value) return Promise.resolve()
+  if (reset || targetPage !== undefined) resetPrefetch()
+  else { scrolledPage = 0; touchScrollAt = -Infinity }
   preparationError.value = ''
   const quiet = silent || (reset && (confirmedFeed.value || (defaultHomeFeed.value && sameFeed.value && posts.value.length > 0)))
   silentEntry.value = quiet
   const started = Date.now()
   let ownRequest: ReturnType<typeof createFileCancellation> | undefined
+  let releasePrefetch: (() => void) | undefined
   let preferenceReload = false
   return run(async (current) => {
     const visibilityTurn = pageTurn, startingScope = scopeKey()
@@ -385,16 +453,38 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
     const cachePage = defaultHomeFeed.value && next === 1
     const query = filterForPage(next)
     const key = queryKey()
-    const stateVersion = postStateVersion()
+    let stateVersion = postStateVersion()
     const followsVersion = followVersion(scope, id), refreshVersion = postRefreshVersion()
     request?.abort()
     const cancellation = createFileCancellation()
     request = cancellation
     ownRequest = cancellation
-    const pending = communityApi.postSummaries(id, query, cancellation.signal)
-    if (refreshMenu && !validateTag) void loadMenu()
     const sameScope = () => visibilityTurn === pageTurn && generation === schoolContext.generation && id === schoolContext.id && user === session.user?.id && key === queryKey()
     const valid = () => current() && sameScope()
+    const pending = (async () => {
+      const bufferKey = prefetchKey(query)
+      const borrowed = !reset && targetPage === undefined ? nextPage.take(bufferKey) : undefined
+      if (borrowed) {
+        releasePrefetch = borrowed.release
+        const result = await borrowed.result
+        const reusable = borrowed.current() && valid() && bufferKey === prefetchKey(query)
+        borrowed.release()
+        if (reusable && result.kind === 'ready') {
+          stateVersion = result.value.stateVersion
+          recordPerformance({ stage: 'feed_prefetch', outcome: borrowed.ready ? 'hit_ready' : 'hit_pending', durationMs: Date.now() - started })
+          return result.value.response
+        }
+        if (reusable && result.kind === 'failed' && (displayDenied(result.error) || isContentHidden(result.error))) throw result.error
+        if (!valid()) throw new Error('请求已取消')
+        stateVersion = postStateVersion()
+        if (refreshVersion !== postRefreshVersion() || (followingPage.value && followsVersion !== followVersion(scope, id))) {
+          preferenceReload = true
+          return undefined
+        }
+      }
+      return communityApi.postSummaries(id, query, cancellation.signal)
+    })()
+    if (refreshMenu && !validateTag) void loadMenu()
     const response = await pending.catch((cause: unknown) => {
       if (valid() && (displayDenied(cause) || isContentHidden(cause))) {
         clearCandidate(); reconciling.value = false; firstPageItems = []
@@ -403,8 +493,9 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       }
       throw cause
     })
+    if (!response) return
     if (valid()) {
-      if (refreshVersion !== postRefreshVersion()) { preferenceReload = true; return }
+      if (refreshVersion !== postRefreshVersion() || (followingPage.value && followsVersion !== followVersion(scope, id))) { preferenceReload = true; return }
       const incoming = () => response.items.map(item => mergePostState(scope, feedSummary(item), stateVersion))
       const readable = (post: CommunityPost) => isListPostReadable(post, ownPostsPage.value, user)
       const items = () => {
@@ -459,6 +550,7 @@ function load(reset = true, retryAfterScopeRefresh = true, targetPage?: number, 
       }
     }
   }, timeoutMs).finally(() => {
+    releasePrefetch?.()
     ownRequest?.abort()
     if (forceSchool && defaultHomeFeed.value && posts.value.length && error.value && pageVisible.value) updateNotice.value = '重试更新'
     else if (quiet && error.value && showingCachedFeed.value && pageVisible.value) uni.showToast?.({ title: '帖子暂未更新', icon: 'none' })
@@ -530,7 +622,7 @@ function detail(post: CommunityPost, comments = false) {
   if (isPersonallyHidden(post)) return
   navigate(`/pages/index/detail?school=${encodeURIComponent(schoolContext.id)}&id=${encodeURIComponent(post.id)}${comments ? '&intent=comments' : ''}`)
 }
-onUnmounted(() => { stopInvalidation(); clearCandidate(); pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); actions.reset(); pageVisible.value = false; hotPosts.value?.hide() })
+onUnmounted(() => { resetPrefetch(); stopInvalidation(); clearCandidate(); pageTurn++; menuTurn++; request?.abort(); menuRequest?.abort(); cancel?.(); actions.reset(); pageVisible.value = false; hotPosts.value?.hide() })
 function show() {
   contentClock.start()
   if (showing) return showing
@@ -591,7 +683,8 @@ function show() {
 }
 defineExpose({
   share: actions.share,
-  hide: () => { clearCandidate(); dragging.value = false; contentClock.stop(); pageTurn++; menuTurn++; menuConfirmed.value = false; request?.abort(); menuRequest?.abort(); cancel?.(); preparing.value = false; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide() },
+  scroll,
+  hide: () => { resetPrefetch(); clearCandidate(); dragging.value = false; contentClock.stop(); pageTurn++; menuTurn++; menuConfirmed.value = false; request?.abort(); menuRequest?.abort(); cancel?.(); preparing.value = false; showing = undefined; pageVisible.value = false; phone.value?.close(); hotPosts.value?.hide(); operations.value?.hide() },
   show,
   refresh: async () => {
     if (switching.value) return
@@ -611,7 +704,7 @@ defineExpose({
 </script>
 <template>
   <PhoneBindingPanel ref="phone" />
-  <view class="page compact-page feed-page" :class="{ 'following-feed': followingPage }" @touchmove="dragging = true" @touchend="dragging = false" @touchcancel="dragging = false">
+  <view class="page compact-page feed-page" :class="{ 'following-feed': followingPage }" @touchmove="touchFeed" @touchend="dragging = false" @touchcancel="dragging = false">
     <HomeOperations v-if="homePage && !searchPage" ref="operations" :popup-ready="popupReady" />
     <text v-if="session.user?.bound_school_id && schoolContext.loaded && !schoolContext.school">
       学校暂不可用，请联系管理员
@@ -653,10 +746,12 @@ defineExpose({
       </template>
     </view>
     <button class="lj-button--multiline" v-if="more && loaded" :disabled="busy || switching || reconciling" @tap="load(false)">{{ page % 3 === 0 ? '下一组' : '加载更多' }}</button>
+    <view v-if="prefetchEnabled && more && loaded" class="feed-prefetch-tail" aria-hidden="true" />
     <button v-if="homePage && pageVisible && showBackTop && !obscured" class="home-back-top lj-button--plain" aria-label="回到顶部" :disabled="returningTop" @tap.stop="backTop"><view class="home-back-top-arrow" aria-hidden="true" /></button>
   </view>
 </template>
 <style scoped>
+.feed-prefetch-tail { height: 1px; }
 .following-feed { background: #f6f5f9; }
 .following-section { display: flex; align-items: center; gap: 12rpx; padding: 8rpx 4rpx; color: #4b5263; font-size: var(--linjian-font-meta); font-weight: 700; }
 .following-section::before { content: ''; width: 12rpx; height: 12rpx; border-radius: 50%; background: var(--primary); }

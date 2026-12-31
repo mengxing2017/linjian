@@ -65,6 +65,7 @@ function backTop() {
 onPageScroll(event => {
   if (!visible || !Number.isFinite(event.scrollTop)) return
   scrollTop = Math.max(0, event.scrollTop)
+  ;(screen.value as InstanceType<typeof Screen> | undefined)?.scroll?.(scrollTop)
   feedScrolled.value = scrollTop > layout.value.totalHeight
   showBackTop.value = allowed.value && scrollTop >= threshold
   if (scrollTop === 0) returningTop.value = false
