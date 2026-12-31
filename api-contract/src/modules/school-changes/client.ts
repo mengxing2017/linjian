@@ -25,8 +25,8 @@ export function createSchoolChangesClient(client: Pick<Client, 'requestDocument'
       if (!Array.isArray(document.data) || !document.meta?.page) return invalidDocument()
       return { items: document.data.map(readSummary), page: document.meta.page }
     },
-    document: (id: string, request?: string, signal?: Cancellation) => client.requestBinary(request
+    document: (id: string, request?: string, signal?: Cancellation, priority: 'interaction' | 'background' = 'interaction') => client.requestBinary(request
       ? `${platform}/${part(request)}/documents/${part(id)}`
-      : `/api/v1/miniapp/school-change-documents/${part(id)}`, signal, 'interaction'),
+      : `/api/v1/miniapp/school-change-documents/${part(id)}`, signal, priority),
   }
 }

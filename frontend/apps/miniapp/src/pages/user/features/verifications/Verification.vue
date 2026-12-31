@@ -5,8 +5,8 @@ import CustomerContactSession from '../../../../features/operations/CustomerCont
 import ImagePreview from '../../../../features/operations/ImagePreview.vue'
 import { onScopeChange, scopeKey } from '../../../../features/school-context/context'
 import AppIcon from '../../../../shared/AppIcon.vue'
-import { createCancellation } from '../../../../shared/cancellation'
 import { readLocalFile, writeLocalFile } from '../../../../shared/local-files'
+import { discardMaterials, materialGroup, materialPath } from '../../../../shared/material-cache'
 import { verifications, type Application, type Business, type Kind, type Material, type Qualification } from './api/client'
 
 const names = { student: '学生证明', license: '营业执照', portrait: '身份证人像面', emblem: '身份证国徽面' }
@@ -45,7 +45,6 @@ let lifetime = 0
 let contactTurn = 0
 let visible = false
 let expiryTimer: ReturnType<typeof setTimeout> | undefined
-let previewRequest: ReturnType<typeof createCancellation> | undefined
 let picker: { scope: string; resume?: (visible: boolean) => void } | undefined
 
 const qualification = computed(() => qualifications.value.find(item => item.kind === kind.value))
@@ -90,8 +89,10 @@ async function list(current: Current, next = 1, updatePolicy = false) {
   qualifications.value = result.qualifications
   if (next === 1) {
     pending.value = { student, merchant }
+    const allowed = [student, merchant].filter(canPreview)
+    discardMaterials((group, id) => group.startsWith('["verification",') && !allowed.some(item => verificationGroup(item) === group && item.materials.some(material => material.id === id && !unavailable.value.includes(id))))
     const open = gallery.value?.application
-    if (open && (!canPreview(pending.value[open.kind]) || pending.value[open.kind]?.id !== open.id)) closeGallery()
+    if (open && !allowed.some(item => verificationGroup(item) === verificationGroup(open))) closeGallery()
   }
   if (nextPolicy) policy.value = nextPolicy
   page.value = next
@@ -229,17 +230,9 @@ function canPreview(item?: Application): item is Application {
   return !!item && item.status === 'pending' && item.materials.some(material => !unavailable.value.includes(material.id)) && Date.parse(item.deadline) > Date.now()
 }
 
-function unlink(path: string) {
-  uni.getFileSystemManager().unlink({ filePath: path, fail: () => {} })
-}
-
 function closeGallery() {
-  previewRequest?.abort()
-  previewRequest = undefined
-  const previous = gallery.value
   gallery.value = undefined
   globalThis.clearTimeout(expiryTimer)
-  if (previous?.application && previous.path) unlink(previous.path)
 }
 
 function openDraft(material: LocalMaterial) {
@@ -248,13 +241,21 @@ function openDraft(material: LocalMaterial) {
 }
 
 function expireGallery() {
+  const application = gallery.value?.application
+  if (application) discardMaterials(group => group === verificationGroup(application))
   closeGallery()
   const turn = lifetime
   error.value = '材料已不可查看'
   void refresh()?.then(() => { if (visible && turn === lifetime) error.value = '材料已不可查看' })
 }
 
-let fileSequence = 0
+function verificationGroup(application: Application) {
+  return materialGroup('verification', session.user?.id, session.user?.bound_school_id, application.id, application.revision)
+}
+function readProof(application: Application, material: Material, background = false) {
+  return materialPath(verificationGroup(application), material.id, Date.parse(application.deadline), 'png',
+    signal => background ? verifications.preview(material.id, false, signal, 'background') : verifications.preview(material.id, false, signal), writeLocalFile)
+}
 async function showMaterial(items: Material[], index: number, application?: Application) {
   const material = items[index]
   if (!material) return
@@ -266,19 +267,15 @@ async function showMaterial(items: Material[], index: number, application?: Appl
   if (!canPreview(application)) { expireGallery(); return }
   const scope = scopeKey()
   const frame: Gallery = { materials: items, index, application, path: '', error: '' }
-  const operation = createCancellation()
-  previewRequest = operation
   gallery.value = frame
   expiryTimer = setTimeout(expireGallery, Math.min(Date.parse(application.deadline) - Date.now(), 2_147_483_647))
-  const current = () => visible && !operation.signal.aborted && scopeKey() === scope && gallery.value === frame
+  const current = () => visible && scopeKey() === scope && gallery.value === frame
   try {
-    const bytes = await verifications.preview(material.id, false, operation.signal)
+    const path = await readProof(application, material)
     if (!current()) return
-    const { env } = uni as typeof uni & { env: { USER_DATA_PATH: string } }
-    const path = `${env.USER_DATA_PATH}/linjian-verification-${Date.now()}-${++fileSequence}.png`
-    await writeLocalFile(path, bytes, operation.signal)
-    if (!current()) { unlink(path); return }
     gallery.value = { ...frame, path }
+    const next = items[index + 1]
+    if (next) void readProof(application, next, true).catch(() => {})
   } catch (failure) {
     if (!current()) return
     const status = (failure as { status?: number })?.status
@@ -288,8 +285,6 @@ async function showMaterial(items: Material[], index: number, application?: Appl
       return
     }
     gallery.value = { ...frame, error: '材料加载失败，请重试' }
-  } finally {
-    if (previewRequest === operation) previewRequest = undefined
   }
 }
 
@@ -307,7 +302,7 @@ function moveGallery(index: number) {
 function imageFailed() {
   const current = gallery.value
   if (!current?.path) return
-  if (current.application) unlink(current.path)
+  if (current.application) discardMaterials((group, id) => group === verificationGroup(current.application!) && id === current.materials[current.index]?.id)
   gallery.value = { ...current, path: '', error: current.application ? '材料显示失败，请重试' : '图片已无法读取，请重新选择' }
 }
 
@@ -347,7 +342,7 @@ function hide() {
   clear()
 }
 
-const stopScope = onScopeChange(() => { clear(); if (visible && session.user?.bound_school_id) void refresh() })
+const stopScope = onScopeChange(() => { discardMaterials(); clear(); if (visible && session.user?.bound_school_id) void refresh() })
 onUnmounted(() => { visible = false; stopScope(); clear() })
 defineExpose({ show, refresh, hide })
 </script>

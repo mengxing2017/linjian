@@ -48,7 +48,7 @@ export function createVerificationsClient(client: Pick<Client, 'requestResource'
     decide: (item: Application, decision: 'approved' | 'rejected', reason: string) => client.requestResource(`${platform}/${segment(item.id)}/decisions`, 'POST', { revision: item.revision, decision, reason }),
     revoke: (id: string, reason: string) => client.requestResource(`/api/v1/platform/verification-qualifications/${segment(id)}/revocations`, 'POST', { reason }),
     number: (id: string) => client.requestResource<{ student_number: string }>(`${platform}/${segment(id)}/student-number`),
-    preview: (id: string, admin = false, signal?: Cancellation) => client.requestBinary(`/api/v1/${admin ? 'platform' : 'miniapp'}/verification-materials/${segment(id)}`, signal, 'interaction'),
+    preview: (id: string, admin = false, signal?: Cancellation, priority: 'interaction' | 'background' = 'interaction') => client.requestBinary(`/api/v1/${admin ? 'platform' : 'miniapp'}/verification-materials/${segment(id)}`, signal, priority),
     schoolList: (school: string, filters: { status: string; kind: string; page: number }, signal?: Cancellation) => list(`${schoolApplications(school)}?status=${segment(filters.status)}${filters.kind ? `&kind=${segment(filters.kind)}` : ''}&page[number]=${filters.page}`, signal),
     schoolDetail: async (school: string, id: string, signal?: Cancellation) => application(await client.requestResource(schoolApplication(school, id), 'GET', undefined, signal)),
     schoolDecide: async (school: string, item: Application, decision: 'approved' | 'rejected', reason: string, signal?: Cancellation) => application(await client.requestResource(`${schoolApplication(school, item.id)}/decisions`, 'POST', { revision: item.revision, decision, reason }, signal)),

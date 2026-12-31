@@ -15,7 +15,7 @@ import { confirm, handlePageError, usePage } from '../../../../shared/use-page'
 import PageStatus from '../../../../shared/PageStatus.vue'
 import { acceptDocumentUpload } from './document-upload'
 import { readLocalFile, writeLocalFile } from '../../../../shared/local-files'
-import { createCancellation } from '../../../../shared/cancellation'
+import { discardMaterials, materialGroup, materialPath } from '../../../../shared/material-cache'
 import { formatBusinessDateTime } from '../shared/business-date'
 
 const policy = shallowRef<SchoolChangePolicy>()
@@ -42,7 +42,6 @@ let appliedSearch = '', directoryAt = 0
 const unavailableSchools = new Set<string>()
 let previewing = false
 const protectedPreview = shallowRef<{ document: SchoolChangeDocument; path: string; error: string }>()
-let previewRead: ReturnType<typeof createCancellation> | undefined
 let previewExpiry: ReturnType<typeof setTimeout> | undefined
 let previewSequence = 0
 let picker: { live: () => boolean; path?: string } | undefined
@@ -115,6 +114,8 @@ function applyPolicy(next: SchoolChangePolicy) {
   policy.value = next
 }
 function applyCurrent(next: SchoolChangeRequest | null, policyChecked: boolean) {
+  const allowed = next?.status === 'pending' ? schoolChangeGroup(next) : undefined
+  discardMaterials((group, id) => group.startsWith('["school-change",') && (group !== allowed || !next?.documents.some(item => item.id === id && item.available)))
   if (protectedPreview.value && (request.value?.id !== next?.id || request.value?.revision !== next?.revision || next?.status !== 'pending'
     || !next.documents.some(item => item.id === protectedPreview.value?.document.id && item.available))) closeProtectedPreview()
   request.value = next
@@ -333,7 +334,7 @@ function cancel() {
     try {
       const result = await schoolChangesApi.cancel(pending)
       if (current() && live() && visible && turn === lifetime) {
-        request.value = result
+        applyCurrent(result, false)
         submissionResult.value = result.status === 'cancelled' ? '申请已撤回' : processed
       }
     } catch (failure) {
@@ -380,43 +381,50 @@ function evidencePath(extension: string) {
 }
 function closeProtectedPreview() {
   globalThis.clearTimeout(previewExpiry)
-  previewRead?.abort()
-  previewRead = undefined
-  const path = protectedPreview.value?.path
   protectedPreview.value = undefined
-  if (path) unlink(path)
+}
+function schoolChangeGroup(application: SchoolChangeRequest) {
+  return materialGroup('school-change', session.user?.id, session.user?.bound_school_id, application.id, application.revision)
+}
+function readProof(application: SchoolChangeRequest, document: SchoolChangeDocument, background = false) {
+  const extension = document.mime === 'image/jpeg' ? 'jpg' : document.mime === 'image/webp' ? 'webp' : 'png'
+  return materialPath(schoolChangeGroup(application), document.id, Date.parse(application.review_due_at), extension,
+    signal => background ? schoolChangesApi.document(document.id, undefined, signal, 'background') : schoolChangesApi.document(document.id, undefined, signal))
 }
 async function previewPending(document: SchoolChangeDocument) {
-  if (previewRead && protectedPreview.value?.document.id === document.id) return
+  const application = request.value
+  if (application?.status !== 'pending') return
+  if (protectedPreview.value?.document.id === document.id && !protectedPreview.value.error) return
   closeProtectedPreview()
-  const deadline = Date.parse(request.value?.review_due_at ?? '')
+  const deadline = Date.parse(application.review_due_at)
   if (Number.isFinite(deadline)) {
     if (deadline <= Date.now()) { actionError.value = '证明材料已不可查看，请刷新申请进度'; return }
-    previewExpiry = setTimeout(closeProtectedPreview, Math.min(deadline - Date.now(), 2_147_483_647))
+    previewExpiry = setTimeout(() => {
+      discardMaterials(group => group === schoolChangeGroup(application))
+      closeProtectedPreview()
+    }, Math.min(deadline - Date.now(), 2_147_483_647))
   }
-  const operation = createCancellation(), scoped = scopeGuard(), turn = lifetime
-  const live = () => scoped() && visible && turn === lifetime && !operation.signal.aborted
-  previewRead = operation
-  protectedPreview.value = { document, path: '', error: '' }
+  const scoped = scopeGuard(), turn = lifetime, frame = { document, path: '', error: '' }
+  const live = () => scoped() && visible && turn === lifetime && protectedPreview.value === frame
+  protectedPreview.value = frame
   try {
-    const bytes = await schoolChangesApi.document(document.id, undefined, operation.signal)
+    const path = await readProof(application, document)
     if (!live()) return
-    const path = evidencePath(document.mime === 'image/jpeg' ? 'jpg' : document.mime === 'image/webp' ? 'webp' : 'png')
-    await writeLocalFile(path, bytes, operation.signal)
-    if (!live()) { unlink(path); return }
     protectedPreview.value = { document, path, error: '' }
+    const index = application.documents.findIndex(item => item.id === document.id)
+    const next = application.documents.slice(index + 1).find(item => item.available)
+    if (next) void readProof(application, next, true).catch(() => {})
   } catch (failure) {
     if (!live()) return
     const error = handlePageError(failure)
     if (live()) protectedPreview.value = { document, path: '', error }
-  } finally {
-    if (previewRead === operation) previewRead = undefined
   }
 }
 function failProtectedImage() {
   const frame = protectedPreview.value
   if (!frame?.path) return
-  unlink(frame.path)
+  const application = request.value
+  if (application) discardMaterials((group, id) => group === schoolChangeGroup(application) && id === frame.document.id)
   protectedPreview.value = { ...frame, path: '', error: '证明材料无法显示，请重试' }
 }
 async function openImage(path: string, live: () => boolean) {

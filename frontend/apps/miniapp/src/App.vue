@@ -14,6 +14,7 @@ import { performanceSnapshot } from './shared/performance'
 import { imageCacheSnapshot } from './features/media/files'
 import { pagePerformanceSnapshot } from './shared/page-performance'
 import { homeForeground } from './app/home-foreground'
+import { discardMaterials, pruneMaterials } from './shared/material-cache'
 const resourceSnapshot = () => ({ stages: performanceSnapshot(), images: imageCacheSnapshot(), telemetry: telemetryQueue.snapshot() })
 let lastRestore = 0
 let visible = false
@@ -30,10 +31,13 @@ const tabbarBootstrap = createTabbarBootstrap(() => {
 onLaunch(() => {
   tabbarBootstrap.start()
   credentials.restore()
+  credentials.subscribe(() => discardMaterials())
+  if (!credentials.bundle) discardMaterials()
   siteState.restore()
 })
 onShow(() => {
   visible = true
+  pruneMaterials()
   showSiteSettings()
   notificationSummary.resume()
   directMessageSummary.resume()
