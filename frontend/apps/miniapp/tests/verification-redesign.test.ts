@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { component, findAll, mount, tap, text } from './support/vue-component'
+import { discardMaterials } from '../src/shared/material-cache'
 
 const pending = {
   id: 'application', kind: 'student', status: 'pending',
@@ -45,7 +46,7 @@ function setup(record?: typeof pending) {
   return { view, button, click, content, source, chooseImage, upload, preview, write, unlink, own, changeScope }
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { discardMaterials(); vi.unstubAllGlobals() })
 
 it('preserves the student draft across the picker, refresh, preview and type changes', async () => {
   const app = setup()
@@ -83,7 +84,7 @@ it('preserves the student draft across the picker, refresh, preview and type cha
   } finally { app.view.unmount() }
 })
 
-it('cancels the active material request when closed and ignores a late response', async () => {
+it('lets a closed preview finish caching without reopening it or downloading again', async () => {
   const app = setup(pending)
   let finish!: (bytes: ArrayBuffer) => void
   app.preview.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
@@ -92,38 +93,43 @@ it('cancels the active material request when closed and ignores a late response'
     app.click('查看本次材料')
     await vi.waitFor(() => expect(app.preview).toHaveBeenCalledOnce())
     app.click('关闭预览')
-    expect(app.preview).toHaveBeenCalledWith('proof-a', false, expect.objectContaining({ aborted: true }))
+    expect(app.preview).toHaveBeenCalledWith('proof-a', false, expect.objectContaining({ aborted: false }))
     finish(new ArrayBuffer(8))
+    await vi.waitFor(() => expect(app.write).toHaveBeenCalledOnce())
     await vi.waitFor(() => expect(app.source()).toBeUndefined())
-    expect(app.write).not.toHaveBeenCalled()
+    app.click('查看本次材料')
+    await vi.waitFor(() => expect(app.source()).toMatch(/^\/private\/linjian-own-material-/))
+    expect(app.preview.mock.calls.filter(call => (call as unknown[])[0] === 'proof-a')).toHaveLength(1)
   } finally { app.view.unmount() }
 })
 
-it('loads submitted materials on demand and cleans each private file as the gallery moves or closes', async () => {
+it('prefetches the next proof, reuses it on navigation and clears files when scope changes', async () => {
   const app = setup(pending)
   try {
     await app.view.exposed.value.show()
     expect(app.preview).not.toHaveBeenCalled()
     app.click('查看本次材料')
-    await vi.waitFor(() => expect(app.source()).toMatch(/^\/private\/linjian-verification-/))
+    await vi.waitFor(() => expect(app.source()).toMatch(/^\/private\/linjian-own-material-/))
     const first = app.source()
     expect(app.preview).toHaveBeenCalledWith('proof-a', false, expect.objectContaining({ aborted: false }))
     app.click('下一张')
     await vi.waitFor(() => {
-      expect(app.source()).toMatch(/^\/private\/linjian-verification-/)
+      expect(app.source()).toMatch(/^\/private\/linjian-own-material-/)
       expect(app.source()).not.toBe(first)
     })
-    expect(app.preview).toHaveBeenLastCalledWith('proof-b', false, expect.objectContaining({ aborted: false }))
-    expect(app.unlink).toHaveBeenCalledWith(expect.objectContaining({ filePath: first }))
+    expect(app.preview).toHaveBeenLastCalledWith('proof-b', false, expect.objectContaining({ aborted: false }), 'background')
+    expect(app.preview).toHaveBeenCalledTimes(2)
+    expect(app.unlink).not.toHaveBeenCalled()
     const second = app.source()
     app.changeScope()
     await vi.waitFor(() => expect(app.source()).toBeUndefined())
     expect(app.unlink).toHaveBeenCalledWith(expect.objectContaining({ filePath: second }))
+    expect(app.unlink).toHaveBeenCalledWith(expect.objectContaining({ filePath: first }))
     app.preview.mockRejectedValueOnce({ status: 404 })
     app.click('查看本次材料')
     await vi.waitFor(() => expect(app.content()).toContain('材料已不可查看'))
     expect(app.source()).toBeUndefined()
     app.click('查看本次材料')
-    expect(app.preview).toHaveBeenLastCalledWith('proof-b', false, expect.objectContaining({ aborted: false }))
+    await vi.waitFor(() => expect(app.preview).toHaveBeenLastCalledWith('proof-b', false, expect.objectContaining({ aborted: false })))
   } finally { app.view.unmount() }
 })

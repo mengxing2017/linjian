@@ -1,4 +1,5 @@
 import * as localFiles from '../src/shared/local-files'
+import { discardMaterials } from '../src/shared/material-cache'
 import * as form from '../src/pages/user/features/school-changes/form'
 import { createSubmissionKeys } from '../src/pages/user/features/school-changes/submission'
 import { acceptDocumentUpload } from '../src/pages/user/features/school-changes/document-upload'
@@ -10,7 +11,7 @@ import { component, findAll, mount, tap, text, type TestNode } from './support/v
 const selection = { tempFilePaths: ['/temporary/evidence.png'] }
 const pending = { id: 'request', status: 'pending', from_school_name: '原学校', to_school_name: '目标学校', documents: [{ id: 'document', available: true, mime: 'image/png' }] }
 const teardown: (() => void)[] = []
-afterEach(() => { teardown.splice(0).forEach(dispose => dispose()); vi.unstubAllGlobals() })
+afterEach(() => { teardown.splice(0).forEach(dispose => dispose()); discardMaterials(); vi.unstubAllGlobals() })
 
 function deferred<Value>() {
   let resolve!: (value: Value) => void
@@ -150,7 +151,7 @@ it('locates missing fields, requires a conditional number and a fresh confirmati
   expect(findAll(view.root, item => item.type === 'button' && text(item) === '移除')).toHaveLength(0)
 })
 
-it('cancels a pending material download when closed and removes the file from a subsequent preview', async () => {
+it('reuses a finished download after closing and removes it when the request is processed', async () => {
   const view = screen(), download = deferred<ArrayBuffer>()
   view.api.current.mockResolvedValue(pending)
   view.api.document.mockReturnValueOnce(download.promise)
@@ -161,13 +162,17 @@ it('cancels a pending material download when closed and removes the file from a 
   expect(view.api.document).toHaveBeenCalledTimes(1)
   const signal = view.api.document.mock.calls[0][2]
   tap(view.button('关闭')); await flush()
-  expect(signal?.aborted).toBe(true)
+  expect(signal?.aborted).toBe(false)
   download.resolve(new ArrayBuffer(1)); await flush()
   expect(findAll(view.root, item => item.type === 'image')).toHaveLength(0)
   tap(trigger); await flush()
   const image = findAll(view.root, item => item.type === 'image')[0]
-  expect(image.props.src).toMatch(/^\/private\/linjian-school-document-/)
+  expect(image.props.src).toMatch(/^\/private\/linjian-own-material-/)
+  expect(view.api.document).toHaveBeenCalledTimes(1)
   view.exposed.value.hide(); await flush()
+  expect(view.unlink).not.toHaveBeenCalled()
+  view.api.current.mockResolvedValue({ ...pending, status: 'approved' })
+  await view.exposed.value.show()
   expect(view.unlink).toHaveBeenCalledWith(expect.objectContaining({ filePath: image.props.src }))
 })
 
