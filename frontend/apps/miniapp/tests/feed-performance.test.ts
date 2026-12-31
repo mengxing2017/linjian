@@ -62,7 +62,10 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   const homeMenu = vi.fn().mockResolvedValue({ tags: [{ id: 'study', name: '学习交流' }], settings: { latest_visible: true, latest_label: '最新' } })
   const interactionState = vi.fn()
   const navigate = vi.fn()
-  vi.stubGlobal('uni', { pageScrollTo: vi.fn(), getStorageSync: (key: string) => storage.get(key), setStorageSync: (key: string, value: unknown) => storage.set(key, value), removeStorageSync: (key: string) => storage.delete(key) })
+  let observeTail: ((result: { intersectionRatio: number }) => void) | undefined
+  const observer = { observe: vi.fn((_target, callback: typeof observeTail) => { observeTail = callback }), disconnect: vi.fn() }
+  const createIntersectionObserver = vi.fn(() => ({ ...observer, relativeToViewport: () => observer }))
+  vi.stubGlobal('uni', { createIntersectionObserver, pageScrollTo: vi.fn(), getStorageSync: (key: string) => storage.get(key), setStorageSync: (key: string, value: unknown) => storage.set(key, value), removeStorageSync: (key: string) => storage.delete(key) })
   const screen = component(new URL('../src/features/community/Feed.vue', import.meta.url), {
     './user-home-navigation': { openUserHome: vi.fn(), isCancelledAuthor },
     '../../shared/page-window': pageWindow,
@@ -99,11 +102,114 @@ function setup(schoolContext = reactive({ id: 'school', generation: 0, school: {
   })
   invalidations.clearPostInvalidations()
   const mounted = mount(screen, props)
-  return { mounted, requireSchool, posts, homeMenu, interactionState, operationsShow, hotPostsShow, manual, announceQrcode, navigate, obscured }
+  const tail = (visible = true) => observeTail?.({ intersectionRatio: visible ? 1 : 0 })
+  const userScroll = (top: number) => {
+    const feed = findAll(mounted.root, node => typeof node.props.onTouchmove === 'function')[0]
+    ;(feed.props.onTouchmove as () => void)()
+    mounted.exposed.value.scroll(top)
+    ;(feed.props.onTouchend as () => void)()
+  }
+  return { mounted, requireSchool, posts, homeMenu, interactionState, operationsShow, hotPostsShow, manual, announceQrcode, navigate, obscured, tail, userScroll, createIntersectionObserver }
 }
 
 const feedCacheKey = 'linjian:miniapp:home-feed:v1'
 const cachedPost = { id: 'cached', school_id: 'school', title: '标题', excerpt: '缓存帖子', audit_status: 'approved', visibility: 'visible', audience: 'public', tags: [], image_previews: [] }
+
+it.each([{ homePage: true }, { initial: 'following', lockedMode: true }])('requires an actual downward gesture and reuses the sole in-flight next page: %j', async props => {
+  const { mounted, posts, tail, userScroll } = setup(undefined, props)
+  const response = posts.getMockImplementation()!
+  let complete!: (result: Awaited<ReturnType<typeof posts>>) => void
+  await mounted.exposed.value.show(); await nextTick()
+  posts.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+  tail()
+  mounted.exposed.value.scroll(150)
+  await nextTick()
+  expect(posts).toHaveBeenCalledTimes(1)
+  tail(false)
+  userScroll(200)
+  await nextTick()
+  expect(posts).toHaveBeenCalledTimes(1)
+  tail(); tail()
+  await nextTick()
+  expect(posts).toHaveBeenCalledTimes(2)
+  const cards = () => findAll(mounted.root, node => node.props.class === 'test-card')
+  expect(cards()).toHaveLength(1)
+  const loading = mounted.exposed.value.loadMore()
+  await nextTick()
+  expect(posts).toHaveBeenCalledTimes(2)
+  complete(await response('school', { page: 2 }))
+  await loading; await nextTick()
+  tail(); await nextTick()
+  expect(cards()).toHaveLength(2)
+  expect(posts).toHaveBeenCalledTimes(2)
+  mounted.unmount()
+})
+
+it('leaves personal lists and terminal pages on demand', async () => {
+  const personal = setup(undefined, { initial: 'mine', lockedMode: true })
+  await personal.mounted.exposed.value.show(); await nextTick()
+  personal.userScroll(250)
+  personal.tail()
+  expect(personal.createIntersectionObserver).not.toHaveBeenCalled()
+  expect(personal.posts).toHaveBeenCalledOnce()
+  personal.mounted.unmount()
+
+  const terminal = setup()
+  const response = await terminal.posts.getMockImplementation()!('school', { page: 1 })
+  terminal.posts.mockResolvedValueOnce({ ...response, page: { has_more: false } })
+  await terminal.mounted.exposed.value.show(); await nextTick()
+  terminal.userScroll(250)
+  terminal.tail()
+  expect(terminal.createIntersectionObserver).not.toHaveBeenCalled()
+  expect(terminal.posts).toHaveBeenCalledOnce()
+  terminal.mounted.unmount()
+})
+
+it('keeps a failed prefetch silent and retries through the formal next-page action', async () => {
+  const { mounted, posts, tail, userScroll } = setup()
+  await mounted.exposed.value.show(); await nextTick()
+  posts.mockRejectedValueOnce(new Error('背景请求失败'))
+  userScroll(250)
+  tail(); await nextTick()
+  expect(posts).toHaveBeenCalledTimes(2)
+  expect(text(mounted.root)).not.toContain('背景请求失败')
+  await mounted.exposed.value.loadMore(); await nextTick()
+  expect(posts.mock.calls.map(([, query]) => query.page)).toEqual([1, 2, 2])
+  expect(findAll(mounted.root, node => node.props.class === 'test-card')).toHaveLength(2)
+  mounted.unmount()
+})
+
+it('discards a stale prefetch after a content change and ignores its late response', async () => {
+  const { mounted, posts, tail, userScroll } = setup()
+  let complete!: (result: Awaited<ReturnType<typeof posts>>) => void
+  await mounted.exposed.value.show(); await nextTick()
+  posts.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+  tail()
+  userScroll(250); await nextTick()
+  const signal = (posts.mock.calls[1] as unknown[])[2]
+  invalidations.invalidatePost('scope:user', 'school', 'removed', true)
+  expect(signal).toMatchObject({ aborted: true })
+  await mounted.exposed.value.loadMore(); await nextTick()
+  complete({ items: [{ ...cachedPost, id: 'removed', author_id: 'user', cover: null, image_count: 0, excerpt: '已撤下帖子' }], page: { has_more: true } })
+  await nextTick()
+  expect(text(mounted.root)).not.toContain('已撤下帖子')
+  expect(posts.mock.calls.map(([, query]) => query.page)).toEqual([1, 2, 2])
+  mounted.unmount()
+})
+
+it('does not retry a prefetched access denial as a new request on navigation', async () => {
+  const { mounted, posts, tail, userScroll } = setup()
+  await mounted.exposed.value.show(); await nextTick()
+  posts.mockRejectedValueOnce(Object.assign(new Error('学校资料不可查看'), { status: 403 }))
+  tail()
+  userScroll(250); await nextTick()
+  expect(text(mounted.root)).not.toContain('学校资料不可查看')
+  await mounted.exposed.value.loadMore(); await nextTick()
+  expect(posts.mock.calls.map(([, query]) => query.page)).toEqual([1, 2])
+  expect(text(mounted.root)).toContain('学校资料不可查看')
+  expect(findAll(mounted.root, node => node.props.class === 'test-card')).toHaveLength(0)
+  mounted.unmount()
+})
 
 it.each([{ homePage: true }, { initial: 'following', lockedMode: true }])('preserves the rendered window and row references on an equal warm refresh: %j', async props => {
   const { mounted, posts } = setup(undefined, props)
